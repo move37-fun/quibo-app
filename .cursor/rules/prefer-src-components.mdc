@@ -1,0 +1,21 @@
+---
+description: Prefer existing components from src/components/ when building or changing UI
+alwaysApply: true
+---
+
+# Prefer src/components/ first
+
+When adding or changing UI (buttons, chips, dialogs, lists, tabs, toolbars, etc.), **prefer using existing components from `src/components/`** when they fit or can be adapted.
+
+## What to do
+
+- **Before introducing a new component**: Check `src/components/` (and subfolders like `buttons/`, `chips/`, `dialogs/`, `lists/`, `tabs/`, `toolbars/`) for something that already does the job or can be extended.
+- **Imports**: Prefer importing from component barrels, e.g. `import { Button, IconButton } from "../components/buttons"` rather than inline or one-off implementations.
+- **Adapt when needed**: If an existing component is close but not exact (e.g. different variant or prop), extend or compose it instead of duplicating (new prop, wrapper, or small fork only when necessary).
+
+## When to break the rule
+
+- No suitable component exists and the use case is distinct enough that reusing would be a stretch.
+- Third-party or platform-specific UI that doesn’t map to our design system.
+
+Using `src/components/` first keeps the UI consistent and avoids duplicate patterns.

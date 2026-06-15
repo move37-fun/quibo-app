@@ -1,0 +1,20 @@
+---
+description: When fixing faults or errors, apply one fix at a time, validate, and iterate with detailed analysis
+alwaysApply: true
+---
+
+# Fix faults one change at a time
+
+When a **fault, error, failure, or unexpected output** is experienced:
+
+1. **One fix at a time** — Attempt a maximum of one fix at a time. Do not batch multiple changes in a single attempt.
+2. **Validate** — After applying the fix, validate whether it has resolved the issue (run tests, reproduce the scenario, or check the relevant output).
+3. **If the fix failed** — Undo the fix and reset the fix counter. Do not layer more changes on top of a failed fix.
+4. **Reevaluate** — Reevaluate the issue using detailed, line-by-line analysis of the code and behavior. Revisit assumptions and evidence.
+5. **Iterate** — Repeat the above steps until the issue is resolved.
+
+## Why
+
+- Single changes make it clear which change fixed (or broke) things.
+- Undoing failed fixes avoids drift and compound confusion.
+- Detailed reanalysis after a failed attempt reduces repeated mistakes and surfaces the real cause.

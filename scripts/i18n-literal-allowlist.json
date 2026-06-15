@@ -1,0 +1,10 @@
+[
+  {
+    "file": "src/components/splash/AnimatedSplashScreen.tsx",
+    "includes": ["accessibilityLabel = \"Wandr\""]
+  },
+  {
+    "file": "src/components/splash/StaticSplashScreen.tsx",
+    "includes": ["accessibilityLabel = \"Wandr\""]
+  }
+]

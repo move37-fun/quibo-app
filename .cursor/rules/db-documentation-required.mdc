@@ -1,0 +1,44 @@
+---
+description: Require documentation for all DB table/column/policy changes.
+alwaysApply: true
+---
+
+# Document every database object change
+
+When a change touches database schema or RLS, document the object at the database level and in internal docs.
+
+## Required in the same migration
+
+If a migration adds, changes, renames, or replaces any of these:
+
+- table
+- column
+- view/materialized view
+- function/RPC
+- RLS policy
+
+the migration must include matching PostgreSQL comments:
+
+- `COMMENT ON TABLE ...`
+- `COMMENT ON COLUMN ...`
+- `COMMENT ON VIEW ...` / `COMMENT ON MATERIALIZED VIEW ...`
+- `COMMENT ON FUNCTION ...`
+- `COMMENT ON POLICY ...`
+
+Do not leave new/changed public objects undocumented.
+Do not leave placeholder comments like `TODO: ...` in final migrations.
+
+## Required docs updates
+
+When behavior or schema shape changes, update:
+
+- `docs/db-structure.md` (authoritative schema narrative)
+- `docs/verification-guide.md` (queries/checklist to verify documentation coverage)
+
+## Verification before finishing
+
+After DB changes, verify no undocumented public objects remain (tables, columns, views, functions, policies) and no `TODO:` placeholders remain, using the verification guide queries.
+
+## Why
+
+PostgreSQL comments are the source-of-truth metadata for schema intent. Keeping them in lockstep with migrations prevents drift, improves onboarding, and makes audits/reviews reliable.

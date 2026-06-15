@@ -1,0 +1,62 @@
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+index e547072..0fcc6a2 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+@@ -1098,7 +1098,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
+     val offset = expandedOffset ?: (realScreenHeight - detentCalculator.getDetentHeight(detents.last()))
+     val topOffset = if (offset == 0) topInset else 0
+     val newHeight = realScreenHeight - offset - topOffset
+-    val newWidth = minOf(screenWidth, DEFAULT_MAX_WIDTH.dpToPx().toInt())
++    val newWidth = screenWidth
+ 
+     if (lastStateWidth != newWidth || lastStateHeight != newHeight) {
+       lastStateWidth = newWidth
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetView.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetView.kt
+index fd0c3bf..30120fe 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetView.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetView.kt
+@@ -84,13 +84,15 @@ class TrueSheetBottomSheetView(private val reactContext: ThemedReactContext) : F
+    * Creates layout params with BottomSheetBehavior attached.
+    */
+   fun createLayoutParams(): CoordinatorLayout.LayoutParams {
++    val screenWidth = reactContext.resources.displayMetrics.widthPixels
+     val behavior = BottomSheetBehavior<TrueSheetBottomSheetView>().apply {
+       isHideable = true
+-      maxWidth = DEFAULT_MAX_WIDTH.dpToPx().toInt()
++      // Use full screen width so sheet goes edge to edge (library default is 640dp max)
++      maxWidth = screenWidth
+     }
+ 
+     return CoordinatorLayout.LayoutParams(
+-      CoordinatorLayout.LayoutParams.MATCH_PARENT,
++      screenWidth,
+       CoordinatorLayout.LayoutParams.MATCH_PARENT
+     ).apply {
+       this.behavior = behavior
+diff --git a/node_modules/@lodev09/react-native-true-sheet/ios/TrueSheetViewController.mm b/node_modules/@lodev09/react-native-true-sheet/ios/TrueSheetViewController.mm
+index 50eabbf..c29577b 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/ios/TrueSheetViewController.mm
++++ b/node_modules/@lodev09/react-native-true-sheet/ios/TrueSheetViewController.mm
+@@ -290,6 +290,22 @@ - (void)viewWillLayoutSubviews {
+ - (void)viewDidLayoutSubviews {
+   [super viewDidLayoutSubviews];
+ 
++  // Force sheet edge-to-edge: full width (left/right) and all the way to the bottom
++  UIWindow *window = [WindowUtil keyWindow];
++  if (window && self.view.window && self.view.frame.size.width > 0) {
++    CGRect frame = self.view.frame;
++    CGFloat windowWidth = window.bounds.size.width;
++    CGFloat windowHeight = window.bounds.size.height;
++    if (frame.size.width < windowWidth || frame.origin.x != 0) {
++      frame.size.width = windowWidth;
++      frame.origin.x = 0;
++    }
++    if (frame.origin.y + frame.size.height < windowHeight) {
++      frame.size.height = windowHeight - frame.origin.y;
++    }
++    self.view.frame = frame;
++  }
++
+   // Update state on rotation (width change)
+   CGFloat width = self.view.frame.size.width;
+   if (_lastWidth != width) {

@@ -1,0 +1,29 @@
+# Run Supabase type generation before push so types stay in sync with the target branch's DB.
+# Pushing to main: run types:generate (production); pushing to develop: run types:generate:test.
+# CI also enforces this; the hook gives immediate feedback so you can commit updated types.
+
+ran_main=
+ran_develop=
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      if [ -z "$ran_main" ]; then
+        ran_main=1
+        npm run types:generate
+        if ! git diff --ignore-space-at-eol --exit-code -- src/lib/supabase-types.ts >/dev/null 2>&1; then
+          echo "Supabase types are out of date. Run \`npm run types:generate\` and commit src/lib/supabase-types.ts"
+          exit 1
+        fi
+      fi
+      ;;
+    refs/heads/develop)
+      if [ -z "$ran_develop" ]; then
+        ran_develop=1
+        npm run types:generate:test
+      fi
+      ;;
+  esac
+done
+
+exit 0

@@ -1,0 +1,25 @@
+---
+description: Naming conventions for screens, database, and app structure. Follow when creating/renaming files in src/screens or editing imports.
+globs:
+  - "src/screens/**/*.tsx"
+  - "src/app/**/*.tsx"
+alwaysApply: false
+---
+
+# Naming conventions
+
+Full reference: `docs/naming-conventions.md`.
+
+## Screens (`src/screens/`)
+
+- **File names:** snake_case, **no** `_screen` suffix. Examples: `guide.tsx`, `account_edit.tsx`, `guide_translation_edit.tsx`.
+- **Component names (exports):** PascalCase with `Screen` suffix: `GuideScreen`, `AccountEditScreen`, `GuideTranslationEditScreen`.
+- **Entity-first, action in the middle (Rails-style):**
+  - Show (single entity): `<Entity>Screen` → file `entity.tsx` (e.g. `GuideScreen` → `guide.tsx`).
+  - New (form to create): `<Entity>NewScreen` → `entity_new.tsx` (e.g. `GuideNewScreen` → `guide_new.tsx`).
+  - Edit: `<Entity>EditScreen` or `<Entity><Subresource>EditScreen` → `entity_edit.tsx` or `entity_subresource_edit.tsx`.
+- **Imports:** Use the file path without extension: `from "../screens/guide"`, `from "../../screens/account_edit"`.
+
+## Database tables
+
+- **snake_case**, entity-first; subresources: `entity_subresource` (e.g. `guide_translations`, `place_translations`).

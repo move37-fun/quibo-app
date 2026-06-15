@@ -1,0 +1,22 @@
+---
+description: Read and follow the project guide CLAUDE.md at repo root for overview, commands, structure, and conventions.
+alwaysApply: true
+---
+
+# Project guide: CLAUDE.md
+
+When working in this codebase, **read and follow CLAUDE.md** at the repository root. It is the project guide and contains:
+
+- Project overview and tech stack
+- Essential commands (dev, lint, type-check, test, ci:local, Supabase types, env, migrations)
+- Project structure and where to put new code
+- Design system and styling (M3 tokens, theme, components)
+- Naming (screens, DB, docs)
+- i18n (locales, en.ts as source of truth)
+- State and data (Supabase, React Context)
+- Navigation (expo-router, web vs native)
+- Supabase and migrations (two projects, test then prod)
+- Work ethics and organization (fix at cause, one fix at a time, summarization, reuse, README/help, comments)
+- Key files reference
+
+**README.md** is for humans (setup, docs index, contributing); **CLAUDE.md** is for development work. Keep both in sync when relevant; see `readme-check-and-update.mdc` and `claude-md-check-and-update.mdc`. Use CLAUDE.md together with the other rules in `.cursor/rules/`.

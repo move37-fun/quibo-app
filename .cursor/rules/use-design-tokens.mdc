@@ -1,0 +1,45 @@
+---
+description: Use Material Design (M3) tokens for colors, spacing, typography, and components to keep design consistent and scalable.
+alwaysApply: true
+---
+
+# Use Material Design tokens
+
+When adding or changing UI (styles, layout, components), **use our M3 design tokens whenever possible** so the app stays tight, simple, and scalable.
+
+## Where tokens live
+
+- **System tokens**: `md.sys` — color, typescale, shape, motion, spacing, elevation.
+- **Component tokens**: `md.comp` — list (listItem.overline, headline, supportingText, container), button, card.
+- **Scheme-aware**: Use `getMdTokens(colorScheme)` from `useTheme().colorScheme` when you need light/dark colors.
+
+Import from `../constants/tokens` (or the correct path from the file you're in):
+
+```ts
+import { md, getMdTokens } from "../constants/tokens";
+// or in components that need theme: const tokens = getMdTokens(colorScheme);
+```
+
+## Prefer tokens over raw values
+
+- **Colors**: Use `md.sys.color.primary`, `themeColors.surface`, etc., not hex literals (except for one-off brand assets).
+- **Spacing**: Use `md.sys.spacing.sm`, `md.sys.spacing.md`, or `md.comp.list.listItem.container.paddingHorizontal`, not magic numbers like `16` or `8`.
+- **Typography**: Use `md.sys.typescale.title.medium`, `md.comp.list.listItem.headline.style`, or `typography.bodyMedium` from design, not ad-hoc fontSize/lineHeight.
+- **Shape**: Use `md.sys.shape.corner.small`, `md.sys.shape.corner.medium`, etc., not raw border radius numbers.
+- **List items**: Use `md.comp.list.listItem.overline.lineHeight`, `container.oneLineContainerHeight`, etc., when building list UIs.
+- **Icons**: Use `iconSize` from design (`iconSize.xs`, `.sm`, `.md`, `.lg`, `.xl`) for all icon, avatar, and skeleton-circle sizes—no numeric literals. Standardized to these five sizes app-wide.
+
+## Design vs M3 tokens (which to use)
+
+- **Prefer design** (`design.ts`: `spacing`, `borderRadius`, `layout`, `typography`, `components`) for generic UI: padding, gaps, font styles, section spacing, content width, etc.
+- **Use md** (`md.sys.*`, `md.comp.*` from `tokens`) when implementing an M3 component spec (e.g. list item container heights, nav bar, dialog shape, list state layer) or when you need theme-aware tokens via `getMdTokens(colorScheme)`.
+
+Same values under the hood; pick one style per file or component so the codebase stays consistent (e.g. don't mix `spacing.md` and `md.sys.spacing.md` in the same component).
+
+## When to break the rule
+
+- Third-party or one-off visuals where tokens don't apply.
+- Performance-critical code where importing tokens is impractical (rare).
+- Prototyping a single screen; refactor to tokens before merging.
+
+Using tokens (M3 or design) keeps the design system the single source of truth and makes future theme/layout changes easier.

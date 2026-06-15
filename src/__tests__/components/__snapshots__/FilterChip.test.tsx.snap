@@ -1,0 +1,31 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`FilterChip renders selected with label 1`] = `
+<View
+  accessibilityState={
+    {
+      "selected": true,
+    }
+  }
+  testID="chip"
+>
+  <Text>
+    Selected
+  </Text>
+</View>
+`;
+
+exports[`FilterChip renders unselected with label 1`] = `
+<View
+  accessibilityState={
+    {
+      "selected": false,
+    }
+  }
+  testID="chip"
+>
+  <Text>
+    Label
+  </Text>
+</View>
+`;

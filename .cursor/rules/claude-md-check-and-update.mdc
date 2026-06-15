@@ -1,0 +1,27 @@
+---
+description: Update CLAUDE.md when commands, structure, conventions, or design system change; keep README vs CLAUDE roles distinct.
+alwaysApply: true
+---
+
+# Check CLAUDE.md and update it when development guide content changes
+
+When making changes that affect how developers or AI work in the codebase, **check CLAUDE.md** and **update it** so it remains the single development guide. **README** is for humans (setup, docs index, contributing); **CLAUDE.md** is for code layout, commands, conventions, and design system.
+
+## When to update CLAUDE.md
+
+- **Commands**: New or changed npm scripts / CLI commands.
+- **Project structure**: Changes to folder layout or "where to put things".
+- **Design system**: Tokens, theme usage, or component conventions.
+- **Conventions**: Naming (screens, DB, docs), i18n, state, navigation, Supabase/migrations.
+- **Work ethics or key files**: Changes to work-ethics section or key file paths.
+
+## What to do
+
+1. **Before finishing**: If the change affects any of the above, read CLAUDE.md and update the relevant section.
+2. **Keep roles distinct**: Do not duplicate README's install or doc index in CLAUDE.md; link to README only for getting-started.
+3. **Prefer small, frequent updates** so the development guide stays accurate.
+
+## Quick checklist
+
+- [ ] Did this change affect commands, structure, conventions, or design system?
+- [ ] If yes: update CLAUDE.md (and README only if setup, key scripts, features, or top-level structure need a human-facing change).

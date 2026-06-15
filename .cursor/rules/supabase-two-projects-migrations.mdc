@@ -1,0 +1,19 @@
+---
+description: When adding or changing DB migrations, run them on test first, then prod (two Supabase projects).
+globs:
+  - "supabase/migrations/**/*.sql"
+alwaysApply: false
+---
+
+# Supabase two projects: migrations
+
+This project uses **two Supabase projects** (test for `develop`, live for `main`). See [docs/supabase-environments.md](../../docs/supabase-environments.md).
+
+When you add or change a migration:
+
+1. **Apply on test first** — Run the migration against the test project (Dashboard SQL Editor for that project, or `supabase db push` with the CLI linked to the test project). Verify it works.
+2. **Then apply on prod** — Run the same migration against the production project so both schemas stay in sync.
+
+Do not merge migration changes to `main` without having applied them to production; otherwise the live DB will drift from the codebase.
+
+After applying a migration to production that changes the schema, run `npm run types:generate` so TypeScript types match the live schema.

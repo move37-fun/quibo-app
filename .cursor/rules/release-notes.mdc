@@ -1,0 +1,32 @@
+---
+description: Release notes tied to marketing semver on develop; one entry per version; style and web defaults.
+globs:
+  - "src/lib/release-notes.ts"
+  - "src/components/landing/ChangelogContent.tsx"
+alwaysApply: false
+---
+
+# Release notes and version boundaries
+
+**Principle:** Each **marketing semver** in `app.json` (`expo.version`) is a release boundary. CI bumps it on merge to `develop` (see `.github/workflows/version-bump.yml`). Entries live in [`src/lib/release-notes.ts`](src/lib/release-notes.ts) as `RELEASE_NOTE_ENTRIES` (**newest first**).
+
+## What to do
+
+- **When:** Add or update an entry in the **same PR to `develop`** that ships user-visible changes. Do not tie release notes to arbitrary commits or every push—tie them to the **next** version that CI will assign after merge.
+- **`title`:** Must equal the **next** semver string (e.g. `"1.0.5"`). Before merging, read `expo.version` on `develop`, then add **patch +1** unless the PR has **`release:minor`** or **`release:major`** (same rules as CI: major wins if both). If multiple PRs might race, rebase and re-check before merge.
+- **`description`:** User-facing only—what testers and users notice. Short lines; optional `New:` / `Fixed:` prefixes; optional closing “Bug fixes.” when appropriate. Use newlines for bullet-style copy (`\n` between lines). No ticket IDs, branch names, or internal refactors unless users see them.
+- **Web:** Omit `showOnWeb` to show the entry on the web changelog (**default**). Set `showOnWeb: false` only when the row should be **store/TestFlight-only** and hidden from the marketing changelog.
+- **Exceptions:** For internal-only merges, you may still add a row with a generic description (e.g. maintenance message) so the version list stays complete, or follow team policy for skipping—keep docs and practice aligned.
+
+## What to avoid
+
+- Waiting for the version-bump bot commit before authoring notes—authors should target the **expected** next semver from the current `develop` base.
+- Empty or missing entries for new `expo.version` values without a documented exception (consider a future CI check).
+
+## Quick checklist
+
+- [ ] New row at the **top** of `RELEASE_NOTE_ENTRIES` with `title` = next semver.
+- [ ] `description` matches user-visible / test focus for that release.
+- [ ] `showOnWeb` omitted unless the entry must be web-hidden.
+
+See [CLAUDE.md](CLAUDE.md) (App version) and [docs/git-branching-strategy.md](docs/git-branching-strategy.md).

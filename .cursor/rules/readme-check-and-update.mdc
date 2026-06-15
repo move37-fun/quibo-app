@@ -1,0 +1,28 @@
+---
+description: Check the README and update it when changes affect setup, features, or usage
+alwaysApply: true
+---
+
+# Check the README and update it often
+
+When making changes to the project, **check the README** and **update it** whenever your work affects what it describes.
+
+## When to update
+
+- **Setup or environment**: New dependencies, env vars, required tools, or setup steps.
+- **Features or flows**: New or changed user-facing behavior that the README summarizes.
+- **Scripts or commands**: New or changed npm/node scripts that are part of "getting started" or "key scripts" — update the README's script section; keep [CLAUDE.md](CLAUDE.md) as the full command reference.
+- **Architecture or structure**: New top-level folders, apps, or entry points mentioned in the README.
+
+## What to do
+
+1. **Before finishing**: Read the current README to see if it still matches the codebase.
+2. **If something is wrong or missing**: Update the README (sections, steps, or examples) so it stays accurate.
+3. **Prefer small, frequent updates** over leaving the README stale and fixing it later.
+4. **Do not duplicate CLAUDE.md content in README** — link to [CLAUDE.md](CLAUDE.md) for commands, structure, conventions, and design system.
+
+## Quick checklist
+
+- [ ] Did this change affect setup, features, scripts, or structure?
+- [ ] If yes: open the README and update the relevant section(s).
+- [ ] If both README and CLAUDE are affected (e.g. new script): update README for the human-facing part and CLAUDE.md for the full reference.

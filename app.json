@@ -1,0 +1,138 @@
+{
+  "expo": {
+    "name": "Tax Back",
+    "slug": "tax-back",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icons/icon-dark.png",
+    "scheme": "taxback",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.move37.taxback",
+      "associatedDomains": [
+        "applinks:taxback.app",
+        "applinks:www.taxback.app",
+        "applinks:develop.taxback.app"
+      ],
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Tax Back uses your local network to connect to the Metro development server when you run a development build on a physical device.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "icon": "./assets/icons/liquid_glass.icon"
+    },
+    "android": {
+      "versionCode": 1,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "taxback.app",
+              "pathPrefix": "/"
+            },
+            {
+              "scheme": "https",
+              "host": "www.taxback.app",
+              "pathPrefix": "/"
+            },
+            {
+              "scheme": "https",
+              "host": "develop.taxback.app",
+              "pathPrefix": "/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#FCF8FF",
+        "foregroundImage": "./assets/icons/adaptive-icon.png",
+        "monochromeImage": "./assets/icons/adaptive-icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.move37.taxback"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/icons/favicon.png"
+    },
+    "plugins": [
+      "./plugins/withAndroidBouncyCastleMaven",
+      "./plugins/withIosXcodeEnvNodeBinary",
+      "./plugins/withIosMetroLocalhostFallback",
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "tax-back",
+          "project": "tax-back"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "otherSwiftFlags": [
+              "-Xfrontend",
+              "-enable-experimental-feature",
+              "-Xfrontend",
+              "AccessLevelOnImport"
+            ]
+          }
+        }
+      ],
+      [
+        "expo-router",
+        {
+          "root": "src/app"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icons/splash-icon-dark.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FCF8FF",
+          "dark": {
+            "backgroundColor": "#13131B",
+            "image": "./assets/icons/splash-icon-light.png"
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Tax Back needs access to your photo library so you can choose images—for example, a profile photo or content images. We only use photos you select.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-font",
+      "expo-localization",
+      "expo-web-browser",
+      "expo-image",
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "root": "src/app"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enableBsdiffPatchSupport": true
+    }
+  }
+}

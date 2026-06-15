@@ -1,0 +1,40 @@
+---
+description: Add or update comments when making code changes. Ensures documentation stays in sync with edits.
+alwaysApply: true
+---
+
+# Comment on code changes
+
+When you edit or add code, **add or update comments** so that intent and non-obvious behavior are documented.
+
+## What to do
+
+- **New code**: Add a brief comment for new functions, blocks, or non-trivial logic (what it does or why it’s there).
+- **Changed logic**: Update or add comments where behavior or intent has changed; remove comments that no longer apply.
+- **Existing comments**: If you change code that has a comment, fix the comment so it stays accurate.
+
+## What to comment
+
+- **Public APIs** (exports, hooks, components): short description of purpose and main params/behavior.
+- **Non-obvious logic**: workarounds, edge cases, or “why” (e.g. ordering, timing, platform-specific behavior).
+- **Complex algorithms or conditionals**: one-line summary of the idea, not a line-by-line repeat.
+
+## What to avoid
+
+- Don’t comment the obvious (e.g. `// set the name` above `setName(value)`).
+- Prefer clear naming and small functions; use comments to explain intent or constraints, not to replace readable code.
+
+## Example
+
+```typescript
+// ❌ Change with no comment
+const delay = isAndroid ? 100 : 0;
+await new Promise((r) => setTimeout(r, delay));
+
+// ✅ Comment explains why
+// Android needs a short delay before focus to avoid keyboard flicker (RN bug).
+const delay = isAndroid ? 100 : 0;
+await new Promise((r) => setTimeout(r, delay));
+```
+
+Apply this on every edit: new code gets comments where helpful; changed code gets updated or new comments so docs stay in sync.

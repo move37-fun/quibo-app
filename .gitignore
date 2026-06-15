@@ -1,0 +1,70 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Generated press kit zip (built by scripts/build-press-kit-zip.js; upload to Supabase Storage)
+scripts/out/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Cursor IDE debug logs
+.cursor/*.log
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# Test DB types (local use only; app uses production types)
+src/lib/supabase-types-test.ts
+
+app-example
+
+# generated native folders
+/ios
+/android
+
+# Environment variables (but allow .env.example)
+.env
+.env.local
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
+.env*.local
+
+# Note: .env.example is NOT ignored (it should be committed)
+# Local CI / deploy-migrations-test (do not commit; contains secrets)
+.env.ci
+
+# Local helper scripts
+git-status.sh

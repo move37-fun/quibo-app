@@ -1,0 +1,42 @@
+---
+description: When changing features documented in Help, update help articles and related code
+alwaysApply: true
+---
+
+# Keep help articles in sync with features
+
+When you change a **user-facing feature** that is documented in the in-app Help desk, consider updating the help system so the articles stay accurate.
+
+## What counts as “documented in Help”
+
+Help content is organized by section (see `src/screens/help_article.tsx` → `HELP_SECTION_KEYS`):
+
+- **gettingStarted** — first steps, bottom tabs, opening a guide, Saved tab (places & guides)
+- **guides** — guides & stops, creating/editing, publishing, import/export
+- **mapsAndNavigation** — map, route, connectivity
+- **accountAndPreferences** — account, profile, preferences (including default view, guide waypoint view), security, etc.
+- **troubleshooting** — common issues and fixes
+
+If your change affects flows or UI described in any of these areas, update the corresponding help content.
+
+## What to update
+
+1. **Help article content (required when copy or steps change)**  
+   Edit the `help` object in **every** locale file so all languages stay in sync:
+   - `src/lib/locales/en.ts` (source of truth; update first)
+   - Then: `de.ts`, `es.ts`, `fr.ts`, `it.ts`, `ja.ts`, `nl.ts`, `pt.ts`, `ru.ts`, `zh.ts`  
+   Each section has `title` and `items`; each item has `title`, `description`, and optional `steps` (string array).
+
+2. **Types (when shape or sections change)**  
+   - `src/lib/locales/types.ts` — `HelpArticleItem` and the `help` section types.  
+   - If you add/remove/rename a **section**, update the `help` type and the section list in code.
+
+3. **Help screens (when sections or keys change)**  
+   - `src/screens/help_article.tsx` — `HELP_SECTION_KEYS` must match the section keys in translations.  
+   - `src/screens/help.tsx` — if the way sections or items are built or filtered changes.
+
+## Quick checklist
+
+- [ ] Does this change affect something described in Help (getting started, guides, maps, account, troubleshooting)?
+- [ ] If yes: update `help` in `src/lib/locales/en.ts` (and other locales).
+- [ ] If you added/removed/renamed a section: update `types.ts` and `HELP_SECTION_KEYS` in `help_article.tsx`.

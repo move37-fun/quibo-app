@@ -1,0 +1,21 @@
+---
+description: Fix issues at the cause, not the symptom
+alwaysApply: true
+---
+
+# Fix at the cause, not the symptom
+
+**Important:** When debugging, refactoring, or addressing bugs and UX issues, **fix things at the cause, not the symptom**.
+
+## What to do
+
+- **Identify root cause**: Trace the failure or odd behavior back to its source (wrong data, missing check, incorrect assumption, bad API usage, etc.) before applying a fix.
+- **Fix the source**: Change the code or flow that actually produces the problem (e.g. fix the type, the validation, the state update, or the API contract) rather than papering over it (e.g. extra null checks only at the call site, silencing errors, or working around bad data).
+- **Avoid band-aids**: Don’t add one-off guards, defensive checks in many places, or “just in case” logic that hides the real bug. Prefer one correct fix at the origin.
+
+## When it’s unclear
+
+- If the cause is ambiguous, briefly state what you’re treating as the cause and why, or what you’d need to confirm it.
+- If a quick mitigation is needed for safety (e.g. a guard while the root cause is being fixed), add a short comment that it’s temporary and point to the intended root fix.
+
+Applying this keeps the codebase predictable and avoids repeated workarounds.

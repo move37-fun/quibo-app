@@ -1,0 +1,18 @@
+---
+description: App semver bumps on merge to develop; use release:minor / release:major labels for non-patch bumps.
+globs:
+  - "app.json"
+  - "package.json"
+  - ".github/workflows/**/*.yml"
+alwaysApply: false
+---
+
+# App version on merge to `develop`
+
+**Do not** manually bump `app.json` `expo.version` or `package.json` `version` for routine merges into `develop` unless you are fixing a mistake. CI (`.github/workflows/version-bump.yml`) bumps **patch** after each merge.
+
+**When the user wants a minor or major release** (e.g. `1.1.0` or `2.0.0`): tell them to add GitHub labels **`release:minor`** or **`release:major`** to the **PR to `develop`** before merging. If both labels are present, **major** wins.
+
+**Release notes:** Add **one entry per version bump** in `src/lib/release-notes.ts` (see [.cursor/rules/release-notes.mdc](release-notes.mdc)). Default is visible on the web; CI does not write this file.
+
+See [CLAUDE.md](CLAUDE.md) (App version section) and [docs/git-branching-strategy.md](docs/git-branching-strategy.md).

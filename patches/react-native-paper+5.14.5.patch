@@ -1,0 +1,231 @@
+diff --git a/node_modules/react-native-paper/lib/commonjs/components/Menu/Menu.js b/node_modules/react-native-paper/lib/commonjs/components/Menu/Menu.js
+index 0b9a9df..40215b6 100644
+--- a/node_modules/react-native-paper/lib/commonjs/components/Menu/Menu.js
++++ b/node_modules/react-native-paper/lib/commonjs/components/Menu/Menu.js
+@@ -284,7 +284,7 @@ const Menu = ({
+         show();
+         return;
+       }
+-      if (!display && prevRendered.current) {
++      if (!display) {
+         hide();
+       }
+       return;
+@@ -307,14 +307,20 @@ const Menu = ({
+   React.useEffect(() => {
+     if (prevVisible.current !== visible) {
+       prevVisible.current = visible;
+-      if (visible !== rendered) {
+-        setRendered(visible);
++      if (visible) {
++        if (!rendered) {
++          setRendered(true);
++        }
++      } else {
++        updateVisibility(false);
+       }
+     }
+-  }, [visible, rendered]);
++  }, [visible, rendered, updateVisibility]);
+   React.useEffect(() => {
+-    updateVisibility(rendered);
+-  }, [rendered, updateVisibility]);
++    if (rendered && visible) {
++      updateVisibility(true);
++    }
++  }, [rendered, visible, updateVisibility]);
+ 
+   // I don't know why but on Android measure function is wrong by 24
+   const additionalVerticalValue = _reactNative.Platform.select({
+@@ -455,6 +461,7 @@ const Menu = ({
+     accessibilityLabel: overlayAccessibilityLabel,
+     accessibilityRole: "button",
+     onPress: onDismiss,
++    pointerEvents: visible ? 'auto' : 'none',
+     style: styles.pressableOverlay
+   }), /*#__PURE__*/React.createElement(_reactNative.View, {
+     ref: ref => {
+diff --git a/node_modules/react-native-paper/lib/module/components/Menu/Menu.js b/node_modules/react-native-paper/lib/module/components/Menu/Menu.js
+index 46a45f4..efdb9d3 100644
+--- a/node_modules/react-native-paper/lib/module/components/Menu/Menu.js
++++ b/node_modules/react-native-paper/lib/module/components/Menu/Menu.js
+@@ -276,7 +276,7 @@ const Menu = ({
+         show();
+         return;
+       }
+-      if (!display && prevRendered.current) {
++      if (!display) {
+         hide();
+       }
+       return;
+@@ -299,14 +299,20 @@ const Menu = ({
+   React.useEffect(() => {
+     if (prevVisible.current !== visible) {
+       prevVisible.current = visible;
+-      if (visible !== rendered) {
+-        setRendered(visible);
++      if (visible) {
++        if (!rendered) {
++          setRendered(true);
++        }
++      } else {
++        updateVisibility(false);
+       }
+     }
+-  }, [visible, rendered]);
++  }, [visible, rendered, updateVisibility]);
+   React.useEffect(() => {
+-    updateVisibility(rendered);
+-  }, [rendered, updateVisibility]);
++    if (rendered && visible) {
++      updateVisibility(true);
++    }
++  }, [rendered, visible, updateVisibility]);
+ 
+   // I don't know why but on Android measure function is wrong by 24
+   const additionalVerticalValue = Platform.select({
+@@ -447,6 +453,7 @@ const Menu = ({
+     accessibilityLabel: overlayAccessibilityLabel,
+     accessibilityRole: "button",
+     onPress: onDismiss,
++    pointerEvents: visible ? 'auto' : 'none',
+     style: styles.pressableOverlay
+   }), /*#__PURE__*/React.createElement(View, {
+     ref: ref => {
+diff --git a/node_modules/react-native-paper/lib/module/components/Portal/PortalHost.js b/node_modules/react-native-paper/lib/module/components/Portal/PortalHost.js
+index 4dcd504..e6c3e29 100644
+--- a/node_modules/react-native-paper/lib/module/components/Portal/PortalHost.js
++++ b/node_modules/react-native-paper/lib/module/components/Portal/PortalHost.js
+@@ -101,9 +101,8 @@ export default class PortalHost extends React.Component {
+         unmount: this.unmount
+       }
+     }, /*#__PURE__*/React.createElement(View, {
+-      style: styles.container,
+-      collapsable: false,
+-      pointerEvents: "box-none"
++      style: [styles.container, { pointerEvents: 'box-none' }],
++      collapsable: false
+     }, this.props.children), /*#__PURE__*/React.createElement(PortalManager, {
+       ref: this.setManager
+     }));
+diff --git a/node_modules/react-native-paper/lib/module/styles/shadow.js b/node_modules/react-native-paper/lib/module/styles/shadow.js
+index 6ca5eed..43d56d8 100644
+--- a/node_modules/react-native-paper/lib/module/styles/shadow.js
++++ b/node_modules/react-native-paper/lib/module/styles/shadow.js
+@@ -1,11 +1,32 @@
+-import { Animated } from 'react-native';
++import { Animated, Platform } from 'react-native';
+ import * as MD2Colors from './themes/v2/colors';
+ import { MD3Colors } from './themes/v3/tokens';
+ const SHADOW_COLOR = MD2Colors.black;
+ const SHADOW_OPACITY = 0.24;
+ const MD3_SHADOW_OPACITY = 0.3;
+ const MD3_SHADOW_COLOR = MD3Colors.primary0;
++// Web: use boxShadow to avoid "shadow* style props are deprecated" warning (react-native-web).
++const v3ShadowHeight = [0, 1, 2, 4, 6, 8];
++const v3ShadowRadius = [0, 3, 6, 8, 10, 12];
++function webShadow(elevation, isV3) {
++  if (elevation === 0) return {};
++  if (isV3) {
++    const h = v3ShadowHeight[elevation] ?? 0;
++    const r = v3ShadowRadius[elevation] ?? 0;
++    return { boxShadow: `0px ${h}px ${r}px rgba(0,0,0,${MD3_SHADOW_OPACITY})` };
++  }
++  let height, radius;
++  switch (elevation) {
++    case 1: height = 0.5; radius = 0.75; break;
++    case 2: height = 0.75; radius = 1.5; break;
++    default: height = elevation - 1; radius = elevation;
++  }
++  return { boxShadow: `0px ${height}px ${radius}px rgba(0,0,0,${SHADOW_OPACITY})` };
++}
+ export default function shadow(elevation = 0, isV3 = false) {
++  if (Platform.OS === 'web' && !(elevation instanceof Animated.Value)) {
++    return webShadow(elevation, isV3);
++  }
+   return isV3 ? v3Shadow(elevation) : v2Shadow(elevation);
+ }
+ function v2Shadow(elevation = 0) {
+diff --git a/node_modules/react-native-paper/src/components/Menu/Menu.tsx b/node_modules/react-native-paper/src/components/Menu/Menu.tsx
+index 55922c1..1b976e5 100644
+--- a/node_modules/react-native-paper/src/components/Menu/Menu.tsx
++++ b/node_modules/react-native-paper/src/components/Menu/Menu.tsx
+@@ -397,7 +397,7 @@ const Menu = ({
+           return;
+         }
+ 
+-        if (!display && prevRendered.current) {
++        if (!display) {
+           hide();
+         }
+ 
+@@ -432,15 +432,21 @@ const Menu = ({
+     if (prevVisible.current !== visible) {
+       prevVisible.current = visible;
+ 
+-      if (visible !== rendered) {
+-        setRendered(visible);
++      if (visible) {
++        if (!rendered) {
++          setRendered(true);
++        }
++      } else {
++        updateVisibility(false);
+       }
+     }
+-  }, [visible, rendered]);
++  }, [visible, rendered, updateVisibility]);
+ 
+   React.useEffect(() => {
+-    updateVisibility(rendered);
+-  }, [rendered, updateVisibility]);
++    if (rendered && visible) {
++      updateVisibility(true);
++    }
++  }, [rendered, visible, updateVisibility]);
+ 
+   // I don't know why but on Android measure function is wrong by 24
+   const additionalVerticalValue = Platform.select({
+@@ -641,6 +647,7 @@ const Menu = ({
+             accessibilityLabel={overlayAccessibilityLabel}
+             accessibilityRole="button"
+             onPress={onDismiss}
++            pointerEvents={visible ? 'auto' : 'none'}
+             style={styles.pressableOverlay}
+           />
+           <View
+diff --git a/node_modules/react-native-paper/src/components/Modal.tsx b/node_modules/react-native-paper/src/components/Modal.tsx
+index be16a5a..6d9474f 100644
+--- a/node_modules/react-native-paper/src/components/Modal.tsx
++++ b/node_modules/react-native-paper/src/components/Modal.tsx
+@@ -179,6 +179,20 @@ function Modal({
+     return () => subscription.remove();
+   }, [dismissable, dismissableBackButton, onDismissCallback, visible]);
+ 
++  const contentElevation = React.useMemo(() => {
++    if (!contentContainerStyle) return undefined;
++    try {
++      const flat = StyleSheet.flatten(
++        Array.isArray(contentContainerStyle)
++          ? contentContainerStyle
++          : contentContainerStyle
++      ) as ViewStyle | undefined;
++      return typeof flat?.elevation === 'number' ? flat.elevation : undefined;
++    } catch {
++      return undefined;
++    }
++  }, [contentContainerStyle]);
++
+   if (!visibleInternal) {
+     return null;
+   }
+@@ -221,6 +235,9 @@ function Modal({
+           theme={theme}
+           style={[{ opacity }, styles.content, contentContainerStyle]}
+           container
++          {...(typeof contentElevation === 'number' && {
++            elevation: contentElevation as 0 | 1 | 2 | 3 | 4 | 5,
++          })}
+         >
+           {children}
+         </Surface>

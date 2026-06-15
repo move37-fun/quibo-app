@@ -1,0 +1,82 @@
+diff --git a/node_modules/expo-updates/ios/EXUpdates/ReactDelegateHandler/ExpoUpdatesReactDelegateHandler.swift b/node_modules/expo-updates/ios/EXUpdates/ReactDelegateHandler/ExpoUpdatesReactDelegateHandler.swift
+index 9445715..b5b50f1 100644
+--- a/node_modules/expo-updates/ios/EXUpdates/ReactDelegateHandler/ExpoUpdatesReactDelegateHandler.swift
++++ b/node_modules/expo-updates/ios/EXUpdates/ReactDelegateHandler/ExpoUpdatesReactDelegateHandler.swift
+@@ -15,6 +15,34 @@ public final class ExpoUpdatesReactDelegateHandler: ExpoReactDelegateHandler, Ap
+   private var deferredRootView: EXDeferredRCTRootView?
+   private var rootViewModuleName: String?
+   private var rootViewInitialProperties: [AnyHashable: Any]?
++  private var hasStartedAppController = false
++
++  /**
++   Starts updates controller once for both root view and early bundleURL lookups.
++   */
++  private func ensureAppControllerStarted(
++    reactDelegate: ExpoReactDelegate? = nil,
++    launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
++  ) -> Bool {
++    AppController.initializeWithoutStarting()
++    let controller = AppController.sharedInstance
++    if !controller.isActiveController {
++      return false
++    }
++
++    if let reactDelegate {
++      self.reactDelegate = reactDelegate
++    }
++    if let launchOptions {
++      self.launchOptions = launchOptions
++    }
++    controller.delegate = self
++    if !hasStartedAppController && !controller.isStarted {
++      controller.start()
++      hasStartedAppController = true
++    }
++    return true
++  }
+ 
+   public override func createReactRootView(
+     reactDelegate: ExpoReactDelegate,
+@@ -26,11 +54,13 @@ public final class ExpoUpdatesReactDelegateHandler: ExpoReactDelegateHandler, Ap
+       return nil
+     }
+ 
+-    AppController.initializeWithoutStarting()
+-    let controller = AppController.sharedInstance
+-    if !controller.isActiveController {
++    if !ensureAppControllerStarted(
++      reactDelegate: reactDelegate,
++      launchOptions: launchOptions
++    ) {
+       return nil
+     }
++    let controller = AppController.sharedInstance
+ 
+     // If startup already completed, create the real view directly to handle
+     // brownfield re-mounts and simultaneous multi-view scenarios, given that
+@@ -44,13 +74,6 @@ public final class ExpoUpdatesReactDelegateHandler: ExpoReactDelegateHandler, Ap
+       )
+     }
+ 
+-    self.reactDelegate = reactDelegate
+-    self.launchOptions = launchOptions
+-    if !controller.isStarted {
+-      controller.delegate = self
+-      controller.start()
+-    }
+-
+     self.rootViewModuleName = moduleName
+     self.rootViewInitialProperties = initialProperties
+     self.deferredRootView = EXDeferredRCTRootView()
+@@ -77,7 +100,10 @@ public final class ExpoUpdatesReactDelegateHandler: ExpoReactDelegateHandler, Ap
+   }
+ 
+   public override func bundleURL(reactDelegate: ExpoReactDelegate) -> URL? {
+-    AppController.sharedInstance.launchAssetUrl()
++    if !ensureAppControllerStarted(reactDelegate: reactDelegate) {
++      return nil
++    }
++    return AppController.sharedInstance.launchAssetUrl()
+   }
+ 
+   // MARK: AppControllerDelegate implementations

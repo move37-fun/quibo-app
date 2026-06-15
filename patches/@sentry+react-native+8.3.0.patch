@@ -1,0 +1,99 @@
+diff --git a/node_modules/@sentry/react-native/dist/js/tools/sentryMetroSerializer.js b/node_modules/@sentry/react-native/dist/js/tools/sentryMetroSerializer.js
+index b790223..1342ace 100644
+--- a/node_modules/@sentry/react-native/dist/js/tools/sentryMetroSerializer.js
++++ b/node_modules/@sentry/react-native/dist/js/tools/sentryMetroSerializer.js
+@@ -59,9 +59,21 @@ const createSentryMetroSerializer = (customSerializer) => {
+             const modifiedPreModules = (0, utils_1.prependModule)(preModules, debugIdModule);
+             // Run wrapped serializer
+             const serializerResult = serializer(entryPoint, modifiedPreModules, graph, options);
+-            const { code: bundleCode, map: bundleMapString } = yield extractSerializerResult(serializerResult);
++            const rawResult = yield extractSerializerResult(serializerResult);
++            // Pass through when wrapped serializer returns non-standard format (e.g. Expo 55 static export with artifacts).
++            if (rawResult.passthrough) {
++                return rawResult.value;
++            }
++            const { code: bundleCode, map: bundleMapString } = rawResult;
++            // Guard: Metro/Expo serializer can return undefined code in some cases (e.g. React Compiler, split bundles).
++            // Without this, determineDebugIdFromBundleSource and calculateDebugId throw on undefined.
++            if (bundleCode == null) {
++                // eslint-disable-next-line no-console
++                console.warn('[@sentry/react-native] Bundle code was undefined; using empty fallback. Report at https://github.com/getsentry/sentry-react-native/issues');
++            }
++            const safeBundleCode = bundleCode ?? '';
+             // Add debug id comment to the bundle
+-            let debugId = (0, utils_1.determineDebugIdFromBundleSource)(bundleCode);
++            let debugId = (0, utils_1.determineDebugIdFromBundleSource)(safeBundleCode);
+             if (!debugId) {
+                 // For lazy-loaded chunks or bundles without the debug ID module,
+                 // calculate the debug ID from the bundle content.
+@@ -69,7 +81,7 @@ const createSentryMetroSerializer = (customSerializer) => {
+                 // That needs to be done because when Metro 0.83.2 stopped importing `BabelSourceMapSegment`
+                 // from `@babel/generator` and defined it locally, it subtly changed the source map output format.
+                 // https://github.com/facebook/metro/blob/main/packages/metro-source-map/src/source-map.js#L47
+-                debugId = calculateDebugId(bundleCode);
++                debugId = calculateDebugId(safeBundleCode);
+                 // eslint-disable-next-line no-console
+                 console.log('info ' + `Bundle Debug ID (calculated): ${debugId}`);
+             }
+@@ -77,13 +89,13 @@ const createSentryMetroSerializer = (customSerializer) => {
+             // eslint-disable-next-line no-console
+             console.log('info ' + `Bundle Debug ID: ${debugId}`);
+             const debugIdComment = `${DEBUG_ID_COMMENT}${debugId}`;
+-            const indexOfSourceMapComment = bundleCode.lastIndexOf(SOURCE_MAP_COMMENT);
++            const indexOfSourceMapComment = safeBundleCode.lastIndexOf(SOURCE_MAP_COMMENT);
+             const bundleCodeWithDebugId = indexOfSourceMapComment === -1
+                 ? // If source map comment is missing lets just add the debug id comment
+-                    `${bundleCode}\n${debugIdComment}`
++                    `${safeBundleCode}\n${debugIdComment}`
+                 : // If source map comment is present lets add the debug id comment before it
+-                    `${bundleCode.substring(0, indexOfSourceMapComment) + debugIdComment}\n${bundleCode.substring(indexOfSourceMapComment)}`;
+-            const bundleMap = JSON.parse(bundleMapString);
++                    `${safeBundleCode.substring(0, indexOfSourceMapComment) + debugIdComment}\n${safeBundleCode.substring(indexOfSourceMapComment)}`;
++            const bundleMap = JSON.parse(bundleMapString ?? '{}');
+             // For now we write both fields until we know what will become the standard - if ever.
+             bundleMap['debug_id'] = debugId;
+             bundleMap['debugId'] = debugId;
+@@ -113,17 +125,21 @@ function createSentryBundleCallback(debugIdModule) {
+ }
+ function extractSerializerResult(serializerResult) {
+     return __awaiter(this, void 0, void 0, function* () {
+-        if (typeof serializerResult === 'string') {
+-            return { code: serializerResult, map: '{}' };
++        let result = serializerResult;
++        if (result && typeof result.then === 'function') {
++            result = yield result;
++        }
++        if (typeof result === 'string') {
++            return { code: result, map: '{}' };
+         }
+-        if ('map' in serializerResult) {
+-            return { code: serializerResult.code, map: serializerResult.map };
++        // Pass through when serializer returns non-standard format (e.g. Expo 55 static export with artifacts).
++        if (result && typeof result === 'object' && 'artifacts' in result) {
++            return { passthrough: true, value: result };
+         }
+-        const awaitedResult = yield serializerResult;
+-        if (typeof awaitedResult === 'string') {
+-            return { code: awaitedResult, map: '{}' };
++        if (result && 'map' in result) {
++            return { code: result.code, map: result.map };
+         }
+-        return { code: awaitedResult.code, map: awaitedResult.map };
++        return { code: result?.code, map: result?.map };
+     });
+ }
+ function createDebugIdModule(debugId) {
+diff --git a/node_modules/@sentry/react-native/dist/js/tools/utils.js b/node_modules/@sentry/react-native/dist/js/tools/utils.js
+index 82fb796..201a30b 100644
+--- a/node_modules/@sentry/react-native/dist/js/tools/utils.js
++++ b/node_modules/@sentry/react-native/dist/js/tools/utils.js
+@@ -34,6 +34,9 @@ exports.stringToUUID = stringToUUID;
+  * https://github.com/getsentry/sentry-javascript-bundler-plugins/blob/40f918458ed449d8b3eabaf64d13c08218213f65/packages/bundler-plugin-core/src/debug-id-upload.ts#L293-L294
+  */
+ function determineDebugIdFromBundleSource(code) {
++    if (code == null || typeof code !== 'string') {
++        return undefined;
++    }
+     const match = code.match(/sentry-dbid-([0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12})/);
+     return match ? match[1] : undefined;
+ }

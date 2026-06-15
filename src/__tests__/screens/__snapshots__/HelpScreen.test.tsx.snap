@@ -1,0 +1,1027 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`HelpScreen renders help sections and app bar 1`] = `
+<RNCSafeAreaProvider
+  onInsetsChange={[Function]}
+  style={
+    [
+      {
+        "flex": 1,
+      },
+      undefined,
+    ]
+  }
+>
+  <View
+    collapsable={false}
+    pointerEvents="box-none"
+    style={
+      {
+        "flex": 1,
+      }
+    }
+  >
+    <RNCSafeAreaProvider
+      onInsetsChange={[Function]}
+      style={
+        [
+          {
+            "flex": 1,
+          },
+          undefined,
+        ]
+      }
+    >
+      <RNCSafeAreaView
+        edges={
+          {
+            "bottom": "off",
+            "left": "maximum",
+            "right": "maximum",
+            "top": "off",
+          }
+        }
+        style={
+          [
+            {
+              "flex": 1,
+            },
+            {
+              "backgroundColor": "#fff",
+            },
+          ]
+        }
+      >
+        <View
+          style={
+            {
+              "marginLeft": -0,
+              "marginRight": -0,
+              "width": "100%",
+            }
+          }
+        >
+          <View
+            style={
+              [
+                {
+                  "backgroundColor": "#fff",
+                  "elevation": 0,
+                  "paddingHorizontal": 0,
+                  "paddingTop": 47,
+                  "zIndex": 0,
+                },
+                {},
+                {},
+              ]
+            }
+            testID="appbar-header-root-layer"
+          >
+            <View
+              collapsable={false}
+              style={
+                {
+                  "backgroundColor": "#fff",
+                  "height": 64,
+                  "shadowColor": "#000",
+                  "shadowOffset": {
+                    "height": 0,
+                    "width": 0,
+                  },
+                  "shadowOpacity": 0,
+                  "shadowRadius": 0,
+                }
+              }
+              testID="appbar-header-outer-layer"
+            >
+              <View
+                collapsable={false}
+                style={
+                  {
+                    "alignItems": "center",
+                    "backgroundColor": "#fff",
+                    "flex": 1,
+                    "flexDirection": "row",
+                    "paddingBottom": undefined,
+                    "paddingHorizontal": 4,
+                    "paddingLeft": undefined,
+                    "paddingRight": undefined,
+                    "paddingTop": undefined,
+                    "shadowColor": "#000",
+                    "shadowOffset": {
+                      "height": 0,
+                      "width": 0,
+                    },
+                    "shadowOpacity": 0,
+                    "shadowRadius": 0,
+                  }
+                }
+                testID="appbar-header"
+              >
+                <View
+                  collapsable={false}
+                  style={
+                    {
+                      "backgroundColor": "transparent",
+                      "borderRadius": 20,
+                      "height": 40,
+                      "margin": 6,
+                      "shadowColor": "#000",
+                      "shadowOffset": {
+                        "height": 0,
+                        "width": 0,
+                      },
+                      "shadowOpacity": 0,
+                      "shadowRadius": 0,
+                      "width": 40,
+                    }
+                  }
+                  testID="icon-button-container-outer-layer"
+                >
+                  <View
+                    collapsable={false}
+                    style={
+                      {
+                        "backgroundColor": "transparent",
+                        "borderColor": "rgba(121, 116, 126, 1)",
+                        "borderRadius": 20,
+                        "borderWidth": 0,
+                        "elevation": 0,
+                        "flex": 1,
+                        "overflow": "hidden",
+                        "shadowColor": "#000",
+                        "shadowOffset": {
+                          "height": 0,
+                          "width": 0,
+                        },
+                        "shadowOpacity": 0,
+                        "shadowRadius": 0,
+                      }
+                    }
+                    testID="icon-button-container"
+                  >
+                    <View
+                      accessibilityComponentType="button"
+                      accessibilityLabel="Back"
+                      accessibilityRole="button"
+                      accessibilityState={
+                        {
+                          "busy": undefined,
+                          "checked": undefined,
+                          "disabled": false,
+                          "expanded": undefined,
+                          "selected": undefined,
+                        }
+                      }
+                      accessibilityTraits="button"
+                      accessibilityValue={
+                        {
+                          "max": undefined,
+                          "min": undefined,
+                          "now": undefined,
+                          "text": undefined,
+                        }
+                      }
+                      accessible={true}
+                      centered={true}
+                      collapsable={false}
+                      focusable={true}
+                      hitSlop={
+                        {
+                          "bottom": 6,
+                          "left": 6,
+                          "right": 6,
+                          "top": 6,
+                        }
+                      }
+                      onBlur={[Function]}
+                      onClick={[Function]}
+                      onFocus={[Function]}
+                      onResponderGrant={[Function]}
+                      onResponderMove={[Function]}
+                      onResponderRelease={[Function]}
+                      onResponderTerminate={[Function]}
+                      onResponderTerminationRequest={[Function]}
+                      onStartShouldSetResponder={[Function]}
+                      style={
+                        [
+                          {
+                            "overflow": "hidden",
+                          },
+                          [
+                            {
+                              "alignItems": "center",
+                              "flexGrow": 1,
+                              "justifyContent": "center",
+                            },
+                            undefined,
+                          ],
+                        ]
+                      }
+                      testID="icon-button"
+                    >
+                      <View
+                        style={
+                          [
+                            {
+                              "alignItems": "center",
+                              "justifyContent": "center",
+                            },
+                            {
+                              "height": 24,
+                              "width": 24,
+                            },
+                          ]
+                        }
+                      >
+                        <View
+                          collapsable={false}
+                          style={
+                            {
+                              "bottom": 0,
+                              "left": 0,
+                              "opacity": 1,
+                              "position": "absolute",
+                              "right": 0,
+                              "top": 0,
+                              "transform": [
+                                {
+                                  "rotate": "0deg",
+                                },
+                              ],
+                            }
+                          }
+                          testID="cross-fade-icon-current"
+                        >
+                          <View
+                            style={
+                              [
+                                {
+                                  "alignItems": "center",
+                                  "justifyContent": "center",
+                                },
+                                {
+                                  "height": 24,
+                                  "transform": [
+                                    {
+                                      "scaleX": 1,
+                                    },
+                                  ],
+                                  "width": 24,
+                                },
+                              ]
+                            }
+                          >
+                            <Image
+                              accessibilityIgnoresInvertColors={true}
+                              source={
+                                {
+                                  "testUri": "../../react-native-paper/lib/commonjs/assets/back-chevron.png",
+                                }
+                              }
+                              style={
+                                [
+                                  {
+                                    "resizeMode": "contain",
+                                  },
+                                  {
+                                    "height": 21,
+                                    "tintColor": "#111",
+                                    "width": 21,
+                                  },
+                                ]
+                              }
+                            />
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+                <View
+                  pointerEvents="box-none"
+                  style={
+                    [
+                      {
+                        "flex": 1,
+                        "paddingHorizontal": 12,
+                      },
+                      {
+                        "paddingHorizontal": 0,
+                      },
+                      [
+                        {
+                          "marginLeft": 12,
+                        },
+                        false,
+                        undefined,
+                      ],
+                    ]
+                  }
+                  testID="appbar-content"
+                >
+                  <Text
+                    accessibilityRole="header"
+                    accessibilityTraits="header"
+                    accessible={true}
+                    numberOfLines={1}
+                    style={
+                      [
+                        {
+                          "textAlign": "left",
+                        },
+                        {
+                          "color": "#111",
+                          "writingDirection": "ltr",
+                        },
+                        [
+                          {
+                            "fontFamily": "System",
+                            "fontSize": 22,
+                            "fontWeight": "400",
+                            "letterSpacing": 0,
+                            "lineHeight": 28,
+                          },
+                          [
+                            {
+                              "color": "#111",
+                              "fontFamily": "System",
+                              "fontSize": 22,
+                              "fontWeight": "400",
+                              "letterSpacing": 0,
+                              "lineHeight": 28,
+                            },
+                            false,
+                            undefined,
+                          ],
+                        ],
+                      ]
+                    }
+                    testID="appbar-content-title-text"
+                  >
+                    Help
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        </View>
+        <RCTScrollView
+          contentContainerStyle={
+            [
+              {
+                "paddingTop": 8,
+              },
+              {
+                "paddingBottom": 34,
+                "paddingLeft": 16,
+                "paddingRight": 16,
+              },
+            ]
+          }
+          showsVerticalScrollIndicator={false}
+          style={
+            {
+              "flex": 1,
+            }
+          }
+        >
+          <View>
+            <View
+              style={
+                {
+                  "paddingBottom": 16,
+                  "paddingTop": 8,
+                }
+              }
+            >
+              <View
+                style={
+                  [
+                    {
+                      "marginBottom": 8,
+                    },
+                    undefined,
+                  ]
+                }
+              >
+                <View
+                  collapsable={false}
+                  style={
+                    {
+                      "backgroundColor": "rgb(238, 232, 244)",
+                      "borderRadius": 28,
+                      "shadowColor": "#000",
+                      "shadowOffset": {
+                        "height": 0,
+                        "width": 0,
+                      },
+                      "shadowOpacity": 0,
+                      "shadowRadius": 0,
+                      "width": "100%",
+                    }
+                  }
+                  testID="search-bar-container-outer-layer"
+                >
+                  <View
+                    collapsable={false}
+                    style={
+                      {
+                        "alignItems": "center",
+                        "backgroundColor": "rgb(238, 232, 244)",
+                        "borderRadius": 28,
+                        "flex": undefined,
+                        "flexDirection": "row",
+                        "shadowColor": "#000",
+                        "shadowOffset": {
+                          "height": 0,
+                          "width": 0,
+                        },
+                        "shadowOpacity": 0,
+                        "shadowRadius": 0,
+                      }
+                    }
+                    testID="search-bar-container"
+                  >
+                    <View
+                      collapsable={false}
+                      style={
+                        {
+                          "backgroundColor": "transparent",
+                          "borderRadius": 20,
+                          "height": 40,
+                          "margin": 6,
+                          "shadowColor": "#000",
+                          "shadowOffset": {
+                            "height": 0,
+                            "width": 0,
+                          },
+                          "shadowOpacity": 0,
+                          "shadowRadius": 0,
+                          "width": 40,
+                        }
+                      }
+                      testID="search-bar-icon-container-outer-layer"
+                    >
+                      <View
+                        collapsable={false}
+                        style={
+                          {
+                            "backgroundColor": "transparent",
+                            "borderColor": "rgba(121, 116, 126, 1)",
+                            "borderRadius": 20,
+                            "borderWidth": 0,
+                            "elevation": 0,
+                            "flex": 1,
+                            "overflow": "hidden",
+                            "shadowColor": "#000",
+                            "shadowOffset": {
+                              "height": 0,
+                              "width": 0,
+                            },
+                            "shadowOpacity": 0,
+                            "shadowRadius": 0,
+                          }
+                        }
+                        testID="search-bar-icon-container"
+                      >
+                        <View
+                          accessibilityComponentType="button"
+                          accessibilityLabel="search"
+                          accessibilityRole="button"
+                          accessibilityState={
+                            {
+                              "busy": undefined,
+                              "checked": undefined,
+                              "disabled": true,
+                              "expanded": undefined,
+                              "selected": undefined,
+                            }
+                          }
+                          accessibilityTraits="button"
+                          accessibilityValue={
+                            {
+                              "max": undefined,
+                              "min": undefined,
+                              "now": undefined,
+                              "text": undefined,
+                            }
+                          }
+                          accessible={true}
+                          centered={true}
+                          collapsable={false}
+                          focusable={true}
+                          hitSlop={
+                            {
+                              "bottom": 6,
+                              "left": 6,
+                              "right": 6,
+                              "top": 6,
+                            }
+                          }
+                          onBlur={[Function]}
+                          onClick={[Function]}
+                          onFocus={[Function]}
+                          onResponderGrant={[Function]}
+                          onResponderMove={[Function]}
+                          onResponderRelease={[Function]}
+                          onResponderTerminate={[Function]}
+                          onResponderTerminationRequest={[Function]}
+                          onStartShouldSetResponder={[Function]}
+                          style={
+                            [
+                              {
+                                "overflow": "hidden",
+                              },
+                              [
+                                {
+                                  "alignItems": "center",
+                                  "flexGrow": 1,
+                                  "justifyContent": "center",
+                                },
+                                undefined,
+                              ],
+                            ]
+                          }
+                          testID="search-bar-icon"
+                        >
+                          <Icon
+                            accessibilityElementsHidden={true}
+                            color="#666"
+                            importantForAccessibility="no-hide-descendants"
+                            name="magnify"
+                            pointerEvents="none"
+                            selectable={false}
+                            size={24}
+                            style={
+                              [
+                                {
+                                  "lineHeight": 24,
+                                  "transform": [
+                                    {
+                                      "scaleX": 1,
+                                    },
+                                  ],
+                                },
+                                {
+                                  "backgroundColor": "transparent",
+                                },
+                              ]
+                            }
+                          />
+                        </View>
+                      </View>
+                    </View>
+                    <TextInput
+                      accessibilityRole="search"
+                      keyboardAppearance="light"
+                      onChangeText={[Function]}
+                      placeholder="Search for answers"
+                      placeholderTextColor="#111"
+                      returnKeyType="search"
+                      selectionColor="rgba(103, 80, 164, 1)"
+                      style={
+                        [
+                          {
+                            "alignSelf": "stretch",
+                            "flex": 1,
+                            "fontSize": 18,
+                            "minWidth": 0,
+                            "paddingLeft": 8,
+                            "textAlign": "left",
+                          },
+                          {
+                            "color": "#666",
+                            "fontFamily": "System",
+                            "fontSize": 16,
+                            "fontWeight": "400",
+                            "letterSpacing": 0.15,
+                            "lineHeight": 0,
+                          },
+                          {
+                            "minHeight": 56,
+                            "paddingLeft": 0,
+                          },
+                          undefined,
+                        ]
+                      }
+                      testID="search-bar"
+                      underlineColorAndroid="transparent"
+                      value=""
+                    />
+                    <View
+                      pointerEvents="none"
+                      style={
+                        [
+                          {
+                            "marginLeft": 16,
+                            "position": "absolute",
+                            "right": 0,
+                          },
+                          false,
+                        ]
+                      }
+                      testID="search-bar-icon-wrapper"
+                    >
+                      <View
+                        collapsable={false}
+                        style={
+                          {
+                            "backgroundColor": "transparent",
+                            "borderRadius": 20,
+                            "height": 40,
+                            "margin": 6,
+                            "shadowColor": "#000",
+                            "shadowOffset": {
+                              "height": 0,
+                              "width": 0,
+                            },
+                            "shadowOpacity": 0,
+                            "shadowRadius": 0,
+                            "width": 40,
+                          }
+                        }
+                        testID="search-bar-clear-icon-container-outer-layer"
+                      >
+                        <View
+                          collapsable={false}
+                          style={
+                            {
+                              "backgroundColor": "transparent",
+                              "borderColor": "rgba(121, 116, 126, 1)",
+                              "borderRadius": 20,
+                              "borderWidth": 0,
+                              "elevation": 0,
+                              "flex": 1,
+                              "overflow": "hidden",
+                              "shadowColor": "#000",
+                              "shadowOffset": {
+                                "height": 0,
+                                "width": 0,
+                              },
+                              "shadowOpacity": 0,
+                              "shadowRadius": 0,
+                            }
+                          }
+                          testID="search-bar-clear-icon-container"
+                        >
+                          <View
+                            accessibilityComponentType="button"
+                            accessibilityLabel="clear"
+                            accessibilityRole="button"
+                            accessibilityState={
+                              {
+                                "busy": undefined,
+                                "checked": undefined,
+                                "disabled": false,
+                                "expanded": undefined,
+                                "selected": undefined,
+                              }
+                            }
+                            accessibilityTraits="button"
+                            accessibilityValue={
+                              {
+                                "max": undefined,
+                                "min": undefined,
+                                "now": undefined,
+                                "text": undefined,
+                              }
+                            }
+                            accessible={true}
+                            centered={true}
+                            collapsable={false}
+                            focusable={true}
+                            hitSlop={
+                              {
+                                "bottom": 6,
+                                "left": 6,
+                                "right": 6,
+                                "top": 6,
+                              }
+                            }
+                            onBlur={[Function]}
+                            onClick={[Function]}
+                            onFocus={[Function]}
+                            onResponderGrant={[Function]}
+                            onResponderMove={[Function]}
+                            onResponderRelease={[Function]}
+                            onResponderTerminate={[Function]}
+                            onResponderTerminationRequest={[Function]}
+                            onStartShouldSetResponder={[Function]}
+                            style={
+                              [
+                                {
+                                  "overflow": "hidden",
+                                },
+                                [
+                                  {
+                                    "alignItems": "center",
+                                    "flexGrow": 1,
+                                    "justifyContent": "center",
+                                  },
+                                  undefined,
+                                ],
+                              ]
+                            }
+                            testID="search-bar-clear-icon"
+                          >
+                            <Icon
+                              accessibilityElementsHidden={true}
+                              color="rgba(255, 255, 255, 0)"
+                              importantForAccessibility="no-hide-descendants"
+                              name="close"
+                              pointerEvents="none"
+                              selectable={false}
+                              size={24}
+                              style={
+                                [
+                                  {
+                                    "lineHeight": 24,
+                                    "transform": [
+                                      {
+                                        "scaleX": 1,
+                                      },
+                                    ],
+                                  },
+                                  {
+                                    "backgroundColor": "transparent",
+                                  },
+                                ]
+                              }
+                            />
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </View>
+            <AnimatedView
+              entering={
+                {
+                  "delay": [Function],
+                  "duration": [Function],
+                  "easing": [Function],
+                }
+              }
+              style={
+                {
+                  "marginBottom": 16,
+                  "paddingVertical": 16,
+                }
+              }
+            >
+              <Text
+                style={
+                  [
+                    {
+                      "textAlign": "left",
+                    },
+                    {
+                      "color": "#111",
+                      "writingDirection": "ltr",
+                    },
+                    [
+                      {
+                        "fontFamily": "System",
+                        "fontSize": 22,
+                        "fontWeight": "400",
+                        "letterSpacing": 0,
+                        "lineHeight": 28,
+                      },
+                      [
+                        {
+                          "fontFamily": "Roboto_400Regular",
+                          "fontSize": 22,
+                          "fontWeight": "400",
+                          "letterSpacing": 0,
+                          "lineHeight": 28,
+                          "marginBottom": 16,
+                        },
+                        {
+                          "color": "#111",
+                        },
+                      ],
+                    ],
+                  ]
+                }
+              >
+                Getting started
+              </Text>
+              <View
+                testID="list-card"
+              >
+                <View
+                  testID="list-group"
+                >
+                  <View
+                    testID="list-item"
+                  >
+                    <Text
+                      style={
+                        {
+                          "color": "#111",
+                        }
+                      }
+                    >
+                      <Text>
+                        Create an account
+                      </Text>
+                    </Text>
+                    <Text
+                      style={
+                        {
+                          "color": "#666",
+                        }
+                      }
+                    >
+                      <Text>
+                        Sign in to sync your profile.
+                      </Text>
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </AnimatedView>
+            <AnimatedView
+              entering={
+                {
+                  "delay": [Function],
+                  "duration": [Function],
+                  "easing": [Function],
+                }
+              }
+              style={
+                {
+                  "marginBottom": 16,
+                  "paddingVertical": 16,
+                }
+              }
+            >
+              <Text
+                style={
+                  [
+                    {
+                      "textAlign": "left",
+                    },
+                    {
+                      "color": "#111",
+                      "writingDirection": "ltr",
+                    },
+                    [
+                      {
+                        "fontFamily": "System",
+                        "fontSize": 22,
+                        "fontWeight": "400",
+                        "letterSpacing": 0,
+                        "lineHeight": 28,
+                      },
+                      [
+                        {
+                          "fontFamily": "Roboto_400Regular",
+                          "fontSize": 22,
+                          "fontWeight": "400",
+                          "letterSpacing": 0,
+                          "lineHeight": 28,
+                          "marginBottom": 16,
+                        },
+                        {
+                          "color": "#111",
+                        },
+                      ],
+                    ],
+                  ]
+                }
+              >
+                Account & preferences
+              </Text>
+              <View
+                testID="list-card"
+              >
+                <View
+                  testID="list-group"
+                >
+                  <View
+                    testID="list-item"
+                  >
+                    <Text
+                      style={
+                        {
+                          "color": "#111",
+                        }
+                      }
+                    >
+                      <Text>
+                        Account
+                      </Text>
+                    </Text>
+                    <Text
+                      style={
+                        {
+                          "color": "#666",
+                        }
+                      }
+                    >
+                      <Text>
+                        Manage your account.
+                      </Text>
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </AnimatedView>
+            <AnimatedView
+              entering={
+                {
+                  "delay": [Function],
+                  "duration": [Function],
+                  "easing": [Function],
+                }
+              }
+              style={
+                {
+                  "marginBottom": 16,
+                  "paddingVertical": 16,
+                }
+              }
+            >
+              <Text
+                style={
+                  [
+                    {
+                      "textAlign": "left",
+                    },
+                    {
+                      "color": "#111",
+                      "writingDirection": "ltr",
+                    },
+                    [
+                      {
+                        "fontFamily": "System",
+                        "fontSize": 22,
+                        "fontWeight": "400",
+                        "letterSpacing": 0,
+                        "lineHeight": 28,
+                      },
+                      [
+                        {
+                          "fontFamily": "Roboto_400Regular",
+                          "fontSize": 22,
+                          "fontWeight": "400",
+                          "letterSpacing": 0,
+                          "lineHeight": 28,
+                          "marginBottom": 16,
+                        },
+                        {
+                          "color": "#111",
+                        },
+                      ],
+                    ],
+                  ]
+                }
+              >
+                Troubleshooting
+              </Text>
+              <View
+                testID="list-card"
+              >
+                <View
+                  testID="list-group"
+                >
+                  <View
+                    testID="list-item"
+                  >
+                    <Text
+                      style={
+                        {
+                          "color": "#111",
+                        }
+                      }
+                    >
+                      <Text>
+                        Common issues
+                      </Text>
+                    </Text>
+                    <Text
+                      style={
+                        {
+                          "color": "#666",
+                        }
+                      }
+                    >
+                      <Text>
+                        Fix common problems.
+                      </Text>
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </AnimatedView>
+          </View>
+        </RCTScrollView>
+      </RNCSafeAreaView>
+    </RNCSafeAreaProvider>
+  </View>
+</RNCSafeAreaProvider>
+`;

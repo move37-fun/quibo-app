@@ -1,0 +1,165 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`EmptyState renders icon and title 1`] = `
+<View
+  style={
+    [
+      {},
+      undefined,
+    ]
+  }
+>
+  <View
+    style={
+      [
+        {
+          "alignItems": "center",
+          "justifyContent": "center",
+          "paddingHorizontal": 24,
+          "paddingVertical": 48,
+        },
+        undefined,
+      ]
+    }
+  >
+    <MaterialCommunityIcons
+      color="#111111"
+      name="map-marker-off"
+      size={48}
+    />
+    <Text
+      style={
+        [
+          {
+            "textAlign": "left",
+          },
+          {
+            "color": "rgba(28, 27, 31, 1)",
+            "writingDirection": "ltr",
+          },
+          [
+            {
+              "fontFamily": "System",
+              "fontSize": 16,
+              "fontWeight": "500",
+              "letterSpacing": 0.15,
+              "lineHeight": 24,
+            },
+            [
+              {
+                "alignSelf": "stretch",
+                "marginTop": 16,
+                "textAlign": "center",
+              },
+              {
+                "color": "#111111",
+              },
+            ],
+          ],
+        ]
+      }
+    >
+      No places yet
+    </Text>
+  </View>
+</View>
+`;
+
+exports[`EmptyState renders with message and children when provided 1`] = `
+<View
+  style={
+    [
+      {},
+      undefined,
+    ]
+  }
+>
+  <View
+    style={
+      [
+        {
+          "alignItems": "center",
+          "justifyContent": "center",
+          "paddingHorizontal": 24,
+          "paddingVertical": 48,
+        },
+        undefined,
+      ]
+    }
+  >
+    <MaterialCommunityIcons
+      color="#111111"
+      name="comment-outline"
+      size={48}
+    />
+    <Text
+      style={
+        [
+          {
+            "textAlign": "left",
+          },
+          {
+            "color": "rgba(28, 27, 31, 1)",
+            "writingDirection": "ltr",
+          },
+          [
+            {
+              "fontFamily": "System",
+              "fontSize": 16,
+              "fontWeight": "500",
+              "letterSpacing": 0.15,
+              "lineHeight": 24,
+            },
+            [
+              {
+                "alignSelf": "stretch",
+                "marginTop": 16,
+                "textAlign": "center",
+              },
+              {
+                "color": "#111111",
+              },
+            ],
+          ],
+        ]
+      }
+    >
+      No reviews
+    </Text>
+    <Text
+      style={
+        [
+          {
+            "textAlign": "left",
+          },
+          {
+            "color": "rgba(28, 27, 31, 1)",
+            "writingDirection": "ltr",
+          },
+          [
+            {
+              "fontFamily": "System",
+              "fontSize": 14,
+              "fontWeight": "400",
+              "letterSpacing": 0.25,
+              "lineHeight": 20,
+            },
+            [
+              {
+                "alignSelf": "stretch",
+                "marginTop": 8,
+                "textAlign": "center",
+              },
+              {
+                "color": "#111111",
+              },
+            ],
+          ],
+        ]
+      }
+    >
+      Be the first to leave a review.
+    </Text>
+  </View>
+</View>
+`;

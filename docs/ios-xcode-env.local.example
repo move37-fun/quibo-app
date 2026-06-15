@@ -1,0 +1,28 @@
+# Optional local overrides for Xcode build phases (Sentry + Node).
+#
+# The app target’s “Bundle React Native code and images” phase sources
+# `ios/.xcode.env` then `ios/.xcode.env.local`. The `ios/` folder is gitignored;
+# this file is the committed template—copy it after prebuild:
+#
+#   cp docs/ios-xcode-env.local.example ios/.xcode.env.local
+#
+# Never commit `ios/.xcode.env.local` with real tokens.
+
+# --- Sentry source maps (local Xcode Archive) ---------------------------------
+# Release archive runs sentry-cli after Metro. Without SENTRY_AUTH_TOKEN the
+# upload step fails (“Auth token is required”). EAS Build injects the token from
+# Expo environment variables; local Xcode does not unless you export it here.
+#
+# Recommended for most local archives (no secrets, no upload):
+export SENTRY_DISABLE_AUTO_UPLOAD=true
+
+# Or: attempt upload but do not fail the archive if upload fails:
+# export SENTRY_ALLOW_FAILURE=true
+
+# Or: provide the same token as Expo “SENTRY_AUTH_TOKEN” (org auth token, not DSN):
+# export SENTRY_AUTH_TOKEN="your-token-here"
+
+# --- Node (only if needed) ----------------------------------------------------
+# Usually unnecessary: prebuild applies plugins/withIosXcodeEnvNodeBinary.js to
+# set NODE_BINARY in ios/.xcode.env. Uncomment to force a specific binary:
+# export NODE_BINARY="/opt/homebrew/bin/node"

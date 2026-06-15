@@ -1,0 +1,22 @@
+---
+description: Be very detailed with summarization and do not miss important things
+alwaysApply: true
+---
+
+# Detailed summarization
+
+When summarizing code, changes, decisions, or project state, **be very detailed and do not miss things that are important**.
+
+## What to do
+
+- **Include material details**: Cover concrete facts that affect behavior, correctness, or follow-up work (e.g. file/function names, key types, error paths, config flags, edge cases).
+- **Don’t skip “obvious” context**: If something is central to understanding (e.g. why a workaround exists, what a dependency does, or how two pieces interact), include it rather than assuming it’s implied.
+- **Prioritize what matters**: Call out breaking changes, migration steps, security or performance implications, and anything that could surprise someone reading the summary later.
+- **Be precise**: Prefer specific descriptions (e.g. “validation runs in `onBlur` and blocks submit until valid”) over vague ones (e.g. “validation was updated”).
+
+## What to avoid
+
+- **Over-compression**: Don’t collapse important distinctions into a single vague line if the nuance affects behavior or decisions.
+- **Dropping caveats**: Don’t omit “except when…”, “only if…”, or “this breaks when…” if they’re relevant to how the system works.
+
+Summaries should give enough detail that someone can act on them or understand the system without re-reading the full context.

@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "4352F29A92.com.wandr.wandr-app",
+        "paths": ["/route/*", "/guide/*", "/poi/*", "/profile/*", "/verify-email", "/reset-password"]
+      }
+    ]
+  }
+}
