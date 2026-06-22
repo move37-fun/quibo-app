@@ -394,7 +394,7 @@ function CaptureForm({
           className="mt-0.5 h-5 w-5 accent-[var(--accent)]"
         />
         <span>
-          I&apos;m happy for TaxBack to contact me about my refund. No spam, no
+          I&apos;m happy for Quibo to contact me about my refund. No spam, no
           sharing your details.
         </span>
       </label>
