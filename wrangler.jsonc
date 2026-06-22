@@ -6,10 +6,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
   },
   "observability": {
-    "enabled": true
+    "enabled": true,
   },
 
   // ── Environments ─────────────────────────────────────────────────────────
@@ -27,12 +27,12 @@
       "name": "quibo",
       "routes": [
         { "pattern": "quibo.co.uk", "custom_domain": true },
-        { "pattern": "www.quibo.co.uk", "custom_domain": true }
+        { "pattern": "www.quibo.co.uk", "custom_domain": true },
       ],
       "vars": {
-        // TODO: replace with your LIVE Supabase project URL.
-        "SUPABASE_URL": "https://YOUR_LIVE_PROJECT_REF.supabase.co"
-      }
+        // LIVE Supabase project (quibo-live).
+        "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
+      },
     },
 
     // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
@@ -40,9 +40,9 @@
       "name": "quibo-staging",
       "routes": [{ "pattern": "staging.quibo.co.uk", "custom_domain": true }],
       "vars": {
-        // TODO: replace with your TEST Supabase project URL.
-        "SUPABASE_URL": "https://YOUR_TEST_PROJECT_REF.supabase.co"
-      }
-    }
-  }
+        // TEST Supabase project (quibo-test).
+        "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
+      },
+    },
+  },
 }
