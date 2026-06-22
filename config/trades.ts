@@ -20,8 +20,9 @@ export interface Trade {
   headline: string;
   /** One-line subhead under the headline. */
   subhead: string;
-  /** Accent colour token name used by the page skin (see globals.css). */
-  accent: "coral" | "mint" | "violet" | "amber" | "sky";
+  /** Brand accent for this trade's skin — one of the three Quibo hues
+   *  (amber / pink / green). See config/theme.ts and globals.css. */
+  accent: "amber" | "pink" | "green";
   /** Short alt text used by the <TradePhoto> placeholder slot. */
   photoAlt: string;
 }
@@ -34,7 +35,7 @@ export const TRADES: readonly Trade[] = [
     plural: "plumbers",
     headline: "Plumbers — how much CIS tax are you owed back?",
     subhead: "Most subcontractor plumbers overpay through CIS. Check your estimate in 60 seconds.",
-    accent: "sky",
+    accent: "green",
     photoAlt: "A real plumber on site — photo placeholder",
   },
   {
@@ -54,7 +55,7 @@ export const TRADES: readonly Trade[] = [
     plural: "roofers",
     headline: "Roofers — your CIS tax refund, estimated free",
     subhead: "High tools-and-travel costs mean roofers are often owed more than they think.",
-    accent: "coral",
+    accent: "pink",
     photoAlt: "A real roofer on site — photo placeholder",
   },
   {
@@ -64,7 +65,7 @@ export const TRADES: readonly Trade[] = [
     plural: "bricklayers",
     headline: "Bricklayers — see your CIS refund estimate",
     subhead: "If you're CIS-registered and self-employed, you've likely overpaid. Find out by how much.",
-    accent: "violet",
+    accent: "amber",
     photoAlt: "A real bricklayer on site — photo placeholder",
   },
   {
@@ -74,7 +75,7 @@ export const TRADES: readonly Trade[] = [
     plural: "groundworkers",
     headline: "Groundworkers — how big is your CIS refund?",
     subhead: "Heavy plant, travel and gear add up. Conservative estimate, no jargon.",
-    accent: "mint",
+    accent: "green",
     photoAlt: "A real groundworker on site — photo placeholder",
   },
 ] as const;

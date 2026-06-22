@@ -42,7 +42,7 @@ export function TradePhoto({ alt, src, className }: TradePhotoProps) {
         }}
       />
       <div className="relative z-10 px-4 text-center">
-        <span className="block text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
+        <span className="block text-xs font-semibold uppercase tracking-widest text-[var(--accent-text)]">
           Photo placeholder
         </span>
         <span className="mt-1 block text-sm text-[var(--color-slate-light)]">

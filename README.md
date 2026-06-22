@@ -45,12 +45,21 @@ npm run dev        # local dev server
 npm test           # engine unit tests (vitest)
 npm run typecheck  # tsc --noEmit
 npm run build      # next build (static)
-npm run preview    # build + run on the Cloudflare Workers runtime locally
-npm run deploy     # build + deploy to Cloudflare
+npm run preview            # build + run on the Cloudflare Workers runtime locally
+npm run deploy:staging     # build + deploy to staging.quibo.co.uk (test Supabase)
+npm run deploy:production  # build + deploy to quibo.co.uk (live Supabase)
 ```
+
+## Deployment & environments
+
+Production (`quibo.co.uk`, `main`) and staging (`staging.quibo.co.uk`, `develop`)
+run on Cloudflare Workers with Supabase for lead storage (live vs test projects).
+Full setup — domains, secrets, schema migrations, deploy steps — is in
+[docs/deployment.md](docs/deployment.md).
 
 ## Before launch
 
 - [ ] Aaron signs off the figures in `config/tax-rates.ts` (search `TODO(aaron)`).
 - [ ] Real trade photos into `<TradePhoto>`.
-- [ ] Real `Tracker` and `LeadStore` implementations wired in.
+- [ ] Real `Tracker` implementation wired in (leads now persist to Supabase).
+- [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md)).

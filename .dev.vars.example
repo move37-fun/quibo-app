@@ -1,0 +1,8 @@
+# Local development secrets/vars for the Cloudflare Worker runtime.
+# Copy to `.dev.vars` (gitignored) and fill in. Read by both `npm run dev`
+# (via initOpenNextCloudflareForDev) and `npm run preview`.
+#
+# Point these at your TEST Supabase project for local work.
+
+SUPABASE_URL="https://YOUR_TEST_PROJECT_REF.supabase.co"
+SUPABASE_SERVICE_ROLE_KEY="your-test-project-service-role-key"

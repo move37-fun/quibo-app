@@ -1,14 +1,48 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "taxback-cis-calculator",
+  "name": "quibo",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
   },
   "observability": {
-    "enabled": true
-  }
+    "enabled": true,
+  },
+
+  // ── Environments ─────────────────────────────────────────────────────────
+  // `main`, `compatibility_*`, `assets`, and `observability` are inherited by
+  // each environment. `vars`/secrets/`routes`/`name` are per-environment.
+  //
+  // SUPABASE_URL is not sensitive (the URL is public); fill in the project refs
+  // below. SUPABASE_SERVICE_ROLE_KEY is a SECRET — never put it here. Set it
+  // per environment with:
+  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env production
+  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env preview
+  "env": {
+    // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
+    "production": {
+      "name": "quibo",
+      "routes": [
+        { "pattern": "quibo.co.uk", "custom_domain": true },
+        { "pattern": "www.quibo.co.uk", "custom_domain": true },
+      ],
+      "vars": {
+        // LIVE Supabase project (quibo-live).
+        "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
+      },
+    },
+
+    // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
+    "preview": {
+      "name": "quibo-staging",
+      "routes": [{ "pattern": "staging.quibo.co.uk", "custom_domain": true }],
+      "vars": {
+        // TEST Supabase project (quibo-test).
+        "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
+      },
+    },
+  },
 }

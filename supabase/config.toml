@@ -1,0 +1,4 @@
+# Supabase CLI config. `project_id` is just a local label; the actual target is
+# whatever you `supabase link --project-ref <ref>` to (test or live). Migrations
+# live in supabase/migrations and are applied with `npm run db:push`.
+project_id = "quibo"

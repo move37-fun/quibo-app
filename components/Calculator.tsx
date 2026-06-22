@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
-import { memoryLeadStore } from "@/lib/leads/store";
 import { formatGBP, parseMoney } from "@/lib/format";
 import type { Trade } from "@/config/trades";
 
@@ -60,7 +59,7 @@ export function Calculator({ trade }: { trade: Trade }) {
   }
 
   return (
-    <div className="tb-card p-5 shadow-2xl shadow-black/40 sm:p-6">
+    <div className="tb-card p-5 shadow-xl shadow-black/10 ring-1 ring-[var(--color-border)] sm:p-6">
       {step === "input" && (
         <InputForm
           total={total}
@@ -177,7 +176,7 @@ function InputForm(props: {
       )}
 
       {props.error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {props.error}
         </p>
       )}
@@ -314,15 +313,25 @@ function CaptureForm({
     }
 
     setSubmitting(true);
-    const result = await memoryLeadStore.save({
-      product: trade.id,
-      source: trade.slug,
-      name: name.trim(),
-      mobile: mobile.trim(),
-      email: email.trim(),
-      consent,
-      ref: refValue,
-    });
+    let result: { ok: boolean; id?: string; error?: string };
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product: trade.id,
+          source: trade.slug,
+          name: name.trim(),
+          mobile: mobile.trim(),
+          email: email.trim(),
+          consent,
+          ref: refValue,
+        }),
+      });
+      result = await res.json();
+    } catch {
+      result = { ok: false, error: "Network error. Please try again." };
+    }
     setSubmitting(false);
 
     if (!result.ok) {
@@ -391,7 +400,7 @@ function CaptureForm({
       </label>
 
       {error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {error}
         </p>
       )}
