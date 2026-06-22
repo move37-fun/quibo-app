@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+/*
+ * TaxBack design system — UK fintech feel (Monzo / Starling), not stock Tailwind.
+ * Deep "ink" canvas, off-white surfaces, one vivid accent per trade, big
+ * confident display type, fully rounded pills and generous cards.
+ */
+
+@theme {
+  /* Brand neutrals */
+  --color-ink: #0b1020; /* near-black navy canvas */
+  --color-ink-soft: #161c30; /* raised panels on the dark canvas */
+  --color-paper: #f7f6f2; /* warm off-white card surface */
+  --color-paper-dim: #ecebe4;
+  --color-slate: #5b6478; /* muted body text on light */
+  --color-slate-light: #aeb6c6; /* muted text on dark */
+
+  /* Accent palette (one chosen per trade) */
+  --color-coral: #ff5a5f;
+  --color-mint: #16c79a;
+  --color-violet: #7c5cff;
+  --color-amber: #ffb020;
+  --color-sky: #2bb3ff;
+
+  /* Fonts (wired via next/font in layout.tsx) */
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Radii — chunky, fintech-card feel */
+  --radius-card: 1.5rem;
+  --radius-pill: 999px;
+}
+
+/* Per-trade accent: a wrapper sets data-accent and everything reads --accent. */
+[data-accent="coral"] {
+  --accent: var(--color-coral);
+  --accent-ink: #2a0c0d;
+}
+[data-accent="mint"] {
+  --accent: var(--color-mint);
+  --accent-ink: #042e24;
+}
+[data-accent="violet"] {
+  --accent: var(--color-violet);
+  --accent-ink: #160a3a;
+}
+[data-accent="amber"] {
+  --accent: var(--color-amber);
+  --accent-ink: #2e2102;
+}
+[data-accent="sky"] {
+  --accent: var(--color-sky);
+  --accent-ink: #04243a;
+}
+
+:root {
+  --accent: var(--color-coral);
+  --accent-ink: #2a0c0d;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  line-height: 1.04;
+}
+
+/* Reusable component classes (kept small; Tailwind utilities do the rest). */
+@layer components {
+  .tb-pill {
+    border-radius: var(--radius-pill);
+  }
+
+  .tb-card {
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  /* Primary call-to-action: filled with the active trade accent. */
+  .tb-btn {
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    transition:
+      transform 0.08s ease,
+      filter 0.15s ease;
+  }
+  .tb-btn:hover {
+    filter: brightness(1.05);
+  }
+  .tb-btn:active {
+    transform: translateY(1px) scale(0.99);
+  }
+  .tb-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Text input on a light card. */
+  .tb-input {
+    border-radius: 0.9rem;
+    background: #fff;
+    border: 1.5px solid var(--color-paper-dim);
+    color: var(--color-ink);
+    transition: border-color 0.15s ease;
+  }
+  .tb-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  /* Subtle accent glow behind hero elements. */
+  .tb-glow {
+    background: radial-gradient(
+      60% 60% at 50% 0%,
+      color-mix(in srgb, var(--accent) 30%, transparent),
+      transparent 70%
+    );
+  }
+}
