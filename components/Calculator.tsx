@@ -60,7 +60,7 @@ export function Calculator({ trade }: { trade: Trade }) {
   }
 
   return (
-    <div className="tb-card p-5 shadow-2xl shadow-black/40 sm:p-6">
+    <div className="tb-card p-5 shadow-xl shadow-black/10 ring-1 ring-[var(--color-border)] sm:p-6">
       {step === "input" && (
         <InputForm
           total={total}
@@ -177,7 +177,7 @@ function InputForm(props: {
       )}
 
       {props.error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {props.error}
         </p>
       )}
@@ -391,7 +391,7 @@ function CaptureForm({
       </label>
 
       {error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {error}
         </p>
       )}

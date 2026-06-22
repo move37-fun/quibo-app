@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
+import { THEME_COLOR } from "@/config/theme";
 import "./globals.css";
 
 const inter = Inter({
@@ -19,6 +20,10 @@ export const metadata: Metadata = {
   title: "TaxBack — CIS tax refund calculators for tradespeople",
   description:
     "Free, conservative estimate of the CIS tax refund you're owed. Flat fee, never a cut. Built for UK subcontractors.",
+};
+
+export const viewport: Viewport = {
+  themeColor: THEME_COLOR,
 };
 
 export default function RootLayout({

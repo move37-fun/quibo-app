@@ -1,26 +1,32 @@
 @import "tailwindcss";
 
 /*
- * TaxBack design system — UK fintech feel (Monzo / Starling), not stock Tailwind.
- * Deep "ink" canvas, off-white surfaces, one vivid accent per trade, big
- * confident display type, fully rounded pills and generous cards.
+ * Quibo brand design system — colours derived from the logo via Material Theme
+ * Builder. Provenance + the canonical token list live in config/theme.ts and
+ * config/material-theme.json; the values below mirror them. Change both.
+ *
+ * Look: LIGHT default theme — warm cream canvas, white cards, the amber→pink
+ * logo gradient as the signature, one of three on-brand accents per trade.
+ * Vivid accents (amber/green) are illegible as text on a light background, so
+ * each accent also defines a darker `--accent-text` for text/border/icon use.
  */
 
 @theme {
-  /* Brand neutrals */
-  --color-ink: #0b1020; /* near-black navy canvas */
-  --color-ink-soft: #161c30; /* raised panels on the dark canvas */
-  --color-paper: #f7f6f2; /* warm off-white card surface */
-  --color-paper-dim: #ecebe4;
-  --color-slate: #5b6478; /* muted body text on light */
-  --color-slate-light: #aeb6c6; /* muted text on dark */
+  /* Brand cores (the logo's gradient stops + the tertiary) */
+  --color-amber: #f7b135; /* primary / seed */
+  --color-pink: #d40d55; /* secondary */
+  --color-green: #1d9e75; /* tertiary */
 
-  /* Accent palette (one chosen per trade) */
-  --color-coral: #ff5a5f;
-  --color-mint: #16c79a;
-  --color-violet: #7c5cff;
-  --color-amber: #ffb020;
-  --color-sky: #2bb3ff;
+  /* Surfaces & text (Material light scheme) */
+  --color-canvas: #fff8f3; /* warm cream page background */
+  --color-ink: #201b13; /* primary text (Material onBackground) */
+  --color-ink-soft: #f1e7d7; /* muted panel / photo placeholder */
+  --color-paper: #ffffff; /* card surface */
+  --color-paper-dim: #f3eadd; /* dim inset rows + input border */
+  --color-slate: #6c757d; /* muted text (Material core neutral) */
+  --color-slate-light: #5b6470; /* secondary text on the canvas */
+  --color-border: #e8dccb; /* hairline borders on light */
+  --color-error: #c0322f;
 
   /* Fonts (wired via next/font in layout.tsx) */
   --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
@@ -31,31 +37,31 @@
   --radius-pill: 999px;
 }
 
-/* Per-trade accent: a wrapper sets data-accent and everything reads --accent. */
-[data-accent="coral"] {
-  --accent: var(--color-coral);
-  --accent-ink: #2a0c0d;
-}
-[data-accent="mint"] {
-  --accent: var(--color-mint);
-  --accent-ink: #042e24;
-}
-[data-accent="violet"] {
-  --accent: var(--color-violet);
-  --accent-ink: #160a3a;
-}
-[data-accent="amber"] {
+/* The logo gradient — the brand's signature element. */
+:root {
+  --brand-gradient: linear-gradient(120deg, var(--color-amber), var(--color-pink));
+  /* Default accent (amber / primary). */
   --accent: var(--color-amber);
-  --accent-ink: #2e2102;
-}
-[data-accent="sky"] {
-  --accent: var(--color-sky);
-  --accent-ink: #04243a;
+  --accent-ink: #2b1d00; /* text ON the accent fill */
+  --accent-text: #8a5a00; /* readable accent for text/borders on light */
 }
 
-:root {
-  --accent: var(--color-coral);
-  --accent-ink: #2a0c0d;
+/* Per-trade accent: every trade uses one of the three brand hues. A wrapper
+   sets data-accent and everything reads --accent / --accent-ink / --accent-text. */
+[data-accent="amber"] {
+  --accent: var(--color-amber);
+  --accent-ink: #2b1d00;
+  --accent-text: #8a5a00;
+}
+[data-accent="pink"] {
+  --accent: var(--color-pink);
+  --accent-ink: #ffffff;
+  --accent-text: #b0003f;
+}
+[data-accent="green"] {
+  --accent: var(--color-green);
+  --accent-ink: #ffffff;
+  --accent-text: #0c6b4b;
 }
 
 html {
@@ -63,8 +69,8 @@ html {
 }
 
 body {
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--color-canvas);
+  color: var(--color-ink);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -88,6 +94,12 @@ h3 {
     border-radius: var(--radius-card);
     background: var(--color-paper);
     color: var(--color-ink);
+  }
+
+  /* Brandmark chip — the amber→pink logo gradient. */
+  .tb-mark {
+    background: var(--brand-gradient);
+    color: #ffffff;
   }
 
   /* Primary call-to-action: filled with the active trade accent. */
@@ -125,12 +137,13 @@ h3 {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
-  /* Subtle accent glow behind hero elements. */
+  /* Signature glow behind hero elements — a soft brand-gradient wash on light. */
   .tb-glow {
     background: radial-gradient(
       60% 60% at 50% 0%,
-      color-mix(in srgb, var(--accent) 30%, transparent),
-      transparent 70%
+      color-mix(in srgb, var(--color-amber) 22%, transparent),
+      color-mix(in srgb, var(--color-pink) 12%, transparent) 45%,
+      transparent 72%
     );
   }
 }

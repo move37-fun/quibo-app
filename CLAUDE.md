@@ -1,0 +1,169 @@
+# CLAUDE.md – TaxBack (Quibo) Development Guide
+
+This document is the **development guide** for AI and developers working in the repo. For getting started (install, first run, deploy), see [README.md](README.md). **README** is for humans and setup; **CLAUDE.md** is for code layout, commands, conventions, and the design system.
+
+## Project Overview
+
+**TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
+
+**Product shape:** marketing landing + calculator + lead capture. **No** bank feeds, auth, or payments. Lead persistence is **stubbed** behind an interface (no real DB yet).
+
+**Tech stack:**
+
+- **Next.js 15** (App Router, React 19) with **TypeScript** (strict)
+- **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`)
+- **Cloudflare Workers** via **OpenNext** ([@opennextjs/cloudflare](https://opennext.js.org/cloudflare)) — `wrangler` for preview/deploy
+- **Vitest** for unit tests (the calculation engine is fully unit-tested)
+- Fonts via `next/font/google` (Space Grotesk display, Inter body)
+
+**Routing model:** one **dynamic segment** `app/[slug]/page.tsx` whose value is the full slug (e.g. `plumber-tax-calculator`). The App Router can't do a partial dynamic segment (`[trade]-tax-calculator`), so the whole slug is the param and is resolved against the trades config. `generateStaticParams` emits one **static page per trade**; `dynamicParams = false` makes unknown slugs 404.
+
+## Essential Commands
+
+```bash
+# Development
+npm run dev          # Next dev server (http://localhost:3000)
+
+# Quality (run before opening a PR)
+npm test             # Vitest unit tests (engine)
+npm run test:watch   # Vitest in watch mode
+npm run typecheck    # tsc --noEmit
+npm run build        # next build (static export of all trade pages)
+npm run lint         # next lint
+
+# Cloudflare (OpenNext)
+npm run preview      # Build the worker and run it on the Cloudflare runtime locally
+npm run deploy       # Build and deploy to Cloudflare Workers
+npm run cf-typegen   # Regenerate cloudflare-env.d.ts from wrangler bindings
+```
+
+**Node baseline:** see [.nvmrc](.nvmrc). The repo expects a recent Node (≥22).
+
+**Before a PR:** run `npm test`, `npm run typecheck`, and `npm run build`. If you changed anything that affects the Cloudflare runtime (bindings, config, server code), also run `npm run preview` to validate the worker bundle.
+
+## Project Structure
+
+```
+quibo-app/
+├── app/                  # Next.js App Router
+│   ├── layout.tsx        # Root layout: fonts, metadata, viewport themeColor
+│   ├── globals.css       # Tailwind v4 @theme + brand design system (CSS vars)
+│   ├── page.tsx          # Home: lists all trade calculators
+│   └── [slug]/page.tsx   # Static page per trade (landing + calculator widget)
+├── components/           # Reusable UI (Calculator, TradePhoto, TrustStrip)
+├── config/               # Standalone config / single sources of truth
+│   ├── tax-rates.ts      # ALL tax figures & rules (placeholders pending sign-off)
+│   ├── trades.ts         # Trade list → drives routes + skins
+│   ├── theme.ts          # Brand colour tokens (derived from material-theme.json)
+│   └── material-theme.json  # Material Theme Builder export (provenance)
+├── lib/
+│   ├── engine/           # Pure calculation engine + types + tests
+│   ├── analytics/track.ts   # Single track(event, payload) abstraction
+│   ├── leads/store.ts    # LeadStore interface + in-memory stub
+│   └── format.ts         # GBP formatting / money parsing
+├── public/               # Static assets (brandmark.svg)
+├── next.config.ts        # Next config (+ OpenNext dev bindings init)
+├── open-next.config.ts   # OpenNext Cloudflare config
+└── wrangler.jsonc        # Cloudflare Worker config
+```
+
+**Where to put things:**
+
+| If you're adding…                          | Put it in…          |
+| ------------------------------------------ | ------------------- |
+| A new route or layout                      | `app/`              |
+| Reusable UI (widget, form, placeholder…)   | `components/`       |
+| A new trade                                | `config/trades.ts`  |
+| A tax figure, band, rate, or per-trade %   | `config/tax-rates.ts` |
+| A brand colour / token                     | `config/theme.ts` + `app/globals.css` |
+| Pure domain logic (calculation, parsing)   | `lib/`              |
+
+## Calculation Engine
+
+The engine is **pure, framework-agnostic, and dependency-free** (it imports only the rates config). It runs identically on the server (static generation) and the client (live calculator). **It contains no hard-coded tax figures** — every number comes from `config/tax-rates.ts`.
+
+- **Entry point:** [lib/engine/calculator.ts](lib/engine/calculator.ts) `calculateRefund(input)`; types in [lib/engine/types.ts](lib/engine/types.ts).
+- **Formula:**
+  ```
+  profit  = total − expenses
+  taxDue  = incomeTax(profit − personalAllowance) + class4NIC(profit)
+  refund  = cisDeducted − taxDue
+  ```
+- **Inputs:** `totalPaidBeforeDeductions` (required); `cisDeducted` (optional, defaults to the standard CIS rate × total); `annualExpenses` (optional, defaults to the trade-average %); `trade`.
+- **Output is a RANGE** (`low` / `central` / `high`), never a single figure, always carrying the disclaimer **"Estimate — confirm before you file."** Helpers `applyBands`, `incomeTaxOn`, `class4NicOn`, `expenseRateForTrade` are exported and tested.
+- **Tests:** [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts) — hand-computed expected values cover bands, NIC, defaults, overrides, no-refund, sub-allowance, clamping, and invalid input. Add a test alongside any engine change; `npm test` must stay green.
+
+> ⚠️ **Every tax figure is a placeholder pending Aaron's (accountant) sign-off.** Search `TODO(aaron)` in [config/tax-rates.ts](config/tax-rates.ts). Do **not** invent authoritative figures. Until sign-off, all output is an estimate and the UI must say so.
+
+## Trades & Routing
+
+- [config/trades.ts](config/trades.ts) is the single trade list. Each `Trade` has an `id`, a full `slug` (`<trade>-tax-calculator`), display copy (`headline`, `subhead`, `plural`), a brand `accent` (`amber` | `pink` | `green`), and `photoAlt`. Helpers: `getTradeBySlug`, `getTradeById`, `allTradeSlugs`.
+- Add a trade here and a new static page appears automatically. The `id` is also the lookup key into `TRADE_EXPENSE_RATES` in `tax-rates.ts` — keep them in sync.
+
+## Design System and Styling
+
+Colours are **derived from the Quibo logo** via Material Theme Builder. Avoid raw hex in components — use the brand CSS variables / Tailwind tokens.
+
+- **Source of truth:** [config/theme.ts](config/theme.ts) (typed tokens for JS/TSX, e.g. `THEME_COLOR`, `BRAND_GRADIENT`, `ACCENTS`) and [config/material-theme.json](config/material-theme.json) (the raw export; seed `#F7B135`). The same values are mirrored as CSS variables in [app/globals.css](app/globals.css) under `@theme` and `:root` — **change both** when a colour changes.
+- **Brand hues:** primary **amber `#F7B135`**, secondary **pink `#D40D55`**, tertiary **green `#1D9E75`**. The logo is an amber→pink gradient swirl, so that gradient (`--brand-gradient`, `.tb-mark`, `.tb-glow`) is the app's signature.
+- **Surfaces:** default **light** theme — warm cream canvas (`--color-canvas`) with white cards (`--color-paper`); muted text via `--color-slate` / `--color-slate-light`; hairlines via `--color-border`; semantic `--color-error`.
+- **Per-trade accent:** a wrapper sets `data-accent="amber|pink|green"` and everything reads `--accent` (fill), `--accent-ink` (text on the fill), and `--accent-text` (a darker variant for the accent used **as text/border/icon** on the light canvas — vivid amber/green are illegible as text on cream). The brand supports three strong hues, so trades **cycle through those three** rather than introducing off-brand colours.
+- **Reusable classes** in `globals.css`: `.tb-card`, `.tb-btn` (accent-filled CTA), `.tb-input`, `.tb-pill`, `.tb-mark` (gradient brandmark), `.tb-glow` (gradient hero glow). Prefer composing these + Tailwind utilities over new bespoke CSS.
+- **Photos:** [components/TradePhoto.tsx](components/TradePhoto.tsx) is a **labelled placeholder**. Drop in a real, licensed photo (`src`) before launch — **never AI-generated builder images**.
+
+## Analytics & Events
+
+All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload)`. It's a console stub today; implement the `Tracker` interface and call `setTracker()` once at bootstrap to wire a real provider — no call sites change.
+
+- **`calc_done`** — fired when a result range is shown (payload: product, source, total, low/central/high, noRefundDue).
+- **`lead_captured`** — fired on successful capture (payload: product, source, ref, leadId).
+- `?ref=` is read from the URL and threaded into `lead_captured` and the saved lead.
+
+## Lead Capture
+
+Persistence is **stubbed**, behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. The default `memoryLeadStore` keeps leads in memory and logs them; it requires `consent`. Swap in a real implementation (Cloudflare D1/KV, an HTTP endpoint, Supabase, …) without touching the capture form. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component).
+
+## Deployment (Cloudflare / OpenNext)
+
+- The app is static + a client-side stubbed lead store, so it prerenders fully. OpenNext bundles it into a Cloudflare Worker.
+- Config: [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc). `next.config.ts` calls `initOpenNextCloudflareForDev()` so `getCloudflareContext()` works under `next dev`, and pins `outputFileTracingRoot` to this project (a stray lockfile in `$HOME` otherwise confuses Next's workspace-root inference).
+- `npm run preview` builds and runs the worker locally; `npm run deploy` ships it. Add R2/D1/KV bindings in `open-next.config.ts` + `wrangler.jsonc` when real persistence lands.
+
+## Naming
+
+- **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
+- **Files:** components PascalCase (`Calculator.tsx`); config/lib modules kebab-case (`tax-rates.ts`).
+- **Git branches:** `main` (production) / `develop` (default integration). Feature branches off `develop` (`feature/...`); open PRs into `develop`. Promote `develop → main` to release. The repo uses a **merge-commit** policy (`--no-ff`).
+
+## Work Ethics and Organization
+
+The behavioural rules in [.cursor/rules/](.cursor/rules/) still apply to this codebase:
+
+- **Fix at cause** — root cause, not band-aids ([fix-at-cause.mdc](.cursor/rules/fix-at-cause.mdc)).
+- **One fix at a time** — change, validate, iterate; undo a failed fix before retrying ([debug-one-fix-at-a-time.mdc](.cursor/rules/debug-one-fix-at-a-time.mdc)).
+- **Be better, not just helpful** — correct over polite, precise over verbose ([dont-be-helpful-be-better.mdc](.cursor/rules/dont-be-helpful-be-better.mdc)).
+- **Think before coding / simplicity first / surgical changes** — Karpathy guidelines ([karpathy-guidelines.mdc](.cursor/rules/karpathy-guidelines.mdc)).
+- **Document intent** — comment non-obvious logic; keep comments in sync ([comment-on-changes.mdc](.cursor/rules/comment-on-changes.mdc)).
+- **Detailed summaries** — concrete and actionable ([detailed-summarization.mdc](.cursor/rules/detailed-summarization.mdc)).
+- **Testing** — keep the engine tests green and add cases for new behaviour ([testing.mdc](.cursor/rules/testing.mdc)).
+
+> **Legacy rules:** several files in `.cursor/rules/` (and `.cursor/`, `.eas/`, `.github/`, env files) are carried over from the previous **Expo / React Native / Supabase** app that this project replaced — e.g. `typescript-react-native-expo.mdc`, `supabase-two-projects-migrations.mdc`, `release-notes.mdc`, `app-version-develop.mdc`, `use-design-tokens.mdc`. They do **not** apply to this Next.js app and are pending cleanup. Don't follow or cite them.
+
+## Key Files Reference
+
+| Purpose                          | Location                                                        |
+| -------------------------------- | --------------------------------------------------------------- |
+| Tax figures & rules (1 file)     | [config/tax-rates.ts](config/tax-rates.ts)                      |
+| Trades (routes + skins)          | [config/trades.ts](config/trades.ts)                            |
+| Brand theme tokens               | [config/theme.ts](config/theme.ts), [config/material-theme.json](config/material-theme.json) |
+| Design system (CSS)              | [app/globals.css](app/globals.css)                              |
+| Calculation engine               | [lib/engine/calculator.ts](lib/engine/calculator.ts), [lib/engine/types.ts](lib/engine/types.ts) |
+| Engine tests                     | [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts)  |
+| Calculator UI (3 steps)          | [components/Calculator.tsx](components/Calculator.tsx)          |
+| Trade photo placeholder          | [components/TradePhoto.tsx](components/TradePhoto.tsx)          |
+| Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
+| Lead store (stub)                | [lib/leads/store.ts](lib/leads/store.ts)                        |
+| Trade page (static per trade)    | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
+| Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
+
+When adding commands or changing structure/conventions, update this file (and keep README in sync rather than duplicating).
