@@ -1,65 +1,280 @@
-# TaxBack — per-trade CIS tax refund calculators
+<!-- Improved compatibility of back to top link: See: https://github.com/othneildrew/Best-README-Template/pull/73 -->
+<a id="readme-top"></a>
 
-Next.js (App Router, TypeScript) app that gives UK construction subcontractors a
-free, **conservative estimate** of the CIS tax refund they may be owed. One
-shared calculation engine, a different skin per trade. Deploys to Cloudflare
-Workers via OpenNext.
+<!-- PROJECT SHIELDS -->
+[![Contributors][contributors-shield]][contributors-url]
+[![Forks][forks-shield]][forks-url]
+[![Stargazers][stars-shield]][stars-url]
+[![Issues][issues-shield]][issues-url]
+[![License][license-shield]][license-url]
 
-> ⚠️ **All tax figures are placeholders pending Aaron's accountant sign-off.**
-> See the flagged block at the top of [`config/tax-rates.ts`](config/tax-rates.ts).
-> Nothing here is tax advice or a guarantee.
+<!-- PROJECT LOGO -->
+<br />
+<div align="center">
+  <a href="https://github.com/move37-fun/quibo-app">
+    <img src="public/brandmark.svg" alt="Quibo brandmark" width="80" height="80">
+  </a>
 
-## How it works
+<h3 align="center">TaxBack — Quibo</h3>
+
+  <p align="center">
+    Per-trade CIS tax-refund calculators for UK construction subcontractors.
+    One pure engine, a different skin per trade.
+    <br />
+    <a href="CLAUDE.md"><strong>Explore the dev guide »</strong></a>
+    <br />
+    <br />
+    <a href="https://quibo.co.uk">View Demo</a>
+    &middot;
+    <a href="https://github.com/move37-fun/quibo-app/issues/new?labels=bug">Report Bug</a>
+    &middot;
+    <a href="https://github.com/move37-fun/quibo-app/issues/new?labels=enhancement">Request Feature</a>
+  </p>
+</div>
+
+<!-- TABLE OF CONTENTS -->
+<details>
+  <summary>Table of Contents</summary>
+  <ol>
+    <li>
+      <a href="#about-the-project">About The Project</a>
+      <ul>
+        <li><a href="#built-with">Built With</a></li>
+      </ul>
+    </li>
+    <li>
+      <a href="#getting-started">Getting Started</a>
+      <ul>
+        <li><a href="#prerequisites">Prerequisites</a></li>
+        <li><a href="#installation">Installation</a></li>
+      </ul>
+    </li>
+    <li>
+      <a href="#usage">Usage</a>
+      <ul>
+        <li><a href="#how-it-works">How It Works</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#deployment--environments">Deployment &amp; Environments</a></li>
+      </ul>
+    </li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#contact">Contact</a></li>
+    <li><a href="#acknowledgments">Acknowledgments</a></li>
+  </ol>
+</details>
+
+<!-- ABOUT THE PROJECT -->
+## About The Project
+
+**TaxBack** (under the **Quibo** brand) is a per-trade **CIS tax-refund calculator** for
+UK construction subcontractors. A subcontractor picks their trade, enters one figure
+(total paid before deductions), and gets a **conservative estimated refund range** plus an
+optional lead-capture step ("want the exact figure?").
+
+One shared, pure calculation engine powers every trade; each trade is a thin "skin"
+(headline, copy, brand accent, photo). The product is a marketing landing + calculator +
+lead capture — **no** bank feeds, auth, or payments.
+
+> [!WARNING]
+> **All tax figures are placeholders pending Aaron's (accountant) sign-off.**
+> Search `TODO(aaron)` in [`config/tax-rates.ts`](config/tax-rates.ts). Nothing here is tax
+> advice or a guarantee — every output is an estimate and the UI says so.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Built With
+
+* [![Next][Next.js]][Next-url]
+* [![React][React.js]][React-url]
+* [![TypeScript][TypeScript.com]][TypeScript-url]
+* [![Tailwind][Tailwind.com]][Tailwind-url]
+* [![Cloudflare][Cloudflare.com]][Cloudflare-url]
+* [![Supabase][Supabase.com]][Supabase-url]
+* [![Vitest][Vitest.com]][Vitest-url]
+
+Routing uses a single dynamic segment ([`app/[slug]/page.tsx`](app/%5Bslug%5D/page.tsx)) with
+`generateStaticParams` emitting one **static page per trade**; `dynamicParams = false` makes
+unknown slugs 404. Styling is **Tailwind CSS v4** (CSS-first `@theme`, no `tailwind.config.js`).
+The app is bundled into a Cloudflare Worker via **OpenNext**.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- GETTING STARTED -->
+## Getting Started
+
+To get a local copy up and running, follow these steps.
+
+### Prerequisites
+
+A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
+
+* node + npm
+  ```sh
+  nvm use        # picks up .nvmrc
+  npm install npm@latest -g
+  ```
+
+### Installation
+
+1. Clone the repo
+   ```sh
+   git clone https://github.com/move37-fun/quibo-app.git
+   cd quibo-app
+   ```
+2. Install NPM packages
+   ```sh
+   npm install
+   ```
+3. (Optional) Copy the example env vars for local Supabase/Cloudflare bindings
+   ```sh
+   cp .dev.vars.example .dev.vars
+   ```
+4. Start the dev server
+   ```sh
+   npm run dev      # http://localhost:3000
+   ```
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- USAGE EXAMPLES -->
+## Usage
+
+### How It Works
 
 - **Routes** — `/[slug]` generates one **static** page per trade from
-  [`config/trades.ts`](config/trades.ts), e.g. `/plumber-tax-calculator`.
-  Unknown slugs 404 (`dynamicParams = false`).
+  [`config/trades.ts`](config/trades.ts), e.g. `/plumber-tax-calculator`. Unknown slugs 404
+  (`dynamicParams = false`).
 - **Engine** — [`lib/engine/calculator.ts`](lib/engine/calculator.ts) is pure,
-  framework-agnostic and dependency-free (reads only the rates config). Runs on
-  server or client. Returns a **range** (low / central / high), never a single
-  figure.
+  framework-agnostic and dependency-free (reads only the rates config). Runs identically on
+  server or client. Returns a **range** (low / central / high), never a single figure:
   ```
   profit = total − expenses
   taxDue = incomeTax(profit − personalAllowance) + class4NIC(profit)
   refund = cisDeducted − taxDue
   ```
-- **Rates** — every number (income-tax bands, Class 4 NIC, personal allowance,
-  default CIS rate, per-trade expense averages, range spread) lives only in
+- **Rates** — every number (income-tax bands, Class 4 NIC, personal allowance, default CIS
+  rate, per-trade expense averages, range spread) lives only in
   [`config/tax-rates.ts`](config/tax-rates.ts).
-- **Three screens**, in [`components/Calculator.tsx`](components/Calculator.tsx):
-  landing widget → inputs + result range (fires `calc_done`) → lead capture
-  (fires `lead_captured`, reads `?ref=`).
+- **Three screens**, in [`components/Calculator.tsx`](components/Calculator.tsx): landing
+  widget → inputs + result range (fires `calc_done`) → lead capture (fires `lead_captured`,
+  reads `?ref=`).
 - **Analytics** — all events go through `track()` in
-  [`lib/analytics/track.ts`](lib/analytics/track.ts) (console stub; swap the
-  `Tracker` impl to wire a provider).
-- **Leads** — persistence is stubbed behind the `LeadStore` interface in
-  [`lib/leads/store.ts`](lib/leads/store.ts) (in-memory; **no real DB yet**).
-- **Photos** — [`<TradePhoto>`](components/TradePhoto.tsx) is a labelled
-  placeholder. Drop in real, licensed photos before launch — **never
-  AI-generated builder images**.
+  [`lib/analytics/track.ts`](lib/analytics/track.ts) (console stub; swap the `Tracker` impl to
+  wire a provider).
+- **Leads** — persistence is behind the `LeadStore` interface in
+  [`lib/leads/store.ts`](lib/leads/store.ts), with a Supabase-backed route at
+  [`app/api/leads/route.ts`](app/api/leads/route.ts).
+- **Photos** — [`<TradePhoto>`](components/TradePhoto.tsx) is a labelled placeholder. Drop in
+  real, licensed photos before launch — **never AI-generated builder images**.
 
-## Commands
+_For full code layout, conventions, and the design system, see the dev guide:
+[CLAUDE.md](CLAUDE.md)._
 
-```bash
-npm run dev        # local dev server
-npm test           # engine unit tests (vitest)
-npm run typecheck  # tsc --noEmit
-npm run build      # next build (static)
+### Commands
+
+```sh
+npm run dev                # local dev server
+npm test                   # engine unit tests (vitest)
+npm run test:watch         # vitest in watch mode
+npm run typecheck          # tsc --noEmit
+npm run build              # next build (static)
+npm run lint               # next lint
 npm run preview            # build + run on the Cloudflare Workers runtime locally
 npm run deploy:staging     # build + deploy to staging.quibo.co.uk (test Supabase)
 npm run deploy:production  # build + deploy to quibo.co.uk (live Supabase)
 ```
 
-## Deployment & environments
+> Before opening a PR, run `npm test`, `npm run typecheck`, and `npm run build`. If you touched
+> anything affecting the Cloudflare runtime (bindings, config, server code), also run
+> `npm run preview`.
 
-Production (`quibo.co.uk`, `main`) and staging (`staging.quibo.co.uk`, `develop`)
-run on Cloudflare Workers with Supabase for lead storage (live vs test projects).
-Full setup — domains, secrets, schema migrations, deploy steps — is in
+### Deployment & Environments
+
+Production (`quibo.co.uk`, `main`) and staging (`staging.quibo.co.uk`, `develop`) run on
+Cloudflare Workers with Supabase for lead storage (live vs test projects). Full setup —
+domains, secrets, schema migrations, deploy steps — is in
 [docs/deployment.md](docs/deployment.md).
 
-## Before launch
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-- [ ] Aaron signs off the figures in `config/tax-rates.ts` (search `TODO(aaron)`).
-- [ ] Real trade photos into `<TradePhoto>`.
-- [ ] Real `Tracker` implementation wired in (leads now persist to Supabase).
-- [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md)).
+<!-- ROADMAP -->
+## Roadmap
+
+- [ ] Aaron signs off the figures in `config/tax-rates.ts` (search `TODO(aaron)`)
+- [ ] Real, licensed trade photos into `<TradePhoto>`
+- [ ] Real `Tracker` implementation wired in
+- [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
+
+See the [open issues](https://github.com/move37-fun/quibo-app/issues) for a full list of
+proposed features (and known issues).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- CONTRIBUTING -->
+## Contributing
+
+Branching model: `main` (production) / `develop` (default integration). Feature branches off
+`develop` (`feature/...`); open PRs into `develop`. Promote `develop → main` to release. The
+repo uses a **merge-commit** policy (`--no-ff`).
+
+1. Branch off `develop` (`git checkout -b feature/AmazingFeature develop`)
+2. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
+3. Push to the branch (`git push origin feature/AmazingFeature`)
+4. Open a Pull Request into `develop`
+5. Keep `npm test`, `npm run typecheck`, and `npm run build` green
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- LICENSE -->
+## License
+
+Proprietary — © Move37. All rights reserved. Not licensed for redistribution.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- CONTACT -->
+## Contact
+
+Move37 — gabriel@move37.fun
+
+Project Link: [https://github.com/move37-fun/quibo-app](https://github.com/move37-fun/quibo-app)
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- ACKNOWLEDGMENTS -->
+## Acknowledgments
+
+* [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
+* [OpenNext for Cloudflare](https://opennext.js.org/cloudflare)
+* [Material Theme Builder](https://m3.material.io/theme-builder) (brand palette)
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- MARKDOWN LINKS & IMAGES -->
+[contributors-shield]: https://img.shields.io/github/contributors/move37-fun/quibo-app.svg?style=for-the-badge
+[contributors-url]: https://github.com/move37-fun/quibo-app/graphs/contributors
+[forks-shield]: https://img.shields.io/github/forks/move37-fun/quibo-app.svg?style=for-the-badge
+[forks-url]: https://github.com/move37-fun/quibo-app/network/members
+[stars-shield]: https://img.shields.io/github/stars/move37-fun/quibo-app.svg?style=for-the-badge
+[stars-url]: https://github.com/move37-fun/quibo-app/stargazers
+[issues-shield]: https://img.shields.io/github/issues/move37-fun/quibo-app.svg?style=for-the-badge
+[issues-url]: https://github.com/move37-fun/quibo-app/issues
+[license-shield]: https://img.shields.io/badge/license-proprietary-red.svg?style=for-the-badge
+[license-url]: #license
+<!-- Shields.io badges. A comprehensive list: https://github.com/inttter/md-badges -->
+[Next.js]: https://img.shields.io/badge/next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white
+[Next-url]: https://nextjs.org/
+[React.js]: https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB
+[React-url]: https://react.dev/
+[TypeScript.com]: https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white
+[TypeScript-url]: https://www.typescriptlang.org/
+[Tailwind.com]: https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white
+[Tailwind-url]: https://tailwindcss.com/
+[Cloudflare.com]: https://img.shields.io/badge/Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white
+[Cloudflare-url]: https://workers.cloudflare.com/
+[Supabase.com]: https://img.shields.io/badge/Supabase-3FCF8E?style=for-the-badge&logo=supabase&logoColor=white
+[Supabase-url]: https://supabase.com/
+[Vitest.com]: https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white
+[Vitest-url]: https://vitest.dev/
