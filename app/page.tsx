@@ -16,7 +16,7 @@ export default function Home() {
       />
       <div className="relative">
         <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-sm font-black text-[var(--accent-ink)]">
+          <span className="tb-mark flex h-8 w-8 items-center justify-center rounded-lg text-sm font-black">
             T
           </span>
           <span className="text-lg font-bold tracking-tight">TaxBack</span>

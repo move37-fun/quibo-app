@@ -49,7 +49,7 @@ export default async function TradePage({
       <div className="relative mx-auto w-full max-w-5xl px-5 py-10 sm:py-16">
         {/* Wordmark */}
         <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-sm font-black text-[var(--accent-ink)]">
+          <span className="tb-mark flex h-8 w-8 items-center justify-center rounded-lg text-sm font-black">
             T
           </span>
           <span className="text-lg font-bold tracking-tight">TaxBack</span>

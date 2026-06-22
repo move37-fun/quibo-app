@@ -177,7 +177,7 @@ function InputForm(props: {
       )}
 
       {props.error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {props.error}
         </p>
       )}
@@ -391,7 +391,7 @@ function CaptureForm({
       </label>
 
       {error && (
-        <p className="mt-3 text-sm font-medium text-[var(--color-coral)]">
+        <p className="mt-3 text-sm font-medium text-[var(--color-error)]">
           {error}
         </p>
       )}
