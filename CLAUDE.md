@@ -6,7 +6,7 @@ This document is the **development guide** for AI and developers working in the 
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
 
-**Product shape:** marketing landing + calculator + lead capture. **No** bank feeds, auth, or payments. Lead persistence is **stubbed** behind an interface (no real DB yet).
+**Product shape:** marketing landing + calculator + lead capture. **No** bank feeds, auth, or payments. Lead persistence is behind a `LeadStore` interface: **Supabase-backed** when configured, falling back to an in-memory stub for local dev/tests.
 
 **Tech stack:**
 
@@ -49,7 +49,8 @@ quibo-app/
 │   ├── layout.tsx        # Root layout: fonts, metadata, viewport themeColor
 │   ├── globals.css       # Tailwind v4 @theme + brand design system (CSS vars)
 │   ├── page.tsx          # Home: lists all trade calculators
-│   └── [slug]/page.tsx   # Static page per trade (landing + calculator widget)
+│   ├── [slug]/page.tsx   # Static page per trade (landing + calculator widget)
+│   └── api/leads/route.ts   # Server route: persists a captured lead via the LeadStore
 ├── components/           # Reusable UI (Calculator, TradePhoto, TrustStrip)
 ├── config/               # Standalone config / single sources of truth
 │   ├── tax-rates.ts      # ALL tax figures & rules (placeholders pending sign-off)
@@ -59,8 +60,11 @@ quibo-app/
 ├── lib/
 │   ├── engine/           # Pure calculation engine + types + tests
 │   ├── analytics/track.ts   # Single track(event, payload) abstraction
-│   ├── leads/store.ts    # LeadStore interface + in-memory stub
+│   ├── leads/store.ts    # LeadStore interface + Supabase / in-memory implementations
+│   ├── supabase/server.ts   # Service-role Supabase client (server-side only)
+│   ├── env.ts            # Typed env-var access
 │   └── format.ts         # GBP formatting / money parsing
+├── supabase/             # Supabase config + SQL migrations (leads table)
 ├── public/               # Static assets (brandmark.svg)
 ├── next.config.ts        # Next config (+ OpenNext dev bindings init)
 ├── open-next.config.ts   # OpenNext Cloudflare config
@@ -121,13 +125,13 @@ All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analyti
 
 ## Lead Capture
 
-Persistence is **stubbed**, behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. The default `memoryLeadStore` keeps leads in memory and logs them; it requires `consent`. Swap in a real implementation (Cloudflare D1/KV, an HTTP endpoint, Supabase, …) without touching the capture form. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component).
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`. The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()`. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
 
 ## Deployment (Cloudflare / OpenNext)
 
-- The app is static + a client-side stubbed lead store, so it prerenders fully. OpenNext bundles it into a Cloudflare Worker.
+- The trade pages prerender fully (static); lead capture POSTs to a server route backed by Supabase. OpenNext bundles it all into a Cloudflare Worker.
 - Config: [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc). `next.config.ts` calls `initOpenNextCloudflareForDev()` so `getCloudflareContext()` works under `next dev`, and pins `outputFileTracingRoot` to this project (a stray lockfile in `$HOME` otherwise confuses Next's workspace-root inference).
-- `npm run preview` builds and runs the worker locally; `npm run deploy` ships it. Add R2/D1/KV bindings in `open-next.config.ts` + `wrangler.jsonc` when real persistence lands.
+- `npm run preview` builds and runs the worker locally; `npm run deploy:staging` / `npm run deploy:production` ship it. Lead persistence uses Supabase (live vs test projects); Supabase URL/secrets are configured in `wrangler.jsonc` + Worker secrets — see [docs/deployment.md](docs/deployment.md).
 
 ## Naming
 
@@ -162,7 +166,8 @@ The behavioural rules in [.cursor/rules/](.cursor/rules/) still apply to this co
 | Calculator UI (3 steps)          | [components/Calculator.tsx](components/Calculator.tsx)          |
 | Trade photo placeholder          | [components/TradePhoto.tsx](components/TradePhoto.tsx)          |
 | Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
-| Lead store (stub)                | [lib/leads/store.ts](lib/leads/store.ts)                        |
+| Lead store (Supabase + stub)     | [lib/leads/store.ts](lib/leads/store.ts)                        |
+| Lead capture route               | [app/api/leads/route.ts](app/api/leads/route.ts)               |
 | Trade page (static per trade)    | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
 
