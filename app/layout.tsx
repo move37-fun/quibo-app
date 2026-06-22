@@ -17,7 +17,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "TaxBack — CIS tax refund calculators for tradespeople",
+  title: "Quibo — CIS tax refund calculators for tradespeople",
   description:
     "Free, conservative estimate of the CIS tax refund you're owed. Flat fee, never a cut. Built for UK subcontractors.",
 };
