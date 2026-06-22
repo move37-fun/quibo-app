@@ -1,7 +1,7 @@
 {
   "name": "quibo-app",
   "main": "expo-router/entry",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "engines": {
     "node": ">=24.3.0 <25",
     "npm": "11.x"
