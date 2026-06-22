@@ -36,12 +36,12 @@ export default function Home() {
               key={t.id}
               href={`/${t.slug}`}
               data-accent={t.accent}
-              className="group flex items-center justify-between rounded-[var(--radius-card)] border border-white/10 bg-[var(--color-ink-soft)] p-5 transition hover:border-[var(--accent)]"
+              className="group flex items-center justify-between rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)] p-5 shadow-sm shadow-black/5 transition hover:border-[var(--accent)] hover:shadow-md"
             >
               <span className="text-xl font-semibold capitalize">
                 {t.plural}
               </span>
-              <span className="text-[var(--accent)] transition group-hover:translate-x-1">
+              <span className="text-[var(--accent-text)] transition group-hover:translate-x-1">
                 →
               </span>
             </a>

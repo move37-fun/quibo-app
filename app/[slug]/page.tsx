@@ -58,7 +58,7 @@ export default async function TradePage({
         <div className="mt-10 grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
           {/* Left: headline + photo + trust */}
           <div>
-            <span className="inline-block rounded-full border border-[var(--accent)]/40 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
+            <span className="inline-block rounded-full border border-[var(--accent-text)]/30 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[var(--accent-text)]">
               CIS refund · {trade.plural}
             </span>
             <h1 className="mt-4 text-4xl font-bold sm:text-5xl">
@@ -84,7 +84,7 @@ export default async function TradePage({
         </div>
 
         {/* Other trades */}
-        <div className="mt-16 border-t border-white/10 pt-8">
+        <div className="mt-16 border-t border-[var(--color-border)] pt-8">
           <h2 className="text-sm font-semibold uppercase tracking-widest text-[var(--color-slate-light)]">
             Other trades
           </h2>
@@ -93,7 +93,7 @@ export default async function TradePage({
               <a
                 key={t.id}
                 href={`/${t.slug}`}
-                className="tb-pill border border-white/15 px-4 py-2 text-sm font-medium capitalize transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                className="tb-pill border border-[var(--color-border)] px-4 py-2 text-sm font-medium capitalize transition hover:border-[var(--accent)] hover:text-[var(--accent-text)]"
               >
                 {t.plural}
               </a>

@@ -5,8 +5,10 @@
  * Builder. Provenance + the canonical token list live in config/theme.ts and
  * config/material-theme.json; the values below mirror them. Change both.
  *
- * Look: premium warm-dark canvas, warm off-white cards, the amber→pink logo
- * gradient as the signature, one of three on-brand accents per trade.
+ * Look: LIGHT default theme — warm cream canvas, white cards, the amber→pink
+ * logo gradient as the signature, one of three on-brand accents per trade.
+ * Vivid accents (amber/green) are illegible as text on a light background, so
+ * each accent also defines a darker `--accent-text` for text/border/icon use.
  */
 
 @theme {
@@ -15,14 +17,16 @@
   --color-pink: #d40d55; /* secondary */
   --color-green: #1d9e75; /* tertiary */
 
-  /* Surfaces & text (Material dark background + core neutral) */
-  --color-ink: #18130b; /* warm near-black canvas */
-  --color-ink-soft: #241c12; /* raised panels on the dark canvas */
-  --color-paper: #fff8f3; /* warm off-white card surface */
-  --color-paper-dim: #f0e7d8; /* dim inset rows on cards */
-  --color-slate: #6c757d; /* muted body text on light */
-  --color-slate-light: #c8c6c6; /* muted text on dark */
-  --color-error: #e5383b;
+  /* Surfaces & text (Material light scheme) */
+  --color-canvas: #fff8f3; /* warm cream page background */
+  --color-ink: #201b13; /* primary text (Material onBackground) */
+  --color-ink-soft: #f1e7d7; /* muted panel / photo placeholder */
+  --color-paper: #ffffff; /* card surface */
+  --color-paper-dim: #f3eadd; /* dim inset rows + input border */
+  --color-slate: #6c757d; /* muted text (Material core neutral) */
+  --color-slate-light: #5b6470; /* secondary text on the canvas */
+  --color-border: #e8dccb; /* hairline borders on light */
+  --color-error: #c0322f;
 
   /* Fonts (wired via next/font in layout.tsx) */
   --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
@@ -38,22 +42,26 @@
   --brand-gradient: linear-gradient(120deg, var(--color-amber), var(--color-pink));
   /* Default accent (amber / primary). */
   --accent: var(--color-amber);
-  --accent-ink: #2b1d00;
+  --accent-ink: #2b1d00; /* text ON the accent fill */
+  --accent-text: #8a5a00; /* readable accent for text/borders on light */
 }
 
 /* Per-trade accent: every trade uses one of the three brand hues. A wrapper
-   sets data-accent and everything reads --accent / --accent-ink. */
+   sets data-accent and everything reads --accent / --accent-ink / --accent-text. */
 [data-accent="amber"] {
   --accent: var(--color-amber);
   --accent-ink: #2b1d00;
+  --accent-text: #8a5a00;
 }
 [data-accent="pink"] {
   --accent: var(--color-pink);
   --accent-ink: #ffffff;
+  --accent-text: #b0003f;
 }
 [data-accent="green"] {
   --accent: var(--color-green);
   --accent-ink: #ffffff;
+  --accent-text: #0c6b4b;
 }
 
 html {
@@ -61,8 +69,8 @@ html {
 }
 
 body {
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--color-canvas);
+  color: var(--color-ink);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -129,12 +137,12 @@ h3 {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
-  /* Signature glow behind hero elements — uses the brand gradient. */
+  /* Signature glow behind hero elements — a soft brand-gradient wash on light. */
   .tb-glow {
     background: radial-gradient(
       60% 60% at 50% 0%,
-      color-mix(in srgb, var(--color-amber) 26%, transparent),
-      color-mix(in srgb, var(--color-pink) 18%, transparent) 45%,
+      color-mix(in srgb, var(--color-amber) 22%, transparent),
+      color-mix(in srgb, var(--color-pink) 12%, transparent) 45%,
       transparent 72%
     );
   }

@@ -28,37 +28,44 @@ export const BRAND_GRADIENT = `linear-gradient(120deg, ${BRAND.amber}, ${BRAND.p
  * one of these three — the brand only supports three strong hues, so trades
  * cycle through them rather than introducing off-brand colours.
  *
- * `ink` is the readable text/icon colour to place ON the accent.
+ * - `value` is the accent fill (buttons, check chips, hazard stripes).
+ * - `ink` is the readable text/icon colour to place ON that fill.
+ * - `text` is a darker variant for using the accent AS text/border/icon on the
+ *   light canvas (vivid amber/green are illegible as text on cream).
  */
 export const ACCENTS = {
-  amber: { value: BRAND.amber, ink: "#2B1D00" },
-  pink: { value: BRAND.pink, ink: "#FFFFFF" },
-  green: { value: BRAND.green, ink: "#FFFFFF" },
+  amber: { value: BRAND.amber, ink: "#2B1D00", text: "#8A5A00" },
+  pink: { value: BRAND.pink, ink: "#FFFFFF", text: "#B0003F" },
+  green: { value: BRAND.green, ink: "#FFFFFF", text: "#0C6B4B" },
 } as const;
 
 export type AccentName = keyof typeof ACCENTS;
 
 /**
- * Surface + text neutrals. We keep a premium dark canvas with light cards;
- * values come straight from the Material export (dark scheme background and
- * the core neutral), so the whole palette traces back to the logo.
+ * Surface + text neutrals. The default theme is LIGHT: a warm cream canvas with
+ * white cards. Values come from the Material light scheme + core neutral, so
+ * the whole palette traces back to the logo.
  */
 export const SURFACE = {
-  /** Warm near-black canvas (Material dark `background`). */
-  ink: "#18130B",
-  /** Raised panels on the dark canvas (warm step up from `ink`). */
-  inkSoft: "#241C12",
-  /** Warm off-white card surface (Material light `background`). */
-  paper: "#FFF8F3",
-  /** Dim card surface for inset rows. */
-  paperDim: "#F0E7D8",
-  /** Muted body text on light surfaces (Material core `neutral`). */
+  /** Warm cream page background (Material light `background`). */
+  canvas: "#FFF8F3",
+  /** Primary text (Material light `onBackground`). */
+  ink: "#201B13",
+  /** Muted panel / photo-placeholder surface. */
+  inkSoft: "#F1E7D7",
+  /** White card surface. */
+  paper: "#FFFFFF",
+  /** Dim card surface for inset rows + input borders. */
+  paperDim: "#F3EADD",
+  /** Muted body text on cards (Material core `neutral`). */
   slate: "#6C757D",
-  /** Muted text on the dark canvas (Material `neutral` 80). */
-  slateLight: "#C8C6C6",
-  /** Semantic error (Material core `error`). */
-  error: "#E5383B",
+  /** Secondary text on the canvas. */
+  slateLight: "#5B6470",
+  /** Hairline border on light surfaces. */
+  border: "#E8DCCB",
+  /** Semantic error, darkened for contrast on light (core `error` #E5383B). */
+  error: "#C0322F",
 } as const;
 
 /** The single colour used for the browser theme bar / PWA chrome. */
-export const THEME_COLOR = SURFACE.ink;
+export const THEME_COLOR = SURFACE.canvas;
