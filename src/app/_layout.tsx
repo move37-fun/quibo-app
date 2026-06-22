@@ -40,7 +40,7 @@ const SPLASH_ICON_LIGHT_THEME = require("../../assets/icons/splash-icon-dark.png
 const SPLASH_ICON_DARK_THEME = require("../../assets/icons/splash-icon-light.png");
 
 const DEFAULT_DESCRIPTION =
-  "Tax Back — Expo, React Native, TypeScript, Supabase, and Material Design 3.";
+  "Quibo — Expo, React Native, TypeScript, Supabase, and Material Design 3.";
 
 function RootLayoutContent() {
   const { themeColors, paperTheme, isDark } = useTheme();
@@ -115,9 +115,9 @@ export default function RootLayout() {
       <ThemeProvider>
         {Platform.OS === "web" && (
           <Head>
-            <title>Tax Back</title>
+            <title>Quibo</title>
             <meta name="description" content={DEFAULT_DESCRIPTION} />
-            <meta property="og:title" content="Tax Back" />
+            <meta property="og:title" content="Quibo" />
             <meta property="og:description" content={DEFAULT_DESCRIPTION} />
             <meta property="og:image" content={OG_IMAGE_URL} />
             <meta property="og:url" content={APP_PUBLIC_URL} />

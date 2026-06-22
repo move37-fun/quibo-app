@@ -9,11 +9,11 @@ const fs = require("fs");
 const path = require("path");
 
 const DIST = path.join(__dirname, "..", "dist");
-const BASE_URL = process.env.EXPO_PUBLIC_APP_URL || "https://taxback.app";
+const BASE_URL = process.env.EXPO_PUBLIC_APP_URL || "https://quibo.co.uk";
 const OG_IMAGE = `${BASE_URL}/og.png`;
-const TITLE = "Tax Back";
+const TITLE = "Quibo";
 const DESCRIPTION =
-  "Tax Back — Expo, React Native, TypeScript, Supabase, and Material Design 3.";
+  "Quibo — Expo, React Native, TypeScript, Supabase, and Material Design 3.";
 const FB_APP_ID = process.env.EXPO_PUBLIC_FB_APP_ID || "";
 
 const OG_BLOCK = [

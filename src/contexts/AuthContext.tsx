@@ -25,10 +25,10 @@ const AUTH_VERIFY_EMAIL_REDIRECT = `${APP_PUBLIC_URL}/verify-email`;
 const AUTH_VERIFY_EMAIL_CONFIRM_REDIRECT = `${APP_PUBLIC_URL}/verify-email?context=confirm`;
 const AUTH_RESET_PASSWORD_REDIRECT = `${APP_PUBLIC_URL}/reset-password`;
 /** Native-only: custom scheme so the app opens and receives the token hash; web keeps HTTPS. */
-const NATIVE_RESET_PASSWORD_REDIRECT = 'taxback://reset-password';
+const NATIVE_RESET_PASSWORD_REDIRECT = 'quiboapp://reset-password';
 /** Native verify-email: same as above so the app opens and receives the hash; web keeps HTTPS. */
-const NATIVE_VERIFY_EMAIL_REDIRECT = 'taxback://auth/verify-email';
-const NATIVE_VERIFY_EMAIL_CONFIRM_REDIRECT = 'taxback://auth/verify-email?context=confirm';
+const NATIVE_VERIFY_EMAIL_REDIRECT = 'quiboapp://auth/verify-email';
+const NATIVE_VERIFY_EMAIL_CONFIRM_REDIRECT = 'quiboapp://auth/verify-email?context=confirm';
 
 /** Timeouts for profile fetch; ensure loading is always cleared even if fetch hangs. */
 const PROFILE_FETCH_TIMEOUT_MS = 10000;

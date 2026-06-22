@@ -12,11 +12,11 @@ import type { PropsWithChildren } from "react";
 
 const BASE_URL =
   (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_APP_URL) ||
-  "https://taxback.app";
+  "https://quibo.co.uk";
 const OG_IMAGE_URL = `${BASE_URL}/og.png`;
 
 const DEFAULT_DESCRIPTION =
-  "Tax Back is a cross-platform Expo template with auth, settings, i18n, and Material Design 3 components.";
+  "Quibo is a cross-platform Expo template with auth, settings, i18n, and Material Design 3 components.";
 const FB_APP_ID =
   typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_FB_APP_ID : "";
 
@@ -30,16 +30,16 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no"
         />
-        <title>Tax Back</title>
+        <title>Quibo</title>
         <meta name="description" content={DEFAULT_DESCRIPTION} />
-        <meta property="og:title" content="Tax Back" />
+        <meta property="og:title" content="Quibo" />
         <meta property="og:description" content={DEFAULT_DESCRIPTION} />
         <meta property="og:image" content={OG_IMAGE_URL} />
         <meta property="og:url" content={BASE_URL} />
         <meta property="og:type" content="website" />
         {FB_APP_ID ? <meta property="fb:app_id" content={FB_APP_ID} /> : null}
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="Tax Back" />
+        <meta name="twitter:title" content="Quibo" />
         <meta name="twitter:description" content={DEFAULT_DESCRIPTION} />
         <meta name="twitter:image" content={OG_IMAGE_URL} />
         <script
@@ -48,7 +48,7 @@ export default function Root({ children }: PropsWithChildren) {
             __html: JSON.stringify({
               "@context": "https://schema.org",
               "@type": "SoftwareApplication",
-              name: "Tax Back",
+              name: "Quibo",
               description: DEFAULT_DESCRIPTION,
               applicationCategory: "DeveloperApplication",
               operatingSystem: "iOS, Android",

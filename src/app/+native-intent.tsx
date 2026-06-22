@@ -19,8 +19,8 @@ export function redirectSystemPath({
   if (!initial) return path;
 
   try {
-    // path can be custom scheme (taxback://...) or full https URL when opened via Universal Link.
-    const url = new URL(path, 'taxback://');
+    // path can be custom scheme (quiboapp://...) or full https URL when opened via Universal Link.
+    const url = new URL(path, 'quiboapp://');
     const pathname = url.pathname?.replace(/^\//, '') || url.hostname || '';
     const search = url.search?.replace(/^\?/, '') || '';
 

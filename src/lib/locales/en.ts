@@ -27,7 +27,7 @@ export const enTranslations: TranslationKeys = {
     switchToListView: "Switch to list view",
     switchToGridView: "Switch to grid view",
     removeFromHistory: "Remove from history",
-    appName: "Tax Back",
+    appName: "Quibo",
     search: "Search",
     searchPlaceholder: "Search...",
     /** Title when location/address search returns no results. */
@@ -71,7 +71,7 @@ export const enTranslations: TranslationKeys = {
     playStore: "Play Store",
     playStoreComingSoon: "Coming soon",
     footerTagline: "Find your own direction.",
-    allRightsReserved: "Tax Back. All rights reserved.",
+    allRightsReserved: "Quibo. All rights reserved.",
     themeWithValue: "Theme: {value}",
     maintenanceDescription:
       "Our Enterprise administrators are performing scheduled maintenance.",

@@ -1,5 +1,5 @@
 {
-  "name": "tax-back",
+  "name": "quibo-app",
   "main": "expo-router/entry",
   "version": "1.0.0",
   "engines": {
@@ -28,7 +28,7 @@
     "migrations:check": "node scripts/check-migration-hygiene.js",
     "db:docs:check": "node scripts/check-db-documentation.js",
     "ios:startup:guard": "node scripts/check-ios-startup-guard.mjs",
-    "bundle:ios": "expo export --platform ios --output-dir /tmp/tax-back-ios-export --clear",
+    "bundle:ios": "expo export --platform ios --output-dir /tmp/quibo-app-ios-export --clear",
     "i18n:literals:check": "node scripts/check-i18n-hardcoded-literals.mjs",
     "bootstrap:app": "node scripts/bootstrap-app.mjs",
     "ci:local": "npm run lint && npm run type-check && npm run migrations:check && npm run db:docs:check && npm run ios:startup:guard && npm run bundle:ios && npx expo-doctor && npm test",
