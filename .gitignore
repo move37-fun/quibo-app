@@ -3,6 +3,17 @@
 # dependencies
 node_modules/
 
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+
+# Cloudflare / OpenNext
+/.open-next/
+.wrangler/
+cloudflare-env.d.ts
+.dev.vars
+
 # Generated press kit zip (built by scripts/build-press-kit-zip.js; upload to Supabase Storage)
 scripts/out/
 
