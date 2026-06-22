@@ -1,10 +1,14 @@
 /**
- * Lead persistence — interface + in-memory stub.
+ * Lead persistence.
  *
- * NO real database is wired yet (per scope). Everything that captures a lead
- * goes through `LeadStore`. Swap `memoryLeadStore` for a real implementation
- * (D1, Supabase, an HTTP endpoint, …) without touching call sites.
+ * Everything that captures a lead goes through `LeadStore`. Use `getLeadStore()`
+ * (server-side) to get the right implementation: a Supabase-backed store when
+ * the environment is configured, otherwise the in-memory stub (local dev /
+ * tests). Call sites never branch on the implementation.
  */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface Lead {
   /** Trade product the lead came from, e.g. "plumber". */
@@ -58,3 +62,49 @@ class MemoryLeadStore implements LeadStore {
 }
 
 export const memoryLeadStore: LeadStore = new MemoryLeadStore();
+
+/**
+ * Supabase-backed store. Inserts into the `leads` table using the service-role
+ * client (RLS-bypassing), so it must only run server-side.
+ */
+export class SupabaseLeadStore implements LeadStore {
+  constructor(private readonly client: SupabaseClient) {}
+
+  async save(lead: Lead): Promise<SaveLeadResult> {
+    if (!lead.consent) {
+      return { ok: false, error: "Consent is required to capture a lead." };
+    }
+
+    const { data, error } = await this.client
+      .from("leads")
+      .insert({
+        product: lead.product,
+        source: lead.source,
+        name: lead.name,
+        mobile: lead.mobile,
+        email: lead.email,
+        consent: lead.consent,
+        ref: lead.ref ?? null,
+      })
+      .select("id")
+      .single();
+
+    if (error) {
+      // eslint-disable-next-line no-console
+      console.error("[leads] supabase insert failed", error.message);
+      return { ok: false, error: "Could not save your details. Please try again." };
+    }
+
+    return { ok: true, id: String(data.id) };
+  }
+}
+
+/**
+ * Return the active lead store for the current environment (server-side only).
+ * Supabase when configured; the in-memory stub otherwise (so local dev and
+ * tests work with no database).
+ */
+export function getLeadStore(): LeadStore {
+  const client = getServiceSupabase();
+  return client ? new SupabaseLeadStore(client) : memoryLeadStore;
+}

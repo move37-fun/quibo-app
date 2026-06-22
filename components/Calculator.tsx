@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
-import { memoryLeadStore } from "@/lib/leads/store";
 import { formatGBP, parseMoney } from "@/lib/format";
 import type { Trade } from "@/config/trades";
 
@@ -314,15 +313,25 @@ function CaptureForm({
     }
 
     setSubmitting(true);
-    const result = await memoryLeadStore.save({
-      product: trade.id,
-      source: trade.slug,
-      name: name.trim(),
-      mobile: mobile.trim(),
-      email: email.trim(),
-      consent,
-      ref: refValue,
-    });
+    let result: { ok: boolean; id?: string; error?: string };
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product: trade.id,
+          source: trade.slug,
+          name: name.trim(),
+          mobile: mobile.trim(),
+          email: email.trim(),
+          consent,
+          ref: refValue,
+        }),
+      });
+      result = await res.json();
+    } catch {
+      result = { ok: false, error: "Network error. Please try again." };
+    }
     setSubmitting(false);
 
     if (!result.ok) {
