@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { TRADES } from "@/config/trades";
 
 export const metadata: Metadata = {
-  title: "TaxBack — CIS tax refund calculators",
+  title: "Quibo — CIS tax refund calculators",
   description:
     "Free, conservative CIS refund estimates for UK tradespeople. Pick your trade.",
 };
@@ -16,10 +16,9 @@ export default function Home() {
       />
       <div className="relative">
         <div className="flex items-center gap-2">
-          <span className="tb-mark flex h-8 w-8 items-center justify-center rounded-lg text-sm font-black">
-            T
-          </span>
-          <span className="text-lg font-bold tracking-tight">TaxBack</span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
+          <img src="/brandmark.svg" alt="" className="h-8 w-8" />
+          <span className="text-lg font-bold tracking-tight">Quibo</span>
         </div>
 
         <h1 className="mt-10 text-4xl font-bold sm:text-5xl">
