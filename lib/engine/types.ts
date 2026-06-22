@@ -1,0 +1,51 @@
+/** Inputs to the refund calculation. Framework-agnostic plain data. */
+export interface RefundInput {
+  /** Total paid to the subcontractor before any CIS deduction (£). Required. */
+  totalPaidBeforeDeductions: number;
+  /** CIS tax actually withheld (£). Optional — defaults to DEFAULT_CIS_RATE × total. */
+  cisDeducted?: number;
+  /** Annual allowable expenses (£). Optional — defaults to the trade average. */
+  annualExpenses?: number;
+  /** Trade id (e.g. "plumber"). Selects the default expense rate. */
+  trade: string;
+}
+
+/** A single refund figure with the breakdown that produced it. */
+export interface RefundBreakdown {
+  /** Income on which everything is based (£). */
+  totalPaidBeforeDeductions: number;
+  /** Expenses used (entered or trade-average default) (£). */
+  expenses: number;
+  /** total − expenses (£). Never negative. */
+  profit: number;
+  /** Income tax due on (profit − personal allowance) (£). */
+  incomeTax: number;
+  /** Class 4 NIC due on profit (£). */
+  class4Nic: number;
+  /** incomeTax + class4Nic (£). */
+  taxDue: number;
+  /** CIS tax withheld, used as the credit against taxDue (£). */
+  cisDeducted: number;
+  /** cisDeducted − taxDue. Can be negative (i.e. you owe, no refund). */
+  refund: number;
+}
+
+/** The headline result: a RANGE, plus the central breakdown and metadata. */
+export interface RefundEstimate {
+  /** Conservative (low) end of the estimated refund (£, never negative). */
+  low: number;
+  /** Central estimate (£, never negative). */
+  central: number;
+  /** Optimistic (high) end of the estimated refund (£, never negative). */
+  high: number;
+  /** Full breakdown behind the central figure. */
+  breakdown: RefundBreakdown;
+  /** True if the maths says no refund is due (taxDue ≥ cisDeducted). */
+  noRefundDue: boolean;
+  /** Whether the expenses figure was the trade-average default or user-entered. */
+  expensesWereDefaulted: boolean;
+  /** Whether the CIS figure was defaulted from the standard rate. */
+  cisWasDefaulted: boolean;
+  /** Always present — the figures are estimates, not advice. */
+  disclaimer: string;
+}
