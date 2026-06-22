@@ -13,12 +13,26 @@
 Feature Branch → Develop → Main (Production)
 ```
 
-**Pre-launch (optional):** `fix/*` or `chore/*` branches **from `prelaunch`** → PR into `prelaunch` → when the launch milestone is done, merge `prelaunch` into `develop` (rebase or merge as your team prefers), then continue the normal `develop` → `main` flow.
+**Pre-launch (optional):** `fix/*` or `chore/*` branches **from `prelaunch`** → PR into `prelaunch` → when the launch milestone is done, merge `prelaunch` into `develop` with a **merge commit**, then continue the normal `develop` → `main` flow.
 
 1. Create feature branches from `develop`
 2. Merge feature branches into `develop` via Pull Request
 3. After testing, merge `develop` into `main` via Pull Request
 4. Deploy `main` to production
+
+**Stacked branches (optional):** For large features, use `feature/<name>/<slice>` → PR → `feature/<name>` → PR → `develop`. Merge commits preserve that structure; no ruleset is needed on `feature/*` branches.
+
+## Merge policy
+
+All pull requests **into `develop` and `main`** use **merge commit only** (no squash merge, no rebase merge).
+
+| Topic | Policy |
+|-------|--------|
+| Allowed merge methods | **Merge commit** only |
+| Require linear history | **Off** — incompatible with merge commits |
+| Rationale | Preserves PR and integration history for `feature → develop → main`; each `develop → main` promotion is one merge commit |
+| Habit | Always click **Create a merge commit**; never squash a `develop → main` PR |
+| Ruleset setting | Under **Require a pull request before merging** → **Allowed merge methods** → merge commit only |
 
 ## App version on `develop`
 
@@ -29,111 +43,93 @@ Each merge to `develop` triggers a GitHub Action that bumps the **marketing** se
 
 EAS preview builds on `develop` use the version from the repo (`eas.json` `appVersionSource: local`). Native build numbers are still managed by EAS `autoIncrement` on preview/production profiles.
 
-## Setting Up Branch Protection Rules
+## GitHub Rulesets (branch protection)
 
-### Step 1: Change Default Branch to `develop`
+Use **Settings → Rules → Rulesets** (recommended). Classic **Settings → Branches** branch protection rules are equivalent but deprecated.
 
-1. Go to your repository on GitHub: `https://github.com/move37-fun/quibo-app`
-2. Navigate to **Settings** → **Branches**
-3. Under "Default branch", click **Switch to another branch**
-4. Select `develop` and click **Update**
-5. Confirm the change
+Repository: `https://github.com/move37-fun/quibo-app`
 
-### Step 2: Protect `main` Branch
+### Prerequisites
 
-Still in **Settings** → **Branches**:
+- **Default branch** is `develop` (**Settings → General → Default branch**).
+- At least **one PR** has run CI so status check names appear in the ruleset dropdown.
+- **GitHub secrets** for CI are configured (see [supabase-environments.md](supabase-environments.md) — `SUPABASE_ACCESS_TOKEN`, `SUPABASE_LIVE_PROJECT_REF`, test project secrets).
 
-1. Click **Add branch protection rule**
-2. **Branch name pattern**: enter `main`
-   - **Rule name** (optional): `Protect main branch` or `Production Branch Protection`
-   - Note: GitHub doesn't require a separate name field, but you can see the rule name in the list
-3. Configure the following settings:
+### Ruleset: `Protect main`
 
-   **Required Settings:**
-   - ✅ **Require a pull request before merging**
-     - Require approvals: `1` (or more if you have a team)
-     - Dismiss stale pull request approvals when new commits are pushed
-     - Require review from Code Owners (if you have a CODEOWNERS file)
-   
-   - ✅ **Require status checks to pass before merging**
-     - ✅ **Require branches to be up to date before merging**
-     - **Status checks that are required:**
-       - `CI / lint-and-typecheck` (this will appear after you push the CI workflow)
-       - To add: Type the check name in the search box, or wait for it to appear after your first PR
-       - **Important**: After pushing the `.github/workflows/ci.yml` file and creating your first PR, GitHub Actions will run and you'll see status checks appear. Then you can come back here and select them.
-   
-   - ✅ **Require conversation resolution before merging**
-   
-   - ✅ **Do not allow bypassing the above settings** (or allow only admins)
+**Settings → Rules → Rulesets → New branch ruleset**
 
-   **Optional but Recommended:**
-   - ✅ **Restrict who can push to matching branches**
-   - ✅ **Require linear history** (prevents merge commits)
-   - ✅ **Include administrators** (applies rules to admins too)
+| Field | Value |
+|-------|--------|
+| Ruleset name | `Protect main` |
+| Enforcement | Active |
+| Target branches | Include by pattern → `main` |
+| Bypass list | Empty |
 
-4. Click **Create** or **Save changes**
+**Rules:**
 
-### Step 3: (Optional) Protect `develop` Branch
+- **Restrict deletions** — on
+- **Require a pull request before merging** — on
+  - Required approvals: **1** (or more for a team)
+  - Dismiss stale pull request approvals when new commits are pushed
+  - Require approval of the most recent reviewable push — on (recommended)
+  - Require conversation resolution before merging — on
+  - **Allowed merge methods** — **Merge commit** only
+- **Require status checks to pass** — on; **Require branches to be up to date before merging** — on (see [Required CI status checks](#required-ci-status-checks))
+- **Block force pushes** — on
+- **Require linear history** — **off**
 
-You can also add some protection to `develop`:
+### Ruleset: `Protect develop`
 
-1. Click **Add branch protection rule**
-2. **Branch name pattern**: enter `develop`
-   - **Rule name** (optional): `Protect develop branch` or `Development Branch Protection`
-3. Configure:
-   - ✅ **Require a pull request before merging**
-     - Require approvals: `1`
-   - ✅ **Require conversation resolution before merging**
-   - ⚠️ **Do NOT require status checks** (for faster development iteration)
-   - ⚠️ **Allow administrators to bypass** (for flexibility)
+| Field | Value |
+|-------|--------|
+| Ruleset name | `Protect develop` |
+| Enforcement | Active |
+| Target branches | Include by pattern → `develop` |
+| Bypass list | **Repository admin** (for version-bump automation — see [Version bump on protected `develop`](#version-bump-on-protected-develop)) |
 
-4. Click **Create** or **Save changes**
+**Rules:** Same as `Protect main`, except:
 
-## Setting Up CI/CD Status Checks
+- Required approvals: **0** (solo) or **1** (team)
+- Bypass list includes **Repository admin**
 
-### How CI/CD Status Checks Work
+**Require linear history** — **off** on both rulesets.
 
-After you push the `.github/workflows/ci.yml` file to your repository:
+## Required CI status checks
 
-1. **The workflow will run automatically** on pushes and pull requests to `main` and `develop`
-2. **Status checks will appear** in Pull Requests:
-   - `CI / lint-and-typecheck` - Runs ESLint and TypeScript type checking
-3. **You can then require these checks** in branch protection rules
+CI runs on pushes and pull requests to `develop` and `main` ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). After at least one PR has run, require these checks in **both** rulesets (names must match exactly):
 
-### Step-by-Step: Adding Status Checks to Branch Protection
+| Require | Status check name |
+|---------|-------------------|
+| Yes | `CI / Patch integrity` |
+| Yes | `CI / Lint and Type Check` |
+| Yes | `CI / Test` |
+| Yes | `CI / Migration hygiene` |
+| Yes | `CI / Supabase types up to date` |
+| No | `CI / Deploy migrations (test)` — runs after merge on push to `develop` |
+| No | `CI / Deploy migrations (live)` — runs after merge on push to `main` |
+| No | `Version bump (develop) / Bump app version` — post-merge only |
 
-1. **First**: Push the CI workflow file to your repository:
-   ```bash
-   git add .github/workflows/ci.yml
-   git commit -m "Add CI workflow for linting and type checking"
-   git push origin develop
-   ```
+To add checks: open a test PR, wait for CI to finish, then edit the ruleset and select each check from the dropdown.
 
-2. **Create a test Pull Request** (optional, but helps generate the check):
-   - Create a feature branch
-   - Make a small change
-   - Open a PR to `develop`
-   - Watch the GitHub Actions tab - you'll see the workflow run
+## Version bump on protected `develop`
 
-3. **Go back to Branch Protection**:
-   - Settings → Branches → Edit your `main` branch rule
-   - Under "Require status checks to pass before merging"
-   - Check the box for `CI / lint-and-typecheck`
-   - You may need to wait for the workflow to run at least once before it appears
+[`.github/workflows/version-bump.yml`](../.github/workflows/version-bump.yml) pushes directly to `develop` after each feature merge (`chore: bump version to …`). With **Require a pull request before merging** enabled, that push is blocked unless the pusher is a **Ruleset bypass actor**.
 
-### Available Status Checks
+**`github-actions[bot]` cannot be added to the Ruleset bypass list.** Do not search for “GitHub Actions” in the bypass UI. Bypass actors are repository roles, teams, GitHub Apps, or Dependabot only.
 
-After the CI workflow runs, you'll see these checks available:
+### Standard approach (this repo)
 
-- **`CI / lint-and-typecheck`** - Runs ESLint and TypeScript compilation check
-  - This ensures code quality and catches type errors before merging
+1. **Bypass list** on the `develop` ruleset: **Repository admin**.
+2. Create a **fine-grained PAT** (repository admin account) with **Contents: Read and write** on this repo only.
+3. Add repo secret **`VERSION_BUMP_PAT`** with that token.
+4. Update `version-bump.yml` to use `VERSION_BUMP_PAT` for `actions/checkout` (`token:`) and `git push` so pushes authenticate as the admin bypass actor.
 
-### Adding More Checks Later
+**Follow-up:** The workflow still uses `GITHUB_TOKEN` until a separate PR wires `VERSION_BUMP_PAT`. This doc describes the intended setup.
 
-If you add more CI jobs (like tests), they'll automatically appear as status checks you can require:
-- `CI / test` (if you add a test job)
-- `CI / build` (if you add a build job)
-- Any custom job names you create
+**Settings → Actions → General:** Keep **Allow GitHub Actions to create and approve pull requests** **disabled** (security best practice).
+
+**Alternatives (not the default):** A dedicated GitHub App on the bypass list, or changing the workflow to open an auto-merge PR instead of pushing directly.
 
 ## Daily Workflow
 
@@ -158,8 +154,8 @@ git push -u origin feature/your-feature-name
 1. Create a Pull Request on GitHub:
    - Base: `develop`
    - Compare: `feature/your-feature-name`
-2. Get code review approval
-3. Merge the PR
+2. Get code review approval (if required by your ruleset)
+3. Merge the PR with **Create a merge commit** (only allowed method)
 4. Delete the feature branch after merging
 
 ### Merging Develop to Main (Production Release)
@@ -169,8 +165,8 @@ git push -u origin feature/your-feature-name
    - Base: `main`
    - Compare: `develop`
 3. Get approval (required by protection rules)
-4. Ensure all CI/CD checks pass
-5. Merge the PR
+4. Ensure all CI checks pass
+5. Merge the PR with **Create a merge commit** — do not squash
 6. Tag the release:
    ```bash
    git checkout main
@@ -200,9 +196,9 @@ git branch -d feature/feature-name  # Delete local branch
 
 ## Notes
 
-- **Never commit directly to `main`** - always use Pull Requests
+- **Never commit directly to `main`** — always use pull requests
+- **Merge commit only** on PRs into `develop` and `main` (see [Merge policy](#merge-policy))
 - Keep feature branches small and focused (one feature per branch)
 - Delete feature branches after merging
 - Use descriptive commit messages
-- Keep `develop` synchronized with `main` regularly
-
+- Promote `develop` → `main` when preview/test builds look good; merge back `main` → `develop` if hotfixes land on `main` only
