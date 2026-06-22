@@ -34,15 +34,15 @@ Before we commit, push, and open a PR to merge into **develop** (or **[TARGET_BR
 
 10. **Migrations (develop and main)** — If this PR adds or changes files in `supabase/migrations/`:
 
-    - **wandr-test (develop):** Run `npm run migrations:push-test` locally (wandr-test env: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`). The script matches CI: `supabase db push --yes --include-all` (see [scripts/deploy-migrations-test.sh](../../scripts/deploy-migrations-test.sh)). This catches "policy already exists", remote conflicts, and ordering issues before CI runs on merge to `develop`.
-    - **wandr-live (main):** On push to `main`, CI runs the same `db push --yes --include-all` against production ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)). You do not need a separate manual prod migration for a normal merge if that job succeeds.
+    - **test (develop):** Run `npm run migrations:push-test` locally (set `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`). The script matches CI: `supabase db push --yes --include-all` (see [scripts/deploy-migrations-test.sh](../../scripts/deploy-migrations-test.sh)). This catches "policy already exists", remote conflicts, and ordering issues before CI runs on merge to `develop`.
+    - **live (main):** On push to `main`, CI runs the same `db push --yes --include-all` against production ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)). You do not need a separate manual prod migration for a normal merge if that job succeeds.
     - **Ordering:** Prefer new migration filenames with a timestamp **after** the latest file already on `main` / in the repo. If branches diverged, CI still applies pending files whose timestamps sort *before* the remote’s latest applied version because of `--include-all` (see [docs/supabase-environments.md](../supabase-environments.md#ci-automatic-migrations)).
 
 11. **Supabase types** — Before pushing, run `npm run types:generate` (or `npm run types:generate:test` when your PR targets develop and you need test types). Commit any changes to `src/lib/supabase-types.ts` so the CI types-check job passes. The pre-push hook will also run the appropriate generate when you push to main or develop.
 
 12. **Commit & PR** — Suggest a commit message (e.g. one cleanup commit or separate commits for i18n vs comments/tokens). Use conventional commit prefixes (feat:, fix:, chore:, etc.). PR title and description should mention the branch scope and that CI passes. Remind me to push and open the PR.
 
-13. **Release: develop → main** — Before merging `develop` into `main`, ensure committed types match production: run `npm run types:generate` and commit `src/lib/supabase-types.ts` if needed (see §11). After merge, confirm the **Deploy migrations (wandr-live)** workflow run succeeded. If CI reports migration history problems (orphan versions, etc.), see [docs/supabase-environments.md](../supabase-environments.md#ci-automatic-migrations).
+13. **Release: develop → main** — Before merging `develop` into `main`, ensure committed types match production: run `npm run types:generate` and commit `src/lib/supabase-types.ts` if needed (see §11). After merge, confirm the **Deploy migrations (live)** workflow run succeeded. If CI reports migration history problems (orphan versions, etc.), see [docs/supabase-environments.md](../supabase-environments.md#ci-automatic-migrations).
 
 ## How to use in Cursor
 

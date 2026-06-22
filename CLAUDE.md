@@ -1,10 +1,10 @@
-# CLAUDE.md – App Starter Development Guide
+# CLAUDE.md – Quibo Development Guide
 
 This document is the **development guide** for AI and developers working in the repo. For getting started (install, env, first run), see [README.md](README.md) and [TEMPLATE.md](TEMPLATE.md). **README** is for humans and setup; **CLAUDE.md** is for code layout, commands, conventions, and design system. Use it together with the rules in [.cursor/rules/](.cursor/rules/).
 
 ## Project Overview
 
-**App Starter** is a duplicate-and-customize template for Expo + React Native + Supabase + Material Design 3 apps. It ships the lean platform (auth, settings, i18n, components, CI/EAS) and a **minimal Supabase schema** (`profiles`, `user-avatars`, delete-account RPC). Phase 2 removed sample product code (guides, maps, navigation). Runs on iOS, Android, and web (marketing site + app). Schema: [docs/db-structure.md](docs/db-structure.md).
+**Quibo** is a cross-platform product app (Expo + React Native + Supabase + Material Design 3) built on the lean app-starter platform: auth, settings, i18n, components, CI/EAS, and a **minimal Supabase schema** (`profiles`, `user-avatars`, delete-account RPC). Product tables and screens are added on top. Runs on iOS, Android, and web (marketing site + app). Schema: [docs/db-structure.md](docs/db-structure.md).
 
 **Tech stack:**
 
@@ -28,7 +28,7 @@ npm run web               # Start for web
 
 # Quality (run before opening a PR)
 npm run ci:local          # Same as CI: lint + type-check + migrations:check + db:docs:check + ios:startup:guard + bundle:ios + expo doctor + test
-npm run bundle:ios        # iOS JS bundle (`expo export --clear` → /tmp/app-starter-ios-export); clears Metro cache so clean `npm ci` installs bundle reliably; catches Metro Release issues without Xcode
+npm run bundle:ios        # iOS JS bundle (`expo export --clear` → /tmp/quibo-app-ios-export); clears Metro cache so clean `npm ci` installs bundle reliably; catches Metro Release issues without Xcode
 npm run build             # Web export (same as Vercel); run before PR if touching web/routing/build
 npm run lint              # ESLint (errors fail CI; warnings—see below)
 npm run i18n:literals:check # Detect unallowlisted user-facing hard-coded literals
@@ -59,7 +59,7 @@ npm run patches:check       # Explicit patch-package integrity check (fails on d
 ## Project Structure
 
 ```
-app-starter/
+quibo-app/
 ├── src/
 │   ├── app/              # Expo Router routes and layouts (import screens from screens/, UI from components/)
 │   ├── components/       # Reusable UI (buttons, dialogs, lists, chips, app bars, landing, etc.)
@@ -147,7 +147,7 @@ The app uses **Sentry** (`@sentry/react-native`) for crash and error reporting i
 - **expo-router** with file-based routes under `src/app/`.
 - **Route groups:** `(landing)/` marketing pages; `(tabs)/` Home + Account; `(auth)/` sign-in flows; `(settings)/` account and preferences.
 - **Web:** Root (`/`) is the marketing landing. Native: root redirects to the tabbed app.
-- **Auth deep links:** On **native**, use `appstarter://reset-password` and `appstarter://auth/verify-email` (and `?context=confirm` variant). Web uses HTTPS from [APP_PUBLIC_URL](src/constants/app.ts). Add these to Supabase Dashboard → Auth → Redirect URLs.
+- **Auth deep links:** On **native**, use `quiboapp://reset-password` and `quiboapp://auth/verify-email` (and `?context=confirm` variant). Web uses HTTPS from [APP_PUBLIC_URL](src/constants/app.ts) (e.g. `https://quibo.co.uk/verify-email`). Add these to Supabase Dashboard → Auth → Redirect URLs.
 
 ## Supabase and Migrations
 
@@ -185,7 +185,7 @@ iOS and Android builds and store submissions use **EAS Build**, **EAS Submit**, 
 
 **Android build and dependency resolution:** To verify the Android build locally (e.g. before pushing to avoid EAS failures), run `cd android && ./gradlew :app:assembleDebug` or `npm run android`. If Android dependency resolution fails (e.g. Bouncy Castle, JitPack 521), ensure [android/build.gradle](android/build.gradle) resolves `org.bouncycastle` from Maven Central (e.g. via `exclusiveContent`); Bouncy Castle is not on JitPack.
 
-**iOS startup lifecycle:** Use Expo's default iOS lifecycle. The legacy scene patch plugin [plugins/withIosSceneLifecycle.js](plugins/withIosSceneLifecycle.js) is deprecated and intentionally kept as a no-op. Do not re-enable it in [app.json](app.json). Guard this invariant with `npm run ios:startup:guard`, which enforces both Metro localhost fallback and bundled `ip.txt` fallback in `ios/AppStarter/AppDelegate.swift`.
+**iOS startup lifecycle:** Use Expo's default iOS lifecycle. The legacy scene patch plugin [plugins/withIosSceneLifecycle.js](plugins/withIosSceneLifecycle.js) is deprecated and intentionally kept as a no-op. Do not re-enable it in [app.json](app.json). Guard this invariant with `npm run ios:startup:guard`, which enforces both Metro localhost fallback and bundled `ip.txt` fallback in `ios/Quibo/AppDelegate.swift`.
 
 **Xcode Release bundling:** After `npx expo prebuild`, [plugins/withIosXcodeEnvNodeBinary.js](plugins/withIosXcodeEnvNodeBinary.js) sets `ios/.xcode.env` so `NODE_BINARY` is the absolute path to the Node that ran prebuild (`process.execPath`). Xcode build phases use a minimal `PATH`, so the template default `export NODE_BINARY=$(command -v node)` can fail and break Metro during Release bundles. Run `npm run bundle:ios` before archiving if you change JS deps or Metro config; `ios/` remains gitignored—regenerate with prebuild so the plugin applies. For **local Archive**, also copy [docs/ios-xcode-env.local.example](docs/ios-xcode-env.local.example) → `ios/.xcode.env.local` so Sentry’s bundle step does not require a token (see **Error Reporting** → Local Xcode Archive).
 

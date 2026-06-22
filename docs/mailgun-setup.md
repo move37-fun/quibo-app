@@ -1,4 +1,4 @@
-# Mailgun Setup Guide for Wandr
+# Mailgun Setup Guide for Quibo
 
 This guide walks you through sending Supabase auth emails (email verification and password reset) via Mailgun. No app code changes are required—Supabase continues to generate the links; Mailgun delivers the emails.
 
@@ -18,7 +18,7 @@ This guide walks you through sending Supabase auth emails (email verification an
 
 - Mailgun provides a **sandbox domain** (e.g. `sandboxXXXX.mailgun.org`).
 - You can send only to **authorized recipients** you add in the dashboard.
-- Good for development; not for production (limited recipients, sandbox in “From” address).
+- Good for development; not for production (limited recipients, sandbox in "From" address).
 
 **To use sandbox:**
 
@@ -29,8 +29,8 @@ This guide walks you through sending Supabase auth emails (email verification an
 ### Option B: Your own domain (production)
 
 1. In Mailgun: **Sending** → **Domains** → **Add New Domain**.
-2. Enter your domain (e.g. `wandr.guide` or `mail.wandr.guide`).
-3. Mailgun will show **DNS records** (SPF, DKIM, etc.). Add these to your domain’s DNS at your registrar or DNS provider.
+2. Enter your domain (e.g. `quibo.co.uk` or `mail.quibo.co.uk`).
+3. Mailgun will show **DNS records** (SPF, DKIM, etc.). Add these to your domain's DNS at your registrar or DNS provider.
 4. Wait for verification (often a few minutes; can take up to 48 hours).
 5. Once the domain shows as verified, you can send from addresses like `noreply@yourdomain.com`.
 
@@ -44,9 +44,9 @@ This guide walks you through sending Supabase auth emails (email verification an
    - **SMTP host**: `smtp.mailgun.org`
    - **Port**: `587` (recommended) or `465`
    - **Username**: shown in the dashboard (often like `postmaster@your-domain.mailgun.org` for sandbox, or your custom username)
-   - **Password**: use the password shown there (you may need to reset/regenerate if you don’t have it)
+   - **Password**: use the password shown there (you may need to reset/regenerate if you don't have it)
 
-If you don’t see a password, use **Reset SMTP password** in that section and copy the new one.
+If you don't see a password, use **Reset SMTP password** in that section and copy the new one.
 
 ---
 
@@ -54,7 +54,7 @@ If you don’t see a password, use **Reset SMTP password** in that section and c
 
 1. Open your [Supabase Dashboard](https://supabase.com/dashboard) and select your project.
 2. Go to **Authentication** → **Settings** (or **Project Settings** → **Auth**).
-3. Find **SMTP Settings** (under “Auth” or “Email”).
+3. Find **SMTP Settings** (under "Auth" or "Email").
 4. Enable **Custom SMTP** (toggle on).
 5. Fill in the form:
 
@@ -65,7 +65,7 @@ If you don’t see a password, use **Reset SMTP password** in that section and c
    | **Username**       | Your Mailgun SMTP username (from Step 3) |
    | **Password**       | Your Mailgun SMTP password |
    | **Sender email**   | An address from your Mailgun domain (e.g. `noreply@sandboxXXX.mailgun.org` for sandbox, or `noreply@yourdomain.com` for your domain) |
-   | **Sender name**    | e.g. `Wandr` |
+   | **Sender name**    | e.g. `Quibo` |
    | **Enable secure email** | Yes (use TLS) |
 
 6. Save the settings.
@@ -89,15 +89,16 @@ If you don’t see a password, use **Reset SMTP password** in that section and c
 
 ## Step 6: Verify redirect URLs in Supabase
 
-So that “Confirm email” and “Reset password” links open your app correctly:
+So that "Confirm email" and "Reset password" links open your app correctly:
 
 1. In Supabase: **Authentication** → **URL Configuration**.
 2. Ensure these **Redirect URLs** are listed:
-   - `wandrapp://auth/verify-email`
-   - `wandrapp://reset-password`
-   - `https://wandr.guide/auth/verify-email` (if you use web)
-   - `https://wandr.guide/auth/reset-password` (if you use web)
-3. Set **Site URL** to your app’s main URL (e.g. `https://wandr.guide` or `wandrapp://`).
+   - `quiboapp://auth/verify-email`
+   - `quiboapp://auth/verify-email?context=confirm`
+   - `quiboapp://reset-password`
+   - `https://quibo.co.uk/verify-email` (web)
+   - `https://quibo.co.uk/reset-password` (web)
+3. Set **Site URL** to your app's main URL (e.g. `https://quibo.co.uk`).
 
 The app already uses these redirects; no code change needed.
 
@@ -140,7 +141,7 @@ To change the wording or branding of the emails (still sent via Mailgun):
 - [ ] SMTP credentials copied from Mailgun
 - [ ] Supabase Custom SMTP enabled and filled with Mailgun host, port, username, password, sender email/name
 - [ ] Supabase test email sent and received
-- [ ] Redirect URLs include `wandrapp://auth/verify-email` and `wandrapp://reset-password`
+- [ ] Redirect URLs include `quiboapp://auth/verify-email` and `quiboapp://reset-password`
 - [ ] App sign-up → verification email received and link works
 - [ ] App forgot password → reset email received and link works
 
@@ -152,7 +153,7 @@ To change the wording or branding of the emails (still sent via Mailgun):
 |-------|----------------|
 | **SMTP auth failed** | Username/password correct; no trailing spaces. For sandbox, use the full SMTP username from Mailgun. |
 | **Test email not received** | Spam folder; sender email must be from your Mailgun domain; for sandbox, recipient must be in Authorized recipients. |
-| **Links open wrong URL** | Supabase URL Configuration: redirect URLs and Site URL must match how your app is opened (e.g. `wandrapp://` for the app). |
+| **Links open wrong URL** | Supabase URL Configuration: redirect URLs and Site URL must match how your app is opened (e.g. `quiboapp://` for the app). |
 | **Emails still from Supabase** | Ensure Custom SMTP is **enabled** and **saved** in Supabase; try sending another test email. |
 
 For more on SMTP and other providers, see [Email Verification Setup](./email-verification-setup.md).

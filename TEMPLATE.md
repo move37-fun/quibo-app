@@ -1,38 +1,39 @@
-# App Starter template
+# Quibo project setup
 
-This repository is a **duplicate-and-customize** starter for new Expo apps. It keeps the same `src/` folder layout (app routes, components, screens, contexts, lib) and production workflows (CI, EAS, Supabase migrations, M3 design system) extracted from a mature React Native codebase.
+**Quibo** is the product app in this repository, bootstrapped from the app-starter template. It keeps the same `src/` folder layout (app routes, components, screens, contexts, lib) and production workflows (CI, EAS, Supabase migrations, M3 design system).
 
-**Phase 2 (done):** Sample product code (guides, maps, navigation) has been stripped. The template ships auth, settings, i18n, landing shell, and lean native dependencies.
+**Phase 2 (done):** Sample product code (guides, maps, navigation) was stripped from the upstream template. The base ships auth, settings, i18n, landing shell, and lean native dependencies.
 
 **Phase 3 (done):** `npm run bootstrap:app` renames slug, bundle ID, URL scheme, domains, and minimal `en.ts` branding in one command.
 
 **Phase 4 (done):** Minimal Supabase schema (`profiles`, `user-avatars` storage, delete-account RPC). Apply on **fresh** Supabase projects only — see [docs/db-structure.md](docs/db-structure.md).
 
-## Using this template
+## Getting started (Quibo contributors)
 
-1. Click **Use this template** on GitHub (or clone this repo) into your new project directory.
-2. Run **`npm run bootstrap:app`** (see [Bootstrap](#bootstrap) below).
-3. Follow the **Day-1 checklist** below.
-4. Build your product screens in the existing `src/` structure.
+1. Clone [move37-fun/quibo-app](https://github.com/move37-fun/quibo-app) and run `npm ci`.
+2. Skip **Bootstrap** below if `app.json` already shows Quibo identity.
+3. Follow the **Day-1 checklist** when setting up new Supabase, EAS, or Sentry environments.
+4. Add Quibo product screens and migrations in the existing `src/` structure.
 
 ## Bootstrap
 
-After `npm ci`, rename template identity:
+Quibo is already bootstrapped. Re-run only when renaming identity (add `--force`):
 
 ```bash
 npm run bootstrap:app -- \
-  --name "Acme Tasks" \
-  --slug acme-tasks \
-  --bundle com.acme.tasks \
-  --url https://acmetasks.com \
-  --yes
+  --name "Quibo" \
+  --slug quibo-app \
+  --bundle com.move37.quibo \
+  --url https://quibo.co.uk \
+  --yes \
+  --force
 ```
 
 Preview changes without writing files:
 
 ```bash
-npm run bootstrap:app -- --dry-run --name "Acme Tasks" --slug acme-tasks \
-  --bundle com.acme.tasks --url https://acmetasks.com
+npm run bootstrap:app -- --dry-run --name "Quibo" --slug quibo-app \
+  --bundle com.move37.quibo --url https://quibo.co.uk
 ```
 
 The script updates `app.json`, `package.json`, deep-link scheme, public URL defaults, Sentry plugin ids, `assetlinks` package name, and `common.appName` / `common.allRightsReserved` in `src/lib/locales/en.ts`. It prints a **post-bootstrap checklist** for Supabase, EAS, icons, and other locales.
@@ -81,15 +82,15 @@ Configure these in **Settings → Secrets and variables → Actions** before CI 
 
 The `types-check` job requires `SUPABASE_LIVE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN`.
 
-## Docs to update when spawning a real app
+## Documentation rebrand checklist
 
-Many files under `docs/` still reference the original product (Wandr) by name. When you customize this template, update at least:
-
-- [README.md](README.md) — product description
-- [CLAUDE.md](CLAUDE.md) — project overview
-- [docs/supabase-environments.md](docs/supabase-environments.md) — project refs and URLs
-- [docs/git-branching-strategy.md](docs/git-branching-strategy.md) — repo URL
-- `src/lib/locales/en.ts` (then other locales) — user-facing copy
+| Item | Status |
+|------|--------|
+| [README.md](README.md) — product description | Done |
+| [CLAUDE.md](CLAUDE.md) — project overview | Done |
+| [docs/supabase-environments.md](docs/supabase-environments.md) — project refs and URLs | Done |
+| [docs/git-branching-strategy.md](docs/git-branching-strategy.md) — repo URL | Done |
+| `src/lib/locales/en.ts` (then other locales) — user-facing copy | **Follow-up** (legal/share strings still reference Wandr) |
 
 ## Roadmap
 

@@ -1,14 +1,16 @@
 # Supabase CLI and migrations
 
-Migrations live in **`supabase/migrations/`**. The repo uses two projects: **wandr-test** (develop branch) and **wandr-live** (main). See [docs/supabase-environments.md](../docs/supabase-environments.md).
+Migrations live in **`supabase/migrations/`**. The repo uses two projects: **test** (develop branch) and **live** (main). See [docs/supabase-environments.md](../docs/supabase-environments.md).
 
-## Pre go-live: single initial migration
+## Phase 4 template schema
 
-Before the app is live, the repo has **one** migration that sets up the full schema:
+The repo ships three migrations for a **fresh** Supabase project:
 
-- **20260218100000_initial_schema.sql** — entire current schema (consolidated from the previous 000..045 migrations). Apply once on a fresh project.
+- **20260606100000_initial_template_schema.sql** — `profiles` table, triggers, RLS
+- **20260606101000_user_avatars_storage.sql** — `user-avatars` storage bucket and policies
+- **20260606102000_delete_account_storage_rpc.sql** — `get_storage_object_keys_by_owner` RPC for delete-account
 
-After go-live, add **new** migrations only (e.g. `supabase migration new add_feature_x`); do not edit 001.
+Apply on **new** projects only. If a project previously ran the legacy Wandr migration history, reset or recreate it before applying Phase 4 migrations.
 
 ## Running migrations
 
@@ -20,13 +22,11 @@ supabase link --project-ref <project_ref>
 supabase db push
 ```
 
-CI runs `supabase db push` on push to `develop` (wandr-test) and on push to `main` (wandr-live). See [docs/supabase-environments.md](../docs/supabase-environments.md).
+CI runs `supabase db push` on push to `develop` (test) and on push to `main` (live). See [docs/supabase-environments.md](../docs/supabase-environments.md).
 
 ## Fresh project
 
-On a **new** Supabase project: `supabase link` then `supabase db push`. The CLI will apply `20260218100000_initial_schema.sql` (and any later migrations you add).
-
-**Existing projects (wandr-test, wandr-live) that already had the old migrations applied:** Either reset the DB (Settings → General → Reset database) and run `db push`, or fix the history table so the CLI recognizes applied migrations. The CLI matches by the **14-digit timestamp** only. In Dashboard → SQL Editor run: `DELETE FROM supabase_migrations.schema_migrations; INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20260218100000');` so the initial migration is marked applied; the next `db push` will then apply only `20260218100100_fix_linter_warnings.sql`. See `docs/SUPABASE_MIGRATION_REPAIR_INSERT_HISTORY.sql` for options.
+On a **new** Supabase project: `supabase link` then `supabase db push`. The CLI applies all three Phase 4 migrations in order.
 
 ## Creating new migrations
 

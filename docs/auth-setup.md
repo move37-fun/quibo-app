@@ -1,6 +1,6 @@
-# Wandr Authentication Setup Guide
+# Quibo Authentication Setup Guide
 
-This guide walks you through setting up and testing the authentication system in the Wandr app.
+This guide walks you through setting up and testing the authentication system in the Quibo app.
 
 ---
 
@@ -22,7 +22,7 @@ Before you begin, ensure you have:
 - A Supabase project created at [supabase.com](https://supabase.com)
 - Node.js 24.x (≥24.3.0) and npm 11.x installed (`nvm use` at repo root)
 - Expo CLI installed (`npm install -g expo-cli`)
-- The Wandr app repository cloned
+- The Quibo app repository cloned (`move37-fun/quibo-app`)
 
 ---
 
@@ -376,7 +376,7 @@ Please set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in your .e
 ### File Structure
 
 ```
-wandr-app/
+quibo-app/
 ├── src/
 │   ├── contexts/
 │   │   └── AuthContext.tsx      # Auth state management, sign-up/in/out logic

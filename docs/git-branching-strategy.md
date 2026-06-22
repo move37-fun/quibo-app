@@ -33,7 +33,7 @@ EAS preview builds on `develop` use the version from the repo (`eas.json` `appVe
 
 ### Step 1: Change Default Branch to `develop`
 
-1. Go to your repository on GitHub: `https://github.com/gabrielguerin/wandr-app`
+1. Go to your repository on GitHub: `https://github.com/move37-fun/quibo-app`
 2. Navigate to **Settings** → **Branches**
 3. Under "Default branch", click **Switch to another branch**
 4. Select `develop` and click **Update**

@@ -4,11 +4,11 @@ This doc describes how to connect the **develop** branch to a **test** Supabase 
 
 ## Overview
 
-- **Main branch** → **wandr-live** (production Supabase project, ref `diajrtolyxpzqefcffhg`).
-- **Develop branch** → **wandr-test** (test Supabase project, ref `uacoigdzgexgpvyhwgxz`).
+- **Main branch** → **live** (production Supabase project; ref in `SUPABASE_LIVE_PROJECT_REF`).
+- **Develop branch** → **test** (test Supabase project; ref in `SUPABASE_TEST_PROJECT_REF`).
 - **Migrations** — All schema migrations live in **`supabase/migrations/`**. Phase 4 squashed to three template migrations (`profiles`, `user-avatars`, delete-account RPC). Apply on **fresh** Supabase projects; reset or recreate projects that previously ran the legacy Wandr migration history. See [db-structure.md](db-structure.md).
 
-Project URLs: `https://<project_ref>.supabase.co` (e.g. wandr-test: `https://uacoigdzgexgpvyhwgxz.supabase.co`, wandr-live: `https://diajrtolyxpzqefcffhg.supabase.co`).
+Project URLs: `https://<project_ref>.supabase.co` (find each ref in Supabase Dashboard → Project Settings → General).
 
 The app reads `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` at **build time**. So each build uses exactly one database; there is no runtime switching.
 
@@ -20,14 +20,14 @@ Supabase supports [branching](https://supabase.com/docs/guides/deployment/branch
 2. Use **Branches** (or **Deployment → Branching**) and create a branch, e.g. **develop**.
 3. The new branch gets its own **Project URL** and **anon key**. Copy them; you will use them as the **test** Supabase credentials.
 
-Alternatively, you can create a **second, standalone** Supabase project and use it as “test” (no branching). Same idea: two projects, two sets of URL + anon key.
+Alternatively, you can create a **second, standalone** Supabase project and use it as "test" (no branching). Same idea: two projects, two sets of URL + anon key.
 
 ## 2. Local development: env per branch
 
 Create two env files (do not commit them; they are in `.gitignore`). Use [.env.development.example](../.env.development.example) as a template for test.
 
-- **`.env.development`** — **wandr-test** URL and publishable key (for when you work on `develop`).
-- **`.env.production`** — **wandr-live** URL and publishable key (for when you work on `main`).
+- **`.env.development`** — **test** project URL and publishable key (for when you work on `develop`).
+- **`.env.production`** — **live** project URL and publishable key (for when you work on `main`).
 
 Then either:
 
@@ -41,7 +41,7 @@ Then either:
 
 - **Option B – Manual:** When you switch to `develop`, copy `.env.development` to `.env`. When you switch to `main`, copy `.env.production` to `.env`. Then run the app.
 
-**How Expo merges env files (CLI / Metro in `development`):** `@expo/env` loads, in priority order (later files override earlier): `.env`, `.env.development`, `.env.local`, `.env.development.local` (highest). So **copying `.env.production` → `.env` alone is not enough** if `.env.development` exists — the test URL in `.env.development` still wins. To point the **simulator / dev client at wandr-live** temporarily, copy production into **`.env.development.local`** (gitignored), e.g. `cp .env.production .env.development.local`, then restart Metro with a clean cache (`npx expo start --clear`). Remove or rename `.env.development.local` when you want test again.
+**How Expo merges env files (CLI / Metro in `development`):** `@expo/env` loads, in priority order (later files override earlier): `.env`, `.env.development`, `.env.local`, `.env.development.local` (highest). So **copying `.env.production` → `.env` alone is not enough** if `.env.development` exists — the test URL in `.env.development` still wins. To point the **simulator / dev client at the live project** temporarily, copy production into **`.env.development.local`** (gitignored), e.g. `cp .env.production .env.development.local`, then restart Metro with a clean cache (`npx expo start --clear`). Remove or rename `.env.development.local` when you want test again.
 
 Expo does not switch `.env.development` / `.env.production` by Git branch; use `npm run env:branch` on `develop`/`main`, or the `.env.development.local` override above when you need live on other branches or in dev mode.
 
@@ -64,13 +64,13 @@ Use [build profiles](https://docs.expo.dev/build-reference/variables/) and set t
 
 ## 4. Regenerating TypeScript types
 
-Types are generated from **production** (wandr-live). The app uses `src/lib/supabase-types.ts`; that file should reflect the live schema so builds and type-check stay correct.
+Types are generated from **live** (production). The app uses `src/lib/supabase-types.ts`; that file should reflect the live schema so builds and type-check stay correct.
 
 ```bash
 npm run types:generate
 ```
 
-This uses project ID `diajrtolyxpzqefcffhg` (wandr-live) and overwrites `src/lib/supabase-types.ts`. Run it after applying migrations to production (see [Release checklist](#release-checklist)); commit the updated file when the schema has changed. **CI** runs this on every push/PR to `develop` and `main` and fails if the file is out of date; a Husky pre-push hook also runs it (and, when pushing to main, blocks the push if the file would change so you can commit it first).
+Set `SUPABASE_LIVE_PROJECT_REF` in your shell (or `.env.ci`); the command overwrites `src/lib/supabase-types.ts`. Run it after applying migrations to production (see [Release checklist](#release-checklist)); commit the updated file when the schema has changed. **CI** runs this on every push/PR to `develop` and `main` and fails if the file is out of date; a Husky pre-push hook also runs it (and, when pushing to main, blocks the push if the file would change so you can commit it first).
 
 ### Types from test (optional, local only)
 
@@ -80,7 +80,7 @@ If you need types from the **test** project (e.g. develop-only features or to in
 npm run types:generate:test
 ```
 
-That generates from wandr-test (`uacoigdzgexgpvyhwgxz`) into `src/lib/supabase-types-test.ts`. That file is gitignored and for local use only; the app continues to use `supabase-types.ts` (production). Do not commit test types; keep committed types in sync with production.
+Set `SUPABASE_TEST_PROJECT_REF` first. That generates into `src/lib/supabase-types-test.ts`. That file is gitignored and for local use only; the app continues to use `supabase-types.ts` (production). Do not commit test types; keep committed types in sync with production.
 
 ## 5. Managing two projects
 
@@ -93,16 +93,18 @@ Apply every schema change to **both** projects. Prefer **test first, then prod**
 1. **Test project**: Apply the migration (e.g. run the SQL in Dashboard → SQL Editor, or `supabase db push` with the project linked to your test project).
 2. **Production project**: After verifying on test, apply the same migration to the live project.
 
-If you use Supabase CLI with a linked project, switch the link to test, run `supabase db push`, then switch to prod and run it again. Or run the migration SQL manually in each project’s SQL Editor.
+If you use Supabase CLI with a linked project, switch the link to test, run `supabase db push`, then switch to prod and run it again. Or run the migration SQL manually in each project's SQL Editor.
 
 ### TypeScript types
 
-- `npm run types:generate` uses the production project ID. Run it after prod schema changes so app types stay in sync.
+- `npm run types:generate` uses the live project ref. Run it after prod schema changes so app types stay in sync.
 - If test and prod schemas match (same migrations applied), one generate run is enough.
 
 ### Auth and config
 
 Any change that affects Auth or project config (redirect URLs, email templates, storage buckets, Edge Functions, RLS) must be applied in **both** projects if you want test to behave like prod. Do it in test first, then replicate in production.
+
+For Quibo auth redirects, include native `quiboapp://` URLs and web `https://quibo.co.uk/...` URLs in both projects (see [email-verification-setup.md](email-verification-setup.md)).
 
 ### Checklist (two projects)
 
@@ -110,45 +112,44 @@ Any change that affects Auth or project config (redirect URLs, email templates, 
 - [ ] After prod migration: run `npm run types:generate` if the schema changed.
 - [ ] Auth/config changes: apply in both projects (test first, then prod).
 
-For full production release steps (deploy app, apply migrations to wandr-live, regenerate types), see [Release checklist](#release-checklist) below.
+For full production release steps (deploy app, apply migrations to live, regenerate types), see [Release checklist](#release-checklist) below.
 
 ### CI: automatic migrations
 
 The repo uses **Supabase CLI as source of truth**. Migrations live in `supabase/migrations/`. CI (`.github/workflows/ci.yml`) runs:
 
 - **On push/PR to `develop` and `main`**: A **types-check** job runs `npm run types:generate` and fails if `src/lib/supabase-types.ts` is out of date (run the command locally and commit the file to fix).
-- **On push to `develop`**: `supabase link` → `supabase db push --yes --include-all` to **wandr-test**. Run your tests here; when everything passes, merge develop → main.
-- **On push to `main`**: `supabase link` → `supabase db push --yes --include-all` to **wandr-live** (production). Both jobs use **`--include-all`** so pending local migration files still apply when their timestamp sorts *before* the newest version already recorded on that database (e.g. parallel branches or out-of-order merges). If everything is already applied, the push is effectively a no-op.
+- **On push to `develop`**: `supabase link` → `supabase db push --yes --include-all` to the **test** project. Run your tests here; when everything passes, merge develop → main.
+- **On push to `main`**: `supabase link` → `supabase db push --yes --include-all` to the **live** project. Both jobs use **`--include-all`** so pending local migration files still apply when their timestamp sorts *before* the newest version already recorded on that database (e.g. parallel branches or out-of-order merges). If everything is already applied, the push is effectively a no-op.
 
-If the CLI errors with **“Found local migration files to be inserted before the last migration on remote database”**, rerun with `--include-all` (CI already does). The local deploy script [scripts/deploy-migrations-test.sh](../scripts/deploy-migrations-test.sh) uses the same flags as the `develop` job.
+If the CLI errors with **"Found local migration files to be inserted before the last migration on remote database"**, rerun with `--include-all` (CI already does). The local deploy script [scripts/deploy-migrations-test.sh](../scripts/deploy-migrations-test.sh) uses the same flags as the `develop` job.
 
 Migration repair is not run in CI (one-time history fixes: see docs/SUPABASE_MIGRATION_REPAIR_*.sql).
 
-**Test the same flow locally** before pushing: set `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID` (wandr-test ref), `SUPABASE_DB_PASSWORD`, then run `npm run migrations:push-test`. See [README – Test CI locally](../README.md#test-ci-locally).
+**Test the same flow locally** before pushing: set `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID` (test project ref), `SUPABASE_DB_PASSWORD`, then run `npm run migrations:push-test`. See [README – Test CI locally](../README.md#test-ci-locally).
 
 **CI fails: "Remote migration versions not found in local migrations directory"**
 
 The remote DB has migration version(s) in its history that do not exist in `supabase/migrations/` (e.g. applied from another branch or the dashboard with different timestamps). Repair the migration history so `db push` no longer expects those files:
 
 1. Link to the project that failed:  
-   - **wandr-live** (main): `supabase link --project-ref diajrtolyxpzqefcffhg`  
-   - **wandr-test** (develop): `supabase link --project-ref uacoigdzgexgpvyhwgxz`  
-   Set `SUPABASE_DB_PASSWORD` (or the project’s DB password) or enter when prompted.
+   - **live** (main): `supabase link --project-ref $SUPABASE_LIVE_PROJECT_REF`  
+   - **test** (develop): `supabase link --project-ref $SUPABASE_TEST_PROJECT_REF`  
+   Set `SUPABASE_DB_PASSWORD` (or the project's DB password) or enter when prompted.
 2. Mark the orphan version(s) as reverted: copy the version numbers from the CI error and run (example):  
-   `supabase migration repair --status reverted 20260307075413 20260307081008 20260307081527 20260307081837 20260307082624 20260307083857 20260307093548`  
+   `supabase migration repair --status reverted 20260307075413 20260307081008`  
    Use whatever versions the error lists; you can pass multiple in one command.
 3. Re-run CI (e.g. push a commit or re-run the workflow). `db push` will then only consider migrations that exist in the repo.
 
 **GitHub Secrets**
 
-
 | Secret | Used in | Description |
 |--------|---------|-------------|
-| `SUPABASE_ACCESS_TOKEN` | both deploy jobs | Supabase personal access token (Dashboard → Account → Access tokens). One token can access both projects, or use a separate token for the live job if you prefer. |
-| `WANDR_TEST_PROJECT_REF` | deploy-migrations-test | wandr-test project ref: `uacoigdzgexgpvyhwgxz`. |
-| `WANDR_TEST_DB_PASSWORD` | deploy-migrations-test | wandr-test database password (project Settings → Database). |
-| `WANDR_LIVE_PROJECT_REF` | deploy-migrations-live | wandr-live project ref: `diajrtolyxpzqefcffhg`. |
-| `WANDR_LIVE_DB_PASSWORD` | deploy-migrations-live | wandr-live database password (project Settings → Database). |
+| `SUPABASE_ACCESS_TOKEN` | types-check, deploy jobs | Supabase personal access token (Dashboard → Account → Access tokens). |
+| `SUPABASE_TEST_PROJECT_REF` | deploy-migrations-test | Test project ref (`develop` deploy). |
+| `SUPABASE_TEST_DB_PASSWORD` | deploy-migrations-test | Test database password (project Settings → Database). |
+| `SUPABASE_LIVE_PROJECT_REF` | types-check, deploy-migrations-live | Live project ref (`main` deploy + types generation). |
+| `SUPABASE_LIVE_DB_PASSWORD` | deploy-migrations-live | Live database password (project Settings → Database). |
 
 No copy step is needed; the CLI uses `supabase/migrations/` by default.
 
@@ -157,8 +158,7 @@ No copy step is needed; the CLI uses `supabase/migrations/` by default.
 When releasing to production (e.g. after merging to `main` or cutting a release):
 
 1. **Deploy the app** — EAS and/or Vercel (or your production host) for the production build.
-2. **Migrations to wandr-live** — CI runs `supabase db push` to wandr-live on every push to `main` (see [CI: automatic migrations](#ci-automatic-migrations)). To apply or repair manually:
-   Supabase Dashboard → SQL Editor, or CLI: `supabase link --project-ref diajrtolyxpzqefcffhg` then `supabase db push`. See [archive/sync-live-remaining-migrations.md](archive/sync-live-remaining-migrations.md) for live sync status.
+2. **Migrations to live** — CI runs `supabase db push` to the live project on every push to `main` (see [CI: automatic migrations](#ci-automatic-migrations)). To apply or repair manually: Supabase Dashboard → SQL Editor, or CLI: `supabase link --project-ref $SUPABASE_LIVE_PROJECT_REF` then `supabase db push`.
 3. **Regenerate types if schema changed** — Run `npm run types:generate` and commit updated `src/lib/supabase-types.ts` so the app stays in sync with the live schema.
 
 ## Summary

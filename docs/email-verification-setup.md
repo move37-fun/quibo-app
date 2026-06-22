@@ -1,18 +1,18 @@
 # Email Verification Setup Guide
 
-This guide explains how to configure email verification for the Wandr app, how to test it, and how to move to a custom email provider (e.g. Mailgun) later without changing app code.
+This guide explains how to configure email verification for the Quibo app, how to test it, and how to move to a custom email provider (e.g. Mailgun) later without changing app code.
 
 ## Quick outline: default Supabase email (no custom domain)
 
 1. **Supabase Dashboard**
    - **Authentication → Providers → Email**: ensure **Confirm email** is ON (default).
    - **Authentication → URL Configuration**:
-     - **Site URL**: e.g. `https://wandr.guide` or `wandrapp://` for mobile-only.
-     - **Redirect URLs**: add `wandrapp://auth/verify-email`, `wandrapp://auth/verify-email?context=confirm`, `wandrapp://reset-password` (must match Expo route to avoid 404), and any web URLs you use (e.g. `https://wandr.app/auth/verify-email`). The confirmation link will only open the app if the redirect we send is in this list.
+     - **Site URL**: e.g. `https://quibo.co.uk` or `quiboapp://` for mobile-only.
+     - **Redirect URLs**: add `quiboapp://auth/verify-email`, `quiboapp://auth/verify-email?context=confirm`, `quiboapp://reset-password` (must match Expo route to avoid 404), and any web URLs you use (e.g. `https://quibo.co.uk/verify-email`). The confirmation link will only open the app if the redirect we send is in this list.
    - Emails are sent by Supabase’s default sender (no custom domain needed). Rate limits apply; fine for development and low volume.
 
 2. **App**
-   - Sign-up and resend already use `emailRedirectTo: 'wandrapp://auth/verify-email'`.
+   - Sign-up and resend already use `emailRedirectTo: 'quiboapp://auth/verify-email'`.
    - When the user taps the link in the email, the app opens with that URL and a hash (`#access_token=...&refresh_token=...`). The app handles this in **AuthContext** (initial URL + `url` event), calls `setSession`, then auth state updates and the user is considered verified. The route `auth/verify-email` shows a success screen (“Email updated”) with an Ok button to continue to the app.
 
 3. **Moving to Mailgun (or any SMTP) later**
@@ -32,15 +32,15 @@ In your Supabase Dashboard:
 
 1. Go to **Authentication** → **URL Configuration**
 2. Add the following redirect URLs (all of these must be in the list or the link may not use our redirect):
-   - `wandrapp://auth/verify-email` (email verification)
-   - `wandrapp://auth/verify-email?context=confirm` (sign-up confirmation; used by the app’s signUp/resend)
-   - `wandrapp://reset-password` (password reset; path must match Expo route)
-   - `https://wandr.app/auth/verify-email` (web fallback)
-   - `https://wandr.app/auth/reset-password` (web fallback)
+   - `quiboapp://auth/verify-email` (email verification)
+   - `quiboapp://auth/verify-email?context=confirm` (sign-up confirmation; used by the app’s signUp/resend)
+   - `quiboapp://reset-password` (password reset; path must match Expo route)
+   - `https://quibo.co.uk/verify-email` (web fallback)
+   - `https://quibo.co.uk/reset-password` (web fallback)
 
-   **If the confirmation link doesn’t open the app:** the link will look like `.../verify?token=...&redirect_to=...`. If `redirect_to` is a website (e.g. `https://wandr.guide/`) instead of the app scheme (`wandrapp://auth/verify-email?context=confirm`), Supabase is ignoring the app’s `emailRedirectTo`. Fix: ensure the exact app URLs above are in **Redirect URLs**; the app already passes `emailRedirectTo` in signUp/resend, and Supabase will use it only if it’s in the allowed list. Do not rely on Site URL for mobile confirmation—use the app deep link in Redirect URLs.
+   **If the confirmation link doesn’t open the app:** the link will look like `.../verify?token=...&redirect_to=...`. If `redirect_to` is a website (e.g. `https://quibo.co.uk/`) instead of the app scheme (`quiboapp://auth/verify-email?context=confirm`), Supabase is ignoring the app’s `emailRedirectTo`. Fix: ensure the exact app URLs above are in **Redirect URLs**; the app already passes `emailRedirectTo` in signUp/resend, and Supabase will use it only if it’s in the allowed list. Do not rely on Site URL for mobile confirmation—use the app deep link in Redirect URLs.
 
-   **Mobile: use custom scheme so the app receives the tokens.** For email confirmation, the redirect **must** use the `wandrapp://` URLs above, not an https URL. If Supabase redirects to `https://wandr.guide/...`, when the user taps "Open in Wandr" iOS may open the app via Universal Links and **the URL hash (with `access_token` and `refresh_token`) is not passed to the app**. The user's email is confirmed on the server but the app never gets the session. Ensure Redirect URLs list the `wandrapp://` URLs so the confirmation link redirects to the app scheme and the full URL (including hash) is delivered when the app opens.
+   **Mobile: use custom scheme so the app receives the tokens.** For email confirmation, the redirect **must** use the `quiboapp://` URLs above, not an https URL. If Supabase redirects to `https://quibo.co.uk/...`, when the user taps "Open in Quibo" iOS may open the app via Universal Links and **the URL hash (with `access_token` and `refresh_token`) is not passed to the app**. The user's email is confirmed on the server but the app never gets the session. Ensure Redirect URLs list the `quiboapp://` URLs so the confirmation link redirects to the app scheme and the full URL (including hash) is delivered when the app opens.
 
 ### Step 2: Configure Email Templates (Optional)
 
@@ -79,7 +79,7 @@ By default, Supabase uses its built-in email service, which has rate limits and 
    - **Username**: Your Gmail address (e.g., `your-email@gmail.com`)
    - **Password**: The 16-character app password (not your regular password)
    - **Sender email**: Your Gmail address
-   - **Sender name**: Your app name (e.g., "Wandr")
+   - **Sender name**: Your app name (e.g., "Quibo")
    - **Enable secure email**: Yes
 
 **Limits:** Gmail allows 500 emails/day for free accounts, 2000/day for Google Workspace.
@@ -214,7 +214,7 @@ After configuring SMTP:
 
 - **App stays provider-agnostic:** The app only calls Supabase Auth (`signUp`, `resend`, `resetPasswordForEmail`). It never talks to Mailgun or any SMTP directly.
 - **Supabase owns the flow:** Confirmation and reset links are built by Supabase; you only change *who sends* the email (Supabase → Mailgun SMTP).
-- **Same redirect URLs:** Links still point to `wandrapp://auth/verify-email` (or your web URL). No code or link-format change when you add Mailgun.
+- **Same redirect URLs:** Links still point to `quiboapp://auth/verify-email` (or your web URL). No code or link-format change when you add Mailgun.
 - **Optional later:** If you ever need a fully custom flow (e.g. Mailgun API, custom link format), you could add an abstraction layer (e.g. `emailService.sendVerificationEmail()`) and swap implementations; today that’s not required.
 
 #### Recommended Setup for Production
@@ -245,7 +245,7 @@ The app will extract the access token from the URL and verify your email.
 
 ### Method 2: Deep Link Handling (Production)
 
-For production, configure Supabase to use the deep link scheme `wandrapp://auth/verify-email`. When users click the verification link in their email:
+For production, configure Supabase to use the deep link scheme `quiboapp://auth/verify-email`. When users click the verification link in their email:
 
 1. The link will open the app via deep link (or bring it to the foreground).
 2. **AuthContext** handles the URL (`Linking.getInitialURL()` on cold start and `Linking.addEventListener('url')` when the app is already open): it parses the hash (`#access_token=...&refresh_token=...`), calls `setSession`, and the auth state listener updates `isEmailVerified` and user.
@@ -278,24 +278,24 @@ If testing on web:
 
 **Solution:**
 1. Check Supabase Dashboard → Authentication → URL Configuration
-2. Make sure `wandrapp://auth/verify-email` is in the redirect URLs list
+2. Make sure `quiboapp://auth/verify-email` is in the redirect URLs list
 3. The app code now uses this redirect URL automatically
 4. For testing, use the manual verification method (Method 1)
 
 ### Issue: Deep links don't work
 
 **Solution:**
-1. Make sure the app scheme `wandrapp://` is configured in `app.json`
+1. Make sure the app scheme `quiboapp://` is configured in `app.json`
 2. Rebuild the native app after changing deep link configuration
 3. For testing, use manual verification instead
 
-### Issue: "Nothing happens" after tapping "Open in Wandr" (email confirmed but not signed in)
+### Issue: "Nothing happens" after tapping "Open in Quibo" (email confirmed but not signed in)
 
-**Cause:** The confirmation link may have redirected to an https URL (e.g. `https://wandr.guide/...`) instead of `wandrapp://`. When the app opens via Universal Links, **iOS does not pass the URL hash** to the app, so the app never receives `access_token`/`refresh_token` and cannot set the session. The email is already confirmed on the server (so sign-in works later), but the app did not get the tokens.
+**Cause:** The confirmation link may have redirected to an https URL (e.g. `https://quibo.co.uk/...`) instead of `quiboapp://`. When the app opens via Universal Links, **iOS does not pass the URL hash** to the app, so the app never receives `access_token`/`refresh_token` and cannot set the session. The email is already confirmed on the server (so sign-in works later), but the app did not get the tokens.
 
 **Solution:**
-1. In Supabase Dashboard → **Authentication** → **URL Configuration**, ensure **Redirect URLs** include the exact `wandrapp://auth/verify-email` and `wandrapp://auth/verify-email?context=confirm` URLs (not only https).
-2. Ensure the app sends `emailRedirectTo: 'wandrapp://auth/verify-email?context=confirm'` on sign-up and resend (already done in app code); Supabase will only use it if it is in the allowed Redirect URLs list.
+1. In Supabase Dashboard → **Authentication** → **URL Configuration**, ensure **Redirect URLs** include the exact `quiboapp://auth/verify-email` and `quiboapp://auth/verify-email?context=confirm` URLs (not only https).
+2. Ensure the app sends `emailRedirectTo: 'quiboapp://auth/verify-email?context=confirm'` on sign-up and resend (already done in app code); Supabase will only use it if it is in the allowed Redirect URLs list.
 3. If the link still redirects to https, the app will show a fallback "Email confirmed" screen and prompt the user to sign in; the user can sign in normally because the email is already verified.
 
 ## Production Setup
@@ -303,8 +303,8 @@ If testing on web:
 For production:
 
 1. **Configure Supabase redirect URLs** to use your production domain:
-   - `https://wandr.guide/auth/verify-email`
-   - `wandrapp://auth/verify-email` (for mobile apps)
+   - `https://quibo.co.uk/verify-email`
+   - `quiboapp://auth/verify-email` (for mobile apps)
 
 2. **Set up deep link handling** in your app (already configured in `app.json`)
 
@@ -319,7 +319,7 @@ Email verification is implemented as follows:
 
 - **AuthContext**: `isEmailVerified` state; `resendVerificationEmail` and `verifyEmailWithToken`; **deep link handling** (initial URL + `url` event) to parse `#access_token`/`refresh_token` and call `setSession` when the app is opened from the verification or reset-password link. When the link has no hash (e.g. Universal Link), sets `openedVerifyEmailWithoutHash` and `pendingDeepLinkHref` so the success screen still shows and the app navigates to it.
 - **EmailVerificationScreen**: Resend button and, in dev, manual “paste URL” verification.
-- **Redirect URLs**: Sign-up and resend use `emailRedirectTo: 'wandrapp://auth/verify-email'` (reset uses `wandrapp://reset-password` so the app route `/reset-password` matches and avoids 404).
+- **Redirect URLs**: Sign-up and resend use `emailRedirectTo: 'quiboapp://auth/verify-email'` (reset uses `quiboapp://reset-password` so the app route `/reset-password` matches and avoids 404).
 - **AuthDeepLinkNavigator**: Mounted in the root layout; consumes `pendingDeepLinkHref` and calls `router.replace()` so the user lands on the correct screen after opening from an email link.
 - **auth/verify-email** (success screen): When `openedVerifyEmailWithoutHash` or `?opened=1` is present (no-hash fallback), shows the same "Email confirmed" message so the user can then sign in from the app.
 - **EmailVerificationGuard**: Redirects signed-in but unverified users to the verify-email screen.

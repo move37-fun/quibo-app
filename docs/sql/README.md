@@ -6,5 +6,5 @@ Scripts in this folder are **one-off or historical** utilities. Use them only wh
 
 | File | Purpose |
 |------|--------|
-| `test-data-generator.sql` | Generates sample guides/POIs/users for the **test** project (wandr-test). Run in Supabase SQL Editor. |
+| `test-data-generator.sql` | Generates sample guides/POIs/users for the **test** project. Run in Supabase SQL Editor. (Legacy template script; not used by Quibo lean schema.)
 | `supabase-migration-repair-*.sql` | One-time repair of `supabase_migrations.schema_migrations` when remote history and local migration filenames are out of sync. Run only when CI or `supabase db push` fails with version errors; see comments inside each file. |

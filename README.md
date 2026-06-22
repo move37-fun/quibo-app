@@ -1,12 +1,12 @@
-# Expo + Supabase + M3 App Starter
+# Quibo — Expo + Supabase + M3 App
 
-A cross-platform app template built with Expo and React Native. Duplicate this repo to kickstart new projects with auth, settings, i18n, Material Design 3 components, Supabase workflows, and CI/EAS pipelines already in place.
+A cross-platform app built with Expo and React Native. Quibo runs on iOS, Android, and web from a single codebase, with auth, settings, i18n, Material Design 3 components, Supabase workflows, and CI/EAS pipelines already in place.
 
 **New here?** Read [TEMPLATE.md](TEMPLATE.md) for the day-1 checklist (Supabase, Expo, Sentry, CI secrets). Development conventions and commands: [CLAUDE.md](CLAUDE.md).
 
-> **Note:** The template ships a lean app (auth, settings, landing) and a **minimal Supabase schema** (`profiles` + avatars). Add your product tables and screens on top — see [docs/db-structure.md](docs/db-structure.md).
+> **Note:** The base ships a lean app (auth, settings, landing) and a **minimal Supabase schema** (`profiles` + avatars). Quibo's product tables and screens are added on top — see [docs/db-structure.md](docs/db-structure.md).
 
-## Platform features (included in template)
+## Platform features
 
 - **Auth** — Sign up, sign in, email verification, delete account, and account management via Supabase
 - **Settings** — Account edit, security, preferences, appearance, language
@@ -31,14 +31,14 @@ A cross-platform app template built with Expo and React Native. Duplicate this r
 
 ## Installation
 
-1. **Create from template or clone**
-
-   Use GitHub **Use this template**, or:
+1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/your-org/app-starter.git
-   cd app-starter
+   git clone https://github.com/move37-fun/quibo-app.git
+   cd quibo-app
    ```
+
+   _This repo is the Quibo product app (forked from the app-starter template). You do not need GitHub “Use this template” unless you are spinning up a separate project._
 
 2. **Install dependencies**
 
@@ -48,16 +48,16 @@ A cross-platform app template built with Expo and React Native. Duplicate this r
 
 3. **Bootstrap your app identity** (slug, bundle ID, domains, display name)
 
+   Skip this step if `app.json` already shows Quibo identity. To rename again, add `--force` (see [TEMPLATE.md — Bootstrap](TEMPLATE.md#bootstrap)).
+
    ```bash
    npm run bootstrap:app -- \
-     --name "Your App" \
-     --slug your-app \
-     --bundle com.yourcompany.yourapp \
-     --url https://yourapp.com \
+     --name "Quibo" \
+     --slug quibo-app \
+     --bundle com.move37.quibo \
+     --url https://quibo.co.uk \
      --yes
    ```
-
-   See [TEMPLATE.md — Bootstrap](TEMPLATE.md#bootstrap) for flags and post-bootstrap steps.
 
 4. **Configure environment**
 
@@ -89,24 +89,25 @@ A cross-platform app template built with Expo and React Native. Duplicate this r
    - Press **w** for web
    - Or scan the QR code with [Expo Go](https://expo.dev/go) (with limitations; a [development build](https://docs.expo.dev/develop/development-builds/introduction/) is recommended for full features)
 
-   **One-liner (recommended with a development build):** `npm run start:ios` or `npm run start:android` starts Metro and opens the simulator/emulator so the app always receives a packager URL (avoids “No script URL provided” when opening the installed app without Metro).
+   **One-liner (recommended with a development build):** `npm run start:ios` or `npm run start:android` starts Metro and opens the simulator/emulator so the app always receives a packager URL (avoids "No script URL provided" when opening the installed app without Metro).
 
 ## Usage
 
 ### Key scripts
 
-- **Start dev server:** `npm start` (runs `expo start --lan` so QR and physical devices use your Mac’s LAN URL) — then press **i** (iOS), **a** (Android), or **w** (web)
+- **Start dev server:** `npm start` (runs `expo start --lan` so QR and physical devices use your Mac's LAN URL) — then press **i** (iOS), **a** (Android), or **w** (web)
 - **Metro + simulator/emulator:** `npm run start:ios` or `npm run start:android` (single command; avoids launching the dev build without Metro)
 - **Platforms:** `npm run ios`, `npm run android`, `npm run web`
 - **Local Xcode Archive (Release):** After `npx expo prebuild`, copy [docs/ios-xcode-env.local.example](docs/ios-xcode-env.local.example) to `ios/.xcode.env.local` so the Sentry bundle step does not fail without `SENTRY_AUTH_TOKEN` (see [CLAUDE.md](CLAUDE.md) § Error Reporting).
 - **Before opening a PR:** `npm run ci:local` (lint + type-check + migrations check + DB docs check + iOS startup guard + iOS JS bundle check + expo doctor + tests). Full checklist: [docs/prompts/pre-pr-cleanup.md](docs/prompts/pre-pr-cleanup.md). Two Supabase DBs and migrations: [docs/supabase-environments.md](docs/supabase-environments.md).
 - **App version:** Merges to `develop` bump `app.json` / `package.json` semver automatically (patch unless the PR has `release:minor` or `release:major`); see [CLAUDE.md](CLAUDE.md) and [docs/git-branching-strategy.md](docs/git-branching-strategy.md)
 - **Check i18n literals:** `npm run i18n:literals:check` (flags unallowlisted user-facing hard-coded literals)
-**Stopping Metro:** In the terminal where Metro is running, press **Ctrl+C**. If the process doesn’t exit, kill whatever is using port 8081 only when something is listening: `lsof -t -i :8081 | xargs kill` (macOS/Linux). The “kill: not enough arguments” message usually means nothing was on 8081 (Metro already stopped).
 
-**Xcode: `build.db` / “database is locked”:** Another `xcodebuild` or Xcode (build, index, analyze) is using the same **DerivedData** folder, or a previous build left the SQLite build DB locked. **Fix:** Quit Xcode, stop every `expo run:ios` / `xcodebuild` / CI job touching this project, then retry. If it persists, delete this app’s Derived Data and build once: `rm -rf ~/Library/Developer/Xcode/DerivedData/AppStarter-*` (only when no iOS build is running), or delete the **Wandr-…** folder under **Xcode → Settings → Locations → Derived Data**.
+**Stopping Metro:** In the terminal where Metro is running, press **Ctrl+C**. If the process doesn't exit, kill whatever is using port 8081 only when something is listening: `lsof -t -i :8081 | xargs kill` (macOS/Linux). The "kill: not enough arguments" message usually means nothing was on 8081 (Metro already stopped).
 
-**Development build: “No script URL provided” / `unsanitizedScriptURLString = (null)` (iOS):** In development, the native binary loads JavaScript from **Metro**; it does not ship an embedded dev bundle. React Native’s default resolver can still return **no URL** if Metro’s `/status` check fails (e.g. slow start) even though Metro is about to be ready; the repo’s **`ios/AppStarter/AppDelegate.swift`** keeps a localhost fallback plus a bundled `ip.txt` host fallback for physical devices. You still need Metro running; prefer **`npm run start:ios`**, or `npm start` then **i**, or keep `npx expo run:ios` running—cold-launching after stopping the dev server will fail. **Physical device:** keep **`ios/AppStarter/ip.txt`** up to date (one line: your Mac’s LAN IP), include **`ip.txt`** in **Copy Bundle Resources**, and rebuild. You can also set **`REACT_NATIVE_PACKAGER_HOSTNAME`** in the **Xcode Run** scheme environment. Also: `npm start` uses **`--lan`**; allow **Local Network** for the app; use the **`exp://…`** URL from Metro if QR fails; or **`npx expo start --tunnel`** if LAN is blocked. Guardrail: `npm run ios:startup:guard` enforces both fallback blocks so prebuild/template changes cannot silently remove them.
+**Xcode: `build.db` / "database is locked":** Another `xcodebuild` or Xcode (build, index, analyze) is using the same **DerivedData** folder, or a previous build left the SQLite build DB locked. **Fix:** Quit Xcode, stop every `expo run:ios` / `xcodebuild` / CI job touching this project, then retry. If it persists, delete this app's Derived Data and build once: `rm -rf ~/Library/Developer/Xcode/DerivedData/Quibo-*` (only when no iOS build is running), or delete the **Quibo-…** folder under **Xcode → Settings → Locations → Derived Data**.
+
+**Development build: "No script URL provided" / `unsanitizedScriptURLString = (null)` (iOS):** In development, the native binary loads JavaScript from **Metro**; it does not ship an embedded dev bundle. React Native's default resolver can still return **no URL** if Metro's `/status` check fails (e.g. slow start) even though Metro is about to be ready; the repo's **`ios/Quibo/AppDelegate.swift`** keeps a localhost fallback plus a bundled `ip.txt` host fallback for physical devices. You still need Metro running; prefer **`npm run start:ios`**, or `npm start` then **i**, or keep `npx expo run:ios` running—cold-launching after stopping the dev server will fail. **Physical device:** keep **`ios/Quibo/ip.txt`** up to date (one line: your Mac's LAN IP), include **`ip.txt`** in **Copy Bundle Resources**, and rebuild. You can also set **`REACT_NATIVE_PACKAGER_HOSTNAME`** in the **Xcode Run** scheme environment. Also: `npm start` uses **`--lan`**; allow **Local Network** for the app; use the **`exp://…`** URL from Metro if QR fails; or **`npx expo start --tunnel`** if LAN is blocked. Guardrail: `npm run ios:startup:guard` enforces both fallback blocks so prebuild/template changes cannot silently remove them.
 
 **Full command reference:** [CLAUDE.md](CLAUDE.md).
 
@@ -114,7 +115,7 @@ A cross-platform app template built with Expo and React Native. Duplicate this r
 
 ### Test CI locally
 
-Run `npm run ci:local` for lint, type-check, migration checks, DB docs checks, iOS startup guard checks, iOS bundle export (`npm run bundle:ios`), expo doctor, and tests (no secrets needed). CI also runs an explicit patch-integrity gate (`npm ci --ignore-scripts` + `npm run patches:check`) so dependency drift and patch mismatches fail fast. Unit tests are Jest-based and live under `src/__tests__/`; see [CLAUDE.md](CLAUDE.md) for the test layout and how to add tests. To deploy migrations to wandr-test (same as CI on push to `develop`), use [Supabase CLI](https://supabase.com/docs/guides/cli) and set `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD` (or copy `.env.ci.example` to `.env.ci`); then run `npm run migrations:push-test`. See [CLAUDE.md](CLAUDE.md) for details.
+Run `npm run ci:local` for lint, type-check, migration checks, DB docs checks, iOS startup guard checks, iOS bundle export (`npm run bundle:ios`), expo doctor, and tests (no secrets needed). CI also runs an explicit patch-integrity gate (`npm ci --ignore-scripts` + `npm run patches:check`) so dependency drift and patch mismatches fail fast. Unit tests are Jest-based and live under `src/__tests__/`; see [CLAUDE.md](CLAUDE.md) for the test layout and how to add tests. To deploy migrations to the test database (same as CI on push to `develop`), use [Supabase CLI](https://supabase.com/docs/guides/cli) and set `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD` (or copy `.env.ci.example` to `.env.ci`); then run `npm run migrations:push-test`. See [CLAUDE.md](CLAUDE.md) for details.
 
 ### Regenerating Supabase types
 
@@ -123,7 +124,7 @@ After schema changes on production (live Supabase), set `SUPABASE_LIVE_PROJECT_R
 ## Project Structure
 
 ```
-app-starter/
+quibo-app/
 ├── src/
 │   ├── app/              # Expo Router routes and layouts (import screens from screens/, UI from components/)
 │   ├── components/       # Reusable UI (buttons, dialogs, lists, chips, app bars, landing, etc.)
@@ -162,7 +163,7 @@ The app uses **Material Design 3** and design tokens; see [CLAUDE.md](CLAUDE.md)
 **Setup and auth**
 
 - [Auth setup](docs/auth-setup.md) — Supabase auth and env configuration
-- [Supabase environments](docs/supabase-environments.md) — Test vs live database (develop vs main branch); includes [release checklist](docs/supabase-environments.md#release-checklist) (deploy app, apply migrations to wandr-live, regenerate types)
+- [Supabase environments](docs/supabase-environments.md) — Test vs live database (develop vs main branch); includes [release checklist](docs/supabase-environments.md#release-checklist) (deploy app, apply migrations to live, regenerate types)
 - [Email verification](docs/email-verification-setup.md) — Email verification flow
 - [i18n setup](docs/i18n-setup.md) — Internationalization and UI translations
 - **Translations and tone** — All UI strings live in [src/lib/locales/](src/lib/locales/). **English** ([en.ts](src/lib/locales/en.ts)) is the reference language: copy is written in a calm, consistent tone (neutral or friendly; no alarm or blame). Other locales translate from English and should match that tone. When adding or changing strings, update `en.ts` first, then the other locale files; see [CLAUDE.md](CLAUDE.md) and [docs/i18n-setup.md](docs/i18n-setup.md) for rules on using translation keys.
@@ -175,6 +176,8 @@ The app uses **Material Design 3** and design tokens; see [CLAUDE.md](CLAUDE.md)
 - [Naming conventions](docs/naming-conventions.md) — Database tables, screens, and file naming
 - [Database table naming (translations)](docs/database-table-naming-translations.md) — Translations vs localizations
 - [Place translations setup](docs/place-translations-setup.md) — Place translations table
+
+_Legacy from the upstream template (not active Quibo product docs until those features ship): [place-translations-setup.md](docs/place-translations-setup.md), [offline-testing-guide.md](docs/offline-testing-guide.md), [walking-distance-model.md](docs/walking-distance-model.md)._
 
 **Deployment and ops**
 
@@ -207,8 +210,8 @@ The app uses **Material Design 3** and design tokens; see [CLAUDE.md](CLAUDE.md)
 
 ## License
 
-Proprietary. See your organization’s policy for use and distribution.
+Proprietary. See your organization's policy for use and distribution.
 
 ---
 
-Built with [Expo](https://expo.dev). Map data and navigation may be subject to third-party terms (e.g. OpenStreetMap, map providers).
+Built with [Expo](https://expo.dev).

@@ -1,8 +1,8 @@
-# App Starter database structure
+# Quibo database structure
 
-**Authoritative documentation for the template Supabase schema (Phase 4).**
+**Authoritative documentation for the Quibo Supabase schema (Phase 4 base).**
 
-The template ships a **minimal** schema: user profiles, avatar storage, and a helper RPC for account deletion. Add product tables in your fork’s own migrations.
+Quibo ships a **minimal** base schema: user profiles, avatar storage, and a helper RPC for account deletion. Add product tables in Quibo's own migrations.
 
 ---
 

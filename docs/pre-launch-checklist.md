@@ -1,4 +1,4 @@
-# Pre-launch checklist (Wandr)
+# Pre-launch checklist (Quibo)
 
 Use this before **production** store release and public marketing push. Check items off as you complete them; add dates or owners in your tracker if needed.
 
@@ -24,7 +24,7 @@ Use this before **production** store release and public marketing push. Check it
 
 ## Backend, environment, and secrets
 
-- [ ] **Production Supabase** — Live project URL/keys in **EAS env** (`production`); RLS and schema match what the shipped client expects; migrations applied to **wandr-live** before relying on new behavior.
+- [ ] **Production Supabase** — Live project URL/keys in **EAS env** (`production`); RLS and schema match what the shipped client expects; migrations applied to the **live** project before relying on new behavior.
 - [ ] **Supabase Auth URLs** — Redirect URLs include native schemes and web URLs ([CLAUDE.md](../CLAUDE.md): reset-password, verify-email, etc.).
 - [ ] **EAS build profiles** — [eas.json](../eas.json): production channel, submit tracks, `ascAppId` / Play track correct for your release.
 - [ ] **Third-party keys** — e.g. `EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_API_KEY`, Sentry DSN, any landing image base URLs ([.env.example](../.env.example), Expo dashboard).
@@ -154,6 +154,6 @@ Smoke each screen under `src/app/(settings)/preferences/` and `src/app/(settings
 
 ## Related docs
 
-- [Supabase environments — release checklist](supabase-environments.md#release-checklist) — deploy app, migrations to wandr-live, types.
+- [Supabase environments — release checklist](supabase-environments.md#release-checklist) — deploy app, migrations to live, types.
 - [Pre-PR cleanup](prompts/pre-pr-cleanup.md) — quality gates before merge (overlaps with **Automated quality** above).
 - [Offline testing guide](offline-testing-guide.md) — deeper offline QA.
