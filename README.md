@@ -75,7 +75,7 @@ A cross-platform app built with Expo and React Native. Quibo runs on iOS, Androi
 
    **Web / Open Graph:** For link previews (Twitter, Slack, etc.), add an image at [public/og.png](public/og.png) (recommended 1200×630). See [public/README.md](public/README.md). Optionally set `EXPO_PUBLIC_APP_URL` if your site is served from a different domain.
 
-   To use a **test** Supabase database on the `develop` branch and **live** on `main`, see [docs/supabase-environments.md](docs/supabase-environments.md). Run `npm run env:branch` after switching branches to sync `.env` from `.env.development` or `.env.production`. In **development** (`expo start`), `.env.development` overrides `.env`; to use the **live** project in the simulator, copy `.env.production` to **`.env.development.local`** (see that doc).
+   To use a **test** Supabase database on the `develop` branch and **live** on `main`, see [docs/supabase-environments.md](docs/supabase-environments.md). Run `npm run env:init` once to create `.env.development` and `.env.production` from the example templates, fill in credentials, then `npm run env:branch` after switching branches to sync `.env`. In **development** (`expo start`), `.env.development` overrides `.env`; to use the **live** project in the simulator, copy `.env.production` to **`.env.development.local`** (see that doc).
 
 5. **Start the app**
 

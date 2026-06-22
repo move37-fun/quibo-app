@@ -24,7 +24,13 @@ Alternatively, you can create a **second, standalone** Supabase project and use 
 
 ## 2. Local development: env per branch
 
-Create two env files (do not commit them; they are in `.gitignore`). Use [.env.development.example](../.env.development.example) as a template for test.
+Create two env files (do not commit them; they are in `.gitignore`). Run once:
+
+```bash
+npm run env:init
+```
+
+That copies [.env.development.example](../.env.development.example) → `.env.development` and [.env.production.example](../.env.production.example) → `.env.production` when those files are missing, then runs `env:branch`. Edit the placeholders with each project's credentials.
 
 - **`.env.development`** — **test** project URL and publishable key (for when you work on `develop`).
 - **`.env.production`** — **live** project URL and publishable key (for when you work on `main`).

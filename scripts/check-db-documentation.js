@@ -26,6 +26,27 @@ function hasAny(text, regexes) {
   return regexes.some((regex) => regex.test(text));
 }
 
+/** Returns relation names from CREATE/ALTER POLICY ... ON <relation> statements. */
+function getPolicyTargets(content) {
+  const targets = [];
+  const regex = /\b(?:CREATE|ALTER)\s+POLICY\b[\s\S]*?\bON\s+([^\s]+)/gi;
+  let match;
+  while ((match = regex.exec(content)) !== null) {
+    targets.push(match[1].toLowerCase());
+  }
+  return targets;
+}
+
+/**
+ * Hosted Supabase owns storage.objects; COMMENT ON POLICY there fails at db push.
+ * Migrations with only storage.objects policies document intent in SQL comments + db-structure.md.
+ */
+function policiesRequireCommentOn(content) {
+  const targets = getPolicyTargets(content);
+  if (targets.length === 0) return false;
+  return targets.some((target) => target !== "storage.objects");
+}
+
 function main() {
   const files = getMigrationFiles();
   const failures = [];
@@ -71,7 +92,11 @@ function main() {
       missing.push("COMMENT ON VIEW/MATERIALIZED VIEW");
     if (createsOrAltersFunctions && !hasFunctionComment)
       missing.push("COMMENT ON FUNCTION");
-    if (createsOrAltersPolicies && !hasPolicyComment)
+    if (
+      createsOrAltersPolicies &&
+      policiesRequireCommentOn(content) &&
+      !hasPolicyComment
+    )
       missing.push("COMMENT ON POLICY");
 
     // Block placeholder comments from being committed in new migrations.

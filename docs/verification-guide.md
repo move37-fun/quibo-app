@@ -93,6 +93,19 @@ FROM storage.buckets
 WHERE id = 'user-avatars';
 ```
 
+**RLS policies on `storage.objects`:** Hosted Supabase cannot store `COMMENT ON POLICY` metadata on `storage.objects` (ownership is system-managed). Verify policy names and operations instead:
+
+```sql
+SELECT policyname, cmd
+FROM pg_policies
+WHERE schemaname = 'storage'
+  AND tablename = 'objects'
+  AND policyname LIKE 'user_avatars_%'
+ORDER BY policyname;
+```
+
+**Expected:** four rows — `user_avatars_delete_own`, `user_avatars_insert_own`, `user_avatars_select_own`, `user_avatars_update_own`. Policy intent is documented in [db-structure.md](db-structure.md#storage-user-avatars).
+
 ---
 
 ## 6. Auth trigger

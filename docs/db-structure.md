@@ -68,7 +68,16 @@ Source of truth for identity. On insert, `handle_new_user()` creates a matching 
 
 - **Public read** — stable `/object/public/user-avatars/...` URLs in `profiles.profile_picture`.
 - **Write scope** — authenticated users only under `{auth.uid()}/` prefix.
-- **Policies:** `user_avatars_select_own`, `user_avatars_insert_own`, `user_avatars_update_own`, `user_avatars_delete_own` on `storage.objects`.
+- **Policies on `storage.objects`** (documented here; hosted Supabase cannot attach `COMMENT ON POLICY` on `storage.objects`):
+
+| Policy | Operation | Description |
+|--------|-----------|-------------|
+| `user_avatars_select_own` | SELECT | Authenticated users can read avatar objects in their own user-avatars folder. |
+| `user_avatars_insert_own` | INSERT | Authenticated users can upload avatars only under their own user id prefix. |
+| `user_avatars_update_own` | UPDATE | Authenticated users can update avatar objects in their own folder. |
+| `user_avatars_delete_own` | DELETE | Authenticated users can delete avatar objects in their own folder. |
+
+All four policies scope access to `bucket_id = 'user-avatars'` and folder prefix `(storage.foldername(name))[1] = auth.uid()::text`.
 
 ---
 

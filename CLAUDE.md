@@ -39,8 +39,9 @@ npm test                  # Jest tests
 npm run types:generate    # Regenerate Supabase types from production (your-live-project)
 npm run types:generate:test  # From test project (your-test-project); local/develop only
 npm run bootstrap:app     # After forking template: rename slug, bundle, domains (--help)
+npm run env:init          # Once after clone: seed .env.development / .env.production from .env.*.example
 npm run env:branch        # Sync .env from .env.development or .env.production (develop/main only)
-                          # Dev client: .env.development overrides .env; use .env.development.local for your-live-project — see docs/supabase-environments.md §2
+                          # Dev client: .env.development overrides .env; use .env.development.local for live — see docs/supabase-environments.md §2
 npm run migrations:push-test  # Deploy migrations to your-test-project (CI flow; needs Supabase CLI + env)
 npm run version:bump -- patch   # Bump app.json + package.json semver (pass patch, minor, or major); CI does this on merge to develop
 npm run patches:check       # Explicit patch-package integrity check (fails on drift)

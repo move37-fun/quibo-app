@@ -25,6 +25,7 @@
     "types:generate": "npx supabase gen types typescript --project-id $SUPABASE_LIVE_PROJECT_REF --schema public > src/lib/supabase-types.ts",
     "types:generate:test": "npx supabase gen types typescript --project-id $SUPABASE_TEST_PROJECT_REF --schema public > src/lib/supabase-types-test.ts",
     "env:branch": "node scripts/env-for-branch.js",
+    "env:init": "node scripts/env-init.js",
     "migrations:check": "node scripts/check-migration-hygiene.js",
     "db:docs:check": "node scripts/check-db-documentation.js",
     "ios:startup:guard": "node scripts/check-ios-startup-guard.mjs",

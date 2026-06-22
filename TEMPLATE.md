@@ -46,7 +46,7 @@ Options: `--sentry-project`, `--no-reset-version`, `--force` (re-run after custo
 
 1. Create two Supabase projects: **test** (for `develop`) and **live** (for `main`).
 2. Copy `.env.example` → `.env` and set `EXPO_PUBLIC_SUPABASE_URL` + `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
-3. Create `.env.development` and `.env.production` with each project's credentials (see [docs/supabase-environments.md](docs/supabase-environments.md)).
+3. Run `npm run env:init` to create `.env.development` and `.env.production` from the committed examples, then replace placeholders with each project's credentials (see [docs/supabase-environments.md](docs/supabase-environments.md)).
 4. Run `npm run env:branch` after switching branches.
 5. Apply migrations to **new** projects: `npm run migrations:push-test` (test first), then live on `main`. If a project already ran the legacy Wandr schema, reset or recreate it before Phase 4 migrations.
 6. Set `SUPABASE_LIVE_PROJECT_REF` and `SUPABASE_TEST_PROJECT_REF` in your shell or `.env.ci` for `npm run types:generate`.
