@@ -1,0 +1,106 @@
+name: Deploy
+
+# Fires when a PR is merged (or any push lands) into an integration branch:
+#   develop → staging.quibo.co.uk (test Supabase)   — automatic
+#   main    → quibo.co.uk         (live Supabase)    — gated by the `production`
+#                                                       Environment's required reviewers
+on:
+  push:
+    branches: [develop, main]
+
+# One in-flight deploy per branch. Never cancel a running deploy mid-migration;
+# queue the next merge instead (cancelling a `db push` could leave partial state).
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Re-run the full quality gate on the merged commit before deploying. This is
+  # the deploy gate (ci.yml only runs on PRs), so a green merge can't ship if the
+  # integrated result fails to typecheck/test/build.
+  verify:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  deploy:
+    name: Migrate + deploy (${{ github.ref_name }})
+    needs: verify
+    runs-on: ubuntu-latest
+    # Branch → GitHub Environment. The `production` Environment carries the
+    # required-reviewer approval gate; `staging` runs unattended. The environment
+    # also scopes which SUPABASE_DB_PASSWORD / CLOUDFLARE_API_TOKEN are injected,
+    # so a develop deploy can never reach the live DB password.
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Map the branch to its wrangler env, Supabase project ref, and deploy script.
+      - name: Resolve deploy target
+        id: target
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "supabase_ref=${{ vars.SUPABASE_LIVE_PROJECT_REF }}" >> "$GITHUB_OUTPUT"
+            echo "deploy_script=deploy:production" >> "$GITHUB_OUTPUT"
+          else
+            echo "supabase_ref=${{ vars.SUPABASE_TEST_PROJECT_REF }}" >> "$GITHUB_OUTPUT"
+            echo "deploy_script=deploy:staging" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Supabase CLI
+        # Pin to an exact version once the flow is validated (avoids a CLI release
+        # silently changing `db push` prompt/flag behaviour).
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Apply migrations BEFORE deploying the worker: new code may depend on new
+      # schema, so the schema must exist first. `db push` is forward-only and a
+      # no-op when there are no new migrations. Credentials are read from env
+      # (non-interactive) — no TTY prompt.
+      - name: Apply database migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          supabase link --project-ref "${{ steps.target.outputs.supabase_ref }}"
+          supabase db push
+
+      # opennextjs-cloudflare deploy shells out to wrangler, which authenticates
+      # non-interactively from these two env vars. The Worker's
+      # SUPABASE_SERVICE_ROLE_KEY is already a Cloudflare secret and is untouched here.
+      - name: Deploy worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run ${{ steps.target.outputs.deploy_script }}
