@@ -30,7 +30,7 @@
 
   /* Fonts (wired via next/font in layout.tsx) */
   --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
-  --font-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
 
   /* Radii — chunky, fintech-card feel */
   --radius-card: 1.5rem;

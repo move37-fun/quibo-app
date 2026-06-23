@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import { Nunito, Space_Grotesk } from "next/font/google";
 import { THEME_COLOR } from "@/config/theme";
 import "./globals.css";
 
-const inter = Inter({
+const nunito = Nunito({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-nunito",
   display: "swap",
 });
 
@@ -32,7 +32,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en-GB" className={`${inter.variable} ${spaceGrotesk.variable}`}>
+    <html lang="en-GB" className={`${nunito.variable} ${spaceGrotesk.variable}`}>
       <body>{children}</body>
     </html>
   );

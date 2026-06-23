@@ -7,9 +7,9 @@ const POINTS = [
   "Free to check",
 ];
 
-export function TrustStrip() {
+export function TrustStrip({ className }: { className?: string }) {
   return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-2">
+    <ul className={className ?? "flex flex-wrap gap-x-5 gap-y-2"}>
       {POINTS.map((point) => (
         <li
           key={point}
