@@ -133,11 +133,42 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 - Config: [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc). `next.config.ts` calls `initOpenNextCloudflareForDev()` so `getCloudflareContext()` works under `next dev`, and pins `outputFileTracingRoot` to this project (a stray lockfile in `$HOME` otherwise confuses Next's workspace-root inference).
 - `npm run preview` builds and runs the worker locally; `npm run deploy:staging` / `npm run deploy:production` ship it. Lead persistence uses Supabase (live vs test projects); Supabase URL/secrets are configured in `wrangler.jsonc` + Worker secrets — see [docs/deployment.md](docs/deployment.md).
 
+## Branching & Git Workflow
+
+> ⛔ **Never commit directly to `develop` or `main`.** Both are **protected, integration-only** branches — they only ever change via a merged pull request, never via a direct commit or push. All work happens on a short-lived branch cut from `develop`.
+
+**The rule, always:**
+
+1. **Branch off `develop`.** Start every change — feature, fix, docs, chore — from an up-to-date `develop`.
+2. **Commit to that branch**, never to `develop` or `main`.
+3. **Open a PR into `develop`.** Review + green checks (`npm test`, `npm run typecheck`, `npm run build`) before merge.
+4. **Release** by promoting `develop → main` via PR. `main` reflects production only.
+
+**Flow:**
+
+```
+                 feature/add-roofer ─┐
+                                     │ (PR)
+                                     ▼
+develop ─────────────────────────────────────────►  (release PR)  ──►  main
+                                     ▲
+                 fix/calc-rounding ──┘
+
+  cut branch off develop  ─►  commit on the branch  ─►  PR into develop  ─►  promote develop → main
+  ✗ never commit on develop          ✗ never commit on main          (both change only via merged PRs)
+```
+
+**Branch naming** (off `develop`): `feature/...`, `fix/...`, `docs/...`, `chore/...` (kebab-case).
+
+**Merge policy:** the repo uses **merge commits** (`--no-ff`) — never fast-forward or rebase-merge onto `develop`/`main`, so every integration keeps a traceable merge point.
+
+**If you find yourself on `develop` or `main` with uncommitted changes:** stop, create a branch (`git switch -c feature/...`) and commit there. Do not push the protected branch.
+
 ## Naming
 
 - **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
 - **Files:** components PascalCase (`Calculator.tsx`); config/lib modules kebab-case (`tax-rates.ts`).
-- **Git branches:** `main` (production) / `develop` (default integration). Feature branches off `develop` (`feature/...`); open PRs into `develop`. Promote `develop → main` to release. The repo uses a **merge-commit** policy (`--no-ff`).
+- **Git branches:** `main` (production) / `develop` (default integration); all work happens on branches cut from `develop` — see [Branching & Git Workflow](#branching--git-workflow) for the full rule.
 
 ## Work Ethics and Organization
 
