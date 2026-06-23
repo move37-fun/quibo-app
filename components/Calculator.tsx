@@ -32,15 +32,34 @@ export function Calculator({ trade }: { trade: Trade }) {
     e.preventDefault();
     setError(null);
 
-    if (parsedTotal === null || parsedTotal <= 0) {
-      setError("Enter the total you were paid before deductions.");
+    // Total is required and must be a positive number. parseMoney returns null
+    // for empty *or* non-numeric input, so a blank field and "abc" both land here.
+    if (total.trim() === "" || parsedTotal === null) {
+      setError("Enter the total you were paid before deductions — numbers only.");
+      return;
+    }
+    if (parsedTotal <= 0) {
+      setError("Total paid must be more than 0.");
+      return;
+    }
+
+    // CIS and expenses are optional, but if filled they must be valid numbers —
+    // otherwise the engine would silently ignore the typo'd text and use a default.
+    const parsedCis = parseMoney(cis);
+    if (cis.trim() !== "" && (parsedCis === null || parsedCis < 0)) {
+      setError("CIS tax deducted must be a number (e.g. 8,400).");
+      return;
+    }
+    const parsedExpenses = parseMoney(expenses);
+    if (expenses.trim() !== "" && (parsedExpenses === null || parsedExpenses < 0)) {
+      setError("Yearly expenses must be a number (e.g. 3,500).");
       return;
     }
 
     const result = calculateRefund({
       totalPaidBeforeDeductions: parsedTotal,
-      cisDeducted: parseMoney(cis) ?? undefined,
-      annualExpenses: parseMoney(expenses) ?? undefined,
+      cisDeducted: parsedCis ?? undefined,
+      annualExpenses: parsedExpenses ?? undefined,
       trade: trade.id,
     });
 
@@ -305,6 +324,12 @@ function CaptureForm({
 
     if (!name.trim() || !mobile.trim() || !email.trim()) {
       setError("Please fill in your name, mobile and email.");
+      return;
+    }
+    // Mobile must be a phone number, not free text — allow digits and the usual
+    // separators (spaces, +, -, ()) but require at least 7 actual digits.
+    if (!/^[\d\s()+-]+$/.test(mobile.trim()) || mobile.replace(/\D/g, "").length < 7) {
+      setError("Please enter a valid mobile number — digits only.");
       return;
     }
     if (!consent) {
