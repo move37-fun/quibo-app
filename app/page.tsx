@@ -148,9 +148,9 @@ export default function Home() {
             >
               Pick your trade →
             </a>
-            <div className="flex justify-center">
-              <TrustStrip />
-            </div>
+            {/* Balanced 2×2 grid (1 column on mobile) so the four points never
+                wrap into a lopsided 3+1 / 2+1+1 layout. */}
+            <TrustStrip className="mx-auto grid w-fit grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2" />
           </div>
         </div>
       </section>
