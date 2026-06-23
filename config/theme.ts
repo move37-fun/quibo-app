@@ -51,7 +51,7 @@ export const SURFACE = {
   canvas: "#FFF8F3",
   /** Primary text (Material light `onBackground`). */
   ink: "#201B13",
-  /** Muted panel / photo-placeholder surface. */
+  /** Muted panel surface. */
   inkSoft: "#F1E7D7",
   /** White card surface. */
   paper: "#FFFFFF",

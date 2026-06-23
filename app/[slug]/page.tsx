@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { allTradeSlugs, getTradeBySlug, TRADES } from "@/config/trades";
 import { Calculator } from "@/components/Calculator";
-import { TradePhoto } from "@/components/TradePhoto";
 import { TrustStrip } from "@/components/TrustStrip";
 
 // One static page per trade; anything else 404s.
@@ -55,7 +54,7 @@ export default async function TradePage({
         </div>
 
         <div className="mt-10 grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
-          {/* Left: headline + photo + trust */}
+          {/* Left: headline + trust */}
           <div>
             {/* Sole per-trade colour touch: the page is amber-dominant, this
                 pill carries the trade's accent (pink/green) as a sparing
@@ -72,10 +71,6 @@ export default async function TradePage({
             <p className="mt-4 max-w-md text-lg text-[var(--color-slate-light)]">
               {trade.subhead}
             </p>
-
-            <div className="mt-7 aspect-[4/3] w-full overflow-hidden rounded-[var(--radius-card)] sm:aspect-[16/10]">
-              <TradePhoto alt={trade.photoAlt} />
-            </div>
 
             <div className="mt-7">
               <TrustStrip />
