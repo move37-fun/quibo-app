@@ -78,6 +78,22 @@ export const TRADES: readonly Trade[] = [
     accent: "green",
     photoAlt: "A real groundworker on site — photo placeholder",
   },
+  {
+    // Catch-all for any CIS subcontractor whose trade isn't listed above
+    // (window fitter, scaffolder, plasterer, …). No trade-specific expense
+    // average exists, so the engine falls back to DEFAULT_EXPENSE_RATE — kept
+    // out of TRADE_EXPENSE_RATES on purpose. Listed last so the named trades
+    // lead the picker.
+    id: "other",
+    slug: "other-tax-calculator",
+    name: "subcontractor",
+    plural: "any other trade",
+    headline: "Any CIS trade — how much tax are you owed back?",
+    subhead:
+      "Window fitter, scaffolder, plasterer — whatever you do, if CIS came off your pay you've likely overpaid. Check your estimate in 60 seconds.",
+    accent: "pink",
+    photoAlt: "A CIS subcontractor on site — photo placeholder",
+  },
 ] as const;
 
 const BY_SLUG = new Map(TRADES.map((t) => [t.slug, t]));

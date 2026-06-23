@@ -2,8 +2,15 @@
 export interface RefundInput {
   /** Total paid to the subcontractor before any CIS deduction (£). Required. */
   totalPaidBeforeDeductions: number;
-  /** CIS tax actually withheld (£). Optional — defaults to DEFAULT_CIS_RATE × total. */
+  /** CIS tax actually withheld (£). Optional — defaults to DEFAULT_CIS_RATE × (total − materials). */
   cisDeducted?: number;
+  /**
+   * Materials cost included in `totalPaidBeforeDeductions` (£). Optional, default 0.
+   * CIS is withheld on the LABOUR element only, so materials reduce the base the
+   * default CIS deduction is calculated from. Ignored when `cisDeducted` is given
+   * explicitly (a real statement figure already excludes materials).
+   */
+  materials?: number;
   /** Annual allowable expenses (£). Optional — defaults to the trade average. */
   annualExpenses?: number;
   /** Trade id (e.g. "plumber"). Selects the default expense rate. */
@@ -14,6 +21,8 @@ export interface RefundInput {
 export interface RefundBreakdown {
   /** Income on which everything is based (£). */
   totalPaidBeforeDeductions: number;
+  /** Materials within the total (£). CIS is charged on (total − materials). */
+  materials: number;
   /** Expenses used (entered or trade-average default) (£). */
   expenses: number;
   /** total − expenses (£). Never negative. */

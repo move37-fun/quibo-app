@@ -150,4 +150,52 @@ describe("calculateRefund", () => {
       calculateRefund({ totalPaidBeforeDeductions: Number.NaN, trade: "plumber" }),
     ).toThrow();
   });
+
+  it("defaults materials to zero when not supplied", () => {
+    const r = calculateRefund({ totalPaidBeforeDeductions: 40_000, trade: "plumber" });
+    expect(r.breakdown.materials).toBe(0);
+    expect(r.breakdown.cisDeducted).toBe(8_000); // full 20% × total
+  });
+
+  it("takes the defaulted CIS off the labour element only (total − materials)", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      trade: "plumber",
+    });
+    // CIS base is 30,000 → 20% = 6,000 (vs 8,000 on the full total)
+    expect(r.breakdown.materials).toBe(10_000);
+    expect(r.breakdown.cisDeducted).toBe(6_000);
+    expect(r.cisWasDefaulted).toBe(true);
+    // Profit side is unchanged: materials are NOT yet deducted from profit, so
+    // expenses (40,000 × 25% = 10,000) and taxDue match the all-defaults case.
+    expect(r.breakdown.expenses).toBe(10_000);
+    expect(r.breakdown.profit).toBe(30_000);
+    expect(r.breakdown.taxDue).toBe(4_532);
+    // refund = 6,000 − 4,531.8 = 1,468.2
+    expect(r.breakdown.refund).toBe(1_468);
+    expect(r.central).toBe(1_468);
+  });
+
+  it("ignores materials when CIS is entered explicitly (statement already excludes them)", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      cisDeducted: 8_000,
+      trade: "plumber",
+    });
+    expect(r.cisWasDefaulted).toBe(false);
+    expect(r.breakdown.cisDeducted).toBe(8_000); // not re-reduced by materials
+    expect(r.breakdown.materials).toBe(10_000); // still recorded for transparency
+  });
+
+  it("clamps materials to the total so the labour base never goes negative", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 20_000,
+      materials: 50_000, // absurd — clamped to 20,000
+      trade: "electrician",
+    });
+    expect(r.breakdown.materials).toBe(20_000);
+    expect(r.breakdown.cisDeducted).toBe(0); // (20,000 − 20,000) × 20%
+  });
 });
