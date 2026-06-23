@@ -1,6 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "quibo",
+  // Cloudflare account that owns the quibo.co.uk zone (move37). Pinned so
+  // `wrangler deploy` is unambiguous when more than one account is authed,
+  // instead of failing in non-interactive mode. Inherited by all environments.
+  "account_id": "cfed206b3690d5baeb89e248191f81af",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
