@@ -184,6 +184,18 @@ The behavioural rules in [.cursor/rules/](.cursor/rules/) still apply to this co
 
 > **Legacy rules:** several files in `.cursor/rules/` (and `.cursor/`, `.eas/`, `.github/`, env files) are carried over from the previous **Expo / React Native / Supabase** app that this project replaced — e.g. `typescript-react-native-expo.mdc`, `supabase-two-projects-migrations.mdc`, `release-notes.mdc`, `app-version-develop.mdc`, `use-design-tokens.mdc`. They do **not** apply to this Next.js app and are pending cleanup. Don't follow or cite them.
 
+## Subagents
+
+Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are available to delegate focused work. Each is defined by a Markdown file with frontmatter (`name`, `description`, and an optional `tools` allow-list — auditors and reviewers are scoped read-only so any change routes back through the main session for approval).
+
+| Agent | Purpose | Tools |
+| ----- | ------- | ----- |
+| [quality-auditor](.claude/agents/quality-auditor.md) | Audits code-quality metrics (coverage, type safety, duplication, complexity) and scores /100. | (inherits all) |
+| [security-auditor](.claude/agents/security-auditor.md) | Scans for vulnerabilities (injection, authz, crypto, data exposure, OWASP Top 10) with severity levels. | read-only (`Read, Grep, Glob, Bash`) |
+| [code-reviewer](.claude/agents/code-reviewer.md) | Reviews changes for correctness, conventions, clarity, and test coverage. | read-only (`Read, Grep, Glob, Bash`) |
+| [test-writer](.claude/agents/test-writer.md) | Writes and extends Vitest unit tests, prioritising the calculation engine. | read/write (`Read, Grep, Glob, Bash, Edit, Write`) |
+| [doc-writer](.claude/agents/doc-writer.md) | Generates and improves docs (README, API docs, architecture, guides, CHANGELOG). | (inherits all) |
+
 ## Key Files Reference
 
 | Purpose                          | Location                                                        |

@@ -37,7 +37,7 @@ export default async function TradePage({
 
   return (
     <main
-      data-accent={trade.accent}
+      data-accent="amber"
       className="relative min-h-dvh overflow-hidden"
     >
       {/* Accent glow behind the hero */}
@@ -57,7 +57,13 @@ export default async function TradePage({
         <div className="mt-10 grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
           {/* Left: headline + photo + trust */}
           <div>
-            <span className="inline-block rounded-full border border-[var(--accent-text)]/30 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[var(--accent-text)]">
+            {/* Sole per-trade colour touch: the page is amber-dominant, this
+                pill carries the trade's accent (pink/green) as a sparing
+                "some cases" accent. */}
+            <span
+              data-accent={trade.accent}
+              className="inline-block rounded-full border border-[var(--accent-text)]/30 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[var(--accent-text)]"
+            >
               CIS refund · {trade.plural}
             </span>
             <h1 className="mt-4 text-4xl font-bold sm:text-5xl">
