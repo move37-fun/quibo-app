@@ -13,6 +13,7 @@ export function Calculator({ trade }: { trade: Trade }) {
   const [step, setStep] = useState<Step>("input");
   const [total, setTotal] = useState("");
   const [cis, setCis] = useState("");
+  const [materials, setMaterials] = useState("");
   const [expenses, setExpenses] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,10 +56,22 @@ export function Calculator({ trade }: { trade: Trade }) {
       setError("Yearly expenses must be a number (e.g. 3,500).");
       return;
     }
+    // Materials must be a valid number if filled, and can't exceed the total —
+    // CIS only comes off the labour element, so materials > total is nonsensical.
+    const parsedMaterials = parseMoney(materials);
+    if (materials.trim() !== "" && (parsedMaterials === null || parsedMaterials < 0)) {
+      setError("Materials must be a number (e.g. 5,000).");
+      return;
+    }
+    if (parsedMaterials !== null && parsedMaterials > parsedTotal) {
+      setError("Materials can't be more than the total you were paid.");
+      return;
+    }
 
     const result = calculateRefund({
       totalPaidBeforeDeductions: parsedTotal,
       cisDeducted: parsedCis ?? undefined,
+      materials: parsedMaterials ?? undefined,
       annualExpenses: parsedExpenses ?? undefined,
       trade: trade.id,
     });
@@ -85,6 +98,8 @@ export function Calculator({ trade }: { trade: Trade }) {
           setTotal={setTotal}
           cis={cis}
           setCis={setCis}
+          materials={materials}
+          setMaterials={setMaterials}
           expenses={expenses}
           setExpenses={setExpenses}
           showAdvanced={showAdvanced}
@@ -127,6 +142,8 @@ function InputForm(props: {
   setTotal: (v: string) => void;
   cis: string;
   setCis: (v: string) => void;
+  materials: string;
+  setMaterials: (v: string) => void;
   expenses: string;
   setExpenses: (v: string) => void;
   showAdvanced: boolean;
@@ -176,6 +193,19 @@ function InputForm(props: {
               placeholder="e.g. 8,400"
               className="tb-input w-full px-3 py-2.5"
               aria-label="CIS tax deducted"
+            />
+          </Field>
+          <Field
+            label="Materials in that total"
+            hint="optional — CIS isn't charged on materials"
+          >
+            <input
+              inputMode="decimal"
+              value={props.materials}
+              onChange={(e) => props.setMaterials(e.target.value)}
+              placeholder="e.g. 5,000"
+              className="tb-input w-full px-3 py-2.5"
+              aria-label="Materials in the total"
             />
           </Field>
           <Field
@@ -260,6 +290,9 @@ function ResultView({
 
       <dl className="mt-5 grid grid-cols-2 gap-3 rounded-2xl bg-[var(--color-paper-dim)] p-4 text-sm">
         <Row label="Income used" value={formatGBP(breakdown.totalPaidBeforeDeductions)} />
+        {breakdown.materials > 0 && (
+          <Row label="Materials (no CIS)" value={formatGBP(breakdown.materials)} />
+        )}
         <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
         <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />

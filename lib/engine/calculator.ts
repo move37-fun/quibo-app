@@ -87,10 +87,17 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   }
 
   // --- Resolve optional inputs, tracking whether each was defaulted. ---
+  // Materials are part of `total` but CIS is withheld on the LABOUR element
+  // only, so the default CIS deduction is taken on (total − materials), not the
+  // whole figure. Clamped to total so it can never push the labour base below 0.
+  const materials = Math.min(Math.max(0, input.materials ?? 0), total);
+
   const cisWasDefaulted =
     input.cisDeducted === undefined || input.cisDeducted === null;
+  // When CIS is given explicitly it comes off a real statement, which already
+  // excludes materials — so we don't re-subtract them in that branch.
   const cisDeducted = cisWasDefaulted
-    ? total * DEFAULT_CIS_RATE
+    ? (total - materials) * DEFAULT_CIS_RATE
     : Math.max(0, input.cisDeducted as number);
 
   const expensesWereDefaulted =
@@ -102,6 +109,12 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   const expenses = Math.min(rawExpenses, total);
 
   // --- Core maths. ---
+  // TODO(aaron): confirm how materials feed the profit side. Today materials
+  // only reduce the CIS base above; they are NOT separately deducted here, so
+  // they still sit inside `total` when we compute profit. That is deliberately
+  // conservative (higher profit → higher tax due → lower refund) pending the
+  // real formula, which must decide whether materials are also an expense and
+  // avoid double-counting against `annualExpenses`.
   const profit = atLeastZero(total - expenses);
   const incomeTax = incomeTaxOn(atLeastZero(profit - PERSONAL_ALLOWANCE));
   const class4Nic = class4NicOn(profit);
@@ -119,6 +132,7 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
     high: roundPounds(high),
     breakdown: {
       totalPaidBeforeDeductions: roundPounds(total),
+      materials: roundPounds(materials),
       expenses: roundPounds(expenses),
       profit: roundPounds(profit),
       incomeTax: roundPounds(incomeTax),
