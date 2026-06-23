@@ -1,18 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Nunito, Space_Grotesk } from "next/font/google";
+import { Nunito } from "next/font/google";
 import { THEME_COLOR } from "@/config/theme";
 import "./globals.css";
 
 const nunito = Nunito({
   subsets: ["latin"],
   variable: "--font-nunito",
-  display: "swap",
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-space-grotesk",
   display: "swap",
 });
 
@@ -32,7 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en-GB" className={`${nunito.variable} ${spaceGrotesk.variable}`}>
+    <html lang="en-GB" className={nunito.variable}>
       <body>{children}</body>
     </html>
   );

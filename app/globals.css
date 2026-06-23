@@ -28,8 +28,8 @@
   --color-border: #e8dccb; /* hairline borders on light */
   --color-error: #c0322f;
 
-  /* Fonts (wired via next/font in layout.tsx) */
-  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  /* Fonts (wired via next/font in layout.tsx) — Nunito everywhere, incl. titles. */
+  --font-display: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
 
   /* Radii — chunky, fintech-card feel */
