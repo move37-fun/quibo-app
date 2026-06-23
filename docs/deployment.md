@@ -71,7 +71,52 @@ by Cloudflare.
 - Production binds `quibo.co.uk` and `www.quibo.co.uk`.
 - Staging binds `staging.quibo.co.uk`.
 
-## Deploying
+## Deploying (automated)
+
+Deploys run from GitHub Actions ([.github/workflows/deploy.yml](../.github/workflows/deploy.yml))
+on every push to an integration branch — i.e. **the moment a PR is merged**:
+
+| Merge into | Triggers                                                                 |
+| ---------- | ------------------------------------------------------------------------ |
+| `develop`  | verify → migrate **test** project → deploy `quibo-staging` (automatic)   |
+| `main`     | verify → **manual approval** → migrate **live** project → deploy `quibo` |
+
+Each run re-runs the full quality gate (`typecheck` + `test` + `build`), then applies
+any new Supabase migrations (`supabase db push`, forward-only, no-op when up to date),
+then deploys the worker. Migrations run **before** the worker deploy so new code never
+runs against missing schema; keep migrations additive/backward-compatible so the
+currently-live worker keeps working during the gap.
+
+Production is gated behind the GitHub **`production` Environment**'s required reviewers —
+the deploy job pauses for approval in the Actions UI after `main` is pushed. Staging
+(`develop`) runs unattended. `ci.yml` gates the PR itself (PR-only); `deploy.yml` re-gates
+and deploys on merge, so each merge produces exactly one CI run and one deploy run.
+
+### Required GitHub configuration
+
+**Environments** (Settings → Environments): create `staging` (restrict to `develop`,
+no reviewers) and `production` (restrict to `main`, **add required reviewer(s)** — this
+is the approval gate).
+
+**Environment secrets** (set on each environment):
+
+| Secret                 | `staging`                  | `production`               |
+| ---------------------- | -------------------------- | -------------------------- |
+| `SUPABASE_DB_PASSWORD` | **test** project DB password | **live** project DB password |
+| `SUPABASE_ACCESS_TOKEN`| Supabase PAT               | Supabase PAT               |
+| `CLOUDFLARE_API_TOKEN` | CF token (shared OK)       | CF token (shared OK)       |
+
+**Repo-level variables:** `SUPABASE_TEST_PROJECT_REF`, `SUPABASE_LIVE_PROJECT_REF`
+(the two project refs — not secret).
+
+**Repo-level secret:** `CLOUDFLARE_ACCOUNT_ID` (same account for both envs).
+
+The Cloudflare API token needs: Account → Workers Scripts (Edit) + Workers KV Storage
+(Edit); Zone `quibo.co.uk` → Workers Routes (Edit) + DNS (Edit, required because routes
+use `custom_domain: true`). `SUPABASE_SERVICE_ROLE_KEY` is **not** needed in CI — it
+already lives as a Cloudflare per-env secret and persists across deploys.
+
+### Manual deploy (break-glass)
 
 ```bash
 npm run deploy:staging      # build + deploy the preview env (staging.quibo.co.uk)
@@ -79,9 +124,7 @@ npm run deploy:production   # build + deploy the production env (quibo.co.uk)
 ```
 
 Run staging first, smoke-test the lead flow end to end (submit a test lead, then
-confirm the row landed in the **test** Supabase project), then promote to
-production. CI wiring for auto-deploy on push to `develop`/`main` can be added
-once the manual flow is confirmed.
+confirm the row landed in the **test** Supabase project), then promote to production.
 
 ## Smoke test after deploy
 
