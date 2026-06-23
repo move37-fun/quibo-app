@@ -20,7 +20,7 @@
   /* Surfaces & text (Material light scheme) */
   --color-canvas: #fff8f3; /* warm cream page background */
   --color-ink: #201b13; /* primary text (Material onBackground) */
-  --color-ink-soft: #f1e7d7; /* muted panel / photo placeholder */
+  --color-ink-soft: #f1e7d7; /* muted panel surface */
   --color-paper: #ffffff; /* card surface */
   --color-paper-dim: #f3eadd; /* dim inset rows + input border */
   --color-slate: #6c757d; /* muted text (Material core neutral) */
