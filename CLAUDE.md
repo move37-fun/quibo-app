@@ -11,7 +11,7 @@ This document is the **development guide** for AI and developers working in the 
 **Tech stack:**
 
 - **Next.js 15** (App Router, React 19) with **TypeScript** (strict)
-- **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`)
+- **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`) with **shadcn/ui** (Radix primitives, components owned in `components/ui/`)
 - **Cloudflare Workers** via **OpenNext** ([@opennextjs/cloudflare](https://opennext.js.org/cloudflare)) — `wrangler` for preview/deploy
 - **Vitest** for unit tests (the calculation engine is fully unit-tested)
 - Fonts via `next/font/google` (Space Grotesk display, Inter body)
@@ -51,7 +51,7 @@ quibo-app/
 │   ├── page.tsx          # Home: lists all trade calculators
 │   ├── [slug]/page.tsx   # Static page per trade (landing + calculator widget)
 │   └── api/leads/route.ts   # Server route: persists a captured lead via the LeadStore
-├── components/           # Reusable UI (Calculator, TradePhoto, TrustStrip)
+├── components/           # Reusable UI (Calculator, TrustStrip) + shadcn primitives in ui/
 ├── config/               # Standalone config / single sources of truth
 │   ├── tax-rates.ts      # ALL tax figures & rules (placeholders pending sign-off)
 │   ├── trades.ts         # Trade list → drives routes + skins
@@ -106,14 +106,12 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 ## Design System and Styling
 
-Colours are **derived from the Quibo logo** via Material Theme Builder. Avoid raw hex in components — use the brand CSS variables / Tailwind tokens.
+The UI is built on **shadcn/ui** (Radix primitives + Tailwind v4), themed to the Quibo brand (colours derived from the logo via Material Theme Builder). Components are owned in-repo under [components/ui/](components/ui/); add more with `npx shadcn add <component>` (config in [components.json](components.json)). Style with shadcn's semantic tokens (`bg-primary`, `text-muted-foreground`, `border-border`, …) and the `cn()` helper in [lib/utils.ts](lib/utils.ts) — avoid raw hex and bespoke CSS.
 
-- **Source of truth:** [config/theme.ts](config/theme.ts) (typed tokens for JS/TSX, e.g. `THEME_COLOR`, `BRAND_GRADIENT`, `ACCENTS`) and [config/material-theme.json](config/material-theme.json) (the raw export; seed `#F7B135`). The same values are mirrored as CSS variables in [app/globals.css](app/globals.css) under `@theme` and `:root` — **change both** when a colour changes.
-- **Brand hues:** primary **amber `#F7B135`**, secondary **pink `#D40D55`**, tertiary **green `#1D9E75`**. The logo is an amber→pink gradient swirl, so that gradient (`--brand-gradient`, `.tb-mark`, `.tb-glow`) is the app's signature.
-- **Surfaces:** default **light** theme — warm cream canvas (`--color-canvas`) with white cards (`--color-paper`); muted text via `--color-slate` / `--color-slate-light`; hairlines via `--color-border`; semantic `--color-error`.
-- **Per-trade accent:** a wrapper sets `data-accent="amber|pink|green"` and everything reads `--accent` (fill), `--accent-ink` (text on the fill), and `--accent-text` (a darker variant for the accent used **as text/border/icon** on the light canvas — vivid amber/green are illegible as text on cream). The brand supports three strong hues, so trades **cycle through those three** rather than introducing off-brand colours.
-- **Reusable classes** in `globals.css`: `.tb-card`, `.tb-btn` (accent-filled CTA), `.tb-input`, `.tb-pill`, `.tb-mark` (gradient brandmark), `.tb-glow` (gradient hero glow). Prefer composing these + Tailwind utilities over new bespoke CSS.
-- **Photos:** [components/TradePhoto.tsx](components/TradePhoto.tsx) is a **labelled placeholder**. Drop in a real, licensed photo (`src`) before launch — **never AI-generated builder images**.
+- **Single brand hue:** **amber `#F7B135`** is the only brand colour, mapped to shadcn's `primary` (dark ink on the amber fill via `primary-foreground`). There are **no per-trade accents** — every page is amber-primary and uniform. `secondary` / `muted` / `accent` stay neutral (warm stone) per shadcn convention.
+- **Tokens:** CSS variables in [app/globals.css](app/globals.css) — `:root` (light), `.dark` (kept so the future app gets dark mode for free; unused by this light-only site), and the `@theme inline` block that exposes them to Tailwind. [config/theme.ts](config/theme.ts) is the typed mirror for JS/TSX (`THEME_COLOR`, `BRAND`, `BRAND_GRADIENT`, `SURFACE`); [config/material-theme.json](config/material-theme.json) is the raw export (seed `#F7B135`). **Change a colour in both `globals.css` and `theme.ts`.**
+- **Surfaces:** default **light** theme — warm cream canvas (`--background`) with white cards (`--card`); muted text via `--muted-foreground`; hairlines via `--border`; semantic `--destructive`.
+- **Brand gradient:** the logo is an amber→pink swirl, so that gradient is the one irreducibly custom flourish — `--brand-gradient` plus the `.tb-mark` (gradient brandmark chip) and `.tb-glow` (hero glow) utilities at the bottom of `globals.css`. Pink (`#D40D55`) and green (`#1D9E75`) survive **only** inside this gradient, not as UI accents.
 
 ## Analytics & Events
 
@@ -207,7 +205,7 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Calculation engine               | [lib/engine/calculator.ts](lib/engine/calculator.ts), [lib/engine/types.ts](lib/engine/types.ts) |
 | Engine tests                     | [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts)  |
 | Calculator UI (3 steps)          | [components/Calculator.tsx](components/Calculator.tsx)          |
-| Trade photo placeholder          | [components/TradePhoto.tsx](components/TradePhoto.tsx)          |
+| shadcn UI primitives             | [components/ui/](components/ui/), [components.json](components.json), [lib/utils.ts](lib/utils.ts) |
 | Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
 | Lead store (Supabase + stub)     | [lib/leads/store.ts](lib/leads/store.ts)                        |
 | Lead capture route               | [app/api/leads/route.ts](app/api/leads/route.ts)               |

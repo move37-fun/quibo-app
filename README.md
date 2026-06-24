@@ -74,7 +74,7 @@ UK construction subcontractors. A subcontractor picks their trade, enters one fi
 optional lead-capture step ("want the exact figure?").
 
 One shared, pure calculation engine powers every trade; each trade is a thin "skin"
-(headline, copy, brand accent, photo). The product is a marketing landing + calculator +
+(headline, copy). The product is a marketing landing + calculator +
 lead capture — **no** bank feeds, auth, or payments.
 
 > [!WARNING]
@@ -96,7 +96,8 @@ lead capture — **no** bank feeds, auth, or payments.
 
 Routing uses a single dynamic segment ([`app/[slug]/page.tsx`](app/%5Bslug%5D/page.tsx)) with
 `generateStaticParams` emitting one **static page per trade**; `dynamicParams = false` makes
-unknown slugs 404. Styling is **Tailwind CSS v4** (CSS-first `@theme`, no `tailwind.config.js`).
+unknown slugs 404. Styling is **Tailwind CSS v4** (CSS-first `@theme`, no `tailwind.config.js`)
+with **shadcn/ui** components, themed to a single amber brand hue.
 The app is bundled into a Cloudflare Worker via **OpenNext**.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -166,8 +167,8 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
 - **Leads** — persistence is behind the `LeadStore` interface in
   [`lib/leads/store.ts`](lib/leads/store.ts), with a Supabase-backed route at
   [`app/api/leads/route.ts`](app/api/leads/route.ts).
-- **Photos** — [`<TradePhoto>`](components/TradePhoto.tsx) is a labelled placeholder. Drop in
-  real, licensed photos before launch — **never AI-generated builder images**.
+- **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
+  themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
 
 _For full code layout, conventions, and the design system, see the dev guide:
 [CLAUDE.md](CLAUDE.md)._
@@ -203,7 +204,6 @@ domains, secrets, schema migrations, deploy steps — is in
 ## Roadmap
 
 - [ ] Aaron signs off the figures in `config/tax-rates.ts` (search `TODO(aaron)`)
-- [ ] Real, licensed trade photos into `<TradePhoto>`
 - [ ] Real `Tracker` implementation wired in
 - [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
 

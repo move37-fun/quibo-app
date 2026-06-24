@@ -1,8 +1,9 @@
 name: CI
 
+# Gates pull requests into the integration branches. The post-merge run (and
+# the deploy itself) is handled by deploy.yml on `push`, so CI is PR-only here
+# to avoid running twice per merge.
 on:
-  push:
-    branches: [main, develop]
   pull_request:
     branches: [main, develop]
 
