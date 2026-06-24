@@ -7,10 +7,11 @@
  * tertiary green #1D9E75). The logo is an amber→pink gradient swirl, so that
  * gradient is the app's signature (see BRAND_GRADIENT and `.tb-glow`).
  *
- * These tokens are mirrored as CSS variables in `app/globals.css` (Tailwind v4
- * `@theme`) — keep the two in sync. JS/TSX should read from here (e.g. the
- * `<meta name="theme-color">` value, or any inline styling); CSS reads the
- * `@theme` variables. When you change a colour, change it in BOTH places.
+ * These values are mirrored by the shadcn token layer in `app/globals.css`
+ * (the `:root` CSS variables + `@theme inline` map) — amber is `--primary`,
+ * the canvas is `--background`, etc. Keep the two in sync. JS/TSX reads from
+ * here (e.g. the `<meta name="theme-color">` value, the brand gradient); CSS /
+ * components read the shadcn tokens. When you change a colour, change BOTH.
  */
 
 /** The two logo stops — used for the brand gradient. */
@@ -22,24 +23,6 @@ export const BRAND = {
 
 /** The logo gradient (amber → pink), used for the wordmark mark and glows. */
 export const BRAND_GRADIENT = `linear-gradient(120deg, ${BRAND.amber}, ${BRAND.pink})`;
-
-/**
- * The three on-brand accents a trade page can use. Every per-trade accent is
- * one of these three — the brand only supports three strong hues, so trades
- * cycle through them rather than introducing off-brand colours.
- *
- * - `value` is the accent fill (buttons, check chips, hazard stripes).
- * - `ink` is the readable text/icon colour to place ON that fill.
- * - `text` is a darker variant for using the accent AS text/border/icon on the
- *   light canvas (vivid amber/green are illegible as text on cream).
- */
-export const ACCENTS = {
-  amber: { value: BRAND.amber, ink: "#2B1D00", text: "#8A5A00" },
-  pink: { value: BRAND.pink, ink: "#FFFFFF", text: "#B0003F" },
-  green: { value: BRAND.green, ink: "#FFFFFF", text: "#0C6B4B" },
-} as const;
-
-export type AccentName = keyof typeof ACCENTS;
 
 /**
  * Surface + text neutrals. The default theme is LIGHT: a warm cream canvas with

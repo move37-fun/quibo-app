@@ -1,6 +1,21 @@
 import type { Metadata } from "next";
 import { TRADES } from "@/config/trades";
 import { TrustStrip } from "@/components/TrustStrip";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 
 export const metadata: Metadata = {
   title: "Quibo — claim back the CIS tax you overpaid",
@@ -49,7 +64,6 @@ const PLANS = [
     blurb:
       "Connect your bank and we claim the most recent two tax years — where most refunds sit.",
     points: ["No-win, no-fee", "Charged only when your refund lands"],
-    accent: "amber" as const,
     featured: false,
   },
   {
@@ -61,7 +75,6 @@ const PLANS = [
       "No-win, no-fee",
       "Only charged if you're owed more than the fee",
     ],
-    accent: "pink" as const,
     featured: true,
   },
 ];
@@ -106,48 +119,46 @@ export default function Home() {
           <img src="/brandmark.svg" alt="" className="h-8 w-8" />
           <span className="text-lg font-bold tracking-tight">Quibo</span>
         </div>
-        <a
-          href="#trades"
-          className="tb-btn px-4 py-2 text-sm sm:px-5 sm:text-[0.95rem]"
-        >
-          Check your refund
-        </a>
+        <Button asChild className="rounded-full px-4 font-bold sm:px-5">
+          <a href="#trades">Check your refund</a>
+        </Button>
       </header>
 
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section className="relative">
         <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-          <span className="tb-pill inline-block border border-[var(--accent-text)]/30 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-[var(--accent-text)]">
+          <Badge
+            variant="outline"
+            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+          >
             CIS tax refunds for UK trades
-          </span>
+          </Badge>
 
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
             How much CIS tax are you owed back?
           </h1>
 
-          <p className="mx-auto mt-5 max-w-xl text-lg text-[var(--color-slate-light)] sm:text-xl">
+          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
             HMRC takes 20–30% off your pay before you've counted a single tool,
             mile or tank of diesel. Most subcontractors overpay — check what
             you're owed in 60 seconds.
           </p>
 
           {/* The one hard number the brief says to lead with everywhere. */}
-          <div className="mx-auto mt-8 inline-flex items-baseline gap-2 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)] px-5 py-3 shadow-sm shadow-black/5">
-            <span className="text-sm text-[var(--color-slate-light)]">
-              Typical refund
-            </span>
+          <div className="border-border bg-card mx-auto mt-8 inline-flex items-baseline gap-2 rounded-3xl border px-5 py-3 shadow-sm shadow-black/5">
+            <span className="text-muted-foreground text-sm">Typical refund</span>
             <span className="bg-[image:var(--brand-gradient)] bg-clip-text text-2xl font-bold text-transparent sm:text-3xl">
               £2,000–£3,000
             </span>
           </div>
 
           <div className="mt-8 flex flex-col items-center gap-5">
-            <a
-              href="#trades"
-              className="tb-btn w-full max-w-xs px-6 py-3.5 text-base sm:w-auto"
+            <Button
+              asChild
+              className="h-auto w-full max-w-xs rounded-full px-6 py-3.5 text-base font-bold sm:w-auto"
             >
-              Pick your trade →
-            </a>
+              <a href="#trades">Pick your trade →</a>
+            </Button>
             {/* Balanced 2×2 grid (1 column on mobile) so the four points never
                 wrap into a lopsided 3+1 / 2+1+1 layout. */}
             <TrustStrip className="mx-auto grid w-fit grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2" />
@@ -161,34 +172,35 @@ export default function Home() {
         className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
       >
         <h2 className="text-2xl font-bold sm:text-3xl">Start with your trade</h2>
-        <p className="mt-2 text-[var(--color-slate-light)]">
+        <p className="text-muted-foreground mt-2">
           Same conservative engine, examples tailored to your line of work.
         </p>
 
         <div className="mt-7 grid gap-3 sm:grid-cols-2">
           {TRADES.map((t) => (
-            <a
+            <Card
               key={t.id}
-              href={`/${t.slug}`}
-              data-accent={t.accent}
-              className="group flex items-center justify-between rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)] p-5 shadow-sm shadow-black/5 transition hover:border-[var(--accent)] hover:shadow-md"
+              asChild
+              className="group hover:border-primary flex-row items-center justify-between gap-0 rounded-3xl p-5 shadow-sm shadow-black/5 transition hover:shadow-md"
             >
-              <span className="text-xl font-semibold capitalize">
-                {t.plural}
-              </span>
-              <span className="text-[var(--accent-text)] transition group-hover:translate-x-1">
-                →
-              </span>
-            </a>
+              <a href={`/${t.slug}`}>
+                <span className="text-xl font-semibold capitalize">
+                  {t.plural}
+                </span>
+                <span className="text-primary transition group-hover:translate-x-1">
+                  →
+                </span>
+              </a>
+            </Card>
           ))}
         </div>
       </section>
 
       {/* ── How it works ───────────────────────────────────────── */}
-      <section className="border-t border-[var(--color-border)] bg-[var(--color-paper)]/40">
+      <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
-          <p className="mt-2 text-[var(--color-slate-light)]">
+          <p className="text-muted-foreground mt-2">
             You stay in control the whole way — we do the digging and the
             paperwork, you file your own claim.
           </p>
@@ -197,13 +209,13 @@ export default function Home() {
             {STEPS.map((step, i) => (
               <li
                 key={step.title}
-                className="rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)] p-6 shadow-sm shadow-black/5"
+                className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5"
               >
                 <span className="tb-mark flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold">
                   {i + 1}
                 </span>
                 <h3 className="mt-4 text-lg font-semibold">{step.title}</h3>
-                <p className="mt-2 text-sm text-[var(--color-slate-light)]">
+                <p className="text-muted-foreground mt-2 text-sm">
                   {step.body}
                 </p>
               </li>
@@ -217,36 +229,40 @@ export default function Home() {
         <h2 className="text-2xl font-bold sm:text-3xl">
           What counts as an expense
         </h2>
-        <p className="mt-2 max-w-xl text-[var(--color-slate-light)]">
+        <p className="text-muted-foreground mt-2 max-w-xl">
           The everyday costs of being on the tools come off your taxable profit.
           Most lads never claim half of them — that's where your refund hides.
         </p>
 
         <ul className="mt-7 flex flex-wrap gap-2.5">
           {CLAIMABLE.map((item) => (
-            <li
+            <Badge
               key={item}
-              className="tb-pill flex items-center gap-2 border border-[var(--color-border)] bg-[var(--color-paper)] px-4 py-2 text-sm font-medium"
+              asChild
+              variant="outline"
+              className="bg-card gap-2 px-4 py-2 text-sm font-medium"
             >
-              <span
-                aria-hidden
-                className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[9px] font-bold text-[var(--accent-ink)]"
-              >
-                ✓
-              </span>
-              {item}
-            </li>
+              <li>
+                <span
+                  aria-hidden
+                  className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
+                >
+                  ✓
+                </span>
+                {item}
+              </li>
+            </Badge>
           ))}
         </ul>
       </section>
 
       {/* ── Pricing ────────────────────────────────────────────── */}
-      <section className="border-t border-[var(--color-border)] bg-[var(--color-paper)]/40">
+      <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">
             One flat fee. Never a cut of your refund.
           </h2>
-          <p className="mt-2 max-w-xl text-[var(--color-slate-light)]">
+          <p className="text-muted-foreground mt-2 max-w-xl">
             No-win, no-fee. We only charge once HMRC confirms your refund — and
             only if it's worth more than the fee. Checking your estimate is
             always free.
@@ -254,47 +270,44 @@ export default function Home() {
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">
             {PLANS.map((plan) => (
-              <div
+              <Card
                 key={plan.name}
-                data-accent={plan.accent}
-                className={`relative rounded-[var(--radius-card)] border bg-[var(--color-paper)] p-6 shadow-sm shadow-black/5 ${
-                  plan.featured
-                    ? "border-[var(--accent)] ring-1 ring-[var(--accent)]"
-                    : "border-[var(--color-border)]"
+                className={`relative rounded-3xl shadow-sm shadow-black/5 ${
+                  plan.featured ? "border-primary ring-primary ring-1" : ""
                 }`}
               >
                 {plan.featured && (
-                  <span className="tb-pill absolute -top-3 right-5 bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--accent-ink)]">
+                  <Badge className="absolute -top-3 right-5 px-3 py-1 text-xs font-bold">
                     Most claimed
-                  </span>
+                  </Badge>
                 )}
-                <h3 className="text-lg font-semibold">{plan.name}</h3>
-                <div className="mt-2 flex items-baseline gap-1">
-                  <span className="text-4xl font-bold">{plan.price}</span>
-                  <span className="text-sm text-[var(--color-slate-light)]">
-                    flat
-                  </span>
-                </div>
-                <p className="mt-3 text-sm text-[var(--color-slate-light)]">
-                  {plan.blurb}
-                </p>
-                <ul className="mt-4 space-y-2">
-                  {plan.points.map((point) => (
-                    <li
-                      key={point}
-                      className="flex items-center gap-2 text-sm font-medium"
-                    >
-                      <span
-                        aria-hidden
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-ink)]"
+                <CardHeader className="gap-2">
+                  <CardTitle className="text-lg">{plan.name}</CardTitle>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-4xl font-bold">{plan.price}</span>
+                    <span className="text-muted-foreground text-sm">flat</span>
+                  </div>
+                  <CardDescription>{plan.blurb}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ul className="space-y-2">
+                    {plan.points.map((point) => (
+                      <li
+                        key={point}
+                        className="flex items-center gap-2 text-sm font-medium"
                       >
-                        ✓
-                      </span>
-                      {point}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                        <span
+                          aria-hidden
+                          className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+                        >
+                          ✓
+                        </span>
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
             ))}
           </div>
         </div>
@@ -303,29 +316,27 @@ export default function Home() {
       {/* ── FAQ ────────────────────────────────────────────────── */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
-        <div className="mt-7 divide-y divide-[var(--color-border)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)]">
-          {FAQS.map((faq) => (
-            <details key={faq.q} className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 font-semibold transition hover:text-[var(--accent-text)]">
+        <Accordion type="single" collapsible className="mt-7 space-y-3">
+          {FAQS.map((faq, i) => (
+            <AccordionItem
+              key={faq.q}
+              value={`faq-${i}`}
+              className="bg-card rounded-2xl border px-5 last:border-b"
+            >
+              <AccordionTrigger className="text-left text-base font-semibold hover:no-underline">
                 {faq.q}
-                <span
-                  aria-hidden
-                  className="text-xl text-[var(--accent-text)] transition group-open:rotate-45"
-                >
-                  +
-                </span>
-              </summary>
-              <p className="px-5 pb-5 text-sm text-[var(--color-slate-light)]">
+              </AccordionTrigger>
+              <AccordionContent className="text-muted-foreground text-sm">
                 {faq.a}
-              </p>
-            </details>
+              </AccordionContent>
+            </AccordionItem>
           ))}
-        </div>
+        </Accordion>
       </section>
 
       {/* ── Closing CTA ────────────────────────────────────────── */}
       <section className="mx-auto w-full max-w-3xl px-5 pb-14">
-        <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-paper)] p-8 text-center shadow-sm shadow-black/5 sm:p-12">
+        <div className="border-border bg-card relative overflow-hidden rounded-3xl border p-8 text-center shadow-sm shadow-black/5 sm:p-12">
           <div
             aria-hidden
             className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-full"
@@ -334,29 +345,29 @@ export default function Home() {
             <h2 className="text-2xl font-bold sm:text-3xl">
               See your number in 60 seconds
             </h2>
-            <p className="mx-auto mt-3 max-w-md text-[var(--color-slate-light)]">
+            <p className="text-muted-foreground mx-auto mt-3 max-w-md">
               Free to check, no sign-up to see your estimate. You've nothing to
               lose but the tax you overpaid.
             </p>
-            <a
-              href="#trades"
-              className="tb-btn mt-6 inline-block px-7 py-3.5 text-base"
+            <Button
+              asChild
+              className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
             >
-              Pick your trade →
-            </a>
+              <a href="#trades">Pick your trade →</a>
+            </Button>
           </div>
         </div>
       </section>
 
       {/* ── Footer ─────────────────────────────────────────────── */}
-      <footer className="border-t border-[var(--color-border)]">
+      <footer className="border-border border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-8">
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
             <img src="/brandmark.svg" alt="" className="h-6 w-6" />
             <span className="font-bold tracking-tight">Quibo</span>
           </div>
-          <p className="mt-4 text-xs leading-relaxed text-[var(--color-slate-light)]/70">
+          <p className="text-muted-foreground/70 mt-4 text-xs leading-relaxed">
             Figures shown are conservative estimates, not tax advice or a
             guarantee of a refund — your final figure is subject to HMRC review.
             Quibo is software that helps you prepare and file your own claim; we

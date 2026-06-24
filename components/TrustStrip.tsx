@@ -2,7 +2,7 @@
 
 const POINTS = [
   "Conservative, accountant-set rules",
-  "Flat fee, never a cut",
+  "Flat fee from £99",
   "Refund to your account",
   "Free to check",
 ];
@@ -13,11 +13,11 @@ export function TrustStrip({ className }: { className?: string }) {
       {POINTS.map((point) => (
         <li
           key={point}
-          className="flex items-center gap-2 text-sm text-[var(--color-slate-light)]"
+          className="text-muted-foreground flex items-center gap-2 text-sm"
         >
           <span
             aria-hidden
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-ink)]"
+            className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
           >
             ✓
           </span>
