@@ -92,13 +92,20 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   // whole figure. Clamped to total so it can never push the labour base below 0.
   const materials = Math.min(Math.max(0, input.materials ?? 0), total);
 
+  // CIS is withheld on the labour element only, so both the default and the cap
+  // are taken against (total − materials).
+  const labourBase = total - materials;
+
   const cisWasDefaulted =
     input.cisDeducted === undefined || input.cisDeducted === null;
   // When CIS is given explicitly it comes off a real statement, which already
-  // excludes materials — so we don't re-subtract them in that branch.
+  // excludes materials — so we don't re-subtract them in that branch. We clamp a
+  // user-entered figure to [0, 30% of the labour base]: registered subbies are
+  // withheld 20%, unverified 30%, and nothing above 30% is plausible — an inflated
+  // entry would otherwise inflate the refund.
   const cisDeducted = cisWasDefaulted
-    ? (total - materials) * DEFAULT_CIS_RATE
-    : Math.max(0, input.cisDeducted as number);
+    ? labourBase * DEFAULT_CIS_RATE
+    : Math.min(Math.max(0, input.cisDeducted as number), 0.3 * labourBase);
 
   const expensesWereDefaulted =
     input.annualExpenses === undefined || input.annualExpenses === null;
@@ -109,13 +116,22 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   const expenses = Math.min(rawExpenses, total);
 
   // --- Core maths. ---
-  // TODO(aaron): confirm how materials feed the profit side. Today materials
-  // only reduce the CIS base above; they are NOT separately deducted here, so
+  // Materials decision (Aaron + Rich): INCLUDE materials, but on the profit side
+  // they are NOT separately deducted — they only reduce the CIS base (above), so
   // they still sit inside `total` when we compute profit. That is deliberately
-  // conservative (higher profit → higher tax due → lower refund) pending the
-  // real formula, which must decide whether materials are also an expense and
-  // avoid double-counting against `annualExpenses`.
-  const profit = atLeastZero(total - expenses);
+  // conservative (higher profit → higher tax due → lower refund).
+  //
+  // `materialsAlreadyClaimed` records whether the user has already folded
+  // materials into their `annualExpenses` figure. If a future version starts
+  // deducting materials on the profit side, it must skip that deduction when the
+  // flag is set, or it would double-count materials against expenses. Materials
+  // don't feed the profit side today, so this resolves to 0 either way — but the
+  // branch encodes the invariant for when it does. (UI question lives on Screen 2
+  // of the calculator.)
+  const separatelyDeductibleMaterials = input.materialsAlreadyClaimed
+    ? 0 // already inside annualExpenses — never deduct materials again
+    : 0; // not added on the profit side in this version
+  const profit = atLeastZero(total - expenses - separatelyDeductibleMaterials);
   const incomeTax = incomeTaxOn(atLeastZero(profit - PERSONAL_ALLOWANCE));
   const class4Nic = class4NicOn(profit);
   const taxDue = incomeTax + class4Nic;
