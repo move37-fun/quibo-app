@@ -13,6 +13,14 @@ export interface RefundInput {
   materials?: number;
   /** Annual allowable expenses (£). Optional — defaults to the trade average. */
   annualExpenses?: number;
+  /**
+   * Whether the user has ALREADY claimed materials inside their `annualExpenses`
+   * figure. Optional, default falsey. When true, materials must never be added on
+   * top of `annualExpenses` (double-count guard). The Screen 2 calculator UI will
+   * ask this question; today it only feeds the engine's defensive guard — see
+   * `calculateRefund` in calculator.ts.
+   */
+  materialsAlreadyClaimed?: boolean;
   /** Trade id (e.g. "plumber"). Selects the default expense rate. */
   trade: string;
 }
