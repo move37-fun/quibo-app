@@ -20,6 +20,8 @@ export interface Lead {
   email: string;
   /** Explicit consent to be contacted. */
   consent: boolean;
+  /** ISO-8601 timestamp of the moment consent was given (form submission time). */
+  consentAt: string;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
 }
@@ -84,6 +86,7 @@ export class SupabaseLeadStore implements LeadStore {
         mobile: lead.mobile,
         email: lead.email,
         consent: lead.consent,
+        consent_at: lead.consentAt,
         ref: lead.ref ?? null,
       })
       .select("id")
