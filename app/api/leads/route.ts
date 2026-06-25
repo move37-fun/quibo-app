@@ -62,6 +62,8 @@ export async function POST(request: Request) {
     // submission (trustworthy, not dependent on the client clock).
     consentAt: new Date().toISOString(),
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
+    // Best-effort: links this lead to its anonymous calc_done events. Optional.
+    sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,
   };
 
   const result = await getLeadStore().save(lead);

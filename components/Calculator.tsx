@@ -7,6 +7,7 @@ import { z } from "zod";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
+import { getOrCreateSessionId } from "@/lib/session";
 import { formatGBP, parseMoney } from "@/lib/format";
 import type { Trade } from "@/config/trades";
 import { Button } from "@/components/ui/button";
@@ -109,6 +110,10 @@ export function Calculator({ trade }: { trade: Trade }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [estimate, setEstimate] = useState<RefundEstimate | null>(null);
   const [ref, setRef] = useState<string | undefined>(undefined);
+  // Anonymous session id minted once on first render (client-side). Reused for every
+  // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
+  // events can be joined back to the lead. Lazy initializer → runs once.
+  const [sessionId] = useState(getOrCreateSessionId);
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -138,15 +143,21 @@ export function Calculator({ trade }: { trade: Trade }) {
     setEstimate(result);
     setStep("result");
 
-    track("calc_done", {
-      product: trade.id,
-      source: trade.slug,
-      total: result.breakdown.totalPaidBeforeDeductions,
-      low: result.low,
-      central: result.central,
-      high: result.high,
-      noRefundDue: result.noRefundDue,
-    });
+    track(
+      "calc_done",
+      {
+        product: trade.id,
+        source: trade.slug,
+        total: result.breakdown.totalPaidBeforeDeductions,
+        cisDeducted: result.breakdown.cisDeducted,
+        low: result.low,
+        central: result.central,
+        high: result.high,
+        noRefundDue: result.noRefundDue,
+      },
+      // Anonymous — no leadId yet; the session id ties this to a later capture.
+      { sessionId },
+    );
   }
 
   return (
@@ -174,6 +185,7 @@ export function Calculator({ trade }: { trade: Trade }) {
         <CaptureForm
           trade={trade}
           refValue={ref}
+          sessionId={sessionId}
           onBack={() => setStep("result")}
           onCaptured={() => setStep("done")}
         />
@@ -360,11 +372,13 @@ function ResultView({
 function CaptureForm({
   trade,
   refValue,
+  sessionId,
   onBack,
   onCaptured,
 }: {
   trade: Trade;
   refValue?: string;
+  sessionId: string;
   onBack: () => void;
   onCaptured: () => void;
 }) {
@@ -395,6 +409,8 @@ function CaptureForm({
           email: values.email,
           consent: values.consent,
           ref: refValue,
+          // Stamped onto the lead so anonymous calc_done events join back to it.
+          sessionId,
         }),
       });
       result = await res.json();
@@ -407,12 +423,12 @@ function CaptureForm({
       return;
     }
 
-    track("lead_captured", {
-      product: trade.id,
-      source: trade.slug,
-      ref: refValue,
-      leadId: result.id,
-    });
+    track(
+      "lead_captured",
+      { product: trade.id, source: trade.slug, ref: refValue },
+      // Now we know the lead — link the event to it and the same session.
+      { sessionId, leadId: result.id },
+    );
 
     onCaptured();
   }

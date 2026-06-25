@@ -24,6 +24,11 @@ export interface Lead {
   consentAt: string;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
+  /**
+   * Anonymous browser session id (cookie qb_sid) at capture time. Stamped onto the
+   * row so anonymous `calc_done` events for this session can be joined to the lead.
+   */
+  sessionId?: string;
 }
 
 /** Result of a capture attempt. */
@@ -88,6 +93,7 @@ export class SupabaseLeadStore implements LeadStore {
         consent: lead.consent,
         consent_at: lead.consentAt,
         ref: lead.ref ?? null,
+        session_id: lead.sessionId ?? null,
       })
       .select("id")
       .single();
