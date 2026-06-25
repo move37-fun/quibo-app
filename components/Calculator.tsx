@@ -7,7 +7,9 @@ import { z } from "zod";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
+import { getOrCreateSessionId } from "@/lib/session";
 import { formatGBP, parseMoney } from "@/lib/format";
+import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +24,9 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 
-type Step = "input" | "result" | "capture" | "done";
+// "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
+// a "speak to us" screen instead of an estimate (see onCalculate).
+type Step = "input" | "result" | "vat" | "capture" | "done";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -109,6 +113,10 @@ export function Calculator({ trade }: { trade: Trade }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [estimate, setEstimate] = useState<RefundEstimate | null>(null);
   const [ref, setRef] = useState<string | undefined>(undefined);
+  // Anonymous session id minted once on first render (client-side). Reused for every
+  // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
+  // events can be joined back to the lead. Lazy initializer → runs once.
+  const [sessionId] = useState(getOrCreateSessionId);
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -127,6 +135,22 @@ export function Calculator({ trade }: { trade: Trade }) {
   function onCalculate(values: InputValues) {
     // Validated by zod above, so total parses to a positive number here.
     const total = parseMoney(values.total) ?? 0;
+
+    // VAT gate: at or above the registration threshold the subbie is out of scope
+    // for a self-serve estimate. Show the "speak to us" screen and never run the
+    // engine (this stays out of calculateRefund, which is a pure calculator).
+    if (total >= VAT_REGISTRATION_THRESHOLD) {
+      // Record the gate hit: this segment never reaches calc_done, so without its
+      // own event we'd have no visibility of (likely high-value) VAT-registered subbies.
+      track(
+        "calc_vat_gate",
+        { product: trade.id, source: trade.slug, total },
+        { sessionId },
+      );
+      setStep("vat");
+      return;
+    }
+
     const result = calculateRefund({
       totalPaidBeforeDeductions: total,
       cisDeducted: parseMoney(values.cis) ?? undefined,
@@ -138,15 +162,27 @@ export function Calculator({ trade }: { trade: Trade }) {
     setEstimate(result);
     setStep("result");
 
-    track("calc_done", {
-      product: trade.id,
-      source: trade.slug,
-      total: result.breakdown.totalPaidBeforeDeductions,
-      low: result.low,
-      central: result.central,
-      high: result.high,
-      noRefundDue: result.noRefundDue,
-    });
+    track(
+      "calc_done",
+      {
+        product: trade.id,
+        source: trade.slug,
+        total: result.breakdown.totalPaidBeforeDeductions,
+        cisDeducted: result.breakdown.cisDeducted,
+        materials: result.breakdown.materials,
+        expenses: result.breakdown.expenses,
+        low: result.low,
+        central: result.central,
+        high: result.high,
+        noRefundDue: result.noRefundDue,
+        // Whether materials/expenses/CIS were user-entered or defaulted, so a £0
+        // materials or trade-average expense is interpretable in analytics.
+        expensesWereDefaulted: result.expensesWereDefaulted,
+        cisWasDefaulted: result.cisWasDefaulted,
+      },
+      // Anonymous — no leadId yet; the session id ties this to a later capture.
+      { sessionId },
+    );
   }
 
   return (
@@ -170,10 +206,13 @@ export function Calculator({ trade }: { trade: Trade }) {
         />
       )}
 
+      {step === "vat" && <VatGateView onEdit={() => setStep("input")} />}
+
       {step === "capture" && (
         <CaptureForm
           trade={trade}
           refValue={ref}
+          sessionId={sessionId}
           onBack={() => setStep("result")}
           onCaptured={() => setStep("done")}
         />
@@ -354,17 +393,51 @@ function ResultView({
 }
 
 /* ------------------------------------------------------------------ */
+/* VAT gate — out of scope for a self-serve estimate                   */
+/* ------------------------------------------------------------------ */
+
+// Shown when the entered total is at/above the VAT-registration threshold: these
+// subbies are out of scope for the estimator, so we surface a "speak to us"
+// message instead of a refund range. No engine call, no calc_done event.
+function VatGateView({ onEdit }: { onEdit: () => void }) {
+  return (
+    <div>
+      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
+        Let&rsquo;s talk
+      </span>
+      <h2 className="mt-2 text-2xl font-bold">This one needs a human</h2>
+      <p className="text-muted-foreground mt-2 text-sm">
+        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you&rsquo;re into
+        VAT-registration territory, so a quick estimate won&rsquo;t do your
+        situation justice. Get in touch and we&rsquo;ll work it out with you
+        properly.
+      </p>
+
+      <Button variant="link" onClick={onEdit} className={linkClass}>
+        Edit my numbers
+      </Button>
+
+      <p className="text-muted-foreground mt-3 text-center text-xs">
+        Not a guarantee. You can also claim free at gov.uk.
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Screen 3 — lead capture                                             */
 /* ------------------------------------------------------------------ */
 
 function CaptureForm({
   trade,
   refValue,
+  sessionId,
   onBack,
   onCaptured,
 }: {
   trade: Trade;
   refValue?: string;
+  sessionId: string;
   onBack: () => void;
   onCaptured: () => void;
 }) {
@@ -374,6 +447,10 @@ function CaptureForm({
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
+  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
+  // and the consent action must be deliberate). zod also re-validates consent on
+  // submit, so bypassing the disabled state still can't post without consent.
+  const consentGiven = form.watch("consent");
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
@@ -391,6 +468,8 @@ function CaptureForm({
           email: values.email,
           consent: values.consent,
           ref: refValue,
+          // Stamped onto the lead so anonymous calc_done events join back to it.
+          sessionId,
         }),
       });
       result = await res.json();
@@ -403,12 +482,12 @@ function CaptureForm({
       return;
     }
 
-    track("lead_captured", {
-      product: trade.id,
-      source: trade.slug,
-      ref: refValue,
-      leadId: result.id,
-    });
+    track(
+      "lead_captured",
+      { product: trade.id, source: trade.slug, ref: refValue },
+      // Now we know the lead — link the event to it and the same session.
+      { sessionId, leadId: result.id },
+    );
 
     onCaptured();
   }
@@ -495,8 +574,12 @@ function CaptureForm({
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  I&apos;m happy for Quibo to contact me about my refund. No
-                  spam, no sharing your details.
+                  {/* TODO(consent-copy): interim wording — get legal sign-off and
+                      link the Privacy Policy before launch. See notes. */}
+                  I agree that Quibo can use the details I&apos;ve provided (name,
+                  email and mobile number) to calculate and confirm my CIS tax
+                  refund, and to contact me about it by phone, text or email. I can
+                  withdraw consent at any time.
                 </FormLabel>
               </div>
               <FormMessage />
@@ -512,7 +595,7 @@ function CaptureForm({
 
         <Button
           type="submit"
-          disabled={form.formState.isSubmitting}
+          disabled={form.formState.isSubmitting || !consentGiven}
           className={ctaClass}
         >
           {form.formState.isSubmitting ? "Sending…" : "Send me my exact figure"}

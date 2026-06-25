@@ -58,7 +58,12 @@ export async function POST(request: Request) {
     mobile: body.mobile.trim(),
     email: body.email.trim(),
     consent: true,
+    // Recorded server-side at request time — the moment we accept the consenting
+    // submission (trustworthy, not dependent on the client clock).
+    consentAt: new Date().toISOString(),
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
+    // Best-effort: links this lead to its anonymous calc_done events. Optional.
+    sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,
   };
 
   const result = await getLeadStore().save(lead);

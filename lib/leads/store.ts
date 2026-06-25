@@ -20,8 +20,15 @@ export interface Lead {
   email: string;
   /** Explicit consent to be contacted. */
   consent: boolean;
+  /** ISO-8601 timestamp of the moment consent was given (form submission time). */
+  consentAt: string;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
+  /**
+   * Anonymous browser session id (cookie qb_sid) at capture time. Stamped onto the
+   * row so anonymous `calc_done` events for this session can be joined to the lead.
+   */
+  sessionId?: string;
 }
 
 /** Result of a capture attempt. */
@@ -84,7 +91,9 @@ export class SupabaseLeadStore implements LeadStore {
         mobile: lead.mobile,
         email: lead.email,
         consent: lead.consent,
+        consent_at: lead.consentAt,
         ref: lead.ref ?? null,
+        session_id: lead.sessionId ?? null,
       })
       .select("id")
       .single();

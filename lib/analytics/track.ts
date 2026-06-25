@@ -1,31 +1,64 @@
 /**
  * Single analytics abstraction. Every event in the app flows through `track()`.
  *
- * Today it's a console stub. To wire a real provider (PostHog, Segment, GA4,
- * a Cloudflare Worker endpoint, …) implement the `Tracker` interface and pass
- * it to `setTracker()` once, at app start — no call sites change.
+ * The default tracker POSTs each event to /api/events (fire-and-forget) so it lands
+ * in the Supabase `events` table — the browser can't write that table directly (it's
+ * server-only, same trust boundary as /api/leads). To wire a different provider
+ * (PostHog, Segment, GA4, …) implement the `Tracker` interface and pass it to
+ * `setTracker()` once, at app start — no call sites change.
  */
 
-export type TrackEvent = "calc_done" | "lead_captured" | "page_view";
+export type TrackEvent =
+  | "calc_done"
+  | "lead_captured"
+  | "page_view"
+  // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
+  | "calc_vat_gate";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;
 
-export interface Tracker {
-  track(event: TrackEvent, payload?: TrackPayload): void;
+/**
+ * Who/what the event belongs to. `sessionId` is the anonymous browser session
+ * (see lib/session.ts); `leadId` is set once the lead is known (lead_captured).
+ */
+export interface TrackContext {
+  sessionId?: string;
+  leadId?: string;
 }
 
-/** Default implementation — logs to the console. Replace via setTracker(). */
-const consoleTracker: Tracker = {
-  track(event, payload) {
-    if (typeof console !== "undefined") {
-      // eslint-disable-next-line no-console
-      console.info(`[track] ${event}`, payload ?? {});
+export interface Tracker {
+  track(event: TrackEvent, payload?: TrackPayload, context?: TrackContext): void;
+}
+
+/**
+ * Default implementation — POSTs to /api/events, never blocking and never throwing.
+ * A tracking failure must never break the calculator or form submission, so the
+ * promise is fire-and-forget with its rejection swallowed.
+ */
+const httpTracker: Tracker = {
+  track(event, payload, context) {
+    if (typeof window === "undefined") return; // browser-only; nothing to POST server-side
+    try {
+      void fetch("/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // keepalive lets the request outlive a navigation (e.g. a click-through after capture).
+        keepalive: true,
+        body: JSON.stringify({
+          type: event,
+          sessionId: context?.sessionId,
+          leadId: context?.leadId,
+          payload,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Never let tracking throw into a user-facing flow.
     }
   },
 };
 
-let activeTracker: Tracker = consoleTracker;
+let activeTracker: Tracker = httpTracker;
 
 /** Swap the active tracker (e.g. at app bootstrap). */
 export function setTracker(tracker: Tracker): void {
@@ -33,6 +66,10 @@ export function setTracker(tracker: Tracker): void {
 }
 
 /** Emit an analytics event through the active tracker. */
-export function track(event: TrackEvent, payload?: TrackPayload): void {
-  activeTracker.track(event, payload);
+export function track(
+  event: TrackEvent,
+  payload?: TrackPayload,
+  context?: TrackContext,
+): void {
+  activeTracker.track(event, payload, context);
 }

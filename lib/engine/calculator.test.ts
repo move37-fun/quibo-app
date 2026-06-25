@@ -198,4 +198,49 @@ describe("calculateRefund", () => {
     expect(r.breakdown.materials).toBe(20_000);
     expect(r.breakdown.cisDeducted).toBe(0); // (20,000 − 20,000) × 20%
   });
+
+  it("caps an over-stated user CIS figure at 30% of the labour base", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      cisDeducted: 20_000, // implausible — capped to 30% × 40,000 = 12,000
+      trade: "plumber",
+    });
+    expect(r.cisWasDefaulted).toBe(false);
+    expect(r.breakdown.cisDeducted).toBe(12_000);
+  });
+
+  it("applies the 30% CIS cap against the labour base (total − materials)", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000, // labour base 30,000 → cap = 9,000
+      cisDeducted: 15_000, // capped to 9,000
+      trade: "plumber",
+    });
+    expect(r.breakdown.cisDeducted).toBe(9_000);
+  });
+
+  it("leaves a plausible user CIS figure (≤30% of labour base) untouched", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      cisDeducted: 9_000, // 22.5% — under the 30% cap, unchanged
+      trade: "plumber",
+    });
+    expect(r.breakdown.cisDeducted).toBe(9_000);
+  });
+
+  it("treats materialsAlreadyClaimed as a no-op on the result (forward-looking guard)", () => {
+    const base = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      trade: "plumber",
+    });
+    const claimed = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      materialsAlreadyClaimed: true,
+      trade: "plumber",
+    });
+    // Materials don't feed the profit side today, so the flag changes nothing.
+    expect(claimed).toEqual(base);
+  });
 });
