@@ -8,7 +8,12 @@
  * `setTracker()` once, at app start — no call sites change.
  */
 
-export type TrackEvent = "calc_done" | "lead_captured" | "page_view";
+export type TrackEvent =
+  | "calc_done"
+  | "lead_captured"
+  | "page_view"
+  // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
+  | "calc_vat_gate";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

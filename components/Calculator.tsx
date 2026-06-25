@@ -140,6 +140,13 @@ export function Calculator({ trade }: { trade: Trade }) {
     // for a self-serve estimate. Show the "speak to us" screen and never run the
     // engine (this stays out of calculateRefund, which is a pure calculator).
     if (total >= VAT_REGISTRATION_THRESHOLD) {
+      // Record the gate hit: this segment never reaches calc_done, so without its
+      // own event we'd have no visibility of (likely high-value) VAT-registered subbies.
+      track(
+        "calc_vat_gate",
+        { product: trade.id, source: trade.slug, total },
+        { sessionId },
+      );
       setStep("vat");
       return;
     }
@@ -162,10 +169,16 @@ export function Calculator({ trade }: { trade: Trade }) {
         source: trade.slug,
         total: result.breakdown.totalPaidBeforeDeductions,
         cisDeducted: result.breakdown.cisDeducted,
+        materials: result.breakdown.materials,
+        expenses: result.breakdown.expenses,
         low: result.low,
         central: result.central,
         high: result.high,
         noRefundDue: result.noRefundDue,
+        // Whether materials/expenses/CIS were user-entered or defaulted, so a £0
+        // materials or trade-average expense is interpretable in analytics.
+        expensesWereDefaulted: result.expensesWereDefaulted,
+        cisWasDefaulted: result.cisWasDefaulted,
       },
       // Anonymous — no leadId yet; the session id ties this to a later capture.
       { sessionId },
