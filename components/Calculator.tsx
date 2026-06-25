@@ -374,6 +374,10 @@ function CaptureForm({
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
+  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
+  // and the consent action must be deliberate). zod also re-validates consent on
+  // submit, so bypassing the disabled state still can't post without consent.
+  const consentGiven = form.watch("consent");
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
@@ -495,8 +499,12 @@ function CaptureForm({
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  I&apos;m happy for Quibo to contact me about my refund. No
-                  spam, no sharing your details.
+                  {/* TODO(consent-copy): interim wording — get legal sign-off and
+                      link the Privacy Policy before launch. See notes. */}
+                  I agree that Quibo can use the details I&apos;ve provided (name,
+                  email and mobile number) to calculate and confirm my CIS tax
+                  refund, and to contact me about it by phone, text or email. I can
+                  withdraw consent at any time.
                 </FormLabel>
               </div>
               <FormMessage />
@@ -512,7 +520,7 @@ function CaptureForm({
 
         <Button
           type="submit"
-          disabled={form.formState.isSubmitting}
+          disabled={form.formState.isSubmitting || !consentGiven}
           className={ctaClass}
         >
           {form.formState.isSubmitting ? "Sending…" : "Send me my exact figure"}
