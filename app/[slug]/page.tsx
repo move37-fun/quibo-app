@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { allTradeSlugs, getTradeBySlug, TRADES } from "@/config/trades";
 import { Calculator } from "@/components/Calculator";
@@ -44,12 +45,12 @@ export default async function TradePage({
       />
 
       <div className="relative mx-auto w-full max-w-5xl px-5 py-10 sm:py-16">
-        {/* Wordmark */}
-        <div className="flex items-center gap-2">
+        {/* Wordmark — links home */}
+        <Link href="/" className="flex w-fit items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
-          <img src="/brandmark.svg" alt="" className="h-8 w-8" />
+          <img src="/brandmark.svg" alt="Quibo home" className="h-8 w-8" />
           <span className="text-lg font-bold tracking-tight">Quibo</span>
-        </div>
+        </Link>
 
         <div className="mt-10 grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
           {/* Left: headline + trust */}
