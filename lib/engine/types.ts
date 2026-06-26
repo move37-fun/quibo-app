@@ -41,9 +41,9 @@ export interface RefundBreakdown {
   totalPaidBeforeDeductions: number;
   /** Materials within the total (£). CIS is charged on (total − materials). */
   materials: number;
-  /** Expenses used (entered or trade-average default) (£). */
+  /** Labour-side expenses used (entered or trade-average default); excludes materials (£). */
   expenses: number;
-  /** total − expenses (£). Never negative. */
+  /** total − labour-side expenses − materials (£). Never negative. */
   profit: number;
   /** Income tax due on (profit − personal allowance) (£). */
   incomeTax: number;
