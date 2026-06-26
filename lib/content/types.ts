@@ -33,8 +33,6 @@ export interface TradeContent {
   heroHeadline: string;
   /** Hero subhead under the h1. */
   heroSubhead: string;
-  /** Path to the real trade photo, e.g. /img/trades/electrician.jpg. */
-  heroPhotoUrl: string;
   /** Optional intro paragraph. */
   introBody?: string | null;
   /** Ordered "what you can claim" bullets. */

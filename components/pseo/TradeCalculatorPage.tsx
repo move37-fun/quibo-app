@@ -47,8 +47,6 @@ export function TradeCalculatorPage({
       <Hero
         headline={content.heroHeadline}
         subhead={content.heroSubhead}
-        photoUrl={content.heroPhotoUrl}
-        photoAlt={`A working ${trade.name}${townName ? ` in ${townName}` : ""}`}
         tradePlural={trade.plural}
         town={townName}
       />
