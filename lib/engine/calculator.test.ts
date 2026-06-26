@@ -159,24 +159,29 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(8_000); // full 20% × total
   });
 
-  it("takes the defaulted CIS off the labour element only (total − materials)", () => {
+  it("applies the defaulted trade % to the labour base and deducts materials from profit (Aaron 2025/26)", () => {
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
       trade: "plumber",
     });
-    // CIS base is 30,000 → 20% = 6,000 (vs 8,000 on the full total)
+    // labourBase = 30,000.
+    // CIS base is 30,000 → 20% = 6,000 (vs 8,000 on the full total).
     expect(r.breakdown.materials).toBe(10_000);
     expect(r.breakdown.cisDeducted).toBe(6_000);
     expect(r.cisWasDefaulted).toBe(true);
-    // Profit side is unchanged: materials are NOT yet deducted from profit, so
-    // expenses (40,000 × 25% = 10,000) and taxDue match the all-defaults case.
-    expect(r.breakdown.expenses).toBe(10_000);
-    expect(r.breakdown.profit).toBe(30_000);
-    expect(r.breakdown.taxDue).toBe(4_532);
-    // refund = 6,000 − 4,531.8 = 1,468.2
-    expect(r.breakdown.refund).toBe(1_468);
-    expect(r.central).toBe(1_468);
+    // Trade % is labour-only: 30,000 × 25% = 7,500 (NOT 40,000 × 25%).
+    expect(r.breakdown.expenses).toBe(7_500);
+    // Materials are a separate allowable expense → deducted from profit exactly
+    // once: 40,000 − 7,500 − 10,000 = 22,500.
+    expect(r.breakdown.profit).toBe(22_500);
+    // incomeTax (22,500 − 12,570) @ 20% = 1,986 ; class4 9,930 @ 6% = 595.8
+    expect(r.breakdown.incomeTax).toBe(1_986);
+    expect(r.breakdown.class4Nic).toBe(596);
+    expect(r.breakdown.taxDue).toBe(Math.round(1_986 + 595.8)); // 2,582
+    // refund = 6,000 − 2,581.8 = 3,418.2
+    expect(r.breakdown.refund).toBe(3_418);
+    expect(r.central).toBe(3_418);
   });
 
   it("ignores materials when CIS is entered explicitly (statement already excludes them)", () => {
@@ -230,7 +235,62 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(9_000);
   });
 
-  it("treats materialsAlreadyClaimed as a no-op on the result (forward-looking guard)", () => {
+  it("regression: with no materials, labourBase === total and the all-defaults result is unchanged", () => {
+    const withZero = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 0,
+      trade: "plumber",
+    });
+    const withoutMaterials = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
+    // labourBase === total, so the trade % is on the full total and
+    // separatelyDeductibleMaterials is 0 → behaviour identical to pre-change.
+    expect(withZero).toEqual(withoutMaterials);
+    expect(withZero.breakdown.materials).toBe(0);
+    expect(withZero.breakdown.expenses).toBe(10_000); // 40,000 × 25%
+    expect(withZero.breakdown.profit).toBe(30_000); // total − expenses (no materials)
+  });
+
+  it("deducts user-entered materials on top of user-entered expenses when materialsAlreadyClaimed is false", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(r.expensesWereDefaulted).toBe(false);
+    expect(r.breakdown.expenses).toBe(5_000); // user figure, not folded with materials
+    // Materials deducted separately on top: 40,000 − 5,000 − 10,000 = 25,000.
+    expect(r.breakdown.profit).toBe(25_000);
+  });
+
+  it("does NOT deduct materials again when materialsAlreadyClaimed is true (user folded them into annualExpenses)", () => {
+    const claimed = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: true,
+      trade: "plumber",
+    });
+    // Flag set + user-entered expenses → materials are already inside the 5,000,
+    // so they are NOT deducted a second time: profit = total − annualExpenses.
+    expect(claimed.breakdown.profit).toBe(35_000); // 40,000 − 5,000
+    // Versus the materialsAlreadyClaimed=false case, the flag raises profit by the
+    // materials amount (no double-count) — proving it is meaningful, not a no-op.
+    const notClaimed = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(claimed.breakdown.profit - notClaimed.breakdown.profit).toBe(10_000);
+  });
+
+  it("ignores materialsAlreadyClaimed when expenses are defaulted (trade % is labour-only, never includes materials)", () => {
     const base = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
@@ -242,8 +302,37 @@ describe("calculateRefund", () => {
       materialsAlreadyClaimed: true,
       trade: "plumber",
     });
-    // Materials don't feed the profit side today, so the flag changes nothing.
+    // The flag only short-circuits user-entered expenses. Defaulted trade %
+    // expenses exclude materials by definition, so materials are still deducted
+    // separately and the flag changes nothing here.
     expect(claimed).toEqual(base);
+    expect(claimed.breakdown.profit).toBe(22_500);
+  });
+
+  it("takes the defaulted CIS off the labour element only (DEFAULT_CIS_RATE × (total − materials))", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 50_000,
+      materials: 20_000,
+      trade: "plumber",
+    });
+    // labourBase = 30,000 → 20% = 6,000.
+    expect(r.cisWasDefaulted).toBe(true);
+    expect(r.breakdown.cisDeducted).toBe(6_000);
+  });
+
+  it("caps labour-side expenses at the labour base and floors profit at zero", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 15_000, // labourBase = 25,000
+      annualExpenses: 50_000, // absurd — capped to labourBase (25,000)
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(25_000); // capped at labourBase, not total
+    // profit = 40,000 − 25,000 − 15,000 = 0 (floored, not negative).
+    expect(r.breakdown.profit).toBe(0);
+    expect(r.breakdown.taxDue).toBe(0);
+    expect(r.noRefundDue).toBe(false); // CIS still withheld on labour, tax due 0
   });
 });
 
