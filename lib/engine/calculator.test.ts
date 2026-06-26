@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyBands,
   calculateRefund,
   class4NicOn,
   expenseRateForTrade,
   incomeTaxOn,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
 } from "./calculator";
 import { INCOME_TAX_BANDS } from "@/config/tax-rates";
 
@@ -242,5 +244,128 @@ describe("calculateRefund", () => {
     });
     // Materials don't feed the profit side today, so the flag changes nothing.
     expect(claimed).toEqual(base);
+  });
+});
+
+describe("multiYearBandFor", () => {
+  it("multiplies the single-year midpoint by the configured multiplier and spread", () => {
+    // Defaults: ×4, ±15%, round to £100.
+    // midpoint (3,000 + 4,000)/2 = 3,500 → ×4 = 14,000
+    // low  14,000 × 0.85 = 11,900 → £11,900
+    // high 14,000 × 1.15 = 16,100 → £16,100
+    expect(multiYearBandFor(3_000, 4_000)).toEqual({ low: 11_900, high: 16_100 });
+  });
+
+  it("keys off the midpoint, not low/high multiplied separately", () => {
+    // Asymmetric input: midpoint (0 + 4,000)/2 = 2,000 → ×4 = 8,000.
+    // low 8,000 × 0.85 = 6,800 ; high 8,000 × 1.15 = 9,200 (both already £100-round).
+    // Multiplying low/high separately would give a wildly wider 0–18,400 band.
+    expect(multiYearBandFor(0, 4_000)).toEqual({ low: 6_800, high: 9_200 });
+  });
+
+  it("never returns a negative low bound", () => {
+    const band = multiYearBandFor(0, 80); // tiny midpoint → tiny band
+    expect(band).not.toBeNull();
+    expect((band as { low: number }).low).toBeGreaterThanOrEqual(0);
+  });
+
+  it("returns null when the single-year range is zero (no refund → no band)", () => {
+    expect(multiYearBandFor(0, 0)).toBeNull();
+  });
+});
+
+// Config-driven behaviour: multiYearBand is a top-level `as const`, so we mock the
+// rates module and re-import the engine to flow a changed value through the
+// function. Each test resets the module graph so the real config is untouched.
+describe("multiYearBandFor — config-driven", () => {
+  afterEach(() => {
+    vi.doUnmock("@/config/tax-rates");
+    vi.resetModules();
+  });
+
+  async function withBandConfig(overrides: Record<string, unknown>) {
+    vi.resetModules();
+    vi.doMock("@/config/tax-rates", async () => {
+      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
+        "@/config/tax-rates",
+      );
+      return { ...actual, multiYearBand: { ...actual.multiYearBand, ...overrides } };
+    });
+    return (await import("./calculator")).multiYearBandFor;
+  }
+
+  it("returns null when disabled", async () => {
+    const fn = await withBandConfig({ enabled: false });
+    expect(fn(3_000, 4_000)).toBeNull();
+  });
+
+  it("flows a changed multiplier (default 4 → 3) through", async () => {
+    const fn = await withBandConfig({ multiplier: 3 });
+    // midpoint 3,500 × 3 = 10,500 → low ×0.85 = 8,925 → £8,900 ; high ×1.15 = 12,075 → £12,100
+    expect(fn(3_000, 4_000)).toEqual({ low: 8_900, high: 12_100 });
+  });
+
+  it("flows a changed spread (0.15 → 0.25) through", async () => {
+    const fn = await withBandConfig({ spread: 0.25 });
+    // midpoint 3,500 × 4 = 14,000 → low ×0.75 = 10,500 ; high ×1.25 = 17,500
+    expect(fn(3_000, 4_000)).toEqual({ low: 10_500, high: 17_500 });
+  });
+});
+
+describe("shouldShowLowFigureNudge", () => {
+  // Defaults: enabled, threshold £300, basis "midpoint".
+  it("fires when the basis value is below the threshold", () => {
+    // midpoint (200 + 300)/2 = 250 < 300
+    expect(shouldShowLowFigureNudge(200, 300)).toBe(true);
+  });
+
+  it("does not fire when the basis value is at or above the threshold", () => {
+    // midpoint (300 + 400)/2 = 350 ≥ 300
+    expect(shouldShowLowFigureNudge(300, 400)).toBe(false);
+  });
+});
+
+// Config-driven: lowFigureNudge is a top-level `as const`, so mock the rates
+// module and re-import the engine to flow a changed value through. Each test
+// resets the module graph so the real config is untouched.
+describe("shouldShowLowFigureNudge — config-driven", () => {
+  afterEach(() => {
+    vi.doUnmock("@/config/tax-rates");
+    vi.resetModules();
+  });
+
+  async function withNudgeConfig(overrides: Record<string, unknown>) {
+    vi.resetModules();
+    vi.doMock("@/config/tax-rates", async () => {
+      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
+        "@/config/tax-rates",
+      );
+      return {
+        ...actual,
+        lowFigureNudge: { ...actual.lowFigureNudge, ...overrides },
+      };
+    });
+    return (await import("./calculator")).shouldShowLowFigureNudge;
+  }
+
+  // For input (200, 500): low = 200, midpoint = 350, high = 500. Threshold £300.
+  it("uses the low bound when basis is 'low'", async () => {
+    const fn = await withNudgeConfig({ basis: "low" });
+    expect(fn(200, 500)).toBe(true); // 200 < 300
+  });
+
+  it("uses the midpoint when basis is 'midpoint'", async () => {
+    const fn = await withNudgeConfig({ basis: "midpoint" });
+    expect(fn(200, 500)).toBe(false); // 350 ≥ 300
+  });
+
+  it("uses the high bound when basis is 'high'", async () => {
+    const fn = await withNudgeConfig({ basis: "high" });
+    expect(fn(200, 500)).toBe(false); // 500 ≥ 300
+  });
+
+  it("returns false when disabled, regardless of figure", async () => {
+    const fn = await withNudgeConfig({ enabled: false });
+    expect(fn(0, 0)).toBe(false);
   });
 });

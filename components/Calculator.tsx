@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { calculateRefund } from "@/lib/engine/calculator";
+import {
+  calculateRefund,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
+} from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
 import { getOrCreateSessionId } from "@/lib/session";
@@ -326,6 +330,12 @@ function ResultView({
   onWantExact: () => void;
 }) {
   const { low, high, noRefundDue, breakdown } = estimate;
+  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
+  // not rendered) when disabled in config or when there's no single-year refund.
+  const band = multiYearBandFor(low, high);
+  // Soft, honest steer when the single-year figure is low — never hides the
+  // estimate; config decides the threshold/basis (see lowFigureNudge).
+  const showNudge = shouldShowLowFigureNudge(low, high);
 
   return (
     <div>
@@ -354,6 +364,22 @@ function ResultView({
             <span className="text-muted-foreground">–</span>{" "}
             {formatGBP(high)}
           </p>
+          {band && (
+            <p className="text-muted-foreground mt-3 text-sm">
+              Most CIS subbies claim 3–4 years back. If your other years look
+              similar, that&rsquo;s roughly{" "}
+              <span className="text-foreground font-semibold">
+                {formatGBP(band.low)}–{formatGBP(band.high)}
+              </span>{" "}
+              in total — we work out each year separately on your real figures.
+            </p>
+          )}
+          {showNudge && (
+            <p className="text-muted-foreground mt-3 text-sm">
+              At this level, once our fee comes off, the gain may be small —
+              it&rsquo;s your call. The figure above is free and yours to check.
+            </p>
+          )}
         </>
       )}
 
