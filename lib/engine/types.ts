@@ -66,3 +66,11 @@ export interface RefundEstimate {
   /** Always present — the figures are estimates, not advice. */
   disclaimer: string;
 }
+
+/** Illustrative multi-year band (NOT a calculation — see multiYearBand config). */
+export interface MultiYearBand {
+  /** Lower bound of the illustrative multi-year total (£, never negative). */
+  low: number;
+  /** Upper bound of the illustrative multi-year total (£). */
+  high: number;
+}

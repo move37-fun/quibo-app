@@ -14,17 +14,24 @@ import {
   DEFAULT_EXPENSE_RATE,
   ESTIMATE_RANGE_SPREAD,
   INCOME_TAX_BANDS,
+  lowFigureNudge,
+  multiYearBand,
   PERSONAL_ALLOWANCE,
   TRADE_EXPENSE_RATES,
   type TaxBand,
 } from "@/config/tax-rates";
-import type { RefundEstimate, RefundInput } from "./types";
+import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
 
 const DISCLAIMER = "Estimate — confirm before you file.";
 
 /** Round to whole pounds. We never show pennies on an estimate. */
 function roundPounds(value: number): number {
   return Math.round(value);
+}
+
+/** Round to the nearest `step` (e.g. nearest £100 for a clean band display). */
+function roundToNearest(value: number, step: number): number {
+  return Math.round(value / step) * step;
 }
 
 /** Clamp a number to be non-negative. */
@@ -162,4 +169,57 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
     cisWasDefaulted,
     disclaimer: DISCLAIMER,
   };
+}
+
+/**
+ * Derive the ILLUSTRATIVE multi-year band from an already-computed single-year
+ * range. Does NOT recompute tax — it multiplies the single-year MIDPOINT (not low
+ * and high separately, which would compound the range too wide) and applies a
+ * wider spread. Returns null when disabled, or when the band rounds to £0 (no
+ * single-year refund → nothing illustrative to show). See the `multiYearBand`
+ * config in config/tax-rates.ts — every tunable value lives there.
+ */
+export function multiYearBandFor(
+  singleYearLow: number,
+  singleYearHigh: number,
+): MultiYearBand | null {
+  if (!multiYearBand.enabled) return null;
+
+  const midpoint = (singleYearLow + singleYearHigh) / 2;
+  const multipliedMidpoint = midpoint * multiYearBand.multiplier;
+  const low = roundToNearest(
+    atLeastZero(multipliedMidpoint * (1 - multiYearBand.spread)),
+    multiYearBand.roundTo,
+  );
+  const high = roundToNearest(
+    multipliedMidpoint * (1 + multiYearBand.spread),
+    multiYearBand.roundTo,
+  );
+
+  if (high <= 0) return null; // no useful band to show
+
+  return { low, high };
+}
+
+/**
+ * Decide whether the soft low-figure nudge should show, given the already-computed
+ * single-year range. A PRESENTATION steer only — never blocks or hides the figure.
+ * Picks the bound named by `lowFigureNudge.basis` and compares it to the threshold.
+ * See the `lowFigureNudge` config in config/tax-rates.ts — all values live there.
+ */
+export function shouldShowLowFigureNudge(
+  singleYearLow: number,
+  singleYearHigh: number,
+): boolean {
+  if (!lowFigureNudge.enabled) return false;
+
+  const midpoint = (singleYearLow + singleYearHigh) / 2;
+  const value =
+    lowFigureNudge.basis === "low"
+      ? singleYearLow
+      : lowFigureNudge.basis === "high"
+        ? singleYearHigh
+        : midpoint;
+
+  return value < lowFigureNudge.thresholdGBP;
 }
