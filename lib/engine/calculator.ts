@@ -120,8 +120,14 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   // labour-side expenses and excludes materials, so the default is taken against
   // the labour base (total − materials), not the full total (Aaron, 2025/26). A
   // user-entered figure is used as-is.
+  //
+  // When defaulting, an explicit `expenseRate` (supplied by the pSEO calculator
+  // from config/trade-rates.ts behind its sign-off gate) overrides the engine's
+  // own per-trade table; otherwise we fall back to TRADE_EXPENSE_RATES. Either
+  // way the rate is labour-only and applies to the labour base.
+  const defaultRate = input.expenseRate ?? expenseRateForTrade(input.trade);
   const rawExpenses = expensesWereDefaulted
-    ? labourBase * expenseRateForTrade(input.trade)
+    ? labourBase * defaultRate
     : Math.max(0, input.annualExpenses as number);
   // Labour-side expenses can't exceed the labour element. Capping at labourBase
   // (rather than total) also keeps the combined deduction (expenses + materials)

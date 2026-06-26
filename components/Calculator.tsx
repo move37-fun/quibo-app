@@ -112,7 +112,23 @@ type CaptureValues = z.infer<typeof captureSchema>;
 /* Container                                                           */
 /* ------------------------------------------------------------------ */
 
-export function Calculator({ trade }: { trade: Trade }) {
+export function Calculator({
+  trade,
+  expenseRate,
+  town,
+}: {
+  trade: Trade;
+  /**
+   * Default expense RATE (fraction of total) to use when the user leaves the
+   * expenses field blank. Sourced by pSEO pages from `config/trade-rates.ts`
+   * behind its sign-off gate; omitted on the standalone trade pages, which keep
+   * the engine's own per-trade default. Threaded straight into the engine.
+   */
+  expenseRate?: number;
+  /** Town slug, when this calculator sits on a town variant page — for analytics
+   *  attribution only (added to calc_done / lead_captured). */
+  town?: string;
+}) {
   const [step, setStep] = useState<Step>("input");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [estimate, setEstimate] = useState<RefundEstimate | null>(null);
@@ -148,7 +164,7 @@ export function Calculator({ trade }: { trade: Trade }) {
       // own event we'd have no visibility of (likely high-value) VAT-registered subbies.
       track(
         "calc_vat_gate",
-        { product: trade.id, source: trade.slug, total },
+        { product: trade.id, source: trade.slug, town, total },
         { sessionId },
       );
       setStep("vat");
@@ -160,6 +176,8 @@ export function Calculator({ trade }: { trade: Trade }) {
       cisDeducted: parseMoney(values.cis) ?? undefined,
       materials: parseMoney(values.materials) ?? undefined,
       annualExpenses: parseMoney(values.expenses) ?? undefined,
+      // pSEO pages pass a signed-off default rate; standalone pages omit it.
+      expenseRate,
       trade: trade.id,
     });
 
@@ -171,6 +189,7 @@ export function Calculator({ trade }: { trade: Trade }) {
       {
         product: trade.id,
         source: trade.slug,
+        town,
         total: result.breakdown.totalPaidBeforeDeductions,
         cisDeducted: result.breakdown.cisDeducted,
         materials: result.breakdown.materials,
@@ -215,6 +234,7 @@ export function Calculator({ trade }: { trade: Trade }) {
       {step === "capture" && (
         <CaptureForm
           trade={trade}
+          town={town}
           refValue={ref}
           sessionId={sessionId}
           onBack={() => setStep("result")}
@@ -456,12 +476,14 @@ function VatGateView({ onEdit }: { onEdit: () => void }) {
 
 function CaptureForm({
   trade,
+  town,
   refValue,
   sessionId,
   onBack,
   onCaptured,
 }: {
   trade: Trade;
+  town?: string;
   refValue?: string;
   sessionId: string;
   onBack: () => void;
@@ -510,7 +532,7 @@ function CaptureForm({
 
     track(
       "lead_captured",
-      { product: trade.id, source: trade.slug, ref: refValue },
+      { product: trade.id, source: trade.slug, town, ref: refValue },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },
     );

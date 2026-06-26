@@ -1,0 +1,52 @@
+/** Section 8 — How it works. FIXED.
+ *  The four-step self-serve journey, in plain English. */
+
+// Plain apostrophes are fine here: these are string DATA rendered via {step.body},
+// not literal JSX text (which is what react/no-unescaped-entities flags).
+const STEPS = [
+  {
+    title: "Check your number",
+    body: "Enter what you were paid before deductions and see what you could be owed — free, in about a minute, no sign-up to see your estimate.",
+  },
+  {
+    title: "Sign up free",
+    body: "Like your number? Leave your details and we'll set you up. No card, no commitment — you only ever pay a flat fee if a refund lands.",
+  },
+  {
+    title: "Connect your bank or upload statements",
+    body: "One secure UK Open Banking connection, or upload your statements. Our software reads every transaction and finds the expenses you can claim.",
+  },
+  {
+    title: "Refund to your account",
+    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a flat fee only once it's confirmed — never a cut.",
+  },
+];
+
+export function HowItWorks() {
+  return (
+    <section className="border-border bg-card/40 border-t">
+      <div className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
+        <p className="text-muted-foreground mt-2">
+          You stay in control the whole way — we do the digging and the
+          paperwork, you file your own claim.
+        </p>
+
+        <ol className="mt-8 grid gap-4 sm:grid-cols-2">
+          {STEPS.map((step, i) => (
+            <li
+              key={step.title}
+              className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5"
+            >
+              <span className="tb-mark flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold">
+                {i + 1}
+              </span>
+              <h3 className="mt-4 text-lg font-semibold">{step.title}</h3>
+              <p className="text-muted-foreground mt-2 text-sm">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}

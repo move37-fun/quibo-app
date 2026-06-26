@@ -108,6 +108,43 @@ describe("calculateRefund", () => {
     expect(r.breakdown.refund).toBe(Math.round(9_000 - (4_486 + 1_345.8))); // 3,168
   });
 
+  it("honours an explicit expenseRate when expenses are defaulted", () => {
+    // expenseRate 0.4 overrides the plumber table rate (0.25): expenses 40k×0.4 = 16,000.
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      expenseRate: 0.4,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(16_000);
+    // Still a defaulted figure (rate-sourced), just from a different rate.
+    expect(r.expensesWereDefaulted).toBe(true);
+  });
+
+  it("omitting expenseRate reproduces the trade-average result (no regression)", () => {
+    const withRate = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      // Pass the table rate explicitly…
+      expenseRate: 0.25,
+      trade: "plumber",
+    });
+    const withoutRate = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
+    expect(withRate).toEqual(withoutRate);
+  });
+
+  it("ignores expenseRate when annualExpenses is given explicitly", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      annualExpenses: 5_000,
+      expenseRate: 0.4, // must be ignored — user entered a figure
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(5_000);
+    expect(r.expensesWereDefaulted).toBe(false);
+  });
+
   it("flags no refund when tax due exceeds CIS withheld", () => {
     const r = calculateRefund({ totalPaidBeforeDeductions: 100_000, trade: "plumber" });
     expect(r.noRefundDue).toBe(true);
