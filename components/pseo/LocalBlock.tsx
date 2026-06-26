@@ -35,12 +35,6 @@ export function LocalBlock({ town }: { town: TownContent }) {
           ))}
         </div>
       )}
-
-      {region.sourceNote && (
-        <p className="text-muted-foreground/70 mt-4 text-xs">
-          {region.sourceNote}
-        </p>
-      )}
     </section>
   );
 }

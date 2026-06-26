@@ -77,7 +77,6 @@ interface RegionRow {
   local_block: string | null;
   local_stat_1: string | null;
   local_stat_2: string | null;
-  source_note: string | null;
 }
 
 /* ---- Mappers -------------------------------------------------------------- */
@@ -101,7 +100,6 @@ function regionFromRow(row: RegionRow): RegionContent {
     localBlock: row.local_block,
     localStat1: row.local_stat_1,
     localStat2: row.local_stat_2,
-    sourceNote: row.source_note,
   };
 }
 
@@ -204,7 +202,9 @@ export async function getTownContent(townId: string): Promise<TownContent | null
   const { data, error } = await client
     .from("towns")
     .select(
-      "id, display_name, is_published, region:regions(display_name, local_block, local_stat_1, local_stat_2, source_note)",
+      // source_note is intentionally NOT selected — it's an internal audit field
+      // that must never reach the page (see RegionContent in lib/content/types.ts).
+      "id, display_name, is_published, region:regions(display_name, local_block, local_stat_1, local_stat_2)",
     )
     .eq("id", townId)
     .maybeSingle<TownRow>();
