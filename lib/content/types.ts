@@ -1,0 +1,68 @@
+/**
+ * Content types for the programmatic-SEO trade/town pages.
+ *
+ * These describe EDITORIAL + GEOGRAPHY data only — hero copy, expense bullets,
+ * FAQs, regions and towns. They carry NO tax figures: the trade-average expense %
+ * lives in code (config/trade-rates.ts) behind its sign-off gate, never here.
+ */
+
+import type { Trade } from "@/config/trades";
+
+/** One "what you can claim" bullet for a trade. */
+export interface TradeExpense {
+  label: string;
+  /** Optional one-line elaboration shown under the label. */
+  description?: string | null;
+}
+
+/** One FAQ entry (shared or trade-specific). */
+export interface TradeFaq {
+  question: string;
+  answer: string;
+}
+
+/**
+ * Everything the page template needs for a trade. `trade` is the engine-facing
+ * {@link Trade} (id/slug/name/plural) the calculator consumes; the rest is
+ * editorial content sourced from Supabase (or the config fallback in local dev).
+ */
+export interface TradeContent {
+  /** Engine-facing trade identity for the calculator widget. */
+  trade: Trade;
+  /** Hero h1 — may contain a `{town}` token to interpolate on town pages. */
+  heroHeadline: string;
+  /** Hero subhead under the h1. */
+  heroSubhead: string;
+  /** Path to the real trade photo, e.g. /img/trades/electrician.jpg. */
+  heroPhotoUrl: string;
+  /** Optional intro paragraph. */
+  introBody?: string | null;
+  /** Ordered "what you can claim" bullets. */
+  expenses: TradeExpense[];
+  /** Shared (trade_id null) + trade-specific FAQs, already merged by sort_order. */
+  faqs: TradeFaq[];
+  /** Publish gate — the canonical page 404s unless this is true. */
+  isPublished: boolean;
+}
+
+/** Region copy used by the town-page "local block". */
+export interface RegionContent {
+  /** e.g. "the North East" — drops straight into a sentence. */
+  displayName: string;
+  localBlock?: string | null;
+  localStat1?: string | null;
+  localStat2?: string | null;
+  sourceNote?: string | null;
+}
+
+/** A town + its region, for the town-variant page. */
+export interface TownContent {
+  /** Town slug / id, e.g. "newcastle". */
+  id: string;
+  /** Display name, e.g. "Newcastle". */
+  displayName: string;
+  /** Publish gate — the town page 404s unless this AND the trade are published. */
+  isPublished: boolean;
+  /** Region this town rolls up to (source of the local block). */
+  region: RegionContent;
+}

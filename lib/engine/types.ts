@@ -14,6 +14,16 @@ export interface RefundInput {
   /** Annual allowable expenses (£). Optional — defaults to the trade average. */
   annualExpenses?: number;
   /**
+   * Override the trade-average expense RATE (fraction of total, e.g. 0.22) used
+   * when `annualExpenses` is not given. Optional — when omitted the engine uses
+   * `TRADE_EXPENSE_RATES[trade]` from tax-rates.ts as before. Lets a caller (the
+   * pSEO calculator) source the default rate from `config/trade-rates.ts` behind
+   * its sign-off gate without storing a second rate table in the engine. Ignored
+   * when `annualExpenses` is provided. Still counts as a defaulted expense, so
+   * `expensesWereDefaulted` stays true.
+   */
+  expenseRate?: number;
+  /**
    * Whether the user has ALREADY claimed materials inside their `annualExpenses`
    * figure. Optional, default falsey. When true, materials must never be added on
    * top of `annualExpenses` (double-count guard). The Screen 2 calculator UI will

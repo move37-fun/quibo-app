@@ -116,8 +116,13 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
 
   const expensesWereDefaulted =
     input.annualExpenses === undefined || input.annualExpenses === null;
+  // When defaulting, an explicit `expenseRate` (e.g. supplied by the pSEO
+  // calculator from config/trade-rates.ts) wins over the engine's own per-trade
+  // table; otherwise fall back to TRADE_EXPENSE_RATES via expenseRateForTrade.
+  const defaultRate =
+    input.expenseRate ?? expenseRateForTrade(input.trade);
   const rawExpenses = expensesWereDefaulted
-    ? total * expenseRateForTrade(input.trade)
+    ? total * defaultRate
     : Math.max(0, input.annualExpenses as number);
   // Expenses can't exceed income for the purposes of this estimate.
   const expenses = Math.min(rawExpenses, total);
