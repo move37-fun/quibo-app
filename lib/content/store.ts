@@ -50,7 +50,6 @@ interface TradeRow {
   display_plural: string;
   hero_headline: string;
   hero_subhead: string;
-  hero_photo_url: string;
   intro_body: string | null;
   is_published: boolean;
 }
@@ -117,7 +116,6 @@ function tradeContentFromConfig(slug: string): TradeContent | null {
     trade,
     heroHeadline: trade.headline,
     heroSubhead: trade.subhead,
-    heroPhotoUrl: `/img/trades/${trade.id}.jpg`,
     introBody: null,
     expenses: [],
     faqs: [],
@@ -142,7 +140,7 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
   const { data: tradeRow, error } = await client
     .from("trades")
     .select(
-      "id, display_name, display_plural, hero_headline, hero_subhead, hero_photo_url, intro_body, is_published",
+      "id, display_name, display_plural, hero_headline, hero_subhead, intro_body, is_published",
     )
     .eq("id", tradeId)
     .maybeSingle<TradeRow>();
@@ -183,7 +181,6 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
     trade: tradeFromRow(tradeRow),
     heroHeadline: tradeRow.hero_headline,
     heroSubhead: tradeRow.hero_subhead,
-    heroPhotoUrl: tradeRow.hero_photo_url,
     introBody: tradeRow.intro_body,
     expenses,
     faqs,
