@@ -153,6 +153,11 @@ insert into public.trade_faqs (trade_id, question, answer, sort_order) values
    'You can — you can claim a CIS refund for free directly at gov.uk. Quibo does the digging, the maths and the paperwork for you, and keeps a full backup pack in case HMRC ever asks questions.', 60);
 
 -- Region
+-- NOTE: the two local_stat_* lines below are illustrative placeholders pending
+-- sourced figures + sign-off before launch. That status is tracked in source_note,
+-- which is an INTERNAL audit field only: it is never selected into the app
+-- (see lib/content/store.ts) and never rendered. Do not put anything user-facing,
+-- or any "TODO" dev marker, in source_note.
 insert into public.regions
   (id, display_name, local_block, local_stat_1, local_stat_2, source_note)
 values
@@ -160,7 +165,7 @@ values
    'The North East has one of the highest concentrations of CIS subcontractors in the country, with major commercial, housing and infrastructure work running across Tyneside, Wearside and Teesside. If you''ve worked sites here under CIS, there''s a good chance tax has been over-withheld from your pay.',
    'Construction is among the largest sources of self-employment in the North East.',
    'Most CIS subcontractors can claim back up to four tax years.',
-   'TODO(aaron): replace illustrative stats with sourced figures before launch.')
+   'Internal audit note (never rendered): local stats are illustrative placeholders — replace with sourced figures before launch.')
 on conflict (id) do update set
   display_name = excluded.display_name,
   local_block  = excluded.local_block,

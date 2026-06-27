@@ -43,14 +43,20 @@ export interface TradeContent {
   isPublished: boolean;
 }
 
-/** Region copy used by the town-page "local block". */
+/**
+ * Region copy used by the town-page "local block".
+ *
+ * Note: the `source_note` DB column is deliberately NOT surfaced here. It's an
+ * internal audit field (tracks that the stats are still unsourced placeholders)
+ * and must NEVER reach the page — so it's never selected into this model. Keeping
+ * it off the type makes "never renders" a compile-time guarantee, not a convention.
+ */
 export interface RegionContent {
   /** e.g. "the North East" — drops straight into a sentence. */
   displayName: string;
   localBlock?: string | null;
   localStat1?: string | null;
   localStat2?: string | null;
-  sourceNote?: string | null;
 }
 
 /** A town + its region, for the town-variant page. */
