@@ -1,0 +1,15 @@
+{
+  "name": "hmrc-sandbox-test",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway smoke test for the HMRC sandbox APIs. Not part of quibo-app.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx smoke-test.ts"
+  },
+  "devDependencies": {
+    "dotenv": "^16.4.7",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
