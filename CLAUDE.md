@@ -16,7 +16,7 @@ This document is the **development guide** for AI and developers working in the 
 - **Vitest** for unit tests (the calculation engine is fully unit-tested)
 - Fonts via `next/font/google` (Space Grotesk display, Inter body)
 
-**Routing model:** one **dynamic segment** `app/[slug]/page.tsx` whose value is the full slug (e.g. `plumber-tax-calculator`). The App Router can't do a partial dynamic segment (`[trade]-tax-calculator`), so the whole slug is the param and is resolved against the trades config. `generateStaticParams` emits one **static page per trade**; `dynamicParams = false` makes unknown slugs 404.
+**Routing model:** two **dynamic segments** — `app/[slug]/page.tsx` (canonical trade page, e.g. `plumber-tax-calculator`) and the nested `app/[slug]/[town]/page.tsx` (town variant, e.g. `plumber-tax-calculator/newcastle`). The App Router can't do a partial dynamic segment (`[trade]-tax-calculator`), so the whole slug is the param and the trade id is parsed from it (`tradeIdFromSlug`). Pages are **dynamically server-rendered with ISR** (`export const revalidate = 300` — re-fetched at most every 5 min), **not** statically prerendered: trade/town content and publish state live in Supabase (read via `lib/content/store.ts`), so publishing a trade or town goes live within minutes with no rebuild. There's no `generateStaticParams`/`dynamicParams = false`; an unknown slug — or a trade/town that isn't published — hits the publish gate and `notFound()`s (404).
 
 ## Essential Commands
 
@@ -28,7 +28,7 @@ npm run dev          # Next dev server (http://localhost:3000)
 npm test             # Vitest unit tests (engine)
 npm run test:watch   # Vitest in watch mode
 npm run typecheck    # tsc --noEmit
-npm run build        # next build (static export of all trade pages)
+npm run build        # next build (production build; pages render at request time, not prebuilt)
 npm run lint         # next lint
 
 # Cloudflare (OpenNext)
@@ -49,7 +49,8 @@ quibo-app/
 │   ├── layout.tsx        # Root layout: fonts, metadata, viewport themeColor
 │   ├── globals.css       # Tailwind v4 @theme + brand design system (CSS vars)
 │   ├── page.tsx          # Home: lists all trade calculators
-│   ├── [slug]/page.tsx   # Static page per trade (landing + calculator widget)
+│   ├── [slug]/page.tsx   # Trade landing page — dynamic SSR + 5-min ISR (content from Supabase)
+│   ├── [slug]/[town]/page.tsx  # Town variant — same template + region "local block"
 │   └── api/leads/route.ts   # Server route: persists a captured lead via the LeadStore
 ├── components/           # Reusable UI (Calculator, TrustStrip) + shadcn primitives in ui/
 ├── config/               # Standalone config / single sources of truth
@@ -84,7 +85,7 @@ quibo-app/
 
 ## Calculation Engine
 
-The engine is **pure, framework-agnostic, and dependency-free** (it imports only the rates config). It runs identically on the server (static generation) and the client (live calculator). **It contains no hard-coded tax figures** — every number comes from `config/tax-rates.ts`.
+The engine is **pure, framework-agnostic, and dependency-free** (it imports only the rates config). It runs identically on the server (page render) and the client (live calculator). **It contains no hard-coded tax figures** — every number comes from `config/tax-rates.ts`.
 
 - **Entry point:** [lib/engine/calculator.ts](lib/engine/calculator.ts) `calculateRefund(input)`; types in [lib/engine/types.ts](lib/engine/types.ts).
 - **Formula:**
@@ -102,7 +103,7 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 ## Trades & Routing
 
 - [config/trades.ts](config/trades.ts) is the single trade list. Each `Trade` has an `id`, a full `slug` (`<trade>-tax-calculator`), display copy (`headline`, `subhead`, `plural`), a brand `accent` (`amber` | `pink` | `green`), and `photoAlt`. Helpers: `getTradeBySlug`, `getTradeById`, `allTradeSlugs`.
-- Add a trade here and a new static page appears automatically. The `id` is also the lookup key into `TRADE_EXPENSE_RATES` in `tax-rates.ts` — keep them in sync.
+- Add a trade here and its page is served automatically (dynamic SSR + ISR) once the matching `trades` row is published in Supabase. The `id` is also the lookup key into `TRADE_EXPENSE_RATES` in `tax-rates.ts` — keep them in sync.
 
 ## Design System and Styling
 
@@ -128,7 +129,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 
 ## Deployment (Cloudflare / OpenNext)
 
-- The trade pages prerender fully (static); lead capture POSTs to a server route backed by Supabase. OpenNext bundles it all into a Cloudflare Worker.
+- The trade/town pages are dynamically server-rendered with ISR (`revalidate = 300`), reading content from Supabase — they are **not** prebuilt at deploy, so adding trades/towns needs no rebuild. Lead capture POSTs to a server route backed by Supabase. OpenNext bundles it all into a Cloudflare Worker.
 - Config: [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc). `next.config.ts` calls `initOpenNextCloudflareForDev()` so `getCloudflareContext()` works under `next dev`, and pins `outputFileTracingRoot` to this project (a stray lockfile in `$HOME` otherwise confuses Next's workspace-root inference).
 - `npm run preview` builds and runs the worker locally; `npm run deploy:staging` / `npm run deploy:production` ship it. Lead persistence uses Supabase (live vs test projects); Supabase URL/secrets are configured in `wrangler.jsonc` + Worker secrets — see [docs/deployment.md](docs/deployment.md).
 
@@ -210,7 +211,8 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
 | Lead store (Supabase + stub)     | [lib/leads/store.ts](lib/leads/store.ts)                        |
 | Lead capture route               | [app/api/leads/route.ts](app/api/leads/route.ts)               |
-| Trade page (static per trade)    | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
+| Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
+| Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
 
 When adding commands or changing structure/conventions, update this file (and keep README in sync rather than duplicating).
