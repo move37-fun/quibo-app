@@ -23,11 +23,8 @@ export function Hero({
 
   return (
     <section className="relative">
-      {/* Brand glow behind the hero */}
-      <div
-        aria-hidden
-        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[420px]"
-      />
+      {/* The signature glow is rendered once at the top of the page (behind the
+          navbar + hero) by TradeCalculatorPage, so the hero adds none of its own. */}
       <div className="relative mx-auto w-full max-w-3xl px-5 pt-6 pb-2 sm:pt-10">
         <Badge
           variant="outline"
