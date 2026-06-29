@@ -43,16 +43,19 @@ export const UNSIGNED_PLACEHOLDER = 0.0;
  * the default when a user leaves the expenses field blank on a pSEO page. Keys
  * match `config/trades.ts` `id` (and `TRADE_EXPENSE_RATES` in tax-rates.ts).
  *
- * Every value is an UNSIGNED_PLACEHOLDER pending Aaron's sign-off — see the
- * "GOING LIVE" note above.
+ * These are the agreed per-trade averages on a LABOUR-ONLY basis (total minus
+ * materials) — materials are deducted separately, so this % excludes material
+ * cost. They remain behind the closed `RATES_SIGNED_OFF` gate: filled in, but not
+ * displayed until the gate is deliberately flipped (see the "GOING LIVE" note).
  */
 export const avgExpensePct: Record<string, number> = {
-  plumber: UNSIGNED_PLACEHOLDER,
-  electrician: UNSIGNED_PLACEHOLDER,
-  roofer: UNSIGNED_PLACEHOLDER,
-  brickie: UNSIGNED_PLACEHOLDER,
-  groundworker: UNSIGNED_PLACEHOLDER,
-  other: UNSIGNED_PLACEHOLDER,
+  // labour-only %, materials handled separately
+  plumber: 0.25,
+  electrician: 0.22,
+  roofer: 0.3,
+  brickie: 0.28,
+  groundworker: 0.3,
+  other: 0.25,
 };
 
 /**
