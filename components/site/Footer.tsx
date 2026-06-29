@@ -1,20 +1,107 @@
 /** Site footer — shared chrome on every page (home, About, trade/town).
- *  Legal/compliance line: estimate disclaimer, the free-HMRC-route, the flat-fee /
+ *  Multi-column nav (brand, calculators, company, legal) over the legal /
+ *  compliance line: estimate disclaimer, the free-HMRC-route, the flat-fee /
  *  14-day cancellation terms, privacy, and ICO registration. */
 
 import Link from "next/link";
+import { TRADES } from "@/config/trades";
+
+const COMPANY_LINKS = [
+  { label: "About", href: "/about" },
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "Pricing", href: "/#pricing" },
+  { label: "FAQ", href: "/#faq" },
+];
+
+const LEGAL_LINKS = [
+  { label: "Privacy Policy", href: "/privacy" },
+  { label: "Terms & Conditions", href: "/terms" },
+];
+
+const linkClass =
+  "text-muted-foreground hover:text-foreground underline-offset-4 hover:underline";
+const headingClass =
+  "mb-4 text-sm font-semibold uppercase tracking-wide";
 
 export function Footer() {
+  const year = new Date().getFullYear();
+
   return (
     <footer className="border-border border-t">
-      <div className="mx-auto w-full max-w-3xl px-5 py-8">
-        <div className="flex items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
-          <img src="/brandmark.svg" alt="" className="h-6 w-6" />
-          <span className="font-bold tracking-tight">Quibo</span>
+      <div className="mx-auto w-full max-w-5xl px-5 py-12">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Brand */}
+          <div>
+            <Link href="/" className="flex items-center gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
+              <img src="/brandmark.svg" alt="" className="h-7 w-7" />
+              <span className="text-lg font-bold tracking-tight">Quibo</span>
+            </Link>
+            <p className="text-muted-foreground mt-4 text-sm">
+              CIS tax refunds for UK trades.
+            </p>
+          </div>
+
+          {/* Calculators — driven by the single TRADES source of truth. */}
+          <div>
+            <h2 className={headingClass}>Calculators</h2>
+            <ul className="text-sm font-medium">
+              {TRADES.map((t) => (
+                <li key={t.id} className="mb-3">
+                  <Link href={`/${t.slug}`} className={`${linkClass} capitalize`}>
+                    {t.plural}
+                  </Link>
+                </li>
+              ))}
+              <li className="mb-3">
+                <Link href="/#trades" className={linkClass}>
+                  All trades
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Company */}
+          <div>
+            <h2 className={headingClass}>Company</h2>
+            <ul className="text-sm font-medium">
+              {COMPANY_LINKS.map((l) => (
+                <li key={l.href} className="mb-3">
+                  <Link href={l.href} className={linkClass}>
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Legal */}
+          <div>
+            <h2 className={headingClass}>Legal</h2>
+            <ul className="text-sm font-medium">
+              {LEGAL_LINKS.map((l) => (
+                <li key={l.href} className="mb-3">
+                  <Link href={l.href} className={linkClass}>
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+              <li className="mb-3">
+                <a
+                  href="https://www.gov.uk/what-you-must-do-as-a-cis-subcontractor"
+                  className={linkClass}
+                  rel="nofollow noopener"
+                  target="_blank"
+                >
+                  Claim free at gov.uk
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <p className="text-muted-foreground/70 mt-4 text-xs leading-relaxed">
+        {/* Legal/compliance disclaimer — kept verbatim. */}
+        <p className="text-muted-foreground/70 mt-10 max-w-3xl text-xs leading-relaxed">
           Figures shown are conservative estimates, not tax advice or a guarantee
           of a refund — your final figure is subject to HMRC review. Quibo is
           software that helps you prepare and file your own claim; we are not a
@@ -24,22 +111,11 @@ export function Footer() {
           registered with the ICO (data protection).
         </p>
 
-        <nav className="text-muted-foreground/70 mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-          <Link href="/privacy" className="hover:text-foreground underline-offset-4 hover:underline">
-            Privacy
-          </Link>
-          <Link href="/terms" className="hover:text-foreground underline-offset-4 hover:underline">
-            Terms (incl. 14-day cancellation)
-          </Link>
-          <a
-            href="https://www.gov.uk/what-you-must-do-as-a-cis-subcontractor"
-            className="hover:text-foreground underline-offset-4 hover:underline"
-            rel="nofollow noopener"
-            target="_blank"
-          >
-            Claim free at gov.uk
-          </a>
-        </nav>
+        <div className="border-border mt-8 border-t pt-6">
+          <span className="text-muted-foreground/70 text-sm">
+            © {year} Quibo. CIS tax refunds for UK trades.
+          </span>
+        </div>
       </div>
     </footer>
   );

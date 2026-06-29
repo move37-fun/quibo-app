@@ -40,6 +40,13 @@ export function TradeCalculatorPage({
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow — anchored to the very top so it sits behind the navbar
+          too, not just the hero below it (matches the homepage). */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
       {/* 1 · Header — FIXED */}
       <Navbar />
 

@@ -190,7 +190,10 @@ export default function Home() {
       </section>
 
       {/* ── How it works ───────────────────────────────────────── */}
-      <section className="border-border bg-card/40 border-t">
+      <section
+        id="how-it-works"
+        className="border-border bg-card/40 scroll-mt-6 border-t"
+      >
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
           <p className="text-muted-foreground mt-2">
@@ -250,7 +253,10 @@ export default function Home() {
       </section>
 
       {/* ── Pricing ────────────────────────────────────────────── */}
-      <section className="border-border bg-card/40 border-t">
+      <section
+        id="pricing"
+        className="border-border bg-card/40 scroll-mt-6 border-t"
+      >
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">
             One flat fee. Never a cut of your refund.
@@ -307,7 +313,10 @@ export default function Home() {
       </section>
 
       {/* ── FAQ ────────────────────────────────────────────────── */}
-      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+      <section
+        id="faq"
+        className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
+      >
         <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
         <Accordion type="single" collapsible className="mt-7 space-y-3">
           {FAQS.map((faq, i) => (
