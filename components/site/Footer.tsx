@@ -1,10 +1,10 @@
-/** Section 11 — Footer. FIXED.
+/** Site footer — shared chrome on every page (home, About, trade/town).
  *  Legal/compliance line: estimate disclaimer, the free-HMRC-route, the flat-fee /
  *  14-day cancellation terms, privacy, and ICO registration. */
 
 import Link from "next/link";
 
-export function PageFooter() {
+export function Footer() {
   return (
     <footer className="border-border border-t">
       <div className="mx-auto w-full max-w-3xl px-5 py-8">

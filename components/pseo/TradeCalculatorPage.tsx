@@ -15,7 +15,7 @@
  */
 
 import type { TownContent, TradeContent } from "@/lib/content/types";
-import { PageHeader } from "./PageHeader";
+import { Navbar } from "@/components/site/Navbar";
 import { Hero } from "./Hero";
 import { TrustStripFixed } from "./TrustStripFixed";
 import { CalculatorSection } from "./CalculatorSection";
@@ -25,7 +25,7 @@ import { LocalBlock } from "./LocalBlock";
 import { HowItWorks } from "./HowItWorks";
 import { FaqSection } from "./FaqSection";
 import { FinalCta } from "./FinalCta";
-import { PageFooter } from "./PageFooter";
+import { Footer } from "@/components/site/Footer";
 
 export function TradeCalculatorPage({
   content,
@@ -41,7 +41,7 @@ export function TradeCalculatorPage({
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* 1 · Header — FIXED */}
-      <PageHeader />
+      <Navbar />
 
       {/* 2 · Hero — TRADE (+TOWN) */}
       <Hero
@@ -76,7 +76,7 @@ export function TradeCalculatorPage({
       <FinalCta />
 
       {/* 11 · Footer — FIXED */}
-      <PageFooter />
+      <Footer />
     </main>
   );
 }
