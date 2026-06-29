@@ -32,32 +32,33 @@ import "dotenv/config";
 const API_VERSION = "1.0";
 
 /**
- * TODO(confirm): OAuth2 scope for the application-restricted token.
- * The create-test-user endpoint requires this scope — confirm the exact string
- * against the HMRC docs before running step 2/3.
- *   Likely candidate (verify!): "create-test-user"
- * Docs: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/api-platform-test-user
+ * CONFIRMED against HMRC's OpenAPI spec: the create-test-user endpoints use the
+ * OAuth2 client_credentials flow with NO scopes (`scopes: {}`). So no scope is
+ * requested — leave this empty and getAppToken() omits the `scope` param entirely.
+ * (Kept configurable because other HMRC APIs *do* require named scopes.)
+ * Source: resources/public/api/conf/1.0/application.yaml — github.com/hmrc/api-platform-test-user
  */
-const OAUTH_SCOPE = ""; // <-- FILL IN once confirmed from the docs.
+const OAUTH_SCOPE = ""; // empty = send no scope (correct for create-test-user)
 
 /**
- * TODO(confirm): Create-Test-User request body schema.
- * The endpoint takes a JSON body listing the service enrolments to provision on
- * the test user. Confirm the exact field name and accepted enrolment values
- * against the docs — do NOT trust the placeholders below blindly.
- *   Likely shape (verify!): { "serviceNames": ["mtd-income-tax", "national-insurance", ...] }
- * Docs: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/api-platform-test-user
- *
- * Keep the requested enrolments here so they're easy to tweak:
+ * CONFIRMED against HMRC's schema (create-individual-request.json): the body is
+ *   { "serviceNames": [ ... ] }   (serviceNames is required).
+ * Valid values: national-insurance, self-assessment, mtd-income-tax, customs-services,
+ *   goods-vehicle-movements, import-control-system, mtd-vat,
+ *   common-transit-convention-traders, common-transit-convention-traders-legacy.
+ * For a CIS tax-refund flow we want the Self Assessment / NINO / MTD-IT identifiers,
+ * so we enrol those three. Tweak freely.
+ * Source: resources/public/api/conf/1.0/schemas/create-individual-request.json — hmrc/api-platform-test-user
  */
 const TEST_USER_SERVICE_NAMES: string[] = [
-  "mtd-income-tax", // <-- VERIFY this is a valid serviceName value in the docs.
+  "national-insurance",
+  "self-assessment",
+  "mtd-income-tax",
 ];
 
-/** Builds the create-test-user request body. Adjust the wrapping key if the docs differ. */
+/** Builds the create-test-user request body: { serviceNames: [...] } (confirmed against the HMRC schema). */
 function buildCreateTestUserBody(): Record<string, unknown> {
   return {
-    // TODO(confirm): is the key "serviceNames"? (verify against docs)
     serviceNames: TEST_USER_SERVICE_NAMES,
   };
 }
@@ -101,20 +102,15 @@ async function helloWorld(): Promise<void> {
 
 /** Returns the access token. The caller passes it onward; we never log it. */
 async function getAppToken(): Promise<string> {
-  if (!OAUTH_SCOPE) {
-    throw new Error(
-      "OAUTH_SCOPE is empty — set it at the top of smoke-test.ts (see TODO / HMRC docs) before requesting a token.",
-    );
-  }
-
   const clientSecret = requireEnv("HMRC_CLIENT_SECRET");
   const url = `${BASE_URL}/oauth/token`;
   const form = new URLSearchParams({
     grant_type: "client_credentials",
     client_id: CLIENT_ID,
     client_secret: clientSecret,
-    scope: OAUTH_SCOPE,
   });
+  // create-test-user requires no scope; only send one if configured (other APIs may need it).
+  if (OAUTH_SCOPE) form.set("scope", OAUTH_SCOPE);
 
   const res = await fetch(url, {
     method: "POST",
