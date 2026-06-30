@@ -15,6 +15,23 @@ export interface AppEnv {
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  /**
+   * Absolute site origin (no trailing slash), e.g. https://quibo.co.uk. Used to build
+   * the tokenised upload link sent over WhatsApp. Non-secret; set per environment.
+   */
+  BASE_URL?: string;
+  /**
+   * pgcrypto symmetric key for encrypting UTR / NI at rest — SERVER-ONLY secret. Never
+   * sent to the client, never logged. Rotating it makes existing ciphertext
+   * undecryptable (keep the old key or re-encrypt).
+   */
+  SUPABASE_PII_ENCRYPTION_KEY?: string;
+  /**
+   * Shared secret gating the ops-only "mint an upload link" endpoint
+   * (app/api/cis-documents/link) — SERVER-ONLY secret. Without it the endpoint would be
+   * an open token-minting oracle.
+   */
+  CIS_OPS_TOKEN?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
