@@ -1,0 +1,241 @@
+/**
+ * Privacy Policy — static, prose-only page mirroring app/terms/page.tsx.
+ *
+ * ⚠️ TEMPLATE COPY, NOT LEGAL ADVICE. This is a plain-English first draft of
+ * how the product handles personal data today (lead capture + Open Banking
+ * refund prep), but it MUST be reviewed by a solicitor before launch — the
+ * /terms + /privacy legal review is tracked as a separate task.
+ */
+
+import type { Metadata } from "next";
+import { Navbar } from "@/components/site/Navbar";
+import { Footer } from "@/components/site/Footer";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy — Quibo",
+  description:
+    "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, FCA-regulated Open Banking, lawful basis, sharing, retention and your rights.",
+};
+
+// Stamped once, at build time, from the date the page is rendered into the
+// bundle — so it reflects when this policy was last published, not when a
+// visitor happens to view it. Formatted as a UK date, e.g. "30 June 2026".
+const LAST_UPDATED = new Date().toLocaleDateString("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+export default function Privacy() {
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow — anchored to the very top of the page so it sits
+          behind the navbar too, not just the hero below it. */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
+      {/* ── Header ──────────────────────────────────────────────── */}
+      <Navbar />
+
+      {/* ── Hero ────────────────────────────────────────────────── */}
+      <section className="relative">
+        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 sm:pt-16">
+          <h1 className="text-4xl font-bold sm:text-6xl">Privacy Policy</h1>
+
+          <p className="text-muted-foreground mt-3 text-sm">
+            Last updated: {LAST_UPDATED}
+          </p>
+
+          <p className="text-muted-foreground mt-5 max-w-xl text-lg">
+            This explains, in plain English, what data Quibo collects, why we use
+            it, who we share it with and the control you have over it. Quibo is
+            software that helps you prepare and file your own CIS tax refund — you
+            stay in control the whole way, and the refund is paid straight into
+            your own account.
+          </p>
+        </div>
+      </section>
+
+      {/* ── 1. Who we are ───────────────────────────────────────── */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Who we are</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          Quibo is a product of Allen Living Limited, a company registered in
+          England &amp; Wales (Companies House number 14787139). Allen Living
+          Limited is the <strong>data controller</strong> for the personal data
+          described here, and is registered with the Information
+          Commissioner&apos;s Office (ICO) under registration number ZC177345.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          If you have any question about your data or this policy, you can reach
+          us at{" "}
+          <a
+            href="mailto:hello@quibo.co.uk"
+            className="underline underline-offset-4"
+          >
+            hello@quibo.co.uk
+          </a>
+          .
+        </p>
+      </section>
+
+      {/* ── 2. What we collect ──────────────────────────────────── */}
+      <section className="border-border bg-card/40 border-t">
+        <div className="mx-auto w-full max-w-3xl px-5 py-14">
+          <h2 className="text-2xl font-bold sm:text-3xl">What we collect</h2>
+          <p className="text-muted-foreground mt-3 max-w-xl">
+            When you use the calculator and ask us to follow up, we collect the
+            lead details you give us: your name, email address, mobile number,
+            your trade, the consent you give us, and any referral code you arrived
+            with.
+          </p>
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            If you go on to become a customer and ask us to prepare a refund
+            claim, we also process the information needed to do that work:
+          </p>
+          <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+            <li>
+              your bank transaction data, accessed through FCA-regulated UK Open
+              Banking (see below);
+            </li>
+            <li>any bank statement images you upload;</li>
+            <li>your CIS figures (the tax deducted from your pay); and</li>
+            <li>
+              the answers you give to the questionnaire we use to put your claim
+              together.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      {/* ── 3. Bank data and Open Banking ───────────────────────── */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">
+          Bank data and Open Banking
+        </h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          When you choose to connect your bank, we read your transactions through
+          an <strong>FCA-regulated Open Banking provider</strong>, and only with
+          your explicit consent. You give that consent through your own bank, and
+          you can withdraw it at any time.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          Under Open Banking rules your consent is re-confirmed every 90 days, so
+          access doesn&apos;t continue indefinitely without you renewing it. Your
+          bank data is encrypted at rest and we keep it to the minimum needed to
+          prepare your claim — we don&apos;t pull in more than the work requires.
+        </p>
+      </section>
+
+      {/* ── 4. Why we use your data ─────────────────────────────── */}
+      <section className="border-border bg-card/40 border-t">
+        <div className="mx-auto w-full max-w-3xl px-5 py-14">
+          <h2 className="text-2xl font-bold sm:text-3xl">Why we use your data</h2>
+          <p className="text-muted-foreground mt-3 max-w-xl">
+            We rely on your <strong>consent</strong> to send you marketing — the
+            follow-up about your estimate and what you could be owed. You can
+            withdraw that consent whenever you like.
+          </p>
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            When you ask us to prepare your refund claim, we use your data to
+            deliver that service to you (our <strong>contract</strong> with you)
+            and for our <strong>legitimate interests</strong> in running and
+            improving it. We only use your data for the reasons set out in this
+            policy.
+          </p>
+        </div>
+      </section>
+
+      {/* ── 5. Who we share it with ─────────────────────────────── */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Who we share it with</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          We share your data only with the service providers who help us run
+          Quibo, and only so they can do that job for us. By role, those are:
+        </p>
+        {/* TODO: replace this role-based list with the named sub-processor list once the vendors are settled and confirmed by the legal review. */}
+        <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+          <li>our FCA-regulated Open Banking provider;</li>
+          <li>our payment processor;</li>
+          <li>our hosting and database provider; and</li>
+          <li>our email and messaging tools.</li>
+        </ul>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          We <strong>never sell your data</strong>. And your refund is always paid
+          into your own bank account — it is never nominated to us.
+        </p>
+      </section>
+
+      {/* ── 6. How long we keep it ──────────────────────────────── */}
+      <section className="border-border bg-card/40 border-t">
+        <div className="mx-auto w-full max-w-3xl px-5 py-14">
+          <h2 className="text-2xl font-bold sm:text-3xl">How long we keep it</h2>
+          {/* TODO: insert the specific retention period (months/years) once settled and confirmed by the legal review. */}
+          <p className="text-muted-foreground mt-3 max-w-xl">
+            We keep your data only as long as necessary to provide the service and
+            to cover any HMRC enquiry window that could apply to your claim. After
+            that, it&apos;s deleted.
+          </p>
+        </div>
+      </section>
+
+      {/* ── 7. Your rights ──────────────────────────────────────── */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Your rights</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          You have the right to ask us to:
+        </p>
+        <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+          <li>see the personal data we hold about you;</li>
+          <li>correct anything that&apos;s wrong;</li>
+          <li>delete your data; and</li>
+          <li>withdraw your consent at any time.</li>
+        </ul>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          To exercise any of these, email us at{" "}
+          <a
+            href="mailto:hello@quibo.co.uk"
+            className="underline underline-offset-4"
+          >
+            hello@quibo.co.uk
+          </a>
+          . If you&apos;re not happy with how we&apos;ve handled your data, you can
+          complain to the ICO at{" "}
+          <a
+            href="https://ico.org.uk"
+            className="underline underline-offset-4"
+            rel="nofollow noopener"
+            target="_blank"
+          >
+            ico.org.uk
+          </a>
+          .
+        </p>
+      </section>
+
+      {/* ── 8. Contact ──────────────────────────────────────────── */}
+      <section className="mx-auto w-full max-w-3xl px-5 pb-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Contact us</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          Questions about your data or this policy? Email us at{" "}
+          <a
+            href="mailto:hello@quibo.co.uk"
+            className="underline underline-offset-4"
+          >
+            hello@quibo.co.uk
+          </a>
+          . Our{" "}
+          <a href="/terms" className="underline underline-offset-4">
+            Terms &amp; Conditions
+          </a>{" "}
+          explain how the service itself works.
+        </p>
+      </section>
+
+      {/* ── Footer ─────────────────────────────────────────────── */}
+      <Footer />
+    </main>
+  );
+}
