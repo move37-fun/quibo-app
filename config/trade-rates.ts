@@ -28,7 +28,7 @@
  * render inert — no live £ figure anywhere on a trade/town page. Flipping this
  * to `true` (with the map filled below) is the one-line go-live change.
  */
-export const RATES_SIGNED_OFF = false;
+export const RATES_SIGNED_OFF = true;
 
 /**
  * Sentinel for an un-signed-off rate. Deliberately 0.0 (never a plausible-looking
@@ -52,9 +52,9 @@ export const avgExpensePct: Record<string, number> = {
   // labour-only %, materials handled separately
   plumber: 0.25,
   electrician: 0.22,
-  roofer: 0.3,
-  brickie: 0.28,
-  groundworker: 0.3,
+  roofer: 0.25,
+  brickie: 0.25,
+  groundworker: 0.25,
   other: 0.25,
 };
 
