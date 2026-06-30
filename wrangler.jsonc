@@ -20,11 +20,13 @@
   // `main`, `compatibility_*`, `assets`, and `observability` are inherited by
   // each environment. `vars`/secrets/`routes`/`name` are per-environment.
   //
-  // SUPABASE_URL is not sensitive (the URL is public); fill in the project refs
-  // below. SUPABASE_SERVICE_ROLE_KEY is a SECRET — never put it here. Set it
-  // per environment with:
-  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env production
-  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env preview
+  // SUPABASE_URL and BASE_URL are not sensitive (both public); fill them in below.
+  // SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PII_ENCRYPTION_KEY, and CIS_OPS_TOKEN are
+  // SECRETS — never put them here. Set each per environment with:
+  //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY    --env production
+  //   npx wrangler secret put SUPABASE_PII_ENCRYPTION_KEY  --env production
+  //   npx wrangler secret put CIS_OPS_TOKEN                --env production
+  //   (repeat each with --env preview)
   "env": {
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
@@ -36,6 +38,7 @@
       "vars": {
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
+        "BASE_URL": "https://quibo.co.uk",
       },
     },
 
@@ -46,6 +49,7 @@
       "vars": {
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
+        "BASE_URL": "https://staging.quibo.co.uk",
       },
     },
   },
