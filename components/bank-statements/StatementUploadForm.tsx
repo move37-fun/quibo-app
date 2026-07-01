@@ -22,6 +22,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Form,
   FormControl,
@@ -203,7 +204,11 @@ export function StatementUploadForm({
                     <span className="text-muted-foreground font-normal">(optional)</span>
                   </FormLabel>
                   <FormControl>
-                    <Input type="date" className="h-11" {...field} />
+                    <DatePicker
+                      value={field.value}
+                      onChange={field.onChange}
+                      aria-label="Period from"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -219,7 +224,11 @@ export function StatementUploadForm({
                     <span className="text-muted-foreground font-normal">(optional)</span>
                   </FormLabel>
                   <FormControl>
-                    <Input type="date" className="h-11" {...field} />
+                    <DatePicker
+                      value={field.value}
+                      onChange={field.onChange}
+                      aria-label="Period to"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
