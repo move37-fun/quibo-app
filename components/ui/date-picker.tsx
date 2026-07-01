@@ -1,0 +1,95 @@
+"use client";
+
+/**
+ * Single-date picker (Popover + Button + Calendar) — the shadcn date-picker pattern,
+ * styled to match the app's form inputs (h-11 trigger, rounded, muted placeholder).
+ *
+ * CONTRACT: `value` in and out is an ISO "yyyy-MM-dd" STRING, never a Date. This lets it
+ * drop straight into a react-hook-form field whose schema is z.string() — field.value /
+ * field.onChange pass through unchanged. Empty/cleared === "" (maps to undefined upstream).
+ * We parse with date-fns parseISO for the Calendar's `selected`, and format the picked
+ * Date back with format(d, "yyyy-MM-dd").
+ */
+
+import * as React from "react";
+import { format, parseISO } from "date-fns";
+import { CalendarIcon } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+
+export function DatePicker({
+  value,
+  onChange,
+  id,
+  disabled,
+  min,
+  max,
+  placeholder = "Pick a date",
+  "aria-label": ariaLabel,
+}: {
+  /** ISO "yyyy-MM-dd" string, or "" when unset. */
+  value?: string;
+  /** Emits an ISO "yyyy-MM-dd" string, or "" when cleared. */
+  onChange: (value: string) => void;
+  id?: string;
+  disabled?: boolean;
+  /** Optional ISO "yyyy-MM-dd" bounds; days outside are disabled in the calendar. */
+  min?: string;
+  max?: string;
+  placeholder?: string;
+  "aria-label"?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  const selected = value ? parseISO(value) : undefined;
+  const minDate = min ? parseISO(min) : undefined;
+  const maxDate = max ? parseISO(max) : undefined;
+
+  // Only build a `disabled` matcher when bounds are supplied, so with none the
+  // calendar behaves exactly like the old native input (no constraints).
+  const disabledMatcher = [
+    ...(minDate ? [{ before: minDate }] : []),
+    ...(maxDate ? [{ after: maxDate }] : []),
+  ];
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          id={id}
+          type="button"
+          variant="outline"
+          disabled={disabled}
+          aria-label={ariaLabel}
+          className={cn(
+            "h-11 w-full justify-start rounded-md text-left font-normal",
+            !selected && "text-muted-foreground",
+          )}
+        >
+          <CalendarIcon className="mr-2 size-4 shrink-0" />
+          {selected ? format(selected, "PPP") : <span>{placeholder}</span>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={selected}
+          defaultMonth={selected}
+          disabled={disabledMatcher.length ? disabledMatcher : undefined}
+          onSelect={(d) => {
+            onChange(d ? format(d, "yyyy-MM-dd") : "");
+            setOpen(false);
+          }}
+          autoFocus
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
