@@ -12,6 +12,14 @@
  * Only the opaque `token` is passed in from the server page — no PII, nothing in the URL.
  * The client guards are a courtesy; the server (route + store + DB) re-validates and is
  * authoritative.
+ *
+ * Compliance step: the subbie's terminal action is gated by DeclarationGate (Aaron's
+ * four-statement pre-submit declaration). The form is a small step machine —
+ * "form" → "declaration" → "finalizing" — so a return_declarations row is always
+ * persisted BEFORE any document is submitted. The gate POSTs /api/return-declaration
+ * itself and only calls onConfirmed once a row exists; onConfirmed is the seam that
+ * fires the actual document submit. On declaration failure the gate blocks and does not
+ * advance, so no case can reach /api/cis-documents/submit without a declaration first.
  */
 
 import { useState } from "react";
@@ -35,6 +43,7 @@ import {
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
 import { NINO_RE, UTR_RE, normaliseNino, validateStatementFiles } from "@/lib/cis-documents/validation";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 
 // Same rules the server enforces (lib/cis-documents/validation.ts), kept friendly for a
 // non-technical tradesperson.
@@ -58,6 +67,16 @@ type UploadValues = z.infer<typeof uploadSchema>;
 
 const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
 
+// Which flow this declaration came from — stored on the return_declarations row as
+// evidence. The token client has no leadId/product (no PII crosses to the client), so
+// only `source` is threaded through; both other fields are optional server-side.
+const DECLARATION_SOURCE = "cis-upload";
+
+// Terminal action is gated: the CIS form no longer submits directly. "form" collects the
+// fields, "declaration" shows the compliance gate (which persists the declaration), and
+// "finalizing" runs the actual document submit once the declaration is on record.
+type Step = "form" | "declaration" | "finalizing";
+
 export function CisUploadForm({ token }: { token: string }) {
   const form = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
@@ -67,6 +86,10 @@ export function CisUploadForm({ token }: { token: string }) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [step, setStep] = useState<Step>("form");
+  // Captured at the form→declaration transition so submitDocuments() has the validated
+  // text fields even though the form inputs are unmounted on later steps.
+  const [values, setValues] = useState<UploadValues | null>(null);
   const consentGiven = form.watch("consent");
 
   function onFilesChange(list: FileList | null) {
@@ -79,7 +102,9 @@ export function CisUploadForm({ token }: { token: string }) {
     );
   }
 
-  async function onSubmit(values: UploadValues) {
+  // Step 1: validate the CIS fields, then advance to the declaration gate. Nothing is
+  // submitted here — the gate must persist a declaration first.
+  function onSubmit(vals: UploadValues) {
     setServerError(null);
 
     const filesProblem = validateStatementFiles(
@@ -89,6 +114,17 @@ export function CisUploadForm({ token }: { token: string }) {
       setFileError(filesProblem);
       return;
     }
+
+    setValues(vals);
+    setStep("declaration");
+  }
+
+  // The flow's original terminal action, now fired only from the gate's onConfirmed —
+  // i.e. after a return_declarations row is persisted. Safe to retry on failure: the
+  // token is not burned until the server-side encryption RPC succeeds.
+  async function submitDocuments() {
+    if (!values) return;
+    setServerError(null);
 
     const body = new FormData();
     body.set("token", token);
@@ -124,6 +160,50 @@ export function CisUploadForm({ token }: { token: string }) {
           Your documents are with us securely. We&apos;ll check your CIS refund and a real
           person will be in touch.
         </p>
+      </div>
+    );
+  }
+
+  // Step 2: the compliance gate. It POSTs /api/return-declaration and only calls
+  // onConfirmed once a return_declarations row is persisted — so onConfirmed (the doc
+  // submit) can never run without a declaration on record. On declaration failure the
+  // gate surfaces its own error and does not advance.
+  if (step === "declaration") {
+    return (
+      <DeclarationGate
+        source={DECLARATION_SOURCE}
+        onConfirmed={() => {
+          // Move off the gate first so its "Confirm and submit" can't be re-clicked
+          // (which would persist a second declaration), then run the doc submit.
+          setStep("finalizing");
+          void submitDocuments();
+        }}
+      />
+    );
+  }
+
+  // Step 3: the declaration is recorded; run the actual document submit. Only the doc
+  // submit is retried on failure — the declaration already exists and is not re-POSTed.
+  if (step === "finalizing") {
+    return (
+      <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
+        {serverError ? (
+          <>
+            <h2 className="text-xl font-bold">We couldn&apos;t send your documents</h2>
+            <p className="text-destructive mx-auto mt-2 max-w-sm text-sm font-medium">
+              {serverError}
+            </p>
+            <Button
+              type="button"
+              onClick={() => void submitDocuments()}
+              className="mt-5 h-auto rounded-full px-6 py-3 text-base font-bold"
+            >
+              Try again
+            </Button>
+          </>
+        ) : (
+          <p className="text-muted-foreground text-sm">Sending your documents…</p>
+        )}
       </div>
     );
   }
@@ -233,7 +313,7 @@ export function CisUploadForm({ token }: { token: string }) {
           disabled={form.formState.isSubmitting || !consentGiven}
           className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
         >
-          {form.formState.isSubmitting ? "Sending…" : "Send my documents"}
+          {form.formState.isSubmitting ? "Checking…" : "Continue"}
         </Button>
       </form>
     </Form>
