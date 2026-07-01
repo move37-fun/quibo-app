@@ -56,12 +56,23 @@ export function DeclarationGate({
   leadId,
   product,
   source,
+  heading = "Before you submit",
+  intro = "Please confirm each of these. All four are required.",
+  ctaLabel = "Confirm and submit",
 }: {
   /** Fired with the saved declaration id once persisted — the submit-step seam. */
   onConfirmed?: (declarationId: string) => void;
   leadId?: string;
   product?: string;
   source?: string;
+  /**
+   * Framing copy only — overridable so an interim placement (e.g. the First-20
+   * calculator flow) can avoid implying an in-app HMRC submission. Defaults keep
+   * the original standalone wording. The four statements and the gate are fixed.
+   */
+  heading?: string;
+  intro?: string;
+  ctaLabel?: string;
 }) {
   const form = useForm<DeclarationValues>({
     resolver: zodResolver(declarationSchema),
@@ -124,10 +135,8 @@ export function DeclarationGate({
         onSubmit={form.handleSubmit(onSubmit)}
         className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
       >
-        <h2 className="text-xl font-bold">Before you submit</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Please confirm each of these. All four are required.
-        </p>
+        <h2 className="text-xl font-bold">{heading}</h2>
+        <p className="text-muted-foreground mt-1 text-sm">{intro}</p>
 
         <div className="mt-5 grid gap-4">
           {DECLARATION_STATEMENTS.map((statement) => (
@@ -165,7 +174,7 @@ export function DeclarationGate({
           disabled={form.formState.isSubmitting || !allTicked}
           className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
         >
-          {form.formState.isSubmitting ? "Submitting…" : "Confirm and submit"}
+          {form.formState.isSubmitting ? "Submitting…" : ctaLabel}
         </Button>
       </form>
     </Form>
