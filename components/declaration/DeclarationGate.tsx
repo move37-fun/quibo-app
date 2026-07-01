@@ -1,0 +1,173 @@
+"use client";
+
+/**
+ * Pre-submit declaration gate (client island).
+ *
+ * The screen shown immediately before the Submit control on a return: the subbie must
+ * tick EVERY statement in config/declaration.ts before the button activates (no partial
+ * confirmation). On confirm it POSTs to /api/return-declaration, which persists the
+ * declaration with a server-stamped timestamp (evidence), then calls `onConfirmed` —
+ * that is the seam the real submit step hooks into, so a declaration is always recorded
+ * before anything is submitted.
+ *
+ * This is a flat gate for every user: no risk-scoring, no conditional logic (Aaron's
+ * requirement). It mirrors components/cis-documents/CisUploadForm.tsx — react-hook-form
+ * + zod + shadcn Form/Checkbox/Button — so it stays in the existing design language.
+ */
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { DECLARATION_STATEMENTS, DECLARATION_STATEMENT_IDS } from "@/config/declaration";
+
+// One required checkbox per statement. `.refine(v === true)` enforces an explicit tick
+// while keeping the inferred value type `boolean` (so unticked defaults to `false`).
+// The keys must stay in lock-step with config/declaration.ts DECLARATION_STATEMENTS —
+// TypeScript flags the drift below (the render map and `allTicked` index these keys).
+const mustTick = z.boolean().refine((v) => v === true, {
+  message: "Please tick to confirm.",
+});
+const declarationSchema = z.object({
+  accurate: mustTick,
+  personally_responsible: mustTick,
+  checked_income_expenses: mustTick,
+  nothing_omitted: mustTick,
+});
+
+type DeclarationValues = z.infer<typeof declarationSchema>;
+
+const emptyValues = Object.fromEntries(
+  DECLARATION_STATEMENT_IDS.map((id) => [id, false]),
+) as DeclarationValues;
+
+export function DeclarationGate({
+  onConfirmed,
+  leadId,
+  product,
+  source,
+}: {
+  /** Fired with the saved declaration id once persisted — the submit-step seam. */
+  onConfirmed?: (declarationId: string) => void;
+  leadId?: string;
+  product?: string;
+  source?: string;
+}) {
+  const form = useForm<DeclarationValues>({
+    resolver: zodResolver(declarationSchema),
+    defaultValues: emptyValues,
+  });
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  // Enable Submit only when every statement is ticked — no partial confirmation.
+  const values = form.watch();
+  const allTicked = DECLARATION_STATEMENT_IDS.every((id) => values[id] === true);
+
+  async function onSubmit(vals: DeclarationValues) {
+    setServerError(null);
+
+    let result: { ok: boolean; id?: string; error?: string };
+    try {
+      const res = await fetch("/api/return-declaration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmations: vals, leadId, product, source }),
+      });
+      result = await res.json();
+    } catch {
+      result = { ok: false, error: "Network error. Please try again." };
+    }
+
+    if (!result.ok || !result.id) {
+      setServerError(result.error ?? "Something went wrong. Please try again.");
+      return;
+    }
+
+    if (onConfirmed) {
+      onConfirmed(result.id);
+    } else {
+      // No submit step wired in yet — show a local confirmation so the gate is
+      // renderable/verifiable on its own.
+      setConfirmed(true);
+    }
+  }
+
+  if (confirmed) {
+    return (
+      <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
+        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
+          ✓
+        </span>
+        <h2 className="mt-4 text-xl font-bold">Declaration recorded</h2>
+        <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
+          Thanks — your confirmation is saved. This is where your return would be
+          submitted.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+      >
+        <h2 className="text-xl font-bold">Before you submit</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Please confirm each of these. All four are required.
+        </p>
+
+        <div className="mt-5 grid gap-4">
+          {DECLARATION_STATEMENTS.map((statement) => (
+            <FormField
+              key={statement.id}
+              control={form.control}
+              name={statement.id}
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-start gap-3">
+                    <FormControl>
+                      <Checkbox
+                        className="mt-0.5"
+                        checked={field.value}
+                        onCheckedChange={(v) => field.onChange(v === true)}
+                      />
+                    </FormControl>
+                    <FormLabel className="text-sm font-normal leading-snug">
+                      {statement.text}
+                    </FormLabel>
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ))}
+        </div>
+
+        {serverError && (
+          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+        )}
+
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting || !allTicked}
+          className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
+        >
+          {form.formState.isSubmitting ? "Submitting…" : "Confirm and submit"}
+        </Button>
+      </form>
+    </Form>
+  );
+}
