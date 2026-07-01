@@ -27,10 +27,11 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
-type Step = "input" | "result" | "vat" | "capture" | "done";
+type Step = "input" | "result" | "vat" | "capture" | "upload" | "done";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -137,6 +138,8 @@ export function Calculator({
   // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
   // events can be joined back to the lead. Lazy initializer → runs once.
   const [sessionId] = useState(getOrCreateSessionId);
+  // Set once the lead is captured; needed to bind the bank-statement upload step to it.
+  const [leadId, setLeadId] = useState<string | null>(null);
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -238,7 +241,21 @@ export function Calculator({
           refValue={ref}
           sessionId={sessionId}
           onBack={() => setStep("result")}
-          onCaptured={() => setStep("done")}
+          onCaptured={(id) => {
+            setLeadId(id);
+            // Continue into the concierge bank-statement upload step; if we somehow
+            // got no lead id back, skip straight to done (the upload can't be bound).
+            setStep(id ? "upload" : "done");
+          }}
+        />
+      )}
+
+      {step === "upload" && leadId && (
+        <StatementUploadForm
+          leadId={leadId}
+          sessionId={sessionId}
+          onDone={() => setStep("done")}
+          onSkip={() => setStep("done")}
         />
       )}
 
@@ -487,7 +504,8 @@ function CaptureForm({
   refValue?: string;
   sessionId: string;
   onBack: () => void;
-  onCaptured: () => void;
+  /** Called with the new lead id so the caller can bind the follow-on upload step. */
+  onCaptured: (leadId: string) => void;
 }) {
   const form = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
@@ -537,7 +555,8 @@ function CaptureForm({
       { sessionId, leadId: result.id },
     );
 
-    onCaptured();
+    // Hand the new lead id up so the caller can bind the bank-statement upload step.
+    onCaptured(result.id ?? "");
   }
 
   return (

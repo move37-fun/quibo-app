@@ -27,13 +27,11 @@ import {
 
 const BUCKET = "cis-statements";
 
-/** A file to store, decoupled from the browser `File` type so the store stays portable. */
-export interface UploadFile {
-  name: string;
-  type: string;
-  size: number;
-  bytes: Uint8Array;
-}
+// The portable file shape now lives in lib/uploads/files.ts (shared with the
+// bank-statement flow); re-exported so `import { UploadFile } from ".../cis-documents/store"`
+// keeps resolving.
+export type { UploadFile } from "@/lib/uploads/files";
+import type { UploadFile } from "@/lib/uploads/files";
 
 export interface CreateLinkResult {
   ok: boolean;
