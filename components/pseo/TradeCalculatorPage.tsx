@@ -1,0 +1,89 @@
+/**
+ * Shared template for the programmatic-SEO trade pages.
+ *
+ * BOTH routes render this one component:
+ *   - canonical  `/{trade}-tax-calculator`            → `town` undefined
+ *   - town variant `/{trade}-tax-calculator/{town}`   → `town` provided
+ *
+ * Sections are tagged FIXED / TRADE / TOWN to make the content axis obvious:
+ *   FIXED — identical on every page (header, trust strip, how-it-works, CTA, footer)
+ *   TRADE — varies by trade (hero, claimables, worked example, FAQs, defaults)
+ *   TOWN  — only on a town page (hero town interpolation, local block)
+ *
+ * Server component: it composes mostly server-rendered sections; only the
+ * calculator subtree (and the FAQ accordion) cross into client land.
+ */
+
+import type { TownContent, TradeContent } from "@/lib/content/types";
+import { Navbar } from "@/components/site/Navbar";
+import { Hero } from "./Hero";
+import { TrustStripFixed } from "./TrustStripFixed";
+import { CalculatorSection } from "./CalculatorSection";
+import { WhatYouCanClaim } from "./WhatYouCanClaim";
+import { WorkedExample } from "./WorkedExample";
+import { LocalBlock } from "./LocalBlock";
+import { HowItWorks } from "./HowItWorks";
+import { FaqSection } from "./FaqSection";
+import { FinalCta } from "./FinalCta";
+import { Footer } from "@/components/site/Footer";
+
+export function TradeCalculatorPage({
+  content,
+  town,
+}: {
+  content: TradeContent;
+  /** Present on the town variant; omit for the canonical trade page. */
+  town?: TownContent;
+}) {
+  const { trade } = content;
+  const townName = town?.displayName;
+
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      {/* Signature glow — anchored to the very top so it sits behind the navbar
+          too, not just the hero below it (matches the homepage). */}
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+
+      {/* 1 · Header — FIXED */}
+      <Navbar />
+
+      {/* 2 · Hero — TRADE (+TOWN) */}
+      <Hero
+        headline={content.heroHeadline}
+        subhead={content.heroSubhead}
+        tradePlural={trade.plural}
+        town={townName}
+      />
+
+      {/* 3 · Trust strip — FIXED */}
+      <TrustStripFixed />
+
+      {/* 4 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED) */}
+      <CalculatorSection trade={trade} town={town?.id} />
+
+      {/* 5 · What you can claim — TRADE */}
+      <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />
+
+      {/* 6 · Worked example — TRADE (GATED identically to the calculator) */}
+      <WorkedExample trade={trade} />
+
+      {/* 7 · Local block — TOWN (omitted entirely on the canonical page) */}
+      {town && <LocalBlock town={town} />}
+
+      {/* 8 · How it works — FIXED */}
+      <HowItWorks />
+
+      {/* 9 · FAQ — TRADE + FIXED */}
+      <FaqSection faqs={content.faqs} />
+
+      {/* 10 · Final CTA — FIXED */}
+      <FinalCta />
+
+      {/* 11 · Footer — FIXED */}
+      <Footer />
+    </main>
+  );
+}

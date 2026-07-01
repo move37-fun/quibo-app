@@ -1,0 +1,34 @@
+/** Section 3 — Trust strip. FIXED.
+ *  The exact four reassurance points specified for the pSEO pages. (Distinct from
+ *  components/TrustStrip.tsx, whose wording — "Flat fee from £99" — differs; these
+ *  pages use the fixed pSEO copy "flat fee, never a cut".) */
+
+const POINTS = [
+  "Conservative, accountant-set rules",
+  "Flat fee, never a cut",
+  "Refund to your account",
+  "Free to check",
+];
+
+export function TrustStripFixed() {
+  return (
+    <section className="mx-auto w-full max-w-3xl px-5 pt-5">
+      <ul className="border-border bg-card/60 grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-2xl border p-4 sm:grid-cols-2">
+        {POINTS.map((point) => (
+          <li
+            key={point}
+            className="text-muted-foreground flex items-center gap-2 text-sm"
+          >
+            <span
+              aria-hidden
+              className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+            >
+              ✓
+            </span>
+            {point}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

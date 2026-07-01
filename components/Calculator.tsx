@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { calculateRefund } from "@/lib/engine/calculator";
+import {
+  calculateRefund,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
+} from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
 import { getOrCreateSessionId } from "@/lib/session";
@@ -23,10 +27,11 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
-type Step = "input" | "result" | "vat" | "capture" | "done";
+type Step = "input" | "result" | "vat" | "capture" | "upload" | "done";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -108,7 +113,23 @@ type CaptureValues = z.infer<typeof captureSchema>;
 /* Container                                                           */
 /* ------------------------------------------------------------------ */
 
-export function Calculator({ trade }: { trade: Trade }) {
+export function Calculator({
+  trade,
+  expenseRate,
+  town,
+}: {
+  trade: Trade;
+  /**
+   * Default expense RATE (fraction of total) to use when the user leaves the
+   * expenses field blank. Sourced by pSEO pages from `config/trade-rates.ts`
+   * behind its sign-off gate; omitted on the standalone trade pages, which keep
+   * the engine's own per-trade default. Threaded straight into the engine.
+   */
+  expenseRate?: number;
+  /** Town slug, when this calculator sits on a town variant page — for analytics
+   *  attribution only (added to calc_done / lead_captured). */
+  town?: string;
+}) {
   const [step, setStep] = useState<Step>("input");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [estimate, setEstimate] = useState<RefundEstimate | null>(null);
@@ -117,6 +138,8 @@ export function Calculator({ trade }: { trade: Trade }) {
   // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
   // events can be joined back to the lead. Lazy initializer → runs once.
   const [sessionId] = useState(getOrCreateSessionId);
+  // Set once the lead is captured; needed to bind the bank-statement upload step to it.
+  const [leadId, setLeadId] = useState<string | null>(null);
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -144,7 +167,7 @@ export function Calculator({ trade }: { trade: Trade }) {
       // own event we'd have no visibility of (likely high-value) VAT-registered subbies.
       track(
         "calc_vat_gate",
-        { product: trade.id, source: trade.slug, total },
+        { product: trade.id, source: trade.slug, town, total },
         { sessionId },
       );
       setStep("vat");
@@ -156,6 +179,8 @@ export function Calculator({ trade }: { trade: Trade }) {
       cisDeducted: parseMoney(values.cis) ?? undefined,
       materials: parseMoney(values.materials) ?? undefined,
       annualExpenses: parseMoney(values.expenses) ?? undefined,
+      // pSEO pages pass a signed-off default rate; standalone pages omit it.
+      expenseRate,
       trade: trade.id,
     });
 
@@ -167,6 +192,7 @@ export function Calculator({ trade }: { trade: Trade }) {
       {
         product: trade.id,
         source: trade.slug,
+        town,
         total: result.breakdown.totalPaidBeforeDeductions,
         cisDeducted: result.breakdown.cisDeducted,
         materials: result.breakdown.materials,
@@ -211,10 +237,25 @@ export function Calculator({ trade }: { trade: Trade }) {
       {step === "capture" && (
         <CaptureForm
           trade={trade}
+          town={town}
           refValue={ref}
           sessionId={sessionId}
           onBack={() => setStep("result")}
-          onCaptured={() => setStep("done")}
+          onCaptured={(id) => {
+            setLeadId(id);
+            // Continue into the concierge bank-statement upload step; if we somehow
+            // got no lead id back, skip straight to done (the upload can't be bound).
+            setStep(id ? "upload" : "done");
+          }}
+        />
+      )}
+
+      {step === "upload" && leadId && (
+        <StatementUploadForm
+          leadId={leadId}
+          sessionId={sessionId}
+          onDone={() => setStep("done")}
+          onSkip={() => setStep("done")}
         />
       )}
 
@@ -326,6 +367,12 @@ function ResultView({
   onWantExact: () => void;
 }) {
   const { low, high, noRefundDue, breakdown } = estimate;
+  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
+  // not rendered) when disabled in config or when there's no single-year refund.
+  const band = multiYearBandFor(low, high);
+  // Soft, honest steer when the single-year figure is low — never hides the
+  // estimate; config decides the threshold/basis (see lowFigureNudge).
+  const showNudge = shouldShowLowFigureNudge(low, high);
 
   return (
     <div>
@@ -354,6 +401,22 @@ function ResultView({
             <span className="text-muted-foreground">–</span>{" "}
             {formatGBP(high)}
           </p>
+          {band && (
+            <p className="text-muted-foreground mt-3 text-sm">
+              Most CIS subbies claim 3–4 years back. If your other years look
+              similar, that&rsquo;s roughly{" "}
+              <span className="text-foreground font-semibold">
+                {formatGBP(band.low)}–{formatGBP(band.high)}
+              </span>{" "}
+              in total — we work out each year separately on your real figures.
+            </p>
+          )}
+          {showNudge && (
+            <p className="text-muted-foreground mt-3 text-sm">
+              At this level, once our fee comes off, the gain may be small —
+              it&rsquo;s your call. The figure above is free and yours to check.
+            </p>
+          )}
         </>
       )}
 
@@ -430,16 +493,19 @@ function VatGateView({ onEdit }: { onEdit: () => void }) {
 
 function CaptureForm({
   trade,
+  town,
   refValue,
   sessionId,
   onBack,
   onCaptured,
 }: {
   trade: Trade;
+  town?: string;
   refValue?: string;
   sessionId: string;
   onBack: () => void;
-  onCaptured: () => void;
+  /** Called with the new lead id so the caller can bind the follow-on upload step. */
+  onCaptured: (leadId: string) => void;
 }) {
   const form = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
@@ -484,12 +550,13 @@ function CaptureForm({
 
     track(
       "lead_captured",
-      { product: trade.id, source: trade.slug, ref: refValue },
+      { product: trade.id, source: trade.slug, town, ref: refValue },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },
     );
 
-    onCaptured();
+    // Hand the new lead id up so the caller can bind the bank-statement upload step.
+    onCaptured(result.id ?? "");
   }
 
   return (

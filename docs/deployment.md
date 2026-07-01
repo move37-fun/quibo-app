@@ -23,10 +23,19 @@ back to an in-memory stub (handy for local dev/tests).
 
 ## Environment variables
 
-| Name                        | Where it lives                                  | Secret? |
-| --------------------------- | ----------------------------------------------- | ------- |
-| `SUPABASE_URL`              | `vars` per env in `wrangler.jsonc`              | no      |
-| `SUPABASE_SERVICE_ROLE_KEY` | Cloudflare secret (`wrangler secret put`)       | **yes** |
+| Name                          | Where it lives                                  | Secret? |
+| ----------------------------- | ----------------------------------------------- | ------- |
+| `SUPABASE_URL`                | `vars` per env in `wrangler.jsonc`              | no      |
+| `SUPABASE_SERVICE_ROLE_KEY`   | Cloudflare secret (`wrangler secret put`)       | **yes** |
+| `BASE_URL`                    | `vars` per env in `wrangler.jsonc`              | no      |
+| `SUPABASE_PII_ENCRYPTION_KEY` | Cloudflare secret (`wrangler secret put`)       | **yes** |
+| `CIS_OPS_TOKEN`               | Cloudflare secret (`wrangler secret put`)       | **yes** |
+
+`BASE_URL` is the absolute site origin (no trailing slash) used to build CIS upload
+links. `SUPABASE_PII_ENCRYPTION_KEY` is the pgcrypto symmetric key that encrypts UTR /
+NI at rest — **rotating it makes existing ciphertext undecryptable** (keep the old key
+or re-encrypt). `CIS_OPS_TOKEN` gates the ops-only "mint an upload link" endpoint
+(`POST /api/cis-documents/link`, `Authorization: Bearer <token>`).
 
 For local dev, copy [.dev.vars.example](../.dev.vars.example) → `.dev.vars`
 (gitignored) and point it at the **test** project.
@@ -58,6 +67,12 @@ placeholders with your real project URLs (test → `env.preview`, live →
 ```bash
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env preview      # paste TEST key
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env production   # paste LIVE key
+
+# CIS document upload (PII encryption + ops link minting):
+npx wrangler secret put SUPABASE_PII_ENCRYPTION_KEY --env preview    # long random string (test)
+npx wrangler secret put SUPABASE_PII_ENCRYPTION_KEY --env production # long random string (live)
+npx wrangler secret put CIS_OPS_TOKEN --env preview                  # ops shared secret (test)
+npx wrangler secret put CIS_OPS_TOKEN --env production               # ops shared secret (live)
 ```
 
 ### 4. Custom domains

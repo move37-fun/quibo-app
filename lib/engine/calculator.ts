@@ -14,17 +14,24 @@ import {
   DEFAULT_EXPENSE_RATE,
   ESTIMATE_RANGE_SPREAD,
   INCOME_TAX_BANDS,
+  lowFigureNudge,
+  multiYearBand,
   PERSONAL_ALLOWANCE,
   TRADE_EXPENSE_RATES,
   type TaxBand,
 } from "@/config/tax-rates";
-import type { RefundEstimate, RefundInput } from "./types";
+import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
 
 const DISCLAIMER = "Estimate — confirm before you file.";
 
 /** Round to whole pounds. We never show pennies on an estimate. */
 function roundPounds(value: number): number {
   return Math.round(value);
+}
+
+/** Round to the nearest `step` (e.g. nearest £100 for a clean band display). */
+function roundToNearest(value: number, step: number): number {
+  return Math.round(value / step) * step;
 }
 
 /** Clamp a number to be non-negative. */
@@ -109,28 +116,40 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
 
   const expensesWereDefaulted =
     input.annualExpenses === undefined || input.annualExpenses === null;
+  // The trade expense % is LABOUR-ONLY (travel, phone, tools etc.): it covers
+  // labour-side expenses and excludes materials, so the default is taken against
+  // the labour base (total − materials), not the full total (Aaron, 2025/26). A
+  // user-entered figure is used as-is.
+  //
+  // When defaulting, an explicit `expenseRate` (supplied by the pSEO calculator
+  // from config/trade-rates.ts behind its sign-off gate) overrides the engine's
+  // own per-trade table; otherwise we fall back to TRADE_EXPENSE_RATES. Either
+  // way the rate is labour-only and applies to the labour base.
+  const defaultRate = input.expenseRate ?? expenseRateForTrade(input.trade);
   const rawExpenses = expensesWereDefaulted
-    ? total * expenseRateForTrade(input.trade)
+    ? labourBase * defaultRate
     : Math.max(0, input.annualExpenses as number);
-  // Expenses can't exceed income for the purposes of this estimate.
-  const expenses = Math.min(rawExpenses, total);
+  // Labour-side expenses can't exceed the labour element. Capping at labourBase
+  // (rather than total) also keeps the combined deduction (expenses + materials)
+  // ≤ total. No-materials case is unchanged: labourBase === total there.
+  const expenses = Math.min(rawExpenses, labourBase);
 
   // --- Core maths. ---
-  // Materials decision (Aaron + Rich): INCLUDE materials, but on the profit side
-  // they are NOT separately deducted — they only reduce the CIS base (above), so
-  // they still sit inside `total` when we compute profit. That is deliberately
-  // conservative (higher profit → higher tax due → lower refund).
+  // Materials treatment (Aaron, 2025/26): the trade % is labour-only (total −
+  // materials); materials are a SEPARATE allowable expense and must reduce
+  // profit. Each cost is counted exactly once — the trade % on the labour
+  // element, plus materials separately — with no double-count.
   //
-  // `materialsAlreadyClaimed` records whether the user has already folded
-  // materials into their `annualExpenses` figure. If a future version starts
-  // deducting materials on the profit side, it must skip that deduction when the
-  // flag is set, or it would double-count materials against expenses. Materials
-  // don't feed the profit side today, so this resolves to 0 either way — but the
-  // branch encodes the invariant for when it does. (UI question lives on Screen 2
-  // of the calculator.)
-  const separatelyDeductibleMaterials = input.materialsAlreadyClaimed
-    ? 0 // already inside annualExpenses — never deduct materials again
-    : 0; // not added on the profit side in this version
+  // `materialsAlreadyClaimed` records whether the user folded materials into a
+  // user-entered `annualExpenses` figure. The short-circuit fires ONLY when
+  // expenses are user-entered: a user may have already included materials there,
+  // so we must not deduct them a second time. Defaulted (trade-%) expenses are
+  // labour-only by definition and never include materials, so they always deduct
+  // materials separately. (UI question lives on Screen 2 of the calculator.)
+  const separatelyDeductibleMaterials =
+    !expensesWereDefaulted && input.materialsAlreadyClaimed
+      ? 0 // already inside a user-entered annualExpenses figure
+      : materials; // labour-only expenses exclude materials → deduct once here
   const profit = atLeastZero(total - expenses - separatelyDeductibleMaterials);
   const incomeTax = incomeTaxOn(atLeastZero(profit - PERSONAL_ALLOWANCE));
   const class4Nic = class4NicOn(profit);
@@ -162,4 +181,57 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
     cisWasDefaulted,
     disclaimer: DISCLAIMER,
   };
+}
+
+/**
+ * Derive the ILLUSTRATIVE multi-year band from an already-computed single-year
+ * range. Does NOT recompute tax — it multiplies the single-year MIDPOINT (not low
+ * and high separately, which would compound the range too wide) and applies a
+ * wider spread. Returns null when disabled, or when the band rounds to £0 (no
+ * single-year refund → nothing illustrative to show). See the `multiYearBand`
+ * config in config/tax-rates.ts — every tunable value lives there.
+ */
+export function multiYearBandFor(
+  singleYearLow: number,
+  singleYearHigh: number,
+): MultiYearBand | null {
+  if (!multiYearBand.enabled) return null;
+
+  const midpoint = (singleYearLow + singleYearHigh) / 2;
+  const multipliedMidpoint = midpoint * multiYearBand.multiplier;
+  const low = roundToNearest(
+    atLeastZero(multipliedMidpoint * (1 - multiYearBand.spread)),
+    multiYearBand.roundTo,
+  );
+  const high = roundToNearest(
+    multipliedMidpoint * (1 + multiYearBand.spread),
+    multiYearBand.roundTo,
+  );
+
+  if (high <= 0) return null; // no useful band to show
+
+  return { low, high };
+}
+
+/**
+ * Decide whether the soft low-figure nudge should show, given the already-computed
+ * single-year range. A PRESENTATION steer only — never blocks or hides the figure.
+ * Picks the bound named by `lowFigureNudge.basis` and compares it to the threshold.
+ * See the `lowFigureNudge` config in config/tax-rates.ts — all values live there.
+ */
+export function shouldShowLowFigureNudge(
+  singleYearLow: number,
+  singleYearHigh: number,
+): boolean {
+  if (!lowFigureNudge.enabled) return false;
+
+  const midpoint = (singleYearLow + singleYearHigh) / 2;
+  const value =
+    lowFigureNudge.basis === "low"
+      ? singleYearLow
+      : lowFigureNudge.basis === "high"
+        ? singleYearHigh
+        : midpoint;
+
+  return value < lowFigureNudge.thresholdGBP;
 }

@@ -89,6 +89,35 @@ export const DEFAULT_CIS_RATE = 0.2;
 export const ESTIMATE_RANGE_SPREAD = 0.1;
 
 /**
+ * ILLUSTRATIVE multi-year band. NOT a tax calculation: it multiplies the
+ * single-year estimate midpoint to sketch a rough 3–4 year total so a user can
+ * judge whether a claim is worth pursuing. Shown beneath the single-year
+ * headline, clearly framed as illustrative. Fully config-controlled so it can be
+ * re-tuned or switched off here without touching the engine.
+ */
+export const multiYearBand = {
+  enabled: true, // master on/off — flip to false to hide the band entirely
+  multiplier: 4, // ×4 — full claimable window (Aaron confirmed 4 years claimable)
+  spread: 0.15, // ±15% around the multiplied midpoint (wider than single-year ±10%
+  // because the other years are genuinely unknown)
+  roundTo: 100, // round band bounds to nearest £100 for a clean "£X,X00" look
+} as const;
+
+/**
+ * Soft LOW-FIGURE NUDGE — a presentation steer, NOT a tax gate or a hard floor.
+ * The single-year estimate is shown free before the customer pays anything, so
+ * we never hide or block a low claim; we only add an honest, subordinate note
+ * when the figure is low so we don't oversell a marginal claim. Fully tunable.
+ */
+export const lowFigureNudge = {
+  enabled: true, // on/off for the soft nudge
+  thresholdGBP: 300, // show the nudge when the single-year estimate is below this
+  // which single-year bound triggers it. Widened to the union (not narrowed by
+  // `as const`) so Aaron can switch it to any of the three without a type error.
+  basis: "midpoint" as "low" | "midpoint" | "high",
+} as const;
+
+/**
  * Per-trade AVERAGE annual expenses as a fraction of total income. Used only
  * when the user doesn't enter their own expenses. Deliberately conservative
  * (lower expenses => lower refund estimate => we under-promise).

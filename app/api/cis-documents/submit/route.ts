@@ -1,0 +1,74 @@
+/**
+ * POST /api/cis-documents/submit — accept a completed CIS document submission.
+ *
+ * Public endpoint behind a tokenised link (app/upload/[token]). Receives multipart
+ * form-data (token + UTR + NI + consent + statement files), re-validates everything
+ * server-side (never trusting the client guard), then hands off to the store, which
+ * uploads files to the private bucket and encrypts UTR/NI + claims the token in
+ * Postgres. consent_at / submitted_at are server-stamped, never read from the client.
+ *
+ * IMPORTANT: never log UTR, NI, the encryption key, or file contents.
+ */
+
+import { NextResponse } from "next/server";
+import { getCisDocumentStore, type UploadFile } from "@/lib/cis-documents/store";
+import { validateStatementFiles } from "@/lib/cis-documents/validation";
+
+// Never prerender / cache — this mutates.
+export const dynamic = "force-dynamic";
+
+const asString = (v: FormDataEntryValue | null): string =>
+  typeof v === "string" ? v : "";
+
+export async function POST(request: Request) {
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+  }
+
+  const token = asString(form.get("token")).trim();
+  if (token.length === 0) {
+    return NextResponse.json({ ok: false, error: "Missing upload link." }, { status: 400 });
+  }
+
+  const utr = asString(form.get("utr"));
+  const ni = asString(form.get("ni"));
+  const consent = asString(form.get("consent")) === "true";
+
+  const fileEntries = form.getAll("files").filter((f): f is File => f instanceof File);
+
+  // Cheap shape check before reading bytes into memory (the store re-validates UTR/NI
+  // and the files again; this avoids buffering oversized payloads needlessly).
+  const fileError = validateStatementFiles(
+    fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+  );
+  if (fileError) {
+    return NextResponse.json({ ok: false, error: fileError }, { status: 400 });
+  }
+
+  // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
+  const files: UploadFile[] = [];
+  for (const file of fileEntries) {
+    files.push({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+    });
+  }
+
+  const result = await getCisDocumentStore().submitCisDocuments({
+    token,
+    utr,
+    ni,
+    consent,
+    files,
+  });
+
+  // Most non-ok results here are client-correctable (expired/used token, bad UTR/NI),
+  // so 400. The client reads result.ok/result.error from the body, not the status;
+  // genuine server failures are surfaced via console.error in the store.
+  return NextResponse.json(result, { status: result.ok ? 201 : 400 });
+}

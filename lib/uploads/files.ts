@@ -1,0 +1,90 @@
+/**
+ * Shared, upload-agnostic file helpers.
+ *
+ * Plain, framework-agnostic TS (no "use client" / "server-only") so client forms and
+ * server routes import the exact same rules — validation cannot drift. Used by both the
+ * CIS document flow (lib/cis-documents/*) and the bank-statement upload flow
+ * (lib/bank-statements/*); neither the filename sanitiser nor the size/MIME checks are
+ * specific to CIS, so they live here rather than in one feature's module.
+ *
+ * The client guard is a courtesy; the server always re-validates and is authoritative.
+ */
+
+import {
+  ALLOWED_STATEMENT_MIME,
+  MAX_STATEMENT_FILE_MB,
+  MAX_STATEMENT_FILES,
+  MAX_STATEMENT_TOTAL_MB,
+} from "@/config/uploads";
+
+const MIME_SET: ReadonlySet<string> = new Set(ALLOWED_STATEMENT_MIME);
+
+export const isAllowedMime = (mime: string): boolean => MIME_SET.has(mime);
+
+/**
+ * Make a storage-safe object name from a user-supplied filename. Drops any directory
+ * components, then collapses anything outside [A-Za-z0-9._-] (control chars, spaces,
+ * path tricks like "..") to a single dash, so the value can never escape the
+ * `{lead_id}/{batch}/` prefix. Bounds the length; falls back to a generic name if
+ * nothing usable remains.
+ */
+export function sanitiseFilename(name: string): string {
+  const base = name
+    .split(/[\\/]/) // drop any directory components
+    .pop()!
+    .replace(/[^A-Za-z0-9._-]+/g, "-") // control chars, spaces, anything exotic -> dash
+    .replace(/^[.-]+/, "") // no leading dots/dashes (e.g. "..", ".hidden")
+    .replace(/-+/g, "-")
+    .slice(0, 120);
+  return base.length > 0 ? base : "statement";
+}
+
+/** A minimal file shape — matches the browser `File` and any server equivalent. */
+export interface FileLike {
+  name: string;
+  size: number;
+  type: string;
+}
+
+/**
+ * A file to store, decoupled from the browser `File` type so the stores stay portable
+ * (the server route reads bytes off the multipart body into this shape).
+ */
+export interface UploadFile {
+  name: string;
+  type: string;
+  size: number;
+  bytes: Uint8Array;
+}
+
+/**
+ * Validate a set of statement files against config/uploads.ts. Returns a friendly,
+ * non-sensitive error string, or null when every file passes. Works on the browser
+ * `File` type and on any { name, size, type } shape. Wording is deliberately generic
+ * ("statement") so it reads correctly for both CIS and bank-statement uploads.
+ */
+export function validateStatementFiles(files: readonly FileLike[]): string | null {
+  if (files.length === 0) return "Please attach at least one statement.";
+  if (files.length > MAX_STATEMENT_FILES) {
+    return `Please attach no more than ${MAX_STATEMENT_FILES} files.`;
+  }
+
+  const perFileBytes = MAX_STATEMENT_FILE_MB * 1024 * 1024;
+  const totalBytes = MAX_STATEMENT_TOTAL_MB * 1024 * 1024;
+  let sum = 0;
+
+  for (const file of files) {
+    if (!isAllowedMime(file.type)) {
+      return "Files must be a PDF, JPG or PNG.";
+    }
+    if (file.size > perFileBytes) {
+      return `Each file must be ${MAX_STATEMENT_FILE_MB}MB or smaller.`;
+    }
+    sum += file.size;
+  }
+
+  if (sum > totalBytes) {
+    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+  }
+  return null;
+}

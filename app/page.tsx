@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { TRADES } from "@/config/trades";
+import { Navbar } from "@/components/site/Navbar";
+import { Footer } from "@/components/site/Footer";
 import { TrustStrip } from "@/components/TrustStrip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -114,16 +115,7 @@ export default function Home() {
       />
 
       {/* ── Header ──────────────────────────────────────────────── */}
-      <header className="relative mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5">
-        <Link href="/" className="flex items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
-          <img src="/brandmark.svg" alt="Quibo home" className="h-8 w-8" />
-          <span className="text-lg font-bold tracking-tight">Quibo</span>
-        </Link>
-        <Button asChild className="rounded-full px-4 font-bold sm:px-5">
-          <a href="#trades">Check your refund</a>
-        </Button>
-      </header>
+      <Navbar />
 
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section className="relative">
@@ -198,7 +190,10 @@ export default function Home() {
       </section>
 
       {/* ── How it works ───────────────────────────────────────── */}
-      <section className="border-border bg-card/40 border-t">
+      <section
+        id="how-it-works"
+        className="border-border bg-card/40 scroll-mt-6 border-t"
+      >
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
           <p className="text-muted-foreground mt-2">
@@ -258,7 +253,10 @@ export default function Home() {
       </section>
 
       {/* ── Pricing ────────────────────────────────────────────── */}
-      <section className="border-border bg-card/40 border-t">
+      <section
+        id="pricing"
+        className="border-border bg-card/40 scroll-mt-6 border-t"
+      >
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">
             One flat fee. Never a cut of your refund.
@@ -315,7 +313,10 @@ export default function Home() {
       </section>
 
       {/* ── FAQ ────────────────────────────────────────────────── */}
-      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+      <section
+        id="faq"
+        className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
+      >
         <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
         <Accordion type="single" collapsible className="mt-7 space-y-3">
           {FAQS.map((faq, i) => (
@@ -361,22 +362,7 @@ export default function Home() {
       </section>
 
       {/* ── Footer ─────────────────────────────────────────────── */}
-      <footer className="border-border border-t">
-        <div className="mx-auto w-full max-w-3xl px-5 py-8">
-          <div className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
-            <img src="/brandmark.svg" alt="" className="h-6 w-6" />
-            <span className="font-bold tracking-tight">Quibo</span>
-          </div>
-          <p className="text-muted-foreground/70 mt-4 text-xs leading-relaxed">
-            Figures shown are conservative estimates, not tax advice or a
-            guarantee of a refund — your final figure is subject to HMRC review.
-            Quibo is software that helps you prepare and file your own claim; we
-            are not a tax agent and the refund is always paid to your own
-            account. You can claim a CIS refund yourself for free at gov.uk.
-          </p>
-        </div>
-      </footer>
+      <Footer />
     </main>
   );
 }

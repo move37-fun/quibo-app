@@ -1,0 +1,282 @@
+/**
+ * CIS document upload persistence.
+ *
+ * Everything that mints an upload link or accepts a document submission goes through
+ * `CisDocumentStore`. Use `getCisDocumentStore()` (server-side) to get the right
+ * implementation: a Supabase-backed store when the environment is configured, otherwise
+ * the in-memory stub (local dev / tests). Call sites never branch on the implementation.
+ * Mirrors lib/leads/store.ts and lib/contact/store.ts.
+ *
+ * This module handles tax-identity PII. It must run server-side only (it reads the
+ * service-role client and the encryption key) and must NEVER log UTR, NI, file
+ * contents, or the encryption key. Encryption runs inside Postgres via the
+ * save_cis_documents_pii RPC (pgp_sym_encrypt) — see the migration.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { readEnv } from "@/lib/env";
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import {
+  isValidNino,
+  isValidUtr,
+  normaliseNino,
+  sanitiseFilename,
+  validateStatementFiles,
+} from "@/lib/cis-documents/validation";
+
+const BUCKET = "cis-statements";
+
+// The portable file shape now lives in lib/uploads/files.ts (shared with the
+// bank-statement flow); re-exported so `import { UploadFile } from ".../cis-documents/store"`
+// keeps resolving.
+export type { UploadFile } from "@/lib/uploads/files";
+import type { UploadFile } from "@/lib/uploads/files";
+
+export interface CreateLinkResult {
+  ok: boolean;
+  /** Full absolute link to send over WhatsApp, e.g. https://quibo.co.uk/upload/<token>. */
+  link?: string;
+  error?: string;
+}
+
+/** Outcome of resolving a token for the upload page. Never carries any PII. */
+export type ResolveTokenResult =
+  | { status: "valid" }
+  | { status: "not_found" }
+  | { status: "expired" }
+  | { status: "used" };
+
+export interface SubmitInput {
+  token: string;
+  utr: string;
+  ni: string;
+  consent: boolean;
+  files: UploadFile[];
+}
+
+export interface SubmitResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface CisDocumentStore {
+  /** Mint a single-use, expiring upload link for an existing lead. */
+  createUploadLink(leadId: string): Promise<CreateLinkResult>;
+  /** Classify a token for the upload page (valid / not found / expired / used). */
+  resolveToken(token: string): Promise<ResolveTokenResult>;
+  /** Accept a completed submission: validate, upload files, encrypt + claim the token. */
+  submitCisDocuments(input: SubmitInput): Promise<SubmitResult>;
+}
+
+/** Friendly, non-revealing message for any invalid/expired/used token on submit. */
+const INVALID_TOKEN_MESSAGE =
+  "This link has already been used or has expired. Ask Quibo for a fresh one.";
+
+/** Server-side shape validation shared by both implementations (never trusts the client). */
+function validateSubmission(input: SubmitInput): string | null {
+  if (!isValidUtr(input.utr)) return "That UTR doesn't look right — it should be 10 digits.";
+  if (!isValidNino(input.ni)) return "That National Insurance number doesn't look right.";
+  if (!input.consent) return "Please tick the box to agree before submitting.";
+  return validateStatementFiles(input.files);
+}
+
+/**
+ * In-memory stub. Persists only for the lifetime of the runtime instance — fine for
+ * local dev and wiring up the UI; encryption and storage are unavailable here, so it
+ * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
+ */
+class MemoryCisDocumentStore implements CisDocumentStore {
+  // token -> { used } so resolveToken/submit behave during a dev session.
+  private tokens = new Map<string, { used: boolean }>();
+
+  async createUploadLink(leadId: string): Promise<CreateLinkResult> {
+    if (!leadId || leadId.trim().length === 0) {
+      return { ok: false, error: "A lead id is required." };
+    }
+    const token = crypto.randomUUID();
+    this.tokens.set(token, { used: false });
+    const base = (readEnv("BASE_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
+    const link = `${base}/upload/${token}`;
+    // eslint-disable-next-line no-console
+    console.info("[cis] upload link minted (stub, not persisted)", { leadId, token });
+    return { ok: true, link };
+  }
+
+  async resolveToken(token: string): Promise<ResolveTokenResult> {
+    const entry = this.tokens.get(token);
+    if (!entry) return { status: "not_found" };
+    return entry.used ? { status: "used" } : { status: "valid" };
+  }
+
+  async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
+    const validationError = validateSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    const entry = this.tokens.get(input.token);
+    if (!entry) return { ok: false, error: INVALID_TOKEN_MESSAGE };
+    if (entry.used) return { ok: false, error: INVALID_TOKEN_MESSAGE };
+
+    entry.used = true;
+    // File names/sizes only — never UTR / NI values.
+    // eslint-disable-next-line no-console
+    console.info("[cis] submission received (stub, not persisted)", {
+      token: input.token,
+      files: input.files.map((f) => ({ name: sanitiseFilename(f.name), size: f.size })),
+    });
+    return { ok: true };
+  }
+}
+
+export const memoryCisDocumentStore: CisDocumentStore = new MemoryCisDocumentStore();
+
+/**
+ * Supabase-backed store. Uses the service-role client (RLS-bypassing), so it must only
+ * run server-side. Reads use explicit non-PII column lists; the bytea PII columns are
+ * never selected. Encryption + single-use token claim happen atomically in Postgres.
+ */
+export class SupabaseCisDocumentStore implements CisDocumentStore {
+  constructor(private readonly client: SupabaseClient) {}
+
+  async createUploadLink(leadId: string): Promise<CreateLinkResult> {
+    if (!leadId || leadId.trim().length === 0) {
+      return { ok: false, error: "A lead id is required." };
+    }
+
+    const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+    if (!base) {
+      // No silent localhost fallback — a relative/localhost link must never reach WhatsApp.
+      // eslint-disable-next-line no-console
+      console.error("[cis] BASE_URL is not configured; cannot mint an absolute link");
+      return { ok: false, error: "Upload links aren't configured. Please try again later." };
+    }
+
+    // Confirm the lead exists before minting a link against it.
+    const { data: lead, error: leadError } = await this.client
+      .from("leads")
+      .select("id")
+      .eq("id", leadId)
+      .maybeSingle();
+    if (leadError) {
+      // eslint-disable-next-line no-console
+      console.error("[cis] lead lookup failed", leadError.message);
+      return { ok: false, error: "Could not create the link. Please try again." };
+    }
+    if (!lead) return { ok: false, error: "No matching lead." };
+
+    const token = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + UPLOAD_TOKEN_TTL_HOURS * 3600_000).toISOString();
+
+    const { error: insertError } = await this.client.from("cis_documents").insert({
+      lead_id: leadId,
+      upload_token: token,
+      token_expires_at: expiresAt,
+    });
+    if (insertError) {
+      // eslint-disable-next-line no-console
+      console.error("[cis] link insert failed", insertError.message);
+      return { ok: false, error: "Could not create the link. Please try again." };
+    }
+
+    return { ok: true, link: `${base}/upload/${token}` };
+  }
+
+  async resolveToken(token: string): Promise<ResolveTokenResult> {
+    if (!token) return { status: "not_found" };
+
+    // Explicit non-PII columns only — the utr_encrypted / ni_encrypted bytea is never read.
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("token_expires_at, submitted_at")
+      .eq("upload_token", token)
+      .maybeSingle();
+
+    if (error) {
+      // eslint-disable-next-line no-console
+      console.error("[cis] token lookup failed", error.message);
+      return { status: "not_found" };
+    }
+    if (!data) return { status: "not_found" };
+    if (data.submitted_at) return { status: "used" };
+    if (new Date(data.token_expires_at).getTime() <= Date.now()) return { status: "expired" };
+    return { status: "valid" };
+  }
+
+  async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
+    const validationError = validateSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    const key = readEnv("SUPABASE_PII_ENCRYPTION_KEY");
+    if (!key) {
+      // eslint-disable-next-line no-console
+      console.error("[cis] SUPABASE_PII_ENCRYPTION_KEY is not configured; refusing to store PII");
+      return { ok: false, error: "Uploads aren't configured. Please try again later." };
+    }
+
+    // Pre-check the token: fail fast and get lead_id for the storage prefix. The RPC's
+    // WHERE clause is still the authoritative single-use + expiry guard (step 4).
+    const { data: row, error: lookupError } = await this.client
+      .from("cis_documents")
+      .select("lead_id, token_expires_at, submitted_at")
+      .eq("upload_token", input.token)
+      .maybeSingle();
+    if (lookupError) {
+      // eslint-disable-next-line no-console
+      console.error("[cis] submit token lookup failed", lookupError.message);
+      return { ok: false, error: "Could not process your upload. Please try again." };
+    }
+    if (
+      !row ||
+      !row.lead_id ||
+      row.submitted_at ||
+      new Date(row.token_expires_at).getTime() <= Date.now()
+    ) {
+      return { ok: false, error: INVALID_TOKEN_MESSAGE };
+    }
+
+    // Upload files FIRST (before stamping submitted_at), sequentially to bound Worker
+    // memory. upsert:true keeps a same-link retry idempotent per filename. If anything
+    // fails the token stays unburned, so the subbie can resubmit the whole form.
+    for (const file of input.files) {
+      const path = `${row.lead_id}/${input.token}/${sanitiseFilename(file.name)}`;
+      const { error: uploadError } = await this.client.storage
+        .from(BUCKET)
+        .upload(path, file.bytes, { contentType: file.type, upsert: true });
+      if (uploadError) {
+        // eslint-disable-next-line no-console
+        console.error("[cis] file upload failed", uploadError.message);
+        return { ok: false, error: "Couldn't upload one of your files. Please try again." };
+      }
+    }
+
+    // Encrypt UTR/NI and atomically claim the token, in Postgres. p_key never logged.
+    const { error: rpcError } = await this.client.rpc("save_cis_documents_pii", {
+      p_token: input.token,
+      p_utr: input.utr.trim(),
+      p_ni: normaliseNino(input.ni),
+      p_key: key,
+    });
+    if (rpcError) {
+      // The static 'cis_upload_invalid_token' marker means lost the single-use race /
+      // expired between pre-check and now. Map to the friendly message; never log args.
+      if (rpcError.message.includes("cis_upload_invalid_token")) {
+        return { ok: false, error: INVALID_TOKEN_MESSAGE };
+      }
+      // eslint-disable-next-line no-console
+      console.error("[cis] save_cis_documents_pii failed");
+      return { ok: false, error: "Could not save your details. Please try again." };
+    }
+
+    return { ok: true };
+  }
+}
+
+/**
+ * Return the active CIS document store for the current environment (server-side only).
+ * Supabase when configured; the in-memory stub otherwise (so local dev and tests work
+ * with no database).
+ */
+export function getCisDocumentStore(): CisDocumentStore {
+  const client = getServiceSupabase();
+  return client ? new SupabaseCisDocumentStore(client) : memoryCisDocumentStore;
+}

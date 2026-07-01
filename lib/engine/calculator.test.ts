@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyBands,
   calculateRefund,
   class4NicOn,
   expenseRateForTrade,
   incomeTaxOn,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
 } from "./calculator";
 import { INCOME_TAX_BANDS } from "@/config/tax-rates";
 
@@ -106,6 +108,43 @@ describe("calculateRefund", () => {
     expect(r.breakdown.refund).toBe(Math.round(9_000 - (4_486 + 1_345.8))); // 3,168
   });
 
+  it("honours an explicit expenseRate when expenses are defaulted", () => {
+    // expenseRate 0.4 overrides the plumber table rate (0.25): expenses 40k×0.4 = 16,000.
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      expenseRate: 0.4,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(16_000);
+    // Still a defaulted figure (rate-sourced), just from a different rate.
+    expect(r.expensesWereDefaulted).toBe(true);
+  });
+
+  it("omitting expenseRate reproduces the trade-average result (no regression)", () => {
+    const withRate = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      // Pass the table rate explicitly…
+      expenseRate: 0.25,
+      trade: "plumber",
+    });
+    const withoutRate = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
+    expect(withRate).toEqual(withoutRate);
+  });
+
+  it("ignores expenseRate when annualExpenses is given explicitly", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      annualExpenses: 5_000,
+      expenseRate: 0.4, // must be ignored — user entered a figure
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(5_000);
+    expect(r.expensesWereDefaulted).toBe(false);
+  });
+
   it("flags no refund when tax due exceeds CIS withheld", () => {
     const r = calculateRefund({ totalPaidBeforeDeductions: 100_000, trade: "plumber" });
     expect(r.noRefundDue).toBe(true);
@@ -157,24 +196,29 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(8_000); // full 20% × total
   });
 
-  it("takes the defaulted CIS off the labour element only (total − materials)", () => {
+  it("applies the defaulted trade % to the labour base and deducts materials from profit (Aaron 2025/26)", () => {
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
       trade: "plumber",
     });
-    // CIS base is 30,000 → 20% = 6,000 (vs 8,000 on the full total)
+    // labourBase = 30,000.
+    // CIS base is 30,000 → 20% = 6,000 (vs 8,000 on the full total).
     expect(r.breakdown.materials).toBe(10_000);
     expect(r.breakdown.cisDeducted).toBe(6_000);
     expect(r.cisWasDefaulted).toBe(true);
-    // Profit side is unchanged: materials are NOT yet deducted from profit, so
-    // expenses (40,000 × 25% = 10,000) and taxDue match the all-defaults case.
-    expect(r.breakdown.expenses).toBe(10_000);
-    expect(r.breakdown.profit).toBe(30_000);
-    expect(r.breakdown.taxDue).toBe(4_532);
-    // refund = 6,000 − 4,531.8 = 1,468.2
-    expect(r.breakdown.refund).toBe(1_468);
-    expect(r.central).toBe(1_468);
+    // Trade % is labour-only: 30,000 × 25% = 7,500 (NOT 40,000 × 25%).
+    expect(r.breakdown.expenses).toBe(7_500);
+    // Materials are a separate allowable expense → deducted from profit exactly
+    // once: 40,000 − 7,500 − 10,000 = 22,500.
+    expect(r.breakdown.profit).toBe(22_500);
+    // incomeTax (22,500 − 12,570) @ 20% = 1,986 ; class4 9,930 @ 6% = 595.8
+    expect(r.breakdown.incomeTax).toBe(1_986);
+    expect(r.breakdown.class4Nic).toBe(596);
+    expect(r.breakdown.taxDue).toBe(Math.round(1_986 + 595.8)); // 2,582
+    // refund = 6,000 − 2,581.8 = 3,418.2
+    expect(r.breakdown.refund).toBe(3_418);
+    expect(r.central).toBe(3_418);
   });
 
   it("ignores materials when CIS is entered explicitly (statement already excludes them)", () => {
@@ -228,7 +272,62 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(9_000);
   });
 
-  it("treats materialsAlreadyClaimed as a no-op on the result (forward-looking guard)", () => {
+  it("regression: with no materials, labourBase === total and the all-defaults result is unchanged", () => {
+    const withZero = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 0,
+      trade: "plumber",
+    });
+    const withoutMaterials = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
+    // labourBase === total, so the trade % is on the full total and
+    // separatelyDeductibleMaterials is 0 → behaviour identical to pre-change.
+    expect(withZero).toEqual(withoutMaterials);
+    expect(withZero.breakdown.materials).toBe(0);
+    expect(withZero.breakdown.expenses).toBe(10_000); // 40,000 × 25%
+    expect(withZero.breakdown.profit).toBe(30_000); // total − expenses (no materials)
+  });
+
+  it("deducts user-entered materials on top of user-entered expenses when materialsAlreadyClaimed is false", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(r.expensesWereDefaulted).toBe(false);
+    expect(r.breakdown.expenses).toBe(5_000); // user figure, not folded with materials
+    // Materials deducted separately on top: 40,000 − 5,000 − 10,000 = 25,000.
+    expect(r.breakdown.profit).toBe(25_000);
+  });
+
+  it("does NOT deduct materials again when materialsAlreadyClaimed is true (user folded them into annualExpenses)", () => {
+    const claimed = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: true,
+      trade: "plumber",
+    });
+    // Flag set + user-entered expenses → materials are already inside the 5,000,
+    // so they are NOT deducted a second time: profit = total − annualExpenses.
+    expect(claimed.breakdown.profit).toBe(35_000); // 40,000 − 5,000
+    // Versus the materialsAlreadyClaimed=false case, the flag raises profit by the
+    // materials amount (no double-count) — proving it is meaningful, not a no-op.
+    const notClaimed = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 10_000,
+      annualExpenses: 5_000,
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(claimed.breakdown.profit - notClaimed.breakdown.profit).toBe(10_000);
+  });
+
+  it("ignores materialsAlreadyClaimed when expenses are defaulted (trade % is labour-only, never includes materials)", () => {
     const base = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
@@ -240,7 +339,159 @@ describe("calculateRefund", () => {
       materialsAlreadyClaimed: true,
       trade: "plumber",
     });
-    // Materials don't feed the profit side today, so the flag changes nothing.
+    // The flag only short-circuits user-entered expenses. Defaulted trade %
+    // expenses exclude materials by definition, so materials are still deducted
+    // separately and the flag changes nothing here.
     expect(claimed).toEqual(base);
+    expect(claimed.breakdown.profit).toBe(22_500);
+  });
+
+  it("takes the defaulted CIS off the labour element only (DEFAULT_CIS_RATE × (total − materials))", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 50_000,
+      materials: 20_000,
+      trade: "plumber",
+    });
+    // labourBase = 30,000 → 20% = 6,000.
+    expect(r.cisWasDefaulted).toBe(true);
+    expect(r.breakdown.cisDeducted).toBe(6_000);
+  });
+
+  it("caps labour-side expenses at the labour base and floors profit at zero", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      materials: 15_000, // labourBase = 25,000
+      annualExpenses: 50_000, // absurd — capped to labourBase (25,000)
+      materialsAlreadyClaimed: false,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(25_000); // capped at labourBase, not total
+    // profit = 40,000 − 25,000 − 15,000 = 0 (floored, not negative).
+    expect(r.breakdown.profit).toBe(0);
+    expect(r.breakdown.taxDue).toBe(0);
+    expect(r.noRefundDue).toBe(false); // CIS still withheld on labour, tax due 0
+  });
+});
+
+describe("multiYearBandFor", () => {
+  it("multiplies the single-year midpoint by the configured multiplier and spread", () => {
+    // Defaults: ×4, ±15%, round to £100.
+    // midpoint (3,000 + 4,000)/2 = 3,500 → ×4 = 14,000
+    // low  14,000 × 0.85 = 11,900 → £11,900
+    // high 14,000 × 1.15 = 16,100 → £16,100
+    expect(multiYearBandFor(3_000, 4_000)).toEqual({ low: 11_900, high: 16_100 });
+  });
+
+  it("keys off the midpoint, not low/high multiplied separately", () => {
+    // Asymmetric input: midpoint (0 + 4,000)/2 = 2,000 → ×4 = 8,000.
+    // low 8,000 × 0.85 = 6,800 ; high 8,000 × 1.15 = 9,200 (both already £100-round).
+    // Multiplying low/high separately would give a wildly wider 0–18,400 band.
+    expect(multiYearBandFor(0, 4_000)).toEqual({ low: 6_800, high: 9_200 });
+  });
+
+  it("never returns a negative low bound", () => {
+    const band = multiYearBandFor(0, 80); // tiny midpoint → tiny band
+    expect(band).not.toBeNull();
+    expect((band as { low: number }).low).toBeGreaterThanOrEqual(0);
+  });
+
+  it("returns null when the single-year range is zero (no refund → no band)", () => {
+    expect(multiYearBandFor(0, 0)).toBeNull();
+  });
+});
+
+// Config-driven behaviour: multiYearBand is a top-level `as const`, so we mock the
+// rates module and re-import the engine to flow a changed value through the
+// function. Each test resets the module graph so the real config is untouched.
+describe("multiYearBandFor — config-driven", () => {
+  afterEach(() => {
+    vi.doUnmock("@/config/tax-rates");
+    vi.resetModules();
+  });
+
+  async function withBandConfig(overrides: Record<string, unknown>) {
+    vi.resetModules();
+    vi.doMock("@/config/tax-rates", async () => {
+      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
+        "@/config/tax-rates",
+      );
+      return { ...actual, multiYearBand: { ...actual.multiYearBand, ...overrides } };
+    });
+    return (await import("./calculator")).multiYearBandFor;
+  }
+
+  it("returns null when disabled", async () => {
+    const fn = await withBandConfig({ enabled: false });
+    expect(fn(3_000, 4_000)).toBeNull();
+  });
+
+  it("flows a changed multiplier (default 4 → 3) through", async () => {
+    const fn = await withBandConfig({ multiplier: 3 });
+    // midpoint 3,500 × 3 = 10,500 → low ×0.85 = 8,925 → £8,900 ; high ×1.15 = 12,075 → £12,100
+    expect(fn(3_000, 4_000)).toEqual({ low: 8_900, high: 12_100 });
+  });
+
+  it("flows a changed spread (0.15 → 0.25) through", async () => {
+    const fn = await withBandConfig({ spread: 0.25 });
+    // midpoint 3,500 × 4 = 14,000 → low ×0.75 = 10,500 ; high ×1.25 = 17,500
+    expect(fn(3_000, 4_000)).toEqual({ low: 10_500, high: 17_500 });
+  });
+});
+
+describe("shouldShowLowFigureNudge", () => {
+  // Defaults: enabled, threshold £300, basis "midpoint".
+  it("fires when the basis value is below the threshold", () => {
+    // midpoint (200 + 300)/2 = 250 < 300
+    expect(shouldShowLowFigureNudge(200, 300)).toBe(true);
+  });
+
+  it("does not fire when the basis value is at or above the threshold", () => {
+    // midpoint (300 + 400)/2 = 350 ≥ 300
+    expect(shouldShowLowFigureNudge(300, 400)).toBe(false);
+  });
+});
+
+// Config-driven: lowFigureNudge is a top-level `as const`, so mock the rates
+// module and re-import the engine to flow a changed value through. Each test
+// resets the module graph so the real config is untouched.
+describe("shouldShowLowFigureNudge — config-driven", () => {
+  afterEach(() => {
+    vi.doUnmock("@/config/tax-rates");
+    vi.resetModules();
+  });
+
+  async function withNudgeConfig(overrides: Record<string, unknown>) {
+    vi.resetModules();
+    vi.doMock("@/config/tax-rates", async () => {
+      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
+        "@/config/tax-rates",
+      );
+      return {
+        ...actual,
+        lowFigureNudge: { ...actual.lowFigureNudge, ...overrides },
+      };
+    });
+    return (await import("./calculator")).shouldShowLowFigureNudge;
+  }
+
+  // For input (200, 500): low = 200, midpoint = 350, high = 500. Threshold £300.
+  it("uses the low bound when basis is 'low'", async () => {
+    const fn = await withNudgeConfig({ basis: "low" });
+    expect(fn(200, 500)).toBe(true); // 200 < 300
+  });
+
+  it("uses the midpoint when basis is 'midpoint'", async () => {
+    const fn = await withNudgeConfig({ basis: "midpoint" });
+    expect(fn(200, 500)).toBe(false); // 350 ≥ 300
+  });
+
+  it("uses the high bound when basis is 'high'", async () => {
+    const fn = await withNudgeConfig({ basis: "high" });
+    expect(fn(200, 500)).toBe(false); // 500 ≥ 300
+  });
+
+  it("returns false when disabled, regardless of figure", async () => {
+    const fn = await withNudgeConfig({ enabled: false });
+    expect(fn(0, 0)).toBe(false);
   });
 });

@@ -6,3 +6,11 @@
 
 SUPABASE_URL="https://YOUR_TEST_PROJECT_REF.supabase.co"
 SUPABASE_SERVICE_ROLE_KEY="your-test-project-service-role-key"
+
+# Absolute site origin used to build CIS upload links (no trailing slash).
+BASE_URL="http://localhost:3000"
+# pgcrypto symmetric key for encrypting UTR / NI at rest. Use a long random string;
+# rotating it makes existing ciphertext undecryptable.
+SUPABASE_PII_ENCRYPTION_KEY="dev-only-pii-key-change-me"
+# Shared secret gating the ops-only "mint upload link" endpoint.
+CIS_OPS_TOKEN="dev-only-ops-token-change-me"
