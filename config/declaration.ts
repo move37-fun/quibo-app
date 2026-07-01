@@ -38,7 +38,7 @@ export const DECLARATION_STATEMENTS = [
   },
   {
     id: "nothing_omitted",
-    text: "Nothing else needs to be included on this return.",
+    text: "Nothing else should be included on this return.",
   },
 ] as const;
 
