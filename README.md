@@ -74,8 +74,11 @@ UK construction subcontractors. A subcontractor picks their trade, enters one fi
 optional lead-capture step ("want the exact figure?").
 
 One shared, pure calculation engine powers every trade; each trade is a thin "skin"
-(headline, copy). The product is a marketing landing + calculator +
-lead capture — **no** bank feeds, auth, or payments.
+(headline, copy). The product is a marketing landing + calculator + lead capture, plus
+optional **document-intake** steps — a bank-statement upload inside the calculator and a
+CIS-document upload behind a tokenised link. There are **no** automated bank feeds, auth,
+or payments: intake is manual file upload, and the calculator stays a single-pass estimate
+(nothing recomputes from the uploaded files).
 
 > [!WARNING]
 > **All tax figures are placeholders pending Aaron's (accountant) sign-off.**
@@ -94,11 +97,13 @@ lead capture — **no** bank feeds, auth, or payments.
 * [![Supabase][Supabase.com]][Supabase-url]
 * [![Vitest][Vitest.com]][Vitest-url]
 
-Routing uses a single dynamic segment ([`app/[slug]/page.tsx`](app/%5Bslug%5D/page.tsx)) with
-`generateStaticParams` emitting one **static page per trade**; `dynamicParams = false` makes
-unknown slugs 404. Styling is **Tailwind CSS v4** (CSS-first `@theme`, no `tailwind.config.js`)
-with **shadcn/ui** components, themed to a single amber brand hue.
-The app is bundled into a Cloudflare Worker via **OpenNext**.
+Routing uses two dynamic segments — [`app/[slug]/page.tsx`](app/%5Bslug%5D/page.tsx) (trade page)
+and the nested [`app/[slug]/[town]/page.tsx`](app/%5Bslug%5D/%5Btown%5D/page.tsx) (town variant).
+Pages are **dynamically server-rendered with ISR** (`revalidate = 300` — re-fetched at most every
+5 min), reading trade/town content and publish state from Supabase, so they are **not** prebuilt;
+an unknown or unpublished slug `notFound()`s (404). Styling is **Tailwind CSS v4**
+(CSS-first `@theme`, no `tailwind.config.js`) with **shadcn/ui** components, themed to a single
+amber brand hue. The app is bundled into a Cloudflare Worker via **OpenNext**.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -144,9 +149,11 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
 
 ### How It Works
 
-- **Routes** — `/[slug]` generates one **static** page per trade from
-  [`config/trades.ts`](config/trades.ts), e.g. `/plumber-tax-calculator`. Unknown slugs 404
-  (`dynamicParams = false`).
+- **Routes** — `/[slug]` serves a trade page (e.g. `/plumber-tax-calculator`), with
+  `/[slug]/[town]` for town variants. Trades come from
+  [`config/trades.ts`](config/trades.ts); pages are **dynamically server-rendered with 5-min ISR**
+  (`revalidate = 300`), reading content + publish state from Supabase — not prebuilt. An unknown or
+  unpublished slug 404s (`notFound()`).
 - **Engine** — [`lib/engine/calculator.ts`](lib/engine/calculator.ts) is pure,
   framework-agnostic and dependency-free (reads only the rates config). Runs identically on
   server or client. Returns a **range** (low / central / high), never a single figure:
@@ -158,15 +165,26 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
 - **Rates** — every number (income-tax bands, Class 4 NIC, personal allowance, default CIS
   rate, per-trade expense averages, range spread) lives only in
   [`config/tax-rates.ts`](config/tax-rates.ts).
-- **Three screens**, in [`components/Calculator.tsx`](components/Calculator.tsx): landing
+- **Calculator steps**, in [`components/Calculator.tsx`](components/Calculator.tsx): landing
   widget → inputs + result range (fires `calc_done`) → lead capture (fires `lead_captured`,
-  reads `?ref=`).
+  reads `?ref=`) → an **optional bank-statement upload** step the user can skip.
 - **Analytics** — all events go through `track()` in
-  [`lib/analytics/track.ts`](lib/analytics/track.ts) (console stub; swap the `Tracker` impl to
-  wire a provider).
+  [`lib/analytics/track.ts`](lib/analytics/track.ts); the default tracker POSTs them to
+  [`app/api/events/route.ts`](app/api/events/route.ts), persisted to an `events` table (swap
+  the `Tracker` impl to wire another provider). The calculator inputs and result range live
+  **only** as JSON on the `calc_done` event — there is no separate "case" record.
 - **Leads** — persistence is behind the `LeadStore` interface in
   [`lib/leads/store.ts`](lib/leads/store.ts), with a Supabase-backed route at
   [`app/api/leads/route.ts`](app/api/leads/route.ts).
+- **Document intake** — two upload paths collect source documents as **files + metadata only**
+  (private Supabase Storage buckets; nothing parses or recomputes from them): the in-calculator
+  **bank-statement upload** (`app/api/bank-statements/submit`) and a **CIS-document upload** on a
+  tokenised page at [`app/upload/[token]/page.tsx`](app/upload/%5Btoken%5D/page.tsx) (single-use
+  link minted by ops, PII encrypted at rest). A **return-declaration gate**
+  ([`components/declaration/DeclarationGate.tsx`](components/declaration/DeclarationGate.tsx)) and
+  its `app/api/return-declaration` endpoint are **merged but not yet mounted** — nothing imports
+  the component, so it records nothing until wired into a flow. There is **no** compute engine
+  (parse/categorise/recompute) and no accountant handoff.
 - **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
   themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
 
@@ -180,7 +198,7 @@ npm run dev                # local dev server
 npm test                   # engine unit tests (vitest)
 npm run test:watch         # vitest in watch mode
 npm run typecheck          # tsc --noEmit
-npm run build              # next build (static)
+npm run build              # next build (pages render at request time, not prebuilt)
 npm run lint               # next lint
 npm run preview            # build + run on the Cloudflare Workers runtime locally
 npm run deploy:staging     # build + deploy to staging.quibo.co.uk (test Supabase)

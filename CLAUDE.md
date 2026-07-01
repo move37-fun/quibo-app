@@ -6,7 +6,7 @@ This document is the **development guide** for AI and developers working in the 
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
 
-**Product shape:** marketing landing + calculator + lead capture. **No** bank feeds, auth, or payments. Lead persistence is behind a `LeadStore` interface: **Supabase-backed** when configured, falling back to an in-memory stub for local dev/tests.
+**Product shape:** marketing landing + calculator + lead capture, plus optional **document-intake** steps — a bank-statement upload inside the calculator flow and a CIS-document upload reached through a tokenised link (`/upload/[token]`). **No** automated bank feeds, auth, or payments: intake is manual file upload only, and the calculator remains a single-pass estimate — nothing re-derives figures from the uploaded files. Lead persistence is behind a `LeadStore` interface: **Supabase-backed** when configured, falling back to an in-memory stub for local dev/tests.
 
 **Tech stack:**
 
@@ -51,21 +51,39 @@ quibo-app/
 │   ├── page.tsx          # Home: lists all trade calculators
 │   ├── [slug]/page.tsx   # Trade landing page — dynamic SSR + 5-min ISR (content from Supabase)
 │   ├── [slug]/[town]/page.tsx  # Town variant — same template + region "local block"
-│   └── api/leads/route.ts   # Server route: persists a captured lead via the LeadStore
+│   ├── upload/[token]/page.tsx  # CIS-document upload — resolves a tokenised link, renders the upload form
+│   ├── about|contact|privacy|terms/  # Static marketing / legal pages
+│   └── api/              # Server routes
+│       ├── leads/route.ts            # Persists a captured lead via the LeadStore
+│       ├── events/route.ts           # Persists analytics events via the EventStore
+│       ├── contact/route.ts          # Persists a contact enquiry
+│       ├── cis-documents/link/route.ts    # Ops-only: mints a tokenised CIS upload link
+│       ├── cis-documents/submit/route.ts  # Accepts CIS files + encrypted PII, claims the token
+│       ├── bank-statements/submit/route.ts # Accepts bank-statement files + batch metadata
+│       └── return-declaration/route.ts     # Records a return declaration (endpoint exists; not yet called by the UI)
 ├── components/           # Reusable UI (Calculator, TrustStrip) + shadcn primitives in ui/
+│   ├── bank-statements/  # StatementUploadForm — optional upload step inside the calculator
+│   ├── cis-documents/    # CisUploadForm — rendered by the /upload/[token] page
+│   └── declaration/      # DeclarationGate — built, NOT mounted anywhere yet
 ├── config/               # Standalone config / single sources of truth
 │   ├── tax-rates.ts      # ALL tax figures & rules (placeholders pending sign-off)
 │   ├── trades.ts         # Trade list → drives routes + skins
+│   ├── uploads.ts        # Upload limits + CIS token TTL
+│   ├── declaration.ts    # Fixed declaration statements + version
 │   ├── theme.ts          # Brand colour tokens (derived from material-theme.json)
 │   └── material-theme.json  # Material Theme Builder export (provenance)
 ├── lib/
 │   ├── engine/           # Pure calculation engine + types + tests
+│   ├── content/store.ts  # Reads published trade/town content from Supabase
 │   ├── analytics/track.ts   # Single track(event, payload) abstraction
 │   ├── leads/store.ts    # LeadStore interface + Supabase / in-memory implementations
+│   ├── cis-documents/store.ts    # Mints/resolves upload tokens; stores files + encrypted PII
+│   ├── bank-statements/store.ts  # Stores bank-statement files + batch metadata
+│   ├── declarations/store.ts     # DeclarationStore (writes return_declarations)
 │   ├── supabase/server.ts   # Service-role Supabase client (server-side only)
 │   ├── env.ts            # Typed env-var access
 │   └── format.ts         # GBP formatting / money parsing
-├── supabase/             # Supabase config + SQL migrations (leads table)
+├── supabase/             # Supabase config + SQL migrations (leads, events, content, uploads…)
 ├── public/               # Static assets (brandmark.svg)
 ├── next.config.ts        # Next config (+ OpenNext dev bindings init)
 ├── open-next.config.ts   # OpenNext Cloudflare config
@@ -123,9 +141,21 @@ All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analyti
 - **`lead_captured`** — fired on successful capture (payload: product, source, ref, leadId).
 - `?ref=` is read from the URL and threaded into `lead_captured` and the saved lead.
 
+There is **no case-shaped record** aggregating a subcontractor's figures. The calculator inputs and the resulting range exist only as the JSON `payload` on the `calc_done` event row — the `leads` table stores contact/consent, not the computed figures.
+
 ## Lead Capture
 
 Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`. The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()`. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
+
+## Document Intake
+
+Beyond lead capture, two upload paths let a subcontractor hand over source documents. Both store **files + metadata only** — nothing parses, categorises, or recomputes from them, and neither feeds back into the estimate. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
+
+- **Bank-statement upload** — an **optional step inside the calculator**. [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx) renders as the `"upload"` step in [components/Calculator.tsx](components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. It POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](app/api/bank-statements/submit/route.ts), which validates the lead+session binding and writes a batch to the `bank_statement_uploads` table via [lib/bank-statements/store.ts](lib/bank-statements/store.ts). Bucket: `bank-statements`.
+- **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx). An ops caller mints a single-use link via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`); the page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](lib/cis-documents/store.ts). Bucket: `cis-statements`.
+- **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](lib/declarations/store.ts)) are **merged but not mounted**: nothing in the app imports the component, so nothing is written to `return_declarations` until it's wired into a flow. The endpoint requires **all four** confirmations to be true.
+
+> **Not built (and not needed for the First-20 launch):** there is no compute engine — no parse / categorise / recompute / second-check pass over uploaded statements — and no handoff/export to Aaron. Uploads are collected and stored; any processing is a future, separate task.
 
 ## Deployment (Cloudflare / OpenNext)
 
@@ -211,6 +241,9 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
 | Lead store (Supabase + stub)     | [lib/leads/store.ts](lib/leads/store.ts)                        |
 | Lead capture route               | [app/api/leads/route.ts](app/api/leads/route.ts)               |
+| Bank-statement upload (calc step)| [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx), [lib/bank-statements/store.ts](lib/bank-statements/store.ts) |
+| CIS-document upload (tokenised)  | [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx), [lib/cis-documents/store.ts](lib/cis-documents/store.ts) |
+| Return-declaration gate (unmounted) | [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx), [lib/declarations/store.ts](lib/declarations/store.ts) |
 | Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
