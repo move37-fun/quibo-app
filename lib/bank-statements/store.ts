@@ -1,0 +1,223 @@
+/**
+ * Bank-statement upload persistence (the concierge "get real transaction data in" flow).
+ *
+ * A subbie uploads their bank statements (images / PDFs), one account/batch at a time,
+ * immediately after the calculator → lead-capture step. Each submission is ONE batch
+ * (one account + period) and becomes its own row — a lead can come back and add another
+ * account later (repeatable, many rows per lead). This is deliberately separate from the
+ * CIS document flow (lib/cis-documents/store.ts): different payload (account/period, not
+ * UTR/NI), different entry model (in-session self-serve, not an ops-minted link), and
+ * different cardinality (repeatable, not single-use). It reuses the same primitives:
+ * the service-role Supabase client, the "RLS on / no policies" posture, the shared file
+ * validation, and a private bucket reached only via server-generated signed URLs.
+ *
+ * Use `getBankStatementStore()` (server-side) to get the right implementation. Files hold
+ * financial data — this module must run server-side only and must NEVER log file contents.
+ *
+ * NOTE (security): the upload is bound to a lead via the unguessable `leadId` (UUIDv4,
+ * returned only to the capturing browser) plus the `qb_sid` session id, which must match
+ * the value stamped on the lead at capture. The session id alone is soft (a client cookie),
+ * so it is defence-in-depth on a write-only append path — the leadId is the real secret.
+ * If stronger binding is needed later, mint a server-side upload token like the CIS flow.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import {
+  sanitiseFilename,
+  validateStatementFiles,
+  type UploadFile,
+} from "@/lib/uploads/files";
+
+const BUCKET = "bank-statements";
+
+/** How long a generated signed URL stays valid (seconds) — short-lived by design. */
+const SIGNED_URL_TTL_SECONDS = 60 * 10; // 10 minutes
+
+export interface SubmitStatementsInput {
+  /** The lead this batch belongs to (from POST /api/leads). */
+  leadId: string;
+  /** Anonymous browser session id (qb_sid) — must match the lead's session_id. */
+  sessionId: string;
+  /** Free-text account label, e.g. "Barclays current account". Optional. */
+  accountLabel?: string;
+  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
+  periodStart?: string;
+  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
+  periodEnd?: string;
+  /** Explicit consent to store the statements. Required. */
+  consent: boolean;
+  /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
+  consentAt: string;
+  files: UploadFile[];
+}
+
+export interface SubmitStatementsResult {
+  ok: boolean;
+  /** The upload (batch) id on success. */
+  id?: string;
+  error?: string;
+}
+
+export interface BankStatementStore {
+  /** Accept one batch of statements for a lead: validate, store files, record the batch. */
+  submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult>;
+}
+
+/** Friendly, non-revealing message when the lead/session binding fails. */
+const BINDING_ERROR = "We couldn't match this upload to your session. Please start again.";
+
+/** Server-side shape validation shared by both implementations (never trusts the client). */
+function validateSubmission(input: SubmitStatementsInput): string | null {
+  if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
+  if (!input.sessionId || input.sessionId.trim().length === 0) return BINDING_ERROR;
+  if (!input.consent) return "Please tick the box to agree before uploading.";
+  return validateStatementFiles(input.files);
+}
+
+/** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
+function fileMetadata(file: UploadFile, path: string) {
+  return { name: sanitiseFilename(file.name), type: file.type, size: file.size, path };
+}
+
+/**
+ * In-memory stub. Persists only for the lifetime of the runtime instance — fine for local
+ * dev and wiring up the UI; storage is unavailable here, so it validates, logs (names/sizes
+ * only — NEVER contents), and returns a synthetic id.
+ */
+class MemoryBankStatementStore implements BankStatementStore {
+  private seq = 0;
+
+  async submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult> {
+    const validationError = validateSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    const id = `bsu_${++this.seq}`;
+    // File names/sizes only — never file contents.
+    // eslint-disable-next-line no-console
+    console.info("[bank-statements] batch received (stub, not persisted)", {
+      id,
+      leadId: input.leadId,
+      accountLabel: input.accountLabel,
+      files: input.files.map((f) => ({ name: sanitiseFilename(f.name), size: f.size })),
+    });
+    return { ok: true, id };
+  }
+}
+
+export const memoryBankStatementStore: BankStatementStore = new MemoryBankStatementStore();
+
+/**
+ * Supabase-backed store. Uses the service-role client (RLS-bypassing), so it must only run
+ * server-side. Files go to the private `bank-statements` bucket; the row records only
+ * non-sensitive metadata (account/period/filenames). consent_at is server-stamped by the
+ * route; uploaded_at uses the DB default.
+ */
+export class SupabaseBankStatementStore implements BankStatementStore {
+  constructor(private readonly client: SupabaseClient) {}
+
+  async submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult> {
+    const validationError = validateSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // Bind the upload to the lead: confirm it exists and that the submitting session
+    // matches the one stamped on the lead at capture. The leadId (unguessable UUID) is
+    // the real secret; the session match is defence-in-depth.
+    const { data: lead, error: leadError } = await this.client
+      .from("leads")
+      .select("id, session_id")
+      .eq("id", input.leadId)
+      .maybeSingle();
+    if (leadError) {
+      // eslint-disable-next-line no-console
+      console.error("[bank-statements] lead lookup failed", leadError.message);
+      return { ok: false, error: "Could not process your upload. Please try again." };
+    }
+    if (!lead || lead.session_id !== input.sessionId) {
+      return { ok: false, error: BINDING_ERROR };
+    }
+
+    // One row per batch — a fresh id doubles as the storage-path prefix so files and the
+    // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{filename}.
+    const batchId = crypto.randomUUID();
+
+    // Upload files sequentially to bound Worker memory. upsert:true keeps a retry
+    // idempotent per filename. Do this BEFORE inserting the row so a failed upload never
+    // leaves a batch row pointing at missing objects.
+    const stored: ReturnType<typeof fileMetadata>[] = [];
+    for (const file of input.files) {
+      const safeName = sanitiseFilename(file.name);
+      const path = `${input.leadId}/${batchId}/${safeName}`;
+      const { error: uploadError } = await this.client.storage
+        .from(BUCKET)
+        .upload(path, file.bytes, { contentType: file.type, upsert: true });
+      if (uploadError) {
+        // eslint-disable-next-line no-console
+        console.error("[bank-statements] file upload failed", uploadError.message);
+        return { ok: false, error: "Couldn't upload one of your files. Please try again." };
+      }
+      stored.push(fileMetadata(file, path));
+    }
+
+    const { data: row, error: insertError } = await this.client
+      .from("bank_statement_uploads")
+      .insert({
+        id: batchId,
+        lead_id: input.leadId,
+        session_id: input.sessionId,
+        account_label: input.accountLabel?.trim() || null,
+        period_start: input.periodStart || null,
+        period_end: input.periodEnd || null,
+        files: stored,
+        file_count: stored.length,
+        consent: input.consent,
+        consent_at: input.consentAt,
+        // uploaded_at is server-stamped by the DB default (now()); never client-supplied.
+      })
+      .select("id")
+      .single();
+    if (insertError) {
+      // eslint-disable-next-line no-console
+      console.error("[bank-statements] batch insert failed", insertError.message);
+      return { ok: false, error: "Could not save your upload. Please try again." };
+    }
+
+    return { ok: true, id: String(row.id) };
+  }
+
+  /**
+   * Generate short-lived signed URLs for a batch's files (server-side, service role).
+   * Not consumed by any route yet — the future parse/categorise task reads statements
+   * this way so the bucket can stay private (signed URLs only, never public). Kept here
+   * so the "signed URLs only" contract is satisfiable without a public bucket.
+   */
+  async createSignedUrls(uploadId: string): Promise<string[]> {
+    const { data: row, error } = await this.client
+      .from("bank_statement_uploads")
+      .select("files")
+      .eq("id", uploadId)
+      .maybeSingle();
+    if (error || !row) return [];
+
+    const paths = (row.files as { path: string }[]).map((f) => f.path);
+    const signed = await Promise.all(
+      paths.map(async (path) => {
+        const { data } = await this.client.storage
+          .from(BUCKET)
+          .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+        return data?.signedUrl ?? null;
+      }),
+    );
+    return signed.filter((u): u is string => u !== null);
+  }
+}
+
+/**
+ * Return the active bank-statement store for the current environment (server-side only).
+ * Supabase when configured; the in-memory stub otherwise (so local dev and tests work
+ * with no database).
+ */
+export function getBankStatementStore(): BankStatementStore {
+  const client = getServiceSupabase();
+  return client ? new SupabaseBankStatementStore(client) : memoryBankStatementStore;
+}
