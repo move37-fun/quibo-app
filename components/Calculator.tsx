@@ -28,10 +28,12 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
-type Step = "input" | "result" | "vat" | "capture" | "upload" | "done";
+// "declare" is the lead-linked return declaration, the final step before "done".
+type Step = "input" | "result" | "vat" | "capture" | "upload" | "declare" | "done";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -254,8 +256,23 @@ export function Calculator({
         <StatementUploadForm
           leadId={leadId}
           sessionId={sessionId}
-          onDone={() => setStep("done")}
-          onSkip={() => setStep("done")}
+          // Both paths continue to the lead-linked declaration; capture with no
+          // leadId already skipped straight to "done" (see onCaptured), so this
+          // block only renders — and "declare" is only reachable — with a lead.
+          onDone={() => setStep("declare")}
+          onSkip={() => setStep("declare")}
+        />
+      )}
+
+      {step === "declare" && leadId && (
+        <DeclarationGate
+          leadId={leadId}
+          product={trade.id}
+          source={trade.slug}
+          heading="One last thing"
+          intro="Before we check your refund, please confirm each of these. All four are required."
+          ctaLabel="Confirm"
+          onConfirmed={() => setStep("done")}
         />
       )}
 
