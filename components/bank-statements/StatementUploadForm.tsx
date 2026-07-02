@@ -135,10 +135,10 @@ export function StatementUploadForm({
         <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
           ✓
         </span>
-        <h2 className="mt-4 text-xl font-bold">Statements received — thank you</h2>
+        <h2 className="mt-4 text-xl font-bold">Statements received</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank account? Add them
-          now, or you&apos;re all done.
+          now — otherwise there&apos;s one last step to finish.
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -154,7 +154,7 @@ export function StatementUploadForm({
             onClick={onDone}
             className="h-auto rounded-full px-6 py-3 text-base font-bold"
           >
-            I&apos;m done
+            Continue →
           </Button>
         </div>
       </div>
