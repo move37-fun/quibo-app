@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { TRADES } from "@/config/trades";
+import { CookieSettingsLink } from "@/components/consent/CookieSettingsLink";
 
 const COMPANY_LINKS = [
   { label: "About", href: "/about" },
@@ -95,6 +96,9 @@ export function Footer() {
                 >
                   Claim free at gov.uk
                 </a>
+              </li>
+              <li className="mb-3">
+                <CookieSettingsLink className={linkClass} />
               </li>
             </ul>
           </div>
