@@ -30,6 +30,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { DECLARATION_STATEMENTS, DECLARATION_STATEMENT_IDS } from "@/config/declaration";
+import { cn } from "@/lib/utils";
 
 // One required checkbox per statement. `.refine(v === true)` enforces an explicit tick
 // while keeping the inferred value type `boolean` (so unticked defaults to `false`).
@@ -56,12 +57,31 @@ export function DeclarationGate({
   leadId,
   product,
   source,
+  heading = "Before you submit",
+  intro = "Please confirm each of these. All four are required.",
+  ctaLabel = "Confirm and submit",
+  framed = true,
 }: {
   /** Fired with the saved declaration id once persisted — the submit-step seam. */
   onConfirmed?: (declarationId: string) => void;
   leadId?: string;
   product?: string;
   source?: string;
+  /**
+   * Framing copy only — overridable so an interim placement (e.g. the First-20
+   * calculator flow) can avoid implying an in-app HMRC submission. Defaults keep
+   * the original standalone wording. The four statements and the gate are fixed.
+   */
+  heading?: string;
+  intro?: string;
+  ctaLabel?: string;
+  /**
+   * Whether the gate draws its own card chrome (border + rounded surface + shadow).
+   * Default `true` suits standalone placement (e.g. the CIS upload page, where each
+   * step is its own card). Pass `false` when mounting inside an existing card — such
+   * as the calculator flow's outer <Card> — to avoid a doubled, nested outline.
+   */
+  framed?: boolean;
 }) {
   const form = useForm<DeclarationValues>({
     resolver: zodResolver(declarationSchema),
@@ -105,7 +125,14 @@ export function DeclarationGate({
 
   if (confirmed) {
     return (
-      <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
+      <div
+        className={cn(
+          "text-center",
+          framed
+            ? "border-border bg-card rounded-3xl border p-8 shadow-sm shadow-black/5"
+            : "p-1",
+        )}
+      >
         <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
           ✓
         </span>
@@ -122,12 +149,14 @@ export function DeclarationGate({
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+        className={cn(
+          framed
+            ? "border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+            : "p-1",
+        )}
       >
-        <h2 className="text-xl font-bold">Before you submit</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Please confirm each of these. All four are required.
-        </p>
+        <h2 className="text-xl font-bold">{heading}</h2>
+        <p className="text-muted-foreground mt-1 text-sm">{intro}</p>
 
         <div className="mt-5 grid gap-4">
           {DECLARATION_STATEMENTS.map((statement) => (
@@ -165,7 +194,7 @@ export function DeclarationGate({
           disabled={form.formState.isSubmitting || !allTicked}
           className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
         >
-          {form.formState.isSubmitting ? "Submitting…" : "Confirm and submit"}
+          {form.formState.isSubmitting ? "Submitting…" : ctaLabel}
         </Button>
       </form>
     </Form>

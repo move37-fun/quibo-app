@@ -17,6 +17,7 @@ import { z } from "zod";
 import { TRADES } from "@/config/trades";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -59,10 +60,6 @@ type ContactValues = z.infer<typeof contactSchema>;
 // plain "Other / not sure" the brief asks for, so config/trades.ts stays the
 // single source rather than duplicating an option here.
 const NAMED_TRADES = TRADES.filter((t) => t.id !== "other");
-
-// Textarea matches the shadcn Input look (there's no shadcn Textarea in the repo).
-const textareaClass =
-  "border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive flex min-h-28 w-full rounded-md border bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm";
 
 export function ContactForm() {
   const form = useForm<ContactValues>({
@@ -225,9 +222,9 @@ export function ContactForm() {
               <FormItem>
                 <FormLabel>Message</FormLabel>
                 <FormControl>
-                  <textarea
+                  <Textarea
                     placeholder="Tell us how we can help."
-                    className={textareaClass}
+                    className="min-h-28"
                     {...field}
                   />
                 </FormControl>

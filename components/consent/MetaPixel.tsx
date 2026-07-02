@@ -1,0 +1,72 @@
+"use client";
+
+/**
+ * Meta Pixel, gated on consent. Renders NOTHING until the visitor opts into
+ * analytics/ads — a fresh visit loads no facebook script and fires no event.
+ *
+ * On grant, next/script (afterInteractive) injects the standard fbq bootstrap,
+ * initialises the pixel, and fires a single base PageView. On App Router client
+ * navigation we re-fire PageView on pathname change while consent holds.
+ *
+ * HARD LIMITS (see config/consent.ts): base PageView ONLY — no Lead /
+ * CompleteRegistration / custom events, and NEVER any monetary or tax figures
+ * as event parameters. On revoke the choice is persisted and the pixel simply
+ * doesn't load on the next page load (reload-to-clear; no runtime teardown).
+ */
+
+import * as React from "react";
+import Script from "next/script";
+import { usePathname } from "next/navigation";
+
+import { CONSENT } from "@/config/consent";
+import { useConsent } from "@/lib/consent/context";
+
+declare global {
+  interface Window {
+    fbq?: (...args: unknown[]) => void;
+  }
+}
+
+const PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID;
+
+export function MetaPixel() {
+  const { analyticsGranted } = useConsent();
+  const pathname = usePathname();
+  // The inline bootstrap fires the first PageView; skip the effect's initial run
+  // so we don't double-count it.
+  const primed = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!analyticsGranted || !PIXEL_ID) return;
+    if (!primed.current) {
+      primed.current = true;
+      return;
+    }
+    window.fbq?.("track", CONSENT.PIXEL_EVENT);
+  }, [pathname, analyticsGranted]);
+
+  if (!analyticsGranted || !PIXEL_ID) return null;
+
+  return (
+    <>
+      <Script id="meta-pixel-base" strategy="afterInteractive">
+        {`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init','${PIXEL_ID}');fbq('track','${CONSENT.PIXEL_EVENT}');`}
+      </Script>
+      <noscript>
+        {/* eslint-disable-next-line @next/next/no-img-element -- required 1x1 Meta Pixel fallback; next/image cannot emit the tracking beacon */}
+        <img
+          height="1"
+          width="1"
+          style={{ display: "none" }}
+          alt=""
+          src={`https://www.facebook.com/tr?id=${PIXEL_ID}&ev=${CONSENT.PIXEL_EVENT}&noscript=1`}
+        />
+      </noscript>
+    </>
+  );
+}

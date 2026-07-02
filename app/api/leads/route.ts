@@ -64,6 +64,10 @@ export async function POST(request: Request) {
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
     // Best-effort: links this lead to its anonymous calc_done events. Optional.
     sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,
+    // Free-text trade from the Other calculator only; follow-up metadata, optional.
+    selfDescribedTrade: isNonEmpty(body.selfDescribedTrade)
+      ? body.selfDescribedTrade.trim()
+      : undefined,
   };
 
   const result = await getLeadStore().save(lead);

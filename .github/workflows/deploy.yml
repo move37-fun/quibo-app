@@ -103,4 +103,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Meta Pixel ID — public, client-inlined by `next build` (inside
+          # `opennextjs-cloudflare build`), so it MUST be present at build time,
+          # not as a wrangler runtime var. Repo-level Actions variable → both the
+          # staging and production deploys bake it in. Not a secret: this ID is
+          # visible in every visitor's browser. The pixel still only fires after
+          # the user grants analytics/ads consent (see components/consent).
+          NEXT_PUBLIC_META_PIXEL_ID: ${{ vars.NEXT_PUBLIC_META_PIXEL_ID }}
         run: npm run ${{ steps.target.outputs.deploy_script }}
