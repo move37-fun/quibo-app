@@ -31,6 +31,7 @@ export function DatePicker({
   disabled,
   min,
   max,
+  captionLayout = "dropdown",
   placeholder = "Pick a date",
   "aria-label": ariaLabel,
 }: {
@@ -43,6 +44,12 @@ export function DatePicker({
   /** Optional ISO "yyyy-MM-dd" bounds; days outside are disabled in the calendar. */
   min?: string;
   max?: string;
+  /**
+   * Calendar caption style. Defaults to "dropdown" (month + year <select>s) so
+   * users can jump across months/years without clicking the arrows repeatedly.
+   * Pass "label" to fall back to the plain text caption + prev/next arrows.
+   */
+  captionLayout?: React.ComponentProps<typeof Calendar>["captionLayout"];
   placeholder?: string;
   "aria-label"?: string;
 }) {
@@ -58,6 +65,13 @@ export function DatePicker({
     ...(minDate ? [{ before: minDate }] : []),
     ...(maxDate ? [{ after: maxDate }] : []),
   ];
+
+  // The year dropdown needs a range to populate. Use the supplied bounds when
+  // present, otherwise a sensible default window (20 years back → next year)
+  // that covers realistic dates without an unwieldy 100+ item list.
+  const currentYear = new Date().getFullYear();
+  const startMonth = minDate ?? new Date(currentYear - 20, 0);
+  const endMonth = maxDate ?? new Date(currentYear + 1, 11);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -80,6 +94,9 @@ export function DatePicker({
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          captionLayout={captionLayout}
+          startMonth={startMonth}
+          endMonth={endMonth}
           selected={selected}
           defaultMonth={selected}
           disabled={disabledMatcher.length ? disabledMatcher : undefined}
