@@ -272,6 +272,9 @@ export function Calculator({
           heading="One last thing"
           intro="Before we check your refund, please confirm each of these. All four are required."
           ctaLabel="Confirm"
+          // Rendered inside the calculator's outer <Card>; suppress the gate's own
+          // card chrome so it doesn't draw a second nested outline.
+          framed={false}
           onConfirmed={() => setStep("done")}
         />
       )}
