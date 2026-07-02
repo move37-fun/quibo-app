@@ -29,6 +29,12 @@ export interface Lead {
    * row so anonymous `calc_done` events for this session can be joined to the lead.
    */
   sessionId?: string;
+  /**
+   * Free-text trade the subbie typed on the "Other" calculator capture step
+   * ("window fitter", "scaffolder", …). Follow-up metadata only — never read by
+   * the calculation engine and never feeds the estimate. Absent for named trades.
+   */
+  selfDescribedTrade?: string;
 }
 
 /** Result of a capture attempt. */
@@ -94,6 +100,7 @@ export class SupabaseLeadStore implements LeadStore {
         consent_at: lead.consentAt,
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
+        self_described_trade: lead.selfDescribedTrade ?? null,
       })
       .select("id")
       .single();
