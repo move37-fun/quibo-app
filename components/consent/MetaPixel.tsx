@@ -8,10 +8,13 @@
  * initialises the pixel, and fires a single base PageView. On App Router client
  * navigation we re-fire PageView on pathname change while consent holds.
  *
- * HARD LIMITS (see config/consent.ts): base PageView ONLY — no Lead /
- * CompleteRegistration / custom events, and NEVER any monetary or tax figures
- * as event parameters. On revoke the choice is persisted and the pixel simply
- * doesn't load on the next page load (reload-to-clear; no runtime teardown).
+ * This component fires PageView only. The other permitted event, Lead, fires at
+ * successful lead capture (components/Calculator.tsx) behind the same consent
+ * gate. HARD LIMITS (see config/consent.ts): PageView + Lead ONLY — no
+ * CompleteRegistration / Purchase / custom events, and NEVER any monetary or tax
+ * figures as event parameters (both are bare events). On revoke the choice is
+ * persisted and the pixel simply doesn't load on the next page load
+ * (reload-to-clear; no runtime teardown).
  */
 
 import * as React from "react";
