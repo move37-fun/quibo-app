@@ -1,0 +1,63 @@
+/**
+ * Cookie-consent configuration — the single source of truth for the consent
+ * layer. Cookie name, expiry, category keys, the Meta Pixel event we're allowed
+ * to fire, and every copy string live here so nothing is a scattered magic
+ * string. Change consent behaviour or wording here, not in the components.
+ *
+ * Compliance note (UK PECR / GDPR): `analytics_ads` defaults to NOT granted and
+ * is never pre-ticked. The Meta Pixel is gated on it — see components/consent.
+ */
+
+export const CONSENT = {
+  /** First-party cookie that stores the choice — the defensible PECR artifact. */
+  COOKIE_NAME: "quibo_consent",
+  /** ~6 months. Re-prompt cadence once a stored choice expires. */
+  COOKIE_MAX_AGE_DAYS: 182,
+  /** Bumped if the stored shape or the categories on offer change. */
+  VERSION: 1,
+
+  /**
+   * Categories. `necessary` is always on and shown locked (no toggle);
+   * `analytics_ads` is the single opt-in that gates the Meta Pixel.
+   */
+  CATEGORIES: {
+    NECESSARY: "necessary",
+    ANALYTICS_ADS: "analytics_ads",
+  },
+
+  /**
+   * The ONLY Meta Pixel event this layer is permitted to fire. Base PageView
+   * only — no Lead / CompleteRegistration / custom events, and never any
+   * monetary or tax figures as event parameters.
+   */
+  PIXEL_EVENT: "PageView",
+
+  COPY: {
+    TITLE: "Your privacy",
+    BODY:
+      "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel) to measure and improve our marketing. You can change your choice at any time.",
+    ACCEPT: "Accept",
+    REJECT: "Reject",
+    MANAGE: "Manage preferences",
+    SAVE: "Save preferences",
+    NECESSARY_LABEL: "Strictly necessary",
+    NECESSARY_DESC:
+      "Required for the site to function. Always on — these never track you for advertising.",
+    NECESSARY_LOCKED: "Always on",
+    ANALYTICS_ADS_LABEL: "Analytics & advertising",
+    ANALYTICS_ADS_DESC:
+      "Lets us load the Meta Pixel to measure marketing performance. Off unless you turn it on.",
+    REOPEN_TRIGGER: "Cookie settings",
+  },
+} as const;
+
+export type ConsentCategory =
+  (typeof CONSENT.CATEGORIES)[keyof typeof CONSENT.CATEGORIES];
+
+/** The persisted cookie payload. `necessary` is implicit (always true). */
+export interface ConsentValue {
+  v: number;
+  analytics_ads: boolean;
+  /** Epoch ms the choice was recorded. */
+  ts: number;
+}
