@@ -26,11 +26,13 @@ export const CONSENT = {
   },
 
   /**
-   * The ONLY Meta Pixel event this layer is permitted to fire. Base PageView
-   * only — no Lead / CompleteRegistration / custom events, and never any
-   * monetary or tax figures as event parameters.
+   * The Meta Pixel events this layer is permitted to fire: base PageView (every
+   * page while consent holds) and Lead (once, at successful lead capture). NO
+   * other events (no CompleteRegistration / Purchase / custom), and NEVER any
+   * monetary or tax figures as event parameters — both are bare events.
    */
   PIXEL_EVENT: "PageView",
+  LEAD_EVENT: "Lead",
 
   COPY: {
     TITLE: "Your privacy",

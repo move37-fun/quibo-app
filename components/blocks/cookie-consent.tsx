@@ -123,7 +123,7 @@ export function CookieConsent() {
           )}
 
           <Link
-            href="/privacy"
+            href="/cookie-policy"
             className="text-primary inline-block text-xs underline underline-offset-4 hover:no-underline"
           >
             Learn more

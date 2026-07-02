@@ -11,6 +11,8 @@ import {
 } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { track } from "@/lib/analytics/track";
+import { useConsent } from "@/lib/consent/context";
+import { CONSENT } from "@/config/consent";
 import { getOrCreateSessionId } from "@/lib/session";
 import { formatGBP, parseMoney } from "@/lib/format";
 import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
@@ -536,6 +538,9 @@ function CaptureForm({
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
+  // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
+  // Distinct from the form's marketing-consent checkbox (`values.consent`).
+  const { analyticsGranted } = useConsent();
   // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
   // and the consent action must be deliberate). zod also re-validates consent on
   // submit, so bypassing the disabled state still can't post without consent.
@@ -586,6 +591,14 @@ function CaptureForm({
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },
     );
+
+    // Meta Pixel Lead — fires ONLY with analytics/ads consent and ONLY after the
+    // lead is persisted (this success branch). Bare event: never send refund,
+    // income, CIS or any monetary/tax figure. No consent ⇒ don't fire, don't
+    // queue. `window.fbq` exists only once MetaPixel has loaded (same gate).
+    if (analyticsGranted) {
+      window.fbq?.("track", CONSENT.LEAD_EVENT);
+    }
 
     // Hand the new lead id up so the caller can bind the bank-statement upload step.
     onCaptured(result.id ?? "");
