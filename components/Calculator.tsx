@@ -107,6 +107,9 @@ const captureSchema = z.object({
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can get back to you.",
   }),
+  // Optional free-text trade, shown only on the Other calculator. Follow-up
+  // metadata only — never blocks submit and never feeds the calculation.
+  selfDescribedTrade: z.string().trim().max(80).optional(),
 });
 
 type CaptureValues = z.infer<typeof captureSchema>;
@@ -526,7 +529,7 @@ function CaptureForm({
 }) {
   const form = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
-    defaultValues: { name: "", mobile: "", email: "", consent: false },
+    defaultValues: { name: "", mobile: "", email: "", consent: false, selfDescribedTrade: "" },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
@@ -553,6 +556,8 @@ function CaptureForm({
           ref: refValue,
           // Stamped onto the lead so anonymous calc_done events join back to it.
           sessionId,
+          // Only ever set on the Other calculator (field hidden elsewhere); optional.
+          selfDescribedTrade: values.selfDescribedTrade,
         }),
       });
       result = await res.json();
@@ -567,7 +572,14 @@ function CaptureForm({
 
     track(
       "lead_captured",
-      { product: trade.id, source: trade.slug, town, ref: refValue },
+      {
+        product: trade.id,
+        source: trade.slug,
+        town,
+        ref: refValue,
+        // Present only for Other leads who typed a trade; omitted otherwise.
+        selfDescribedTrade: values.selfDescribedTrade || undefined,
+      },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },
     );
@@ -642,6 +654,30 @@ function CaptureForm({
               </FormItem>
             )}
           />
+          {/* Other calculator only: capture what the subbie actually does so we
+              know their real trade for follow-up. Optional; never affects the
+              calculation. Named trades already know the trade, so it's hidden. */}
+          {trade.id === "other" && (
+            <FormField
+              control={form.control}
+              name="selfDescribedTrade"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Input
+                      placeholder="What's your trade? (optional)"
+                      autoComplete="off"
+                      maxLength={80}
+                      className="h-11"
+                      aria-label="What's your trade?"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
         </div>
 
         <FormField
