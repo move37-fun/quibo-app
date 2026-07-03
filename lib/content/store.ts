@@ -144,7 +144,6 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
     .maybeSingle<TradeRow>();
 
   if (error) {
-    // eslint-disable-next-line no-console
     console.error("[content] trades fetch failed", error.message);
     return null;
   }
@@ -207,7 +206,6 @@ export async function getTownContent(townId: string): Promise<TownContent | null
     .maybeSingle<TownRow>();
 
   if (error) {
-    // eslint-disable-next-line no-console
     console.error("[content] towns fetch failed", error.message);
     return null;
   }

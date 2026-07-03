@@ -92,7 +92,6 @@ export class SupabaseContactStore implements ContactStore {
       .single();
 
     if (error) {
-      // eslint-disable-next-line no-console
       console.error("[contact] supabase insert failed", error.message);
       return { ok: false, error: "Could not send your message. Please try again." };
     }

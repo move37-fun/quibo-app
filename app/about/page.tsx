@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -74,9 +74,9 @@ export default function About() {
           </p>
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-base">
-            We're not a tax agent and we're not here to replace your accountant.
-            We're the tool that does the slow, fiddly part — the digging, the
-            sorting and the paperwork — so checking what you're owed takes
+            We&apos;re not a tax agent and we&apos;re not here to replace your accountant.
+            We&apos;re the tool that does the slow, fiddly part — the digging, the
+            sorting and the paperwork — so checking what you&apos;re owed takes
             minutes instead of an evening.
           </p>
         </div>
@@ -91,13 +91,13 @@ export default function About() {
           The Construction Industry Scheme takes 20–30% off your pay at source,
           before a single tool, mile or tank of diesel is counted.
           {/* TODO(aaron): confirm regulated claim — "most subcontractors overpay" is on the homepage; keep wording aligned with sign-off */}
-          {" "}That's exactly why so many subcontractors end up overpaying.
+          {" "}That&apos;s exactly why so many subcontractors end up overpaying.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           We built Quibo around how that scheme actually works on the ground —
           for sole traders on the tools, not finance teams. The questions are in
           plain English, the examples are tailored to your trade, and nothing
-          assumes you've kept a perfect shoebox of receipts.
+          assumes you&apos;ve kept a perfect shoebox of receipts.
         </p>
       </section>
 
@@ -109,7 +109,7 @@ export default function About() {
           </h2>
           <p className="text-muted-foreground mt-2 max-w-xl">
             The AI does the digging and the maths; you stay the one who decides
-            and files. Here's what it's doing behind the scenes.
+            and files. Here&apos;s what it&apos;s doing behind the scenes.
           </p>
 
           <ol className="mt-8 grid gap-4 sm:grid-cols-2">
@@ -133,7 +133,7 @@ export default function About() {
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">Conservative by design</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          Over-claiming isn't a shortcut — it's a problem waiting to land back on
+          Over-claiming isn&apos;t a shortcut — it&apos;s a problem waiting to land back on
           you. So Quibo is built to be cautious on purpose.
         </p>
 
@@ -145,7 +145,7 @@ export default function About() {
                 {/* TODO(aaron): confirm regulated claim — refund-estimate framing and "subject to HMRC review" wording */}
                 Every figure is shown as a conservative estimate, not a
                 guarantee. Your final refund is subject to HMRC review — we never
-                put a number on it we can't stand behind.
+                put a number on it we can&apos;t stand behind.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -163,9 +163,9 @@ export default function About() {
         </div>
 
         <p className="text-muted-foreground mt-6 max-w-xl text-sm">
-          It's a flat fee — typically cheaper than a traditional accountant — and
-          it's no-win, no-fee: you're only charged once your refund is confirmed.
-          What it isn't is a replacement for regulated tax advice. If your affairs
+          It&apos;s a flat fee — typically cheaper than a traditional accountant — and
+          it&apos;s no-win, no-fee: you&apos;re only charged once your refund is confirmed.
+          What it isn&apos;t is a replacement for regulated tax advice. If your affairs
           are complex, an accountant is still the right call.
         </p>
       </section>
@@ -189,7 +189,7 @@ export default function About() {
               asChild
               className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
             >
-              <a href="/#trades">Pick your trade →</a>
+              <Link href="/#trades">Pick your trade →</Link>
             </Button>
           </div>
         </div>

@@ -8,6 +8,7 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
 
@@ -188,9 +189,9 @@ export default function Terms() {
           <p className="text-muted-foreground mt-3 max-w-xl">
             How we collect, use and protect your personal information is set out
             in our{" "}
-            <a href="/privacy" className="underline underline-offset-4">
+            <Link href="/privacy" className="underline underline-offset-4">
               Privacy Policy
-            </a>
+            </Link>
             . Quibo is registered with the ICO for data protection.
           </p>
         </div>

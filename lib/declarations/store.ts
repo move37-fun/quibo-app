@@ -114,7 +114,6 @@ export class SupabaseDeclarationStore implements DeclarationStore {
       .single();
 
     if (error) {
-      // eslint-disable-next-line no-console
       console.error("[declarations] supabase insert failed", error.message);
       return { ok: false, error: "Could not save your confirmation. Please try again." };
     }
