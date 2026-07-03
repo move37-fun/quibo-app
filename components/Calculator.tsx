@@ -15,7 +15,7 @@ import { useConsent } from "@/lib/consent/context";
 import { CONSENT } from "@/config/consent";
 import { getOrCreateSessionId } from "@/lib/session";
 import { formatGBP, parseMoney } from "@/lib/format";
-import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,6 +29,13 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 
@@ -43,6 +50,12 @@ const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
 // Muted, dotted-underline text link used for the secondary "back"/"edit" actions.
 const linkClass =
   "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
+
+// Tax years the subbie can say they're claiming for, most recent first. This is
+// CAPTURE-ONLY: it's stored on the lead but never changes the estimate — the engine
+// always uses the signed-off current-year (2025/26) rates from config/tax-rates.ts.
+// TAX_YEAR (the current, signed-off year) is the first option and the default.
+const TAX_YEAR_OPTIONS = [TAX_YEAR, "2024/25", "2023/24", "2022/23"] as const;
 
 /* ------------------------------------------------------------------ */
 /* Validation schemas                                                  */
@@ -147,6 +160,10 @@ export function Calculator({
   const [sessionId] = useState(getOrCreateSessionId);
   // Set once the lead is captured; needed to bind the bank-statement upload step to it.
   const [leadId, setLeadId] = useState<string | null>(null);
+  // Which tax year the subbie says they're claiming for. Lifted here (like `estimate`)
+  // so it survives the input → result → capture journey. CAPTURE-ONLY — stored on the
+  // lead, never fed into the engine. Defaults to the current signed-off year.
+  const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -227,6 +244,8 @@ export function Calculator({
           showAdvanced={showAdvanced}
           setShowAdvanced={setShowAdvanced}
           trade={trade}
+          taxYear={taxYear}
+          onTaxYearChange={setTaxYear}
         />
       )}
 
@@ -234,6 +253,7 @@ export function Calculator({
         <ResultView
           estimate={estimate}
           trade={trade}
+          taxYear={taxYear}
           onEdit={() => setStep("input")}
           onWantExact={() => setStep("capture")}
         />
@@ -247,6 +267,7 @@ export function Calculator({
           town={town}
           refValue={ref}
           sessionId={sessionId}
+          taxYear={taxYear}
           onBack={() => setStep("result")}
           onCaptured={(id) => {
             setLeadId(id);
@@ -299,12 +320,17 @@ function InputForm({
   showAdvanced,
   setShowAdvanced,
   trade,
+  taxYear,
+  onTaxYearChange,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
   showAdvanced: boolean;
   setShowAdvanced: (v: boolean) => void;
   trade: Trade;
+  /** Chosen tax year (capture-only; never affects the calculation). */
+  taxYear: string;
+  onTaxYearChange: (year: string) => void;
 }) {
   return (
     <Form {...form}>
@@ -325,6 +351,31 @@ function InputForm({
           inputClassName="h-12 text-lg md:text-lg"
           autoFocus
         />
+
+        {/* Capture-only tax-year selector. Held as lifted state on the container and
+            stored on the lead — it never changes the estimate (see onCalculate /
+            calculateRefund, which always use the signed-off current-year rates). Kept
+            out of react-hook-form / inputSchema, which are money-string specific. */}
+        <div className="mt-4 grid gap-1.5">
+          <label
+            htmlFor="tax-year"
+            className="text-sm font-semibold"
+          >
+            Which tax year are you claiming for?
+          </label>
+          <Select value={taxYear} onValueChange={onTaxYearChange}>
+            <SelectTrigger id="tax-year" className="h-11 w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TAX_YEAR_OPTIONS.map((year) => (
+                <SelectItem key={year} value={year}>
+                  {year}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <Button
           type="button"
@@ -383,11 +434,14 @@ function InputForm({
 function ResultView({
   estimate,
   trade,
+  taxYear,
   onEdit,
   onWantExact,
 }: {
   estimate: RefundEstimate;
   trade: Trade;
+  /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
+  taxYear: string;
   onEdit: () => void;
   onWantExact: () => void;
 }) {
@@ -466,6 +520,17 @@ function ResultView({
         </p>
       )}
 
+      {/* The engine only holds the signed-off current-year (2025/26) rates, so an
+          earlier claim year is estimated on those as a guide. Be honest about it;
+          when the chosen year IS the current year, no caveat is needed. */}
+      {taxYear !== TAX_YEAR && (
+        <p className="text-muted-foreground mt-3 text-xs">
+          This estimate is calculated using current-year ({TAX_YEAR}) rates as a
+          guide. Your exact figure for {taxYear} will be confirmed on that
+          year&rsquo;s rates.
+        </p>
+      )}
+
       <Button onClick={onWantExact} className={ctaClass}>
         Want the exact figure? →
       </Button>
@@ -521,6 +586,7 @@ function CaptureForm({
   town,
   refValue,
   sessionId,
+  taxYear,
   onBack,
   onCaptured,
 }: {
@@ -528,6 +594,8 @@ function CaptureForm({
   town?: string;
   refValue?: string;
   sessionId: string;
+  /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
+  taxYear: string;
   onBack: () => void;
   /** Called with the new lead id so the caller can bind the follow-on upload step. */
   onCaptured: (leadId: string) => void;
@@ -566,6 +634,9 @@ function CaptureForm({
           sessionId,
           // Only ever set on the Other calculator (field hidden elsewhere); optional.
           selfDescribedTrade: values.selfDescribedTrade,
+          // Capture-only: which tax year the subbie is claiming for. Never affects
+          // the estimate (always computed on the signed-off 2025/26 rates).
+          taxYear,
         }),
       });
       result = await res.json();
@@ -587,6 +658,8 @@ function CaptureForm({
         ref: refValue,
         // Present only for Other leads who typed a trade; omitted otherwise.
         selfDescribedTrade: values.selfDescribedTrade || undefined,
+        // Which tax year the subbie is claiming for (capture-only metadata).
+        taxYear,
       },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },

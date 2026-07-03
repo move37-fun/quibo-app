@@ -68,6 +68,9 @@ export async function POST(request: Request) {
     selfDescribedTrade: isNonEmpty(body.selfDescribedTrade)
       ? body.selfDescribedTrade.trim()
       : undefined,
+    // Tax year the subbie is claiming for; capture-only metadata, never affects the
+    // estimate (always computed on 2025/26 rates). Optional.
+    taxYear: isNonEmpty(body.taxYear) ? body.taxYear.trim() : undefined,
   };
 
   const result = await getLeadStore().save(lead);
