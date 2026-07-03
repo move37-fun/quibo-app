@@ -36,6 +36,13 @@ export interface Lead {
    */
   selfDescribedTrade?: string;
   /**
+   * Tax year the subbie said they're claiming for ("2024/25", "2023/24", …),
+   * chosen on the calculator's tax-year selector. Follow-up metadata ONLY — never
+   * read by the calculation engine and never feeds the estimate (the on-screen
+   * figure is always computed on the signed-off 2025/26 rates). Absent if not set.
+   */
+  taxYear?: string;
+  /**
    * Capital items entered in the calculator's advanced block (£): assets bought
    * and assets sold this year. CAPTURE ONLY — never read by the calculation
    * engine and never feed the estimate. Capital assets have no single tax
@@ -115,6 +122,7 @@ export class SupabaseLeadStore implements LeadStore {
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
         self_described_trade: lead.selfDescribedTrade ?? null,
+        tax_year: lead.taxYear ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.
         asset_purchases: lead.assetPurchases ?? null,

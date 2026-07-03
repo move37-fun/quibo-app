@@ -15,7 +15,7 @@ import { useConsent } from "@/lib/consent/context";
 import { CONSENT } from "@/config/consent";
 import { getOrCreateSessionId } from "@/lib/session";
 import { formatGBP, parseMoney } from "@/lib/format";
-import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,13 +29,31 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
 // "declare" is the lead-linked return declaration, the final step before "done".
-type Step = "input" | "result" | "vat" | "capture" | "upload" | "declare" | "done";
+// "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
+// the (future) guided HMRC self-assessment help; the flow already ended before it.
+type Step =
+  | "input"
+  | "result"
+  | "vat"
+  | "capture"
+  | "upload"
+  | "declare"
+  | "done"
+  | "file_help";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -43,6 +61,12 @@ const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
 // Muted, dotted-underline text link used for the secondary "back"/"edit" actions.
 const linkClass =
   "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
+
+// Tax years the subbie can say they're claiming for, most recent first. This is
+// CAPTURE-ONLY: it's stored on the lead but never changes the estimate — the engine
+// always uses the signed-off current-year (2025/26) rates from config/tax-rates.ts.
+// TAX_YEAR (the current, signed-off year) is the first option and the default.
+const TAX_YEAR_OPTIONS = [TAX_YEAR, "2024/25", "2023/24", "2022/23"] as const;
 
 /* ------------------------------------------------------------------ */
 /* Validation schemas                                                  */
@@ -154,6 +178,10 @@ export function Calculator({
   const [sessionId] = useState(getOrCreateSessionId);
   // Set once the lead is captured; needed to bind the bank-statement upload step to it.
   const [leadId, setLeadId] = useState<string | null>(null);
+  // Which tax year the subbie says they're claiming for. Lifted here (like `estimate`)
+  // so it survives the input → result → capture journey. CAPTURE-ONLY — stored on the
+  // lead, never fed into the engine. Defaults to the current signed-off year.
+  const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
   // Capital items entered in the advanced block — CAPTURE ONLY. Lifted here (like
   // `estimate`) so they survive the result→edit round-trip and are available at
   // capture time to send with the lead. They are deliberately NOT inputs to the
@@ -255,6 +283,8 @@ export function Calculator({
           showAdvanced={showAdvanced}
           setShowAdvanced={setShowAdvanced}
           trade={trade}
+          taxYear={taxYear}
+          onTaxYearChange={setTaxYear}
         />
       )}
 
@@ -262,6 +292,7 @@ export function Calculator({
         <ResultView
           estimate={estimate}
           trade={trade}
+          taxYear={taxYear}
           assetsEntered={assetPurchases !== undefined || assetDisposals !== undefined}
           onEdit={() => setStep("input")}
           onWantExact={() => setStep("capture")}
@@ -276,6 +307,7 @@ export function Calculator({
           town={town}
           refValue={ref}
           sessionId={sessionId}
+          taxYear={taxYear}
           // Capture-only capital items, remembered from the input step (undefined
           // if not entered) — sent with the lead, never used in the estimate.
           assetPurchases={assetPurchases}
@@ -317,7 +349,32 @@ export function Calculator({
         />
       )}
 
-      {step === "done" && <DoneView trade={trade} />}
+      {step === "done" && (
+        <DoneView
+          trade={trade}
+          onFileHelp={() => {
+            // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
+            // intro component doesn't receive. Mirrors the calc_vat_gate transition —
+            // track, then advance. leadId is string | null in state; coalesce for context.
+            track(
+              "file_help_opened",
+              { product: trade.id, source: trade.slug, town },
+              { sessionId, leadId: leadId ?? undefined },
+            );
+            setStep("file_help");
+          }}
+        />
+      )}
+
+      {step === "file_help" && (
+        <FileHelpIntro
+          // leadId may be null (a capture with no id skips straight to "done"); the shell
+          // doesn't read it yet, so "" satisfies the string prop until collection is built.
+          leadId={leadId ?? ""}
+          sessionId={sessionId}
+          onDone={() => setStep("done")}
+        />
+      )}
     </Card>
   );
 }
@@ -332,12 +389,17 @@ function InputForm({
   showAdvanced,
   setShowAdvanced,
   trade,
+  taxYear,
+  onTaxYearChange,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
   showAdvanced: boolean;
   setShowAdvanced: (v: boolean) => void;
   trade: Trade;
+  /** Chosen tax year (capture-only; never affects the calculation). */
+  taxYear: string;
+  onTaxYearChange: (year: string) => void;
 }) {
   return (
     <Form {...form}>
@@ -358,6 +420,31 @@ function InputForm({
           inputClassName="h-12 text-lg md:text-lg"
           autoFocus
         />
+
+        {/* Capture-only tax-year selector. Held as lifted state on the container and
+            stored on the lead — it never changes the estimate (see onCalculate /
+            calculateRefund, which always use the signed-off current-year rates). Kept
+            out of react-hook-form / inputSchema, which are money-string specific. */}
+        <div className="mt-4 grid gap-1.5">
+          <label
+            htmlFor="tax-year"
+            className="text-sm font-semibold"
+          >
+            Which tax year are you claiming for?
+          </label>
+          <Select value={taxYear} onValueChange={onTaxYearChange}>
+            <SelectTrigger id="tax-year" className="h-11 w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TAX_YEAR_OPTIONS.map((year) => (
+                <SelectItem key={year} value={year}>
+                  {year}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <Button
           type="button"
@@ -436,12 +523,15 @@ function InputForm({
 function ResultView({
   estimate,
   trade,
+  taxYear,
   assetsEntered,
   onEdit,
   onWantExact,
 }: {
   estimate: RefundEstimate;
   trade: Trade;
+  /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
+  taxYear: string;
   /** True if the subbie entered an asset purchase/disposal — shows the note that
    *  those figures are recorded for the accountant but not in this estimate. */
   assetsEntered: boolean;
@@ -523,6 +613,25 @@ function ResultView({
         </p>
       )}
 
+      <p className="text-muted-foreground mt-3 text-xs">
+        This estimate is based only on the figures you&rsquo;ve entered and
+        assumes no other personal circumstances apply. Things like the Marriage
+        Allowance, other income, a pension or a student loan can change the final
+        figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve not told
+        us about them. If any apply to you, your actual refund may differ.
+      </p>
+
+      {/* The engine only holds the signed-off current-year (2025/26) rates, so an
+          earlier claim year is estimated on those as a guide. Be honest about it;
+          when the chosen year IS the current year, no caveat is needed. */}
+      {taxYear !== TAX_YEAR && (
+        <p className="text-muted-foreground mt-3 text-xs">
+          This estimate is calculated using current-year ({TAX_YEAR}) rates as a
+          guide. Your exact figure for {taxYear} will be confirmed on that
+          year&rsquo;s rates.
+        </p>
+      )}
+
       {assetsEntered && (
         <p className="text-muted-foreground mt-3 text-xs">
           We&rsquo;ve recorded your asset purchases/disposals for your accountant.
@@ -586,6 +695,7 @@ function CaptureForm({
   town,
   refValue,
   sessionId,
+  taxYear,
   assetPurchases,
   assetDisposals,
   onBack,
@@ -595,6 +705,8 @@ function CaptureForm({
   town?: string;
   refValue?: string;
   sessionId: string;
+  /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
+  taxYear: string;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
   assetDisposals?: number;
@@ -636,6 +748,9 @@ function CaptureForm({
           sessionId,
           // Only ever set on the Other calculator (field hidden elsewhere); optional.
           selfDescribedTrade: values.selfDescribedTrade,
+          // Capture-only: which tax year the subbie is claiming for. Never affects
+          // the estimate (always computed on the signed-off 2025/26 rates).
+          taxYear,
           // Capture-only capital items; omitted from JSON when undefined. Never
           // used in the estimate — stored for the accountant's case-by-case call.
           assetPurchases,
@@ -661,6 +776,8 @@ function CaptureForm({
         ref: refValue,
         // Present only for Other leads who typed a trade; omitted otherwise.
         selfDescribedTrade: values.selfDescribedTrade || undefined,
+        // Which tax year the subbie is claiming for (capture-only metadata).
+        taxYear,
       },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },
@@ -823,7 +940,14 @@ function CaptureForm({
   );
 }
 
-function DoneView({ trade }: { trade: Trade }) {
+function DoneView({
+  trade,
+  onFileHelp,
+}: {
+  trade: Trade;
+  /** Opt into the (future) guided HMRC self-assessment help step. */
+  onFileHelp: () => void;
+}) {
   return (
     <div className="text-center">
       <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
@@ -835,6 +959,10 @@ function DoneView({ trade }: { trade: Trade }) {
         {trade.name}. Keep your CIS statements handy — they speed things up. If
         you don&apos;t hear from us, check your spam folder.
       </p>
+
+      <Button variant="link" onClick={onFileHelp} className={linkClass}>
+        Help me file my return →
+      </Button>
     </div>
   );
 }
