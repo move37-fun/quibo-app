@@ -6,7 +6,7 @@ import {
   type SubmitStatementsInput,
 } from "./store";
 import type { UploadFile } from "@/lib/uploads/files";
-import { MAX_STATEMENT_FILES } from "@/config/uploads";
+import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 
 const pdf = (over: Partial<UploadFile> = {}): UploadFile => ({
   name: "statement.pdf",
@@ -57,8 +57,15 @@ describe("memoryBankStatementStore.submitStatements (validation)", () => {
     expect(res.error).toMatch(/PDF, JPG or PNG/i);
   });
 
-  it("rejects too many files", async () => {
-    const many = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => pdf());
+  it("accepts a full tax year (MAX_BANK_STATEMENT_FILES statements)", async () => {
+    const year = Array.from({ length: MAX_BANK_STATEMENT_FILES }, () => pdf());
+    const res = await memoryBankStatementStore.submitStatements(input({ files: year }));
+    expect(res.ok).toBe(true);
+    expect(res.id).toBeTruthy();
+  });
+
+  it("rejects too many files (one over the bank cap)", async () => {
+    const many = Array.from({ length: MAX_BANK_STATEMENT_FILES + 1 }, () => pdf());
     const res = await memoryBankStatementStore.submitStatements(input({ files: many }));
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/no more than/i);

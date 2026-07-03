@@ -62,11 +62,18 @@ export interface UploadFile {
  * non-sensitive error string, or null when every file passes. Works on the browser
  * `File` type and on any { name, size, type } shape. Wording is deliberately generic
  * ("statement") so it reads correctly for both CIS and bank-statement uploads.
+ *
+ * `maxFiles` defaults to the CIS cap (MAX_STATEMENT_FILES); the bank-statement flow
+ * passes MAX_BANK_STATEMENT_FILES so it can accept a full tax year without loosening
+ * CIS. Per-file and total-size limits are shared by both flows and not parameterised.
  */
-export function validateStatementFiles(files: readonly FileLike[]): string | null {
+export function validateStatementFiles(
+  files: readonly FileLike[],
+  maxFiles: number = MAX_STATEMENT_FILES,
+): string | null {
   if (files.length === 0) return "Please attach at least one statement.";
-  if (files.length > MAX_STATEMENT_FILES) {
-    return `Please attach no more than ${MAX_STATEMENT_FILES} files.`;
+  if (files.length > maxFiles) {
+    return `Please attach no more than ${maxFiles} files.`;
   }
 
   const perFileBytes = MAX_STATEMENT_FILE_MB * 1024 * 1024;
