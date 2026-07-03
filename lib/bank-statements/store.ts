@@ -23,6 +23,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 import {
   sanitiseFilename,
   validateStatementFiles,
@@ -72,7 +73,9 @@ function validateSubmission(input: SubmitStatementsInput): string | null {
   if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
   if (!input.sessionId || input.sessionId.trim().length === 0) return BINDING_ERROR;
   if (!input.consent) return "Please tick the box to agree before uploading.";
-  return validateStatementFiles(input.files);
+  // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
+  // or files 9–12 the route accepted would be silently rejected here.
+  return validateStatementFiles(input.files, MAX_BANK_STATEMENT_FILES);
 }
 
 /** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */

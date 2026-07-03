@@ -72,6 +72,13 @@ describe("validateStatementFiles", () => {
     const many = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => file());
     expect(validateStatementFiles(many)).toMatch(/no more than/i);
   });
+  it("honours a caller-supplied maxFiles (bank flow uses a higher cap)", () => {
+    // One file over the CIS default is rejected by default, but accepted when the
+    // caller raises the cap — this is how the bank flow admits a full tax year.
+    const overCisDefault = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => file());
+    expect(validateStatementFiles(overCisDefault)).toMatch(/no more than/i);
+    expect(validateStatementFiles(overCisDefault, MAX_STATEMENT_FILES + 1)).toBeNull();
+  });
   it("rejects a disallowed mime type", () => {
     expect(validateStatementFiles([file({ type: "application/zip" })])).toMatch(/PDF, JPG or PNG/i);
   });
