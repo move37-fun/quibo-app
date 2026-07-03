@@ -9,6 +9,7 @@ import {
   shouldShowLowFigureNudge,
 } from "./calculator";
 import { INCOME_TAX_BANDS } from "@/config/tax-rates";
+import type { RefundInput } from "./types";
 
 describe("applyBands", () => {
   it("returns 0 for zero or negative amounts", () => {
@@ -370,6 +371,21 @@ describe("calculateRefund", () => {
     expect(r.breakdown.profit).toBe(0);
     expect(r.breakdown.taxDue).toBe(0);
     expect(r.noRefundDue).toBe(false); // CIS still withheld on labour, tax due 0
+  });
+
+  it("ignores capital-item figures — assets are capture-only and never enter the calculation", () => {
+    // Capital assets (van, large tools) have no single tax treatment, so they must
+    // NOT be inputs to the engine. They aren't on RefundInput; attaching them via a
+    // widened cast asserts the engine ignores them and produces an identical result.
+    // If someone ever wires an asset field into RefundInput and lets it move
+    // profit/refund, this guard fails.
+    const base: RefundInput = { totalPaidBeforeDeductions: 40_000, trade: "plumber" };
+    const withAssets = {
+      ...base,
+      assetPurchases: 12_000,
+      assetDisposals: 3_000,
+    } as RefundInput;
+    expect(calculateRefund(withAssets)).toEqual(calculateRefund(base));
   });
 });
 
