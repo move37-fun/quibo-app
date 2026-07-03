@@ -466,6 +466,14 @@ function ResultView({
         </p>
       )}
 
+      <p className="text-muted-foreground mt-3 text-xs">
+        This estimate is based only on the figures you&rsquo;ve entered and
+        assumes no other personal circumstances apply. Things like the Marriage
+        Allowance, other income, a pension or a student loan can change the final
+        figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve not told
+        us about them. If any apply to you, your actual refund may differ.
+      </p>
+
       <Button onClick={onWantExact} className={ctaClass}>
         Want the exact figure? →
       </Button>
