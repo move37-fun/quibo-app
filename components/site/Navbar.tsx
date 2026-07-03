@@ -15,7 +15,7 @@ export function Navbar() {
         <span className="text-lg font-bold tracking-tight">Quibo</span>
       </Link>
       <Button asChild className="rounded-full px-4 font-bold sm:px-5">
-        <a href="/#trades">Check your refund</a>
+        <Link href="/#trades">Check your refund</Link>
       </Button>
     </header>
   );

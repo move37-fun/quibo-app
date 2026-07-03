@@ -129,7 +129,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .eq("id", input.leadId)
       .maybeSingle();
     if (leadError) {
-      // eslint-disable-next-line no-console
       console.error("[bank-statements] lead lookup failed", leadError.message);
       return { ok: false, error: "Could not process your upload. Please try again." };
     }
@@ -152,7 +151,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
-        // eslint-disable-next-line no-console
         console.error("[bank-statements] file upload failed", uploadError.message);
         return { ok: false, error: "Couldn't upload one of your files. Please try again." };
       }
@@ -177,7 +175,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .select("id")
       .single();
     if (insertError) {
-      // eslint-disable-next-line no-console
       console.error("[bank-statements] batch insert failed", insertError.message);
       return { ok: false, error: "Could not save your upload. Please try again." };
     }

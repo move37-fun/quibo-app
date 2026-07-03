@@ -106,7 +106,6 @@ export class SupabaseLeadStore implements LeadStore {
       .single();
 
     if (error) {
-      // eslint-disable-next-line no-console
       console.error("[leads] supabase insert failed", error.message);
       return { ok: false, error: "Could not save your details. Please try again." };
     }

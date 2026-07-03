@@ -132,9 +132,9 @@ export default function Home() {
           </h1>
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            HMRC takes 20–30% off your pay before you've counted a single tool,
+            HMRC takes 20–30% off your pay before you&apos;ve counted a single tool,
             mile or tank of diesel. Most subcontractors overpay — check what
-            you're owed in 60 seconds.
+            you&apos;re owed in 60 seconds.
           </p>
 
           {/* The one hard number the brief says to lead with everywhere. */}
@@ -227,7 +227,7 @@ export default function Home() {
         </h2>
         <p className="text-muted-foreground mt-2 max-w-xl">
           The everyday costs of being on the tools come off your taxable profit.
-          Most lads never claim half of them — that's where your refund hides.
+          Most lads never claim half of them — that&apos;s where your refund hides.
         </p>
 
         <ul className="mt-7 flex flex-wrap gap-2.5">
@@ -263,7 +263,7 @@ export default function Home() {
           </h2>
           <p className="text-muted-foreground mt-2 max-w-xl">
             No-win, no-fee. We only charge once HMRC confirms your refund — and
-            only if it's worth more than the fee. Checking your estimate is
+            only if it&apos;s worth more than the fee. Checking your estimate is
             always free.
           </p>
 
@@ -348,7 +348,7 @@ export default function Home() {
               See your number in 60 seconds
             </h2>
             <p className="text-muted-foreground mx-auto mt-3 max-w-md">
-              Free to check, no sign-up to see your estimate. You've nothing to
+              Free to check, no sign-up to see your estimate. You&apos;ve nothing to
               lose but the tax you overpaid.
             </p>
             <Button
