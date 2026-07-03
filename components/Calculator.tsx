@@ -72,6 +72,13 @@ const inputSchema = z
     cis: optionalMoney("CIS tax deducted must be a number (e.g. 8,400)."),
     materials: optionalMoney("Materials must be a number (e.g. 5,000)."),
     expenses: optionalMoney("Yearly expenses must be a number (e.g. 3,500)."),
+    // Capital items — CAPTURE ONLY. Validated as money, parsed on submit, and
+    // persisted with the lead, but NEVER passed to calculateRefund: capital
+    // assets have no single tax treatment, so the engine must not touch them
+    // (see onCalculate). No superRefine constraint — assets are unrelated to the
+    // labour/materials maths and can legitimately exceed the total paid.
+    assetPurchases: optionalMoney("Assets bought must be a number (e.g. 12,000)."),
+    assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
   })
   .superRefine((vals, ctx) => {
     // CIS only comes off the labour element, so materials can't exceed the total.
@@ -147,12 +154,25 @@ export function Calculator({
   const [sessionId] = useState(getOrCreateSessionId);
   // Set once the lead is captured; needed to bind the bank-statement upload step to it.
   const [leadId, setLeadId] = useState<string | null>(null);
+  // Capital items entered in the advanced block — CAPTURE ONLY. Lifted here (like
+  // `estimate`) so they survive the result→edit round-trip and are available at
+  // capture time to send with the lead. They are deliberately NOT inputs to the
+  // engine and never move the estimate (see onCalculate). undefined = not entered.
+  const [assetPurchases, setAssetPurchases] = useState<number>();
+  const [assetDisposals, setAssetDisposals] = useState<number>();
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
-    defaultValues: { total: "", cis: "", materials: "", expenses: "" },
+    defaultValues: {
+      total: "",
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+      assetDisposals: "",
+    },
   });
 
   // Capture ?ref= from the URL once on mount (no Suspense boundary needed).
@@ -180,6 +200,14 @@ export function Calculator({
       setStep("vat");
       return;
     }
+
+    // Capital items are parsed and remembered for the lead handoff, but are
+    // NEVER fed to calculateRefund below: capital assets have no single tax
+    // treatment (AIA in-year / written-down carry-forward / no claim), so the
+    // engine must not touch them and the estimate stays identical with or
+    // without them. The accountant applies the right treatment case by case.
+    setAssetPurchases(parseMoney(values.assetPurchases) ?? undefined);
+    setAssetDisposals(parseMoney(values.assetDisposals) ?? undefined);
 
     const result = calculateRefund({
       totalPaidBeforeDeductions: total,
@@ -234,6 +262,7 @@ export function Calculator({
         <ResultView
           estimate={estimate}
           trade={trade}
+          assetsEntered={assetPurchases !== undefined || assetDisposals !== undefined}
           onEdit={() => setStep("input")}
           onWantExact={() => setStep("capture")}
         />
@@ -247,6 +276,10 @@ export function Calculator({
           town={town}
           refValue={ref}
           sessionId={sessionId}
+          // Capture-only capital items, remembered from the input step (undefined
+          // if not entered) — sent with the lead, never used in the estimate.
+          assetPurchases={assetPurchases}
+          assetDisposals={assetDisposals}
           onBack={() => setStep("result")}
           onCaptured={(id) => {
             setLeadId(id);
@@ -361,6 +394,26 @@ function InputForm({
               placeholder="tools, travel, gear…"
               inputClassName="h-11"
             />
+            {/* Capital items — recorded for the accountant, NOT used in the
+                estimate. Their tax treatment (AIA, written-down value, …) has no
+                single rule, so we capture the raw figures and leave the treatment
+                to a human. */}
+            <MoneyField
+              control={form.control}
+              name="assetPurchases"
+              label="Assets bought this year — van, large tools (optional)"
+              hint="optional — recorded for your accountant, not used here"
+              placeholder="e.g. 12,000"
+              inputClassName="h-11"
+            />
+            <MoneyField
+              control={form.control}
+              name="assetDisposals"
+              label="Assets sold this year (optional)"
+              hint="optional — recorded for your accountant, not used here"
+              placeholder="e.g. 3,000"
+              inputClassName="h-11"
+            />
           </div>
         )}
 
@@ -383,11 +436,15 @@ function InputForm({
 function ResultView({
   estimate,
   trade,
+  assetsEntered,
   onEdit,
   onWantExact,
 }: {
   estimate: RefundEstimate;
   trade: Trade;
+  /** True if the subbie entered an asset purchase/disposal — shows the note that
+   *  those figures are recorded for the accountant but not in this estimate. */
+  assetsEntered: boolean;
   onEdit: () => void;
   onWantExact: () => void;
 }) {
@@ -466,6 +523,14 @@ function ResultView({
         </p>
       )}
 
+      {assetsEntered && (
+        <p className="text-muted-foreground mt-3 text-xs">
+          We&rsquo;ve recorded your asset purchases/disposals for your accountant.
+          They&rsquo;re not reflected in this estimate — capital items (e.g. the
+          Annual Investment Allowance) are handled case by case.
+        </p>
+      )}
+
       <Button onClick={onWantExact} className={ctaClass}>
         Want the exact figure? →
       </Button>
@@ -521,6 +586,8 @@ function CaptureForm({
   town,
   refValue,
   sessionId,
+  assetPurchases,
+  assetDisposals,
   onBack,
   onCaptured,
 }: {
@@ -528,6 +595,9 @@ function CaptureForm({
   town?: string;
   refValue?: string;
   sessionId: string;
+  /** Capture-only capital items from the input step; sent with the lead if set. */
+  assetPurchases?: number;
+  assetDisposals?: number;
   onBack: () => void;
   /** Called with the new lead id so the caller can bind the follow-on upload step. */
   onCaptured: (leadId: string) => void;
@@ -566,6 +636,10 @@ function CaptureForm({
           sessionId,
           // Only ever set on the Other calculator (field hidden elsewhere); optional.
           selfDescribedTrade: values.selfDescribedTrade,
+          // Capture-only capital items; omitted from JSON when undefined. Never
+          // used in the estimate — stored for the accountant's case-by-case call.
+          assetPurchases,
+          assetDisposals,
         }),
       });
       result = await res.json();
