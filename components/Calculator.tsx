@@ -38,11 +38,22 @@ import {
 } from "@/components/ui/select";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
 // "declare" is the lead-linked return declaration, the final step before "done".
-type Step = "input" | "result" | "vat" | "capture" | "upload" | "declare" | "done";
+// "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
+// the (future) guided HMRC self-assessment help; the flow already ended before it.
+type Step =
+  | "input"
+  | "result"
+  | "vat"
+  | "capture"
+  | "upload"
+  | "declare"
+  | "done"
+  | "file_help";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -305,7 +316,32 @@ export function Calculator({
         />
       )}
 
-      {step === "done" && <DoneView trade={trade} />}
+      {step === "done" && (
+        <DoneView
+          trade={trade}
+          onFileHelp={() => {
+            // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
+            // intro component doesn't receive. Mirrors the calc_vat_gate transition —
+            // track, then advance. leadId is string | null in state; coalesce for context.
+            track(
+              "file_help_opened",
+              { product: trade.id, source: trade.slug, town },
+              { sessionId, leadId: leadId ?? undefined },
+            );
+            setStep("file_help");
+          }}
+        />
+      )}
+
+      {step === "file_help" && (
+        <FileHelpIntro
+          // leadId may be null (a capture with no id skips straight to "done"); the shell
+          // doesn't read it yet, so "" satisfies the string prop until collection is built.
+          leadId={leadId ?? ""}
+          sessionId={sessionId}
+          onDone={() => setStep("done")}
+        />
+      )}
     </Card>
   );
 }
@@ -830,7 +866,14 @@ function CaptureForm({
   );
 }
 
-function DoneView({ trade }: { trade: Trade }) {
+function DoneView({
+  trade,
+  onFileHelp,
+}: {
+  trade: Trade;
+  /** Opt into the (future) guided HMRC self-assessment help step. */
+  onFileHelp: () => void;
+}) {
   return (
     <div className="text-center">
       <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
@@ -842,6 +885,10 @@ function DoneView({ trade }: { trade: Trade }) {
         {trade.name}. Keep your CIS statements handy — they speed things up. If
         you don&apos;t hear from us, check your spam folder.
       </p>
+
+      <Button variant="link" onClick={onFileHelp} className={linkClass}>
+        Help me file my return →
+      </Button>
     </div>
   );
 }
