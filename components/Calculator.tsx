@@ -37,12 +37,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
-// "declare" is the lead-linked return declaration, the final step before "done".
 // "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
 // the (future) guided HMRC self-assessment help; the flow already ended before it.
 type Step =
@@ -51,7 +49,6 @@ type Step =
   | "vat"
   | "capture"
   | "upload"
-  | "declare"
   | "done"
   | "file_help";
 
@@ -326,26 +323,11 @@ export function Calculator({
         <StatementUploadForm
           leadId={leadId}
           sessionId={sessionId}
-          // Both paths continue to the lead-linked declaration; capture with no
+          // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
-          // block only renders — and "declare" is only reachable — with a lead.
-          onDone={() => setStep("declare")}
-          onSkip={() => setStep("declare")}
-        />
-      )}
-
-      {step === "declare" && leadId && (
-        <DeclarationGate
-          leadId={leadId}
-          product={trade.id}
-          source={trade.slug}
-          heading="One last thing"
-          intro="Before we check your refund, please confirm each of these. All four are required."
-          ctaLabel="Confirm"
-          // Rendered inside the calculator's outer <Card>; suppress the gate's own
-          // card chrome so it doesn't draw a second nested outline.
-          framed={false}
-          onConfirmed={() => setStep("done")}
+          // block only renders with a lead.
+          onDone={() => setStep("done")}
+          onSkip={() => setStep("done")}
         />
       )}
 
@@ -603,6 +585,11 @@ function ResultView({
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
         <Row label="Est. refund" value={formatGBP(Math.max(0, breakdown.refund))} />
       </dl>
+
+      <p className="text-muted-foreground mt-3 text-xs">
+        These figures are an estimate based on the information you provided — not a
+        filed tax return.
+      </p>
 
       {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
         <p className="text-muted-foreground mt-3 text-xs">
