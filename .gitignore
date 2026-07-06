@@ -82,3 +82,6 @@ app-example
 
 # Local helper scripts
 git-status.sh
+
+# MCP server config (may hold a Supabase access token — do not commit)
+.mcp.json

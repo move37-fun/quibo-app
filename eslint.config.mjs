@@ -1,17 +1,12 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
+import nextTypescript from "eslint-config-next/typescript";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-// eslint-config-next (15.x) still ships legacy eslintrc-format configs
-// (`{ extends: ['plugin:...'] }`), so we bridge them into flat config via
-// FlatCompat — the setup create-next-app generates for Next 15 + ESLint 9.
-const compat = new FlatCompat({ baseDirectory: __dirname });
-
+// Next 16's `eslint-config-next` ships native ESLint flat-config arrays, so we
+// compose them directly — no more `FlatCompat` bridge (Next 15 shipped legacy
+// eslintrc-format configs that had to be adapted into flat config).
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...nextCoreWebVitals,
+  ...nextTypescript,
   {
     rules: {
       // Restore the pre-rewrite intent (lost in the Expo→Next migration): no stray
@@ -19,6 +14,12 @@ const eslintConfig = [
       // console.info/log/debug stay flagged, so intentional dev-visibility logs keep
       // their narrow, commented eslint-disable.
       "no-console": ["warn", { allow: ["warn", "error"] }],
+      // eslint-plugin-react-hooks v7 (bundled with eslint-config-next 16) added
+      // this React-Compiler rule as an error. Our three hits are SSR-guarded
+      // localStorage/init-on-mount effects — reading them in a useState initializer
+      // would cause hydration mismatches, so the effect is correct here. Keep it
+      // visible as a warning rather than erroring or forcing a behavioural refactor.
+      "react-hooks/set-state-in-effect": "warn",
     },
   },
   {
@@ -28,6 +29,9 @@ const eslintConfig = [
       "out/**",
       "build/**",
       ".open-next/**",
+      // Legacy Expo leftover from the previous app (pending cleanup) — not part
+      // of this Next.js codebase, so out of lint scope.
+      ".expo/**",
       "next-env.d.ts",
       // Generated — not hand-authored, so not linted.
       "cloudflare-env.d.ts",
