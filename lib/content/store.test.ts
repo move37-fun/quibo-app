@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// getTradeContent/getTownContent call getServiceSupabase() internally (not injected),
+// so we mock the module to control "unconfigured" (null) vs a fake client per test.
+vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { getTradeContent, getTownContent } from "./store";
+
+const mockGetClient = vi.mocked(getServiceSupabase);
+
+afterEach(() => {
+  vi.resetAllMocks();
+});
+
+type QueryResult = { data: unknown; error: { message: string } | null };
+
+// Minimal fake covering the two chain shapes the store uses: select→eq→maybeSingle
+// (trades/towns) and select→(eq|or)→order (trade_expenses/trade_faqs). Every builder
+// method returns the same chain; the terminals resolve the per-table result.
+function fakeClient(results: Record<string, QueryResult>): SupabaseClient {
+  const chain = (result: QueryResult) => {
+    const c: Record<string, unknown> = {
+      select: () => c,
+      eq: () => c,
+      or: () => c,
+      order: () => Promise.resolve(result),
+      maybeSingle: () => Promise.resolve(result),
+    };
+    return c;
+  };
+  return {
+    from: (table: string) => chain(results[table] ?? { data: null, error: null }),
+  } as unknown as SupabaseClient;
+}
+
+const TRADE_ROW = {
+  id: "electrician",
+  display_name: "electrician",
+  display_plural: "electricians",
+  hero_headline: "Electricians — claim back the CIS tax you overpaid",
+  hero_subhead: "20% gets knocked off your pay before you see it.",
+  intro_body: null,
+  is_published: true,
+};
+
+const TOWN_ROW = {
+  id: "newcastle",
+  display_name: "Newcastle",
+  is_published: true,
+  region: {
+    display_name: "North East",
+    local_block: null,
+    local_stat_1: null,
+    local_stat_2: null,
+  },
+};
+
+const ERR: QueryResult = { data: null, error: { message: "JWT expired" } };
+
+describe("getTradeContent — infra error vs not-found", () => {
+  it("throws when the trades query returns an error (401/infra → 500)", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ trades: ERR }));
+    await expect(getTradeContent("electrician-tax-calculator")).rejects.toThrow(
+      /trades fetch failed/,
+    );
+  });
+
+  it("throws when the trade_expenses sub-fetch errors", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        trades: { data: TRADE_ROW, error: null },
+        trade_expenses: ERR,
+        trade_faqs: { data: [], error: null },
+      }),
+    );
+    await expect(getTradeContent("electrician-tax-calculator")).rejects.toThrow(
+      /trade_expenses fetch failed/,
+    );
+  });
+
+  it("throws when the trade_faqs sub-fetch errors", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        trades: { data: TRADE_ROW, error: null },
+        trade_expenses: { data: [], error: null },
+        trade_faqs: ERR,
+      }),
+    );
+    await expect(getTradeContent("electrician-tax-calculator")).rejects.toThrow(
+      /trade_faqs fetch failed/,
+    );
+  });
+
+  it("returns null (→ 404) when the trade row is genuinely absent, no throw", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ trades: { data: null, error: null } }));
+    await expect(getTradeContent("electrician-tax-calculator")).resolves.toBeNull();
+  });
+
+  it("returns config-fallback content when Supabase is unconfigured (local dev)", async () => {
+    mockGetClient.mockReturnValue(null);
+    const content = await getTradeContent("electrician-tax-calculator");
+    expect(content).not.toBeNull();
+    expect(content?.isPublished).toBe(true);
+    expect(content?.trade.id).toBe("electrician");
+  });
+
+  it("returns null for a malformed slug without touching the client", async () => {
+    mockGetClient.mockReturnValue(null);
+    await expect(getTradeContent("not-a-calculator")).resolves.toBeNull();
+  });
+});
+
+describe("getTownContent — infra error vs not-found", () => {
+  it("throws when the towns query returns an error", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ towns: ERR }));
+    await expect(getTownContent("newcastle")).rejects.toThrow(/towns fetch failed/);
+  });
+
+  it("returns null (→ 404) when the town is genuinely absent, no throw", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ towns: { data: null, error: null } }));
+    await expect(getTownContent("newcastle")).resolves.toBeNull();
+  });
+
+  it("returns null when Supabase is unconfigured (no config fallback for towns)", async () => {
+    mockGetClient.mockReturnValue(null);
+    await expect(getTownContent("newcastle")).resolves.toBeNull();
+  });
+
+  it("resolves town + region on a valid row", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ towns: { data: TOWN_ROW, error: null } }));
+    const town = await getTownContent("newcastle");
+    expect(town?.displayName).toBe("Newcastle");
+    expect(town?.region.displayName).toBe("North East");
+  });
+});
