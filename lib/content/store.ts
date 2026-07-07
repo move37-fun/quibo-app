@@ -123,6 +123,13 @@ function tradeContentFromConfig(slug: string): TradeContent | null {
 
 /* ---- Public API ----------------------------------------------------------- */
 
+/** Surface a Supabase query error as a thrown 500 instead of a silent null/404.
+ *  An auth/infra failure (e.g. a 401 from a rotated key) must never masquerade as
+ *  "content not found" — that hid a multi-day outage. A missing ROW is still null. */
+function throwOnQueryError(scope: string, error: { message: string } | null): void {
+  if (error) throw new Error(`[content] ${scope} fetch failed: ${error.message}`);
+}
+
 /**
  * Load a trade's page content by full route slug (e.g. "electrician-tax-calculator").
  * Returns null when the slug is malformed or the trade doesn't exist. When Supabase
@@ -143,10 +150,7 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
     .eq("id", tradeId)
     .maybeSingle<TradeRow>();
 
-  if (error) {
-    console.error("[content] trades fetch failed", error.message);
-    return null;
-  }
+  throwOnQueryError("trades", error);
   if (!tradeRow) return null;
 
   // Expenses (ordered) and FAQs (shared trade_id IS NULL + this trade), fetched
@@ -164,6 +168,11 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
       .or(`trade_id.eq.${tradeId},trade_id.is.null`)
       .order("sort_order", { ascending: true }),
   ]);
+
+  // Same treatment for the sub-fetches: a 401/infra error here must not render a
+  // page with silently-empty expenses/FAQs (the `?? []` below would hide it).
+  throwOnQueryError("trade_expenses", expensesRes.error);
+  throwOnQueryError("trade_faqs", faqsRes.error);
 
   const expenses: TradeExpense[] = (
     (expensesRes.data as ExpenseRow[] | null) ?? []
@@ -205,10 +214,7 @@ export async function getTownContent(townId: string): Promise<TownContent | null
     .eq("id", townId)
     .maybeSingle<TownRow>();
 
-  if (error) {
-    console.error("[content] towns fetch failed", error.message);
-    return null;
-  }
+  throwOnQueryError("towns", error);
   if (!data) return null;
 
   // Supabase types an embedded to-one relation as an array; normalise to one row.
