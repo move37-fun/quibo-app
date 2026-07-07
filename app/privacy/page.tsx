@@ -8,6 +8,7 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
 
@@ -227,9 +228,9 @@ export default function Privacy() {
             hello@quibo.co.uk
           </a>
           . Our{" "}
-          <a href="/terms" className="underline underline-offset-4">
+          <Link href="/terms" className="underline underline-offset-4">
             Terms &amp; Conditions
-          </a>{" "}
+          </Link>{" "}
           explain how the service itself works.
         </p>
       </section>

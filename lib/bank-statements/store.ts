@@ -23,6 +23,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 import {
   sanitiseFilename,
   validateStatementFiles,
@@ -72,7 +73,9 @@ function validateSubmission(input: SubmitStatementsInput): string | null {
   if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
   if (!input.sessionId || input.sessionId.trim().length === 0) return BINDING_ERROR;
   if (!input.consent) return "Please tick the box to agree before uploading.";
-  return validateStatementFiles(input.files);
+  // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
+  // or files 9–12 the route accepted would be silently rejected here.
+  return validateStatementFiles(input.files, MAX_BANK_STATEMENT_FILES);
 }
 
 /** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
@@ -129,7 +132,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .eq("id", input.leadId)
       .maybeSingle();
     if (leadError) {
-      // eslint-disable-next-line no-console
       console.error("[bank-statements] lead lookup failed", leadError.message);
       return { ok: false, error: "Could not process your upload. Please try again." };
     }
@@ -152,7 +154,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
-        // eslint-disable-next-line no-console
         console.error("[bank-statements] file upload failed", uploadError.message);
         return { ok: false, error: "Couldn't upload one of your files. Please try again." };
       }
@@ -177,7 +178,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .select("id")
       .single();
     if (insertError) {
-      // eslint-disable-next-line no-console
       console.error("[bank-statements] batch insert failed", insertError.message);
       return { ok: false, error: "Could not save your upload. Please try again." };
     }

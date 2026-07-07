@@ -15,6 +15,12 @@ export const dynamic = "force-dynamic";
 const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
 
+// Optional money figure sent by the client as a parsed number (or omitted).
+// Accepts a finite, non-negative number; anything else (string, NaN, negative,
+// missing) becomes undefined. Used for the capture-only capital-item fields.
+const asOptionalNumber = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+
 const looksLikeEmail = (v: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export async function POST(request: Request) {
@@ -68,6 +74,13 @@ export async function POST(request: Request) {
     selfDescribedTrade: isNonEmpty(body.selfDescribedTrade)
       ? body.selfDescribedTrade.trim()
       : undefined,
+    // Tax year the subbie is claiming for; capture-only metadata, never affects the
+    // estimate (always computed on 2025/26 rates). Optional.
+    taxYear: isNonEmpty(body.taxYear) ? body.taxYear.trim() : undefined,
+    // Capture-only capital items — stored for the accountant, never used in the
+    // estimate. Optional; absent/invalid values become undefined (→ null on save).
+    assetPurchases: asOptionalNumber(body.assetPurchases),
+    assetDisposals: asOptionalNumber(body.assetDisposals),
   };
 
   const result = await getLeadStore().save(lead);

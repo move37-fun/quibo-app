@@ -65,7 +65,6 @@ export class SupabaseEventStore implements EventStore {
     });
 
     if (error) {
-      // eslint-disable-next-line no-console
       console.error("[events] supabase insert failed", error.message);
       return { ok: false, error: "Could not record event." };
     }

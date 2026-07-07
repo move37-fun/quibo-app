@@ -15,6 +15,7 @@
 
 import { NextResponse } from "next/server";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 import { validateStatementFiles, type UploadFile } from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
   // again; this avoids buffering oversized payloads needlessly).
   const fileError = validateStatementFiles(
     fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+    MAX_BANK_STATEMENT_FILES,
   );
   if (fileError) {
     return NextResponse.json({ ok: false, error: fileError }, { status: 400 });

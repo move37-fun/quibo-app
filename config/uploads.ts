@@ -20,11 +20,25 @@ export const ALLOWED_STATEMENT_MIME = [
   "image/png",
 ] as const;
 
-/** Maximum number of statement files per submission. */
+/**
+ * Maximum number of statement files per submission — the CIS document flow's cap.
+ * Bank statements use MAX_BANK_STATEMENT_FILES instead (see below); the two are split
+ * because they collect different things.
+ */
 export const MAX_STATEMENT_FILES = 8;
 
 /**
- * Aggregate size ceiling per submission, in megabytes. 8 × 15MB = 120MB could exceed
- * the Cloudflare Workers request-body cap (~100MB), so we bound the total below it.
+ * Bank-statement flow cap. Aaron (accountant) needs a full tax year — 12 monthly
+ * statements — so this is higher than the CIS cap. Kept separate so raising it never
+ * loosens the CIS flow. The MAX_STATEMENT_TOTAL_MB ceiling still bounds the payload:
+ * realistic monthly statements are a few MB each, so 12 sit well under 90MB.
+ */
+export const MAX_BANK_STATEMENT_FILES = 12;
+
+/**
+ * Aggregate size ceiling per submission, in megabytes. Bounds the request below the
+ * Cloudflare Workers request-body cap (~100MB) for BOTH flows: 8 × 15MB (CIS) and
+ * 12 × 15MB (bank) both exceed it in the worst case, so the total-size check — not the
+ * file count — is what keeps a submission inside the body limit.
  */
 export const MAX_STATEMENT_TOTAL_MB = 90;

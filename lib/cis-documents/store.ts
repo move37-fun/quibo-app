@@ -146,7 +146,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
     if (!base) {
       // No silent localhost fallback — a relative/localhost link must never reach WhatsApp.
-      // eslint-disable-next-line no-console
       console.error("[cis] BASE_URL is not configured; cannot mint an absolute link");
       return { ok: false, error: "Upload links aren't configured. Please try again later." };
     }
@@ -158,7 +157,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .eq("id", leadId)
       .maybeSingle();
     if (leadError) {
-      // eslint-disable-next-line no-console
       console.error("[cis] lead lookup failed", leadError.message);
       return { ok: false, error: "Could not create the link. Please try again." };
     }
@@ -173,7 +171,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       token_expires_at: expiresAt,
     });
     if (insertError) {
-      // eslint-disable-next-line no-console
       console.error("[cis] link insert failed", insertError.message);
       return { ok: false, error: "Could not create the link. Please try again." };
     }
@@ -192,7 +189,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .maybeSingle();
 
     if (error) {
-      // eslint-disable-next-line no-console
       console.error("[cis] token lookup failed", error.message);
       return { status: "not_found" };
     }
@@ -208,7 +204,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     const key = readEnv("SUPABASE_PII_ENCRYPTION_KEY");
     if (!key) {
-      // eslint-disable-next-line no-console
       console.error("[cis] SUPABASE_PII_ENCRYPTION_KEY is not configured; refusing to store PII");
       return { ok: false, error: "Uploads aren't configured. Please try again later." };
     }
@@ -221,7 +216,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .eq("upload_token", input.token)
       .maybeSingle();
     if (lookupError) {
-      // eslint-disable-next-line no-console
       console.error("[cis] submit token lookup failed", lookupError.message);
       return { ok: false, error: "Could not process your upload. Please try again." };
     }
@@ -243,7 +237,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
-        // eslint-disable-next-line no-console
         console.error("[cis] file upload failed", uploadError.message);
         return { ok: false, error: "Couldn't upload one of your files. Please try again." };
       }
@@ -262,7 +255,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       if (rpcError.message.includes("cis_upload_invalid_token")) {
         return { ok: false, error: INVALID_TOKEN_MESSAGE };
       }
-      // eslint-disable-next-line no-console
       console.error("[cis] save_cis_documents_pii failed");
       return { ok: false, error: "Could not save your details. Please try again." };
     }

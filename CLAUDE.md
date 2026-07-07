@@ -10,7 +10,7 @@ This document is the **development guide** for AI and developers working in the 
 
 **Tech stack:**
 
-- **Next.js 15** (App Router, React 19) with **TypeScript** (strict)
+- **Next.js 16** (App Router, React 19; Turbopack by default) with **TypeScript** (strict)
 - **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`) with **shadcn/ui** (Radix primitives, components owned in `components/ui/`)
 - **Cloudflare Workers** via **OpenNext** ([@opennextjs/cloudflare](https://opennext.js.org/cloudflare)) — `wrangler` for preview/deploy
 - **Vitest** for unit tests (the calculation engine is fully unit-tested)
@@ -28,8 +28,8 @@ npm run dev          # Next dev server (http://localhost:3000)
 npm test             # Vitest unit tests (engine)
 npm run test:watch   # Vitest in watch mode
 npm run typecheck    # tsc --noEmit
-npm run build        # next build (production build; pages render at request time, not prebuilt)
-npm run lint         # next lint
+npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
+npm run lint         # eslint . (ESLint flat config; `next lint` was removed in Next 16)
 
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally
@@ -40,6 +40,14 @@ npm run cf-typegen   # Regenerate cloudflare-env.d.ts from wrangler bindings
 **Node baseline:** see [.nvmrc](.nvmrc). The repo expects a recent Node (≥22).
 
 **Before a PR:** run `npm test`, `npm run typecheck`, and `npm run build`. If you changed anything that affects the Cloudflare runtime (bindings, config, server code), also run `npm run preview` to validate the worker bundle.
+
+**Next.js DevTools MCP (for coding agents):** Next 16 exposes a built-in MCP endpoint at `/_next/mcp` whenever `npm run dev` is running, giving coding agents live access to routes, build/runtime errors, and page metadata. To use it, add the `next-devtools` server to your **local** `.mcp.json` (that file is git-ignored — it also carries Supabase secrets — so each developer adds it themselves), then reconnect your agent:
+
+```json
+"next-devtools": { "command": "npx", "args": ["-y", "next-devtools-mcp@latest"] }
+```
+
+The tools only work with `npm run dev` running (the `next-devtools-mcp` bridge discovers that dev server's `/_next/mcp`). See the [Next.js MCP guide](https://nextjs.org/docs/app/guides/mcp).
 
 ## Project Structure
 

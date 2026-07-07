@@ -33,8 +33,8 @@ import {
 } from "@/components/ui/form";
 import {
   ALLOWED_STATEMENT_MIME,
+  MAX_BANK_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
-  MAX_STATEMENT_FILES,
 } from "@/config/uploads";
 import { validateStatementFiles } from "@/lib/uploads/files";
 
@@ -80,6 +80,7 @@ export function StatementUploadForm({
     setFileError(
       validateStatementFiles(
         picked.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+        MAX_BANK_STATEMENT_FILES,
       ),
     );
   }
@@ -89,6 +90,7 @@ export function StatementUploadForm({
 
     const filesProblem = validateStatementFiles(
       files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+      MAX_BANK_STATEMENT_FILES,
     );
     if (filesProblem) {
       setFileError(filesProblem);
@@ -166,8 +168,8 @@ export function StatementUploadForm({
       <form onSubmit={form.handleSubmit(onSubmit)} className="p-1">
         <h2 className="text-2xl font-bold">Send us your bank statements</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Upload one account at a time (PDF or photo). This lets a real person check your
-          figures against what actually went through — you can skip and do it later.
+          Upload one account at a time (PDF or photo). We store these securely to work out
+          your refund — you can skip and do this later.
         </p>
 
         <div className="mt-4 grid gap-4">
@@ -240,7 +242,7 @@ export function StatementUploadForm({
             <FormLabel>
               Statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_STATEMENT_FILES} files, {MAX_STATEMENT_FILE_MB}MB each)
+                (PDF or photo — up to {MAX_BANK_STATEMENT_FILES} files, {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
             <FormControl>
