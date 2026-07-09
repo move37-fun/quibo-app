@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#
+# post-merge — after a pull/merge that lands on develop or main, tidy the local
+# checkout (fetch+prune, fast-forward branches, remove merged worktrees, delete
+# merged branches) via scripts/git-sync-prune.sh.
+#
+# Enabled per clone with:  git config core.hooksPath .githooks
+#
+branch="$(git symbolic-ref --quiet --short HEAD || true)"
+case "$branch" in
+  develop|main)
+    exec "$(git rev-parse --show-toplevel)/scripts/git-sync-prune.sh"
+    ;;
+esac
