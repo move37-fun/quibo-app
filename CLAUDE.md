@@ -202,6 +202,8 @@ develop ────────────────────────
 
 **If you find yourself on `develop` or `main` with uncommitted changes:** stop, create a branch (`git switch -c feature/...`) and commit there. Do not push the protected branch.
 
+**Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull/merge that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, removes clean+merged worktrees, and safe-deletes (`git branch -d`, never force) branches fully merged into `develop`/`main` — never touching unmerged, dirty, locked, or the active worktree. Run it any time with `npm run git:prune` or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git). This relies on the `--no-ff` merge policy above — under squash-merges, `git branch -d` would stop recognising merged branches.
+
 ## Naming
 
 - **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
@@ -233,6 +235,7 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | [code-reviewer](.claude/agents/code-reviewer.md) | Reviews changes for correctness, conventions, clarity, and test coverage. | read-only (`Read, Grep, Glob, Bash`) |
 | [test-writer](.claude/agents/test-writer.md) | Writes and extends Vitest unit tests, prioritising the calculation engine. | read/write (`Read, Grep, Glob, Bash, Edit, Write`) |
 | [doc-writer](.claude/agents/doc-writer.md) | Generates and improves docs (README, API docs, architecture, guides, CHANGELOG). | (inherits all) |
+| [git-janitor](.claude/agents/git-janitor.md) | Tidies the local checkout: syncs `develop`/`main`, fast-forwards tracking branches, safe-deletes merged branches + worktrees. Runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh). | `Bash, Read, Grep, Glob` |
 
 ## Key Files Reference
 
