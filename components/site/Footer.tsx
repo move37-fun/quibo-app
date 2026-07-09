@@ -120,6 +120,12 @@ export function Footer() {
           <span className="text-muted-foreground/70 text-sm">
             © {year} Quibo. CIS tax refunds for UK trades.
           </span>
+          {/* Legal-entity line — makes the Quibo brand ↔ Allen Living Limited link
+              evident site-wide (required for Meta WhatsApp branding-consistency review). */}
+          <span className="text-muted-foreground/70 mt-2 block text-sm">
+            Quibo is a product of Allen Living Limited (registered in England &amp;
+            Wales, Companies House number 14787139).
+          </span>
         </div>
       </div>
     </footer>
