@@ -85,3 +85,6 @@ git-status.sh
 
 # MCP server config (may hold a Supabase access token — do not commit)
 .mcp.json
+
+# Playwright MCP capture artifacts (page/console dumps from the removed Playwright MCP server)
+.playwright-mcp/
