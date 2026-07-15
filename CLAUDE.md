@@ -176,6 +176,16 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 > **Not built (and not needed for the First-20 launch):** there is no compute engine — no parse / categorise / recompute / second-check pass over uploaded statements — and no handoff/export to Aaron. Uploads are collected and stored; any processing is a future, separate task.
 
+## Billing (Stripe) — paid "test 2" cohort only
+
+A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **First-20 stays free** — the charge path can never fire for it. Everything is **TEST MODE only** until live keys are wired by hand; the live account/entity/bank setup happens outside the repo.
+
+- **Config gate** — [config/billing.ts](config/billing.ts): `BILLING_ENABLED` (defaults **false**; one-line flip to go live, mirrors `RATES_SIGNED_OFF`), `QUIBO_FEE_AMOUNT` (pence, **placeholder** — pricing not final), `QUIBO_FEE_CURRENCY`, `PAID_COHORT = "test-2"`, and `isBillingEligible(cohort)` — the authoritative default-closed gate (`BILLING_ENABLED && cohort === PAID_COHORT`). **Never store the fee in Supabase.** The refund-guarantee / money-back promise is deliberately **not built** (pending Aaron's wording), only commented.
+- **Two-step flow.** Mandate: [lib/billing/mandate.ts](lib/billing/mandate.ts) `createMandate()` creates a Stripe Customer + SetupIntent (`usage: off_session`) and returns `{ clientSecret, customerId, paymentId, publishableKey }`. Charge: [lib/billing/charge.ts](lib/billing/charge.ts) `chargeFilingFee()` creates an off-session, `confirm: true` PaymentIntent with a **stable idempotency key** (`filing-fee-<paymentId>`), returns `{ status, paymentIntentId }`, and **never throws on a declined card** (returns `failed`). Both are double-gated by `isBillingEligible`.
+- **Persistence** — [lib/billing/store.ts](lib/billing/store.ts) `PaymentStore` (Supabase + in-memory stub, chosen by `getPaymentStore()`), writing the `payments` table via the service-role client (explicit column inserts; RLS on, no policies; anon/authenticated grants revoked). **Stores only Stripe id references — never card data.** Client: [lib/stripe/server.ts](lib/stripe/server.ts) `getStripe()` (fetch HTTP client for Workers; `null` when unconfigured). Keys in [lib/env.ts](lib/env.ts): `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (secrets) + `STRIPE_PUBLISHABLE_KEY` (non-secret).
+- **Routes** — `POST /api/billing/setup-intent` (mandate), `POST /api/billing/charge` (hard-gated by `isBillingEligible`), `POST /api/stripe/webhook` (signature-verified with `constructEventAsync` + SubtleCrypto — required on Workers; handles `payment_intent.succeeded` / `.payment_failed`).
+- **Built but NOT mounted** — [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) (Stripe Elements card capture) and the charge route are imported by nothing (like `DeclarationGate`). Wiring them into a cohort-aware filing flow is a later task — deliberately not done so First-20 can't be charged.
+
 ## Deployment (Cloudflare / OpenNext)
 
 - The trade/town pages are dynamically server-rendered with ISR (`revalidate = 300`), reading content from Supabase — they are **not** prebuilt at deploy, so adding trades/towns needs no rebuild. Lead capture POSTs to a server route backed by Supabase. OpenNext bundles it all into a Cloudflare Worker.
@@ -266,6 +276,10 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Bank-statement upload (calc step)| [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx), [lib/bank-statements/store.ts](lib/bank-statements/store.ts) |
 | CIS-document upload (tokenised)  | [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx), [lib/cis-documents/store.ts](lib/cis-documents/store.ts) |
 | Return-declaration gate (unmounted) | [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx), [lib/declarations/store.ts](lib/declarations/store.ts) |
+| Billing config gate (fee + flag) | [config/billing.ts](config/billing.ts)                          |
+| Stripe billing (mandate + charge) | [lib/billing/mandate.ts](lib/billing/mandate.ts), [lib/billing/charge.ts](lib/billing/charge.ts), [lib/billing/store.ts](lib/billing/store.ts), [lib/stripe/server.ts](lib/stripe/server.ts) |
+| Billing routes + webhook         | [app/api/billing/setup-intent/route.ts](app/api/billing/setup-intent/route.ts), [app/api/billing/charge/route.ts](app/api/billing/charge/route.ts), [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) |
+| Card mandate form (unmounted)    | [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) |
 | Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |

@@ -20,13 +20,18 @@
   // `main`, `compatibility_*`, `assets`, and `observability` are inherited by
   // each environment. `vars`/secrets/`routes`/`name` are per-environment.
   //
-  // SUPABASE_URL and BASE_URL are not sensitive (both public); fill them in below.
-  // SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PII_ENCRYPTION_KEY, and CIS_OPS_TOKEN are
-  // SECRETS — never put them here. Set each per environment with:
+  // SUPABASE_URL, BASE_URL and STRIPE_PUBLISHABLE_KEY are not sensitive (public); fill
+  // them in below. SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PII_ENCRYPTION_KEY, CIS_OPS_TOKEN,
+  // STRIPE_SECRET_KEY, and STRIPE_WEBHOOK_SECRET are SECRETS — never put them here. Set
+  // each per environment with:
   //   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY    --env production
   //   npx wrangler secret put SUPABASE_PII_ENCRYPTION_KEY  --env production
   //   npx wrangler secret put CIS_OPS_TOKEN                --env production
+  //   npx wrangler secret put STRIPE_SECRET_KEY            --env production
+  //   npx wrangler secret put STRIPE_WEBHOOK_SECRET        --env production
   //   (repeat each with --env preview)
+  // Stripe: set the TEST-mode secrets on --env preview now; leave production (LIVE keys)
+  // for Gabriel/Rich to add manually later.
   "env": {
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
@@ -39,6 +44,10 @@
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
+        // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
+        // live STRIPE_PUBLISHABLE_KEY (var) + STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET
+        // (secrets) manually when going live. Billing stays off until then
+        // (config/billing.ts BILLING_ENABLED = false).
       },
     },
 
@@ -50,6 +59,10 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
+        // Stripe TEST-mode publishable key (non-secret). Replace with the real pk_test_…
+        // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
+        // secrets — set via `wrangler secret put … --env preview`, not here.
+        "STRIPE_PUBLISHABLE_KEY": "pk_test_REPLACE_ME",
       },
     },
   },

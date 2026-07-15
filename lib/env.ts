@@ -32,6 +32,24 @@ export interface AppEnv {
    * an open token-minting oracle.
    */
   CIS_OPS_TOKEN?: string;
+  /**
+   * Stripe SECRET key (sk_test_… / sk_live_…) — SERVER-ONLY secret. Never sent to the
+   * client, never logged. Absent ⇒ billing is unconfigured and getStripe() returns null
+   * (mirrors SUPABASE_SERVICE_ROLE_KEY). Set per environment via `wrangler secret put`.
+   */
+  STRIPE_SECRET_KEY?: string;
+  /**
+   * Stripe webhook signing secret (whsec_…) — SERVER-ONLY secret. Used to verify the
+   * signature on POST /api/stripe/webhook so only genuine Stripe events are processed.
+   */
+  STRIPE_WEBHOOK_SECRET?: string;
+  /**
+   * Stripe PUBLISHABLE key (pk_test_… / pk_live_…). NON-secret — safe to expose to the
+   * browser to initialise Stripe.js. Surfaced to the client via the setup-intent route
+   * response (this app reads env at runtime on the Worker, not at build time, so a
+   * NEXT_PUBLIC_ build-time var wouldn't fit). Set per environment.
+   */
+  STRIPE_PUBLISHABLE_KEY?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

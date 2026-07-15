@@ -1,0 +1,98 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import Stripe from "stripe";
+
+// Hoisted mocks so the vi.mock factories below can reference them safely.
+const h = vi.hoisted(() => ({
+  stripeMock: {
+    paymentIntents: { create: vi.fn() },
+    setupIntents: { retrieve: vi.fn() },
+  },
+  store: {
+    get: vi.fn(),
+    attachPaymentMethod: vi.fn(),
+    recordChargeAttempt: vi.fn(),
+    updateChargeStatus: vi.fn(),
+  },
+  state: { eligible: true },
+}));
+
+vi.mock("@/config/billing", () => ({
+  isBillingEligible: () => h.state.eligible,
+  QUIBO_FEE_AMOUNT: 9900,
+  QUIBO_FEE_CURRENCY: "gbp",
+  PAID_COHORT: "test-2",
+}));
+vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
+vi.mock("@/lib/billing/store", () => ({ getPaymentStore: () => h.store }));
+
+import { chargeFilingFee } from "./charge";
+
+const RECORD = {
+  id: "pay_1",
+  leadId: "lead_1",
+  cohort: "test-2",
+  stripeCustomerId: "cus_1",
+  stripeSetupIntentId: "seti_1",
+  stripePaymentMethodId: "pm_1",
+  stripePaymentIntentId: null,
+  amountPence: 9900,
+  currency: "gbp",
+  status: "mandate_saved" as const,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.state.eligible = true;
+  h.store.get.mockResolvedValue(RECORD);
+  h.store.attachPaymentMethod.mockResolvedValue({ ok: true });
+  h.store.recordChargeAttempt.mockResolvedValue({ ok: true });
+  h.store.updateChargeStatus.mockResolvedValue({ ok: true });
+});
+
+describe("chargeFilingFee", () => {
+  it("skips (never charges) when the cohort is ineligible — First-20 safety", async () => {
+    h.state.eligible = false;
+    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "first-20" });
+    expect(result).toEqual({ status: "skipped" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("returns succeeded and records the charge on a successful PaymentIntent", async () => {
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_ok",
+      status: "succeeded",
+    });
+    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    expect(result).toEqual({ status: "succeeded", paymentIntentId: "pi_ok" });
+    expect(h.store.recordChargeAttempt).toHaveBeenCalledWith("pay_1", "pi_ok");
+    expect(h.store.updateChargeStatus).toHaveBeenCalledWith("pi_ok", "succeeded");
+  });
+
+  it("passes a stable idempotency key so a retry can't double-charge", async () => {
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_ok",
+      status: "succeeded",
+    });
+    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    const [, options] = h.stripeMock.paymentIntents.create.mock.calls[0];
+    expect(options).toEqual({ idempotencyKey: "filing-fee-pay_1" });
+  });
+
+  it("returns a failed status (does NOT throw) on a declined card", async () => {
+    const declined = new Stripe.errors.StripeCardError({
+      type: "card_error",
+      code: "card_declined",
+      message: "Your card was declined.",
+      payment_intent: { id: "pi_declined" },
+    } as unknown as Stripe.StripeRawError);
+    h.stripeMock.paymentIntents.create.mockRejectedValue(declined);
+
+    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    expect(result).toEqual({ status: "failed", paymentIntentId: "pi_declined" });
+    expect(h.store.updateChargeStatus).toHaveBeenCalledWith(
+      "pi_declined",
+      "failed",
+      "card_declined",
+    );
+  });
+});
