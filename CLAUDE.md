@@ -27,6 +27,7 @@ npm run dev          # Next dev server (http://localhost:3000)
 # Quality (run before opening a PR)
 npm test             # Vitest unit tests (engine)
 npm run test:watch   # Vitest in watch mode
+npm run test:e2e     # Playwright E2E smoke (Chromium; boots its own dev server, no Supabase)
 npm run typecheck    # tsc --noEmit
 npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
 npm run lint         # eslint . (ESLint flat config; `next lint` was removed in Next 16)
