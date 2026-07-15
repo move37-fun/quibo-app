@@ -1,0 +1,291 @@
+/**
+ * Payment (billing) persistence.
+ *
+ * Everything that records a Stripe mandate or charge goes through `PaymentStore`.
+ * Use `getPaymentStore()` (server-side) to get the right implementation: a
+ * Supabase-backed store when the environment is configured, otherwise the
+ * in-memory stub (local dev / tests). Call sites never branch on the
+ * implementation. Mirrors lib/leads/store.ts exactly.
+ *
+ * We store ONLY Stripe id references (customer / setup-intent / payment-method /
+ * payment-intent) — NEVER raw card data. Card details live only in Stripe.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+/**
+ * Lifecycle status of a payment record.
+ *  - mandate_pending: Customer + SetupIntent created; card not yet saved.
+ *  - mandate_saved:   SetupIntent succeeded; payment method attached and stored.
+ *  - charge_pending:  off-session PaymentIntent created; awaiting final status.
+ *  - succeeded:       charge confirmed (via webhook or synchronous confirm).
+ *  - failed:          charge declined / errored (via webhook or synchronous confirm).
+ */
+export type PaymentStatus =
+  | "mandate_pending"
+  | "mandate_saved"
+  | "charge_pending"
+  | "succeeded"
+  | "failed";
+
+/** A new mandate record, created when the SetupIntent is minted. */
+export interface NewMandate {
+  /** Captured lead this payment belongs to, when known. */
+  leadId?: string;
+  /** Cohort tag (only the paid cohort is ever charged — see config/billing.ts). */
+  cohort?: string;
+  /** Stripe Customer id (cus_…). */
+  stripeCustomerId: string;
+  /** Stripe SetupIntent id (seti_…); used to resolve the saved card at charge time. */
+  stripeSetupIntentId: string;
+  /** Fee amount in pence this mandate is for (snapshot of config at mint time). */
+  amountPence: number;
+  /** Currency, e.g. "gbp". */
+  currency: string;
+}
+
+/** A payment row as read back (only the fields callers need). */
+export interface PaymentRecord {
+  id: string;
+  leadId: string | null;
+  cohort: string | null;
+  stripeCustomerId: string;
+  stripeSetupIntentId: string | null;
+  stripePaymentMethodId: string | null;
+  stripePaymentIntentId: string | null;
+  amountPence: number | null;
+  currency: string | null;
+  status: PaymentStatus;
+}
+
+export interface SaveResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
+export interface PaymentStore {
+  /** Insert a mandate record; returns the new payment id. */
+  createMandate(mandate: NewMandate): Promise<SaveResult>;
+  /** Read a payment record by id (null if not found). */
+  get(id: string): Promise<PaymentRecord | null>;
+  /** Attach the resolved payment method and mark the mandate saved. */
+  attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult>;
+  /** Record the charge attempt (PaymentIntent id) and mark it charge_pending. */
+  recordChargeAttempt(id: string, paymentIntentId: string): Promise<SaveResult>;
+  /** Update the final charge status, keyed by PaymentIntent id (webhook path). */
+  updateChargeStatus(
+    paymentIntentId: string,
+    status: Extract<PaymentStatus, "succeeded" | "failed">,
+    lastError?: string,
+  ): Promise<SaveResult>;
+}
+
+/* ------------------------------------------------------------------ */
+/* In-memory stub                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * In-memory stub. Persists only for the lifetime of the runtime instance — fine
+ * for local dev and wiring up the flow; replaced by Supabase when configured.
+ */
+class MemoryPaymentStore implements PaymentStore {
+  private rows = new Map<string, PaymentRecord>();
+  private seq = 0;
+
+  async createMandate(mandate: NewMandate): Promise<SaveResult> {
+    const id = `pay_${++this.seq}`;
+    this.rows.set(id, {
+      id,
+      leadId: mandate.leadId ?? null,
+      cohort: mandate.cohort ?? null,
+      stripeCustomerId: mandate.stripeCustomerId,
+      stripeSetupIntentId: mandate.stripeSetupIntentId,
+      stripePaymentMethodId: null,
+      stripePaymentIntentId: null,
+      amountPence: mandate.amountPence,
+      currency: mandate.currency,
+      status: "mandate_pending",
+    });
+    // Visible in dev so we can confirm the flow without a DB.
+    // eslint-disable-next-line no-console
+    console.info("[billing] mandate saved (stub, not persisted)", { id });
+    return { ok: true, id };
+  }
+
+  async get(id: string): Promise<PaymentRecord | null> {
+    return this.rows.get(id) ?? null;
+  }
+
+  async attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult> {
+    const row = this.rows.get(id);
+    if (!row) return { ok: false, error: "Payment not found." };
+    row.stripePaymentMethodId = paymentMethodId;
+    row.status = "mandate_saved";
+    return { ok: true, id };
+  }
+
+  async recordChargeAttempt(id: string, paymentIntentId: string): Promise<SaveResult> {
+    const row = this.rows.get(id);
+    if (!row) return { ok: false, error: "Payment not found." };
+    row.stripePaymentIntentId = paymentIntentId;
+    row.status = "charge_pending";
+    return { ok: true, id };
+  }
+
+  async updateChargeStatus(
+    paymentIntentId: string,
+    status: Extract<PaymentStatus, "succeeded" | "failed">,
+  ): Promise<SaveResult> {
+    for (const row of this.rows.values()) {
+      if (row.stripePaymentIntentId === paymentIntentId) {
+        row.status = status;
+        return { ok: true, id: row.id };
+      }
+    }
+    return { ok: false, error: "Payment not found." };
+  }
+
+  /** Test/dev helper — not part of the PaymentStore interface. */
+  all(): readonly PaymentRecord[] {
+    return [...this.rows.values()];
+  }
+}
+
+export const memoryPaymentStore: PaymentStore = new MemoryPaymentStore();
+
+/* ------------------------------------------------------------------ */
+/* Supabase-backed store                                               */
+/* ------------------------------------------------------------------ */
+
+/** Map a raw `payments` row (snake_case) to a PaymentRecord. */
+function rowToRecord(row: Record<string, unknown>): PaymentRecord {
+  return {
+    id: String(row.id),
+    leadId: (row.lead_id as string | null) ?? null,
+    cohort: (row.cohort as string | null) ?? null,
+    stripeCustomerId: String(row.stripe_customer_id),
+    stripeSetupIntentId: (row.stripe_setup_intent_id as string | null) ?? null,
+    stripePaymentMethodId: (row.stripe_payment_method_id as string | null) ?? null,
+    stripePaymentIntentId: (row.stripe_payment_intent_id as string | null) ?? null,
+    amountPence: (row.amount_pence as number | null) ?? null,
+    currency: (row.currency as string | null) ?? null,
+    status: row.status as PaymentStatus,
+  };
+}
+
+/**
+ * Supabase-backed store. Reads/writes the `payments` table using the service-role
+ * client (RLS-bypassing), so it must only run server-side. Inserts/updates name
+ * their columns explicitly — an omitted field is silently dropped.
+ */
+export class SupabasePaymentStore implements PaymentStore {
+  constructor(private readonly client: SupabaseClient) {}
+
+  async createMandate(mandate: NewMandate): Promise<SaveResult> {
+    const { data, error } = await this.client
+      .from("payments")
+      .insert({
+        lead_id: mandate.leadId ?? null,
+        cohort: mandate.cohort ?? null,
+        stripe_customer_id: mandate.stripeCustomerId,
+        stripe_setup_intent_id: mandate.stripeSetupIntentId,
+        amount_pence: mandate.amountPence,
+        currency: mandate.currency,
+        status: "mandate_pending",
+      })
+      .select("id")
+      .single();
+
+    if (error) {
+      console.error("[billing] supabase mandate insert failed", error.message);
+      return { ok: false, error: "Could not start payment setup. Please try again." };
+    }
+    return { ok: true, id: String(data.id) };
+  }
+
+  async get(id: string): Promise<PaymentRecord | null> {
+    const { data, error } = await this.client
+      .from("payments")
+      .select(
+        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+      )
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[billing] supabase payment read failed", error.message);
+      return null;
+    }
+    return data ? rowToRecord(data) : null;
+  }
+
+  async attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult> {
+    const { error } = await this.client
+      .from("payments")
+      .update({
+        stripe_payment_method_id: paymentMethodId,
+        status: "mandate_saved",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+
+    if (error) {
+      console.error("[billing] supabase attach pm failed", error.message);
+      return { ok: false, error: "Could not save payment method." };
+    }
+    return { ok: true, id };
+  }
+
+  async recordChargeAttempt(id: string, paymentIntentId: string): Promise<SaveResult> {
+    const { error } = await this.client
+      .from("payments")
+      .update({
+        stripe_payment_intent_id: paymentIntentId,
+        status: "charge_pending",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+
+    if (error) {
+      console.error("[billing] supabase record charge failed", error.message);
+      return { ok: false, error: "Could not record charge." };
+    }
+    return { ok: true, id };
+  }
+
+  async updateChargeStatus(
+    paymentIntentId: string,
+    status: Extract<PaymentStatus, "succeeded" | "failed">,
+    lastError?: string,
+  ): Promise<SaveResult> {
+    const { data, error } = await this.client
+      .from("payments")
+      .update({
+        status,
+        last_error: lastError ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("stripe_payment_intent_id", paymentIntentId)
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[billing] supabase update status failed", error.message);
+      return { ok: false, error: "Could not update charge status." };
+    }
+    if (!data) return { ok: false, error: "Payment not found for intent." };
+    return { ok: true, id: String(data.id) };
+  }
+}
+
+/**
+ * Return the active payment store for the current environment (server-side only).
+ * Supabase when configured; the in-memory stub otherwise (so local dev and tests
+ * work with no database).
+ */
+export function getPaymentStore(): PaymentStore {
+  const client = getServiceSupabase();
+  return client ? new SupabasePaymentStore(client) : memoryPaymentStore;
+}

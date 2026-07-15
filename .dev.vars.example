@@ -14,3 +14,11 @@ BASE_URL="http://localhost:3000"
 SUPABASE_PII_ENCRYPTION_KEY="dev-only-pii-key-change-me"
 # Shared secret gating the ops-only "mint upload link" endpoint.
 CIS_OPS_TOKEN="dev-only-ops-token-change-me"
+
+# ── Stripe billing (paid/test-2 cohort) — TEST MODE keys only for local dev ──
+# Get these from the Stripe dashboard in TEST mode. Never use live keys locally.
+# STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are secrets; STRIPE_PUBLISHABLE_KEY is not.
+STRIPE_SECRET_KEY="sk_test_your-test-secret-key"
+STRIPE_PUBLISHABLE_KEY="pk_test_your-test-publishable-key"
+# From `stripe listen --forward-to localhost:3000/api/stripe/webhook` (starts with whsec_).
+STRIPE_WEBHOOK_SECRET="whsec_your-local-webhook-signing-secret"
