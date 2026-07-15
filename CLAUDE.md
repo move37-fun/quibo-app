@@ -2,6 +2,8 @@
 
 This document is the **development guide** for AI and developers working in the repo. For getting started (install, first run, deploy), see [README.md](README.md). **README** is for humans and setup; **CLAUDE.md** is for code layout, commands, conventions, and the design system.
 
+> **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, and document intake have moved there; each section below keeps a summary + pointer.
+
 ## Project Overview
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
@@ -144,23 +146,15 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 ## Design System and Styling
 
-The UI is built on **shadcn/ui** (Radix primitives + Tailwind v4), themed to the Quibo brand (colours derived from the logo via Material Theme Builder). Components are owned in-repo under [components/ui/](components/ui/); add more with `npx shadcn add <component>` (config in [components.json](components.json)). Style with shadcn's semantic tokens (`bg-primary`, `text-muted-foreground`, `border-border`, …) and the `cn()` helper in [lib/utils.ts](lib/utils.ts) — avoid raw hex and bespoke CSS.
+**shadcn/ui** (Radix + Tailwind v4) themed to the Quibo brand. Single brand hue — amber `#F7B135` mapped to shadcn's `primary`, no per-trade accents; style with semantic tokens + `cn()`, not raw hex. Tokens live in [app/globals.css](app/globals.css) mirrored by [config/theme.ts](config/theme.ts) (change a colour in **both**). The amber→pink logo gradient is the one custom flourish (`--brand-gradient`, `.tb-mark`, `.tb-glow`).
 
-- **Single brand hue:** **amber `#F7B135`** is the only brand colour, mapped to shadcn's `primary` (dark ink on the amber fill via `primary-foreground`). There are **no per-trade accents** — every page is amber-primary and uniform. `secondary` / `muted` / `accent` stay neutral (warm stone) per shadcn convention.
-- **Tokens:** CSS variables in [app/globals.css](app/globals.css) — `:root` (light), `.dark` (kept so the future app gets dark mode for free; unused by this light-only site), and the `@theme inline` block that exposes them to Tailwind. [config/theme.ts](config/theme.ts) is the typed mirror for JS/TSX (`THEME_COLOR`, `BRAND`, `BRAND_GRADIENT`, `SURFACE`); [config/material-theme.json](config/material-theme.json) is the raw export (seed `#F7B135`). **Change a colour in both `globals.css` and `theme.ts`.**
-- **Surfaces:** default **light** theme — warm cream canvas (`--background`) with white cards (`--card`); muted text via `--muted-foreground`; hairlines via `--border`; semantic `--destructive`.
-- **Brand gradient:** the logo is an amber→pink swirl, so that gradient is the one irreducibly custom flourish — `--brand-gradient` plus the `.tb-mark` (gradient brandmark chip) and `.tb-glow` (hero glow) utilities at the bottom of `globals.css`. Pink (`#D40D55`) and green (`#1D9E75`) survive **only** inside this gradient, not as UI accents.
+> Full detail (brand hue, tokens, surfaces, gradient) → [.claude/rules/design-system.md](.claude/rules/design-system.md).
 
 ## Analytics & Events
 
-All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`. The default tracker POSTs each event (fire-and-forget) to [app/api/events/route.ts](app/api/events/route.ts), which persists it to the server-only `events` table via the `EventStore`. To swap providers (PostHog, GA4, …) implement the `Tracker` interface and call `setTracker()` once at bootstrap — no call sites change.
+All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`, POSTed fire-and-forget to [app/api/events/route.ts](app/api/events/route.ts) and persisted to the server-only `events` table via the `EventStore` (swap providers via the `Tracker` interface + `setTracker()`). Events: **`calc_done`** (result shown), **`calc_vat_gate`** (£90k gate blocks the calc), **`lead_captured`** (capture succeeds); `?ref=` is threaded into `lead_captured` + the lead. There is **no case-shaped record** — calculator figures live only in the `calc_done` payload, not in `leads`.
 
-- **`calc_done`** — fired when a result range is shown (payload: product, source, total, cisDeducted, materials, expenses, low/central/high, noRefundDue, expensesWereDefaulted, cisWasDefaulted).
-- **`calc_vat_gate`** — fired when the £90k VAT gate blocks a calculation, instead of `calc_done` (payload: product, source, total). Surfaces the out-of-scope, likely-VAT-registered segment that never reaches a result.
-- **`lead_captured`** — fired on successful capture (payload: product, source, ref, leadId).
-- `?ref=` is read from the URL and threaded into `lead_captured` and the saved lead.
-
-There is **no case-shaped record** aggregating a subcontractor's figures. The calculator inputs and the resulting range exist only as the JSON `payload` on the `calc_done` event row — the `leads` table stores contact/consent, not the computed figures.
+> Per-event payload fields and the full rationale → [.claude/rules/analytics-events.md](.claude/rules/analytics-events.md).
 
 ## Lead Capture
 
@@ -168,13 +162,9 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 
 ## Document Intake
 
-Beyond lead capture, two upload paths let a subcontractor hand over source documents. Both store **files + metadata only** — nothing parses, categorises, or recomputes from them, and neither feeds back into the estimate. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
+Two upload paths hand source documents over as **files + metadata only** — nothing parses or recomputes from them, none feed back into the estimate. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). (1) **Bank-statement upload** — optional `"upload"` step inside [components/Calculator.tsx](components/Calculator.tsx), bucket `bank-statements`. (2) **CIS-document upload** — standalone tokenised page [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), single-use link minted by ops, PII encrypted via `pgp_sym_encrypt`, bucket `cis-statements`. (3) **Return-declaration gate** — built but **not mounted** (nothing imports it yet). **Not built:** no compute/parse/second-check engine and no export to Aaron — collection + storage only.
 
-- **Bank-statement upload** — an **optional step inside the calculator**. [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx) renders as the `"upload"` step in [components/Calculator.tsx](components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. It POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](app/api/bank-statements/submit/route.ts), which validates the lead+session binding and writes a batch to the `bank_statement_uploads` table via [lib/bank-statements/store.ts](lib/bank-statements/store.ts). Bucket: `bank-statements`.
-- **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx). An ops caller mints a single-use link via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`); the page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](lib/cis-documents/store.ts). Bucket: `cis-statements`.
-- **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](lib/declarations/store.ts)) are **merged but not mounted**: nothing in the app imports the component, so nothing is written to `return_declarations` until it's wired into a flow. The endpoint requires **all four** confirmations to be true.
-
-> **Not built (and not needed for the First-20 launch):** there is no compute engine — no parse / categorise / recompute / second-check pass over uploaded statements — and no handoff/export to Aaron. Uploads are collected and stored; any processing is a future, separate task.
+> Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 
 ## Billing (Stripe) — paid "test 2" cohort only
 
