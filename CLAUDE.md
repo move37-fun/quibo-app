@@ -49,6 +49,17 @@ npm run cf-typegen   # Regenerate cloudflare-env.d.ts from wrangler bindings
 
 The tools only work with `npm run dev` running (the `next-devtools-mcp` bridge discovers that dev server's `/_next/mcp`). See the [Next.js MCP guide](https://nextjs.org/docs/app/guides/mcp).
 
+## MCP Servers (`.mcp.json`)
+
+The local `.mcp.json` (git-ignored — it carries Supabase secrets; each developer creates their own) registers **four** servers, not just `next-devtools`:
+
+| Server | What it is | Notes |
+| --- | --- | --- |
+| `next-devtools` | Live routes / build & runtime errors from the dev server | Needs `npm run dev` running — see above |
+| `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives (`components.json`) |
+| `supabase` | Supabase MCP bound to the **test** project (`jrfyfzmvrepjnlefimwm`) | Default target for schema exploration and SQL work |
+| `supabase-live` | Supabase MCP bound to the **LIVE production** project (`symmsokstcriudmhjdna`) | ⛔ **Production data — reads only.** Never execute writes, migrations, or DDL through `supabase-live` unless the instruction explicitly names it. When in doubt, work against `supabase` (test). Same mindset as the `RATES_SIGNED_OFF` gate: the dangerous path stays closed by default. |
+
 ## Project Structure
 
 ```
