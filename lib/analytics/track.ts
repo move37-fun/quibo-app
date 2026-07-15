@@ -15,7 +15,9 @@ export type TrackEvent =
   // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
   | "calc_vat_gate"
   // Fired when a subbie opts into the post-estimate "help me file my return" step.
-  | "file_help_opened";
+  | "file_help_opened"
+  // Fired when a subbie opens the box-by-box SA103S assist from the file-help intro.
+  | "hmrc_box_guide_opened";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

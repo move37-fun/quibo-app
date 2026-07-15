@@ -38,11 +38,14 @@ import {
 } from "@/components/ui/select";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
+import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
 // "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
-// the (future) guided HMRC self-assessment help; the flow already ended before it.
+// the HMRC self-assessment help; the flow already ended before it.
+// "box_guide" is the box-by-box SA103S assist reached FROM "file_help": which figure
+// from the estimate goes in which HMRC box. No PII, no submission — see HmrcBoxGuide.
 type Step =
   | "input"
   | "result"
@@ -50,7 +53,8 @@ type Step =
   | "capture"
   | "upload"
   | "done"
-  | "file_help";
+  | "file_help"
+  | "box_guide";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -355,6 +359,28 @@ export function Calculator({
           leadId={leadId ?? ""}
           sessionId={sessionId}
           onDone={() => setStep("done")}
+          onShowBoxGuide={() => {
+            // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
+            // monetary/tax figure (that's why it's fired here, not in the child).
+            track(
+              "hmrc_box_guide_opened",
+              { product: trade.id, source: trade.slug, town },
+              { sessionId, leadId: leadId ?? undefined },
+            );
+            setStep("box_guide");
+          }}
+        />
+      )}
+
+      {/* Guard on non-null estimate (same as "result"). The only way in is the
+          box-guide CTA on "file_help", reachable only after "result" set the estimate,
+          so a null here can't normally occur; the guard just means we render nothing
+          rather than crash if it somehow does. */}
+      {step === "box_guide" && estimate && (
+        <HmrcBoxGuide
+          estimate={estimate}
+          taxYear={taxYear}
+          onBack={() => setStep("file_help")}
         />
       )}
     </Card>
