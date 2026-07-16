@@ -21,11 +21,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatGBP } from "@/lib/format";
-import type { RefundEstimate, RefundBreakdown } from "@/lib/engine/types";
+import type { RefundEstimate } from "@/lib/engine/types";
 import {
   HMRC_BOXES_SIGNED_OFF,
   SA103S_BOX_MAP,
+  deriveSa103sValues,
   type Sa103sBox,
+  type Sa103sBoxValue,
 } from "@/config/hmrc-boxes";
 
 // Official HMRC SA103S landing page — plain text/URL, not a fabricated deep link.
@@ -35,10 +37,6 @@ const HMRC_SA103S_URL =
 // Muted, dotted-underline secondary link — same treatment as FileHelpIntro's Back.
 const linkClass =
   "mt-6 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
-// The engine-backed sources are exactly the numeric RefundBreakdown keys we map.
-// "manual" is excluded — those rows the subbie fills from their own records.
-type EngineSource = Exclude<Sa103sBox["source"], "manual">;
 
 export function HmrcBoxGuide({
   estimate,
@@ -84,9 +82,14 @@ export function HmrcBoxGuide({
       )}
 
       <ul className="mt-5 grid gap-3">
-        {SA103S_BOX_MAP.map((entry) => (
-          <BoxRow key={entry.label} entry={entry} breakdown={estimate.breakdown} />
-        ))}
+        {(() => {
+          // Derive every box's whole-pound value once (pure, unit-tested in
+          // config/hmrc-boxes.test.ts), then render a row per box.
+          const values = deriveSa103sValues(estimate);
+          return SA103S_BOX_MAP.map((entry) => (
+            <BoxRow key={entry.key} entry={entry} boxValue={values[entry.key]} />
+          ));
+        })()}
       </ul>
 
       <p className="text-muted-foreground mt-5 text-center text-xs">
@@ -116,18 +119,16 @@ export function HmrcBoxGuide({
 
 function BoxRow({
   entry,
-  breakdown,
+  boxValue,
 }: {
   entry: Sa103sBox;
-  breakdown: RefundBreakdown;
+  boxValue: Sa103sBoxValue;
 }) {
-  const isManual = entry.source === "manual";
-  // For engine-backed rows, the raw whole-pound number (what Copy puts on the
-  // clipboard — HMRC's boxes want a bare figure, not a "£…" string) and its
-  // formatted display value.
-  const rawValue = isManual
-    ? null
-    : Math.round(breakdown[entry.source as EngineSource]);
+  // The whole-pound figure (what Copy puts on the clipboard — HMRC's boxes want a bare
+  // number, not a "£…" string), or null when the subbie must enter it from their own
+  // records (e.g. box 20/21 when we only hold a trade-average estimate, never a filing
+  // figure). Derivation lives in deriveSa103sValues — this row just renders.
+  const rawValue = boxValue.value;
 
   return (
     <li className="border-border bg-card rounded-2xl border p-4">

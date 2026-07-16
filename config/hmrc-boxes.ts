@@ -1,8 +1,11 @@
 // HARD BOUNDARY — Aaron-owned tax-correctness artifact.
-// The SA103S box NUMBERS below are PROVISIONAL placeholders and must be confirmed by
-// Aaron against the current SA103S form before HMRC_BOXES_SIGNED_OFF is flipped to true.
-// Aaron cannot open .ts files — send him the mapping as a plain table for sign-off.
-// Do not present these numbers to users as final while the flag is false.
+// The SA103S box NUMBERS below were confirmed by Aaron against the 2025/26 SA103S form
+// (see the box map). They stay behind HMRC_BOXES_SIGNED_OFF until the flag is flipped to
+// true as a separate, deliberate go-live step — while it is false the assist still renders
+// the "box number to be confirmed" state and never presents a number as final.
+// Aaron cannot open .ts files — send him the mapping as a plain table for any re-sign-off.
+
+import type { RefundEstimate } from "@/lib/engine/types";
 
 /**
  * ============================================================================
@@ -17,24 +20,39 @@
  *  WHICH figure maps to WHICH box number is a regulated, Aaron-owned decision,
  *  exactly like the trade rates (config/trade-rates.ts) and the declaration copy
  *  (config/declaration.ts). It lives here behind a sign-off gate, mirroring the
- *  `RATES_SIGNED_OFF` pattern. Ship with box numbers as `TODO(aaron)` placeholders
- *  and the flag `false`; the UI must not present the numbers as final until Aaron
- *  signs off.
+ *  `RATES_SIGNED_OFF` pattern.
  *
  *  ----------------------------------------------------------------------------
- *  GOING LIVE (once Aaron confirms against the current SA103S):
- *    1. Replace each `TODO(aaron)` box value below with the confirmed box number.
- *    2. Flip `HMRC_BOXES_SIGNED_OFF` to `true`.
- *  Until step 2, the assist renders each row with a "box number to be confirmed"
- *  state instead of a number.
+ *  AARON'S SIGN-OFF (2025/26 SA103S, simplified <£90k route):
+ *    - Box 9  — turnover (gross, includes labour + materials).
+ *    - Box 20 — TOTAL allowable expenses as a SINGLE figure. Under £90k turnover
+ *               the total goes straight in box 20 rather than being broken down
+ *               across boxes 11–19. Every Quibo user is under £90k (the calculator
+ *               hard-gates at VAT_REGISTRATION_THRESHOLD = £90,000), so this
+ *               simplified route applies to ALL in-scope subbies. Boxes 11
+ *               (materials) and 19 (other expenses) are NOT populated as separate
+ *               filing entries — materials is folded into the box-20 total.
+ *    - Box 21 — net profit, computed as box 9 − box 20 (NOT summed from individual
+ *               expense lines).
+ *    - Box 38 — CIS deductions.
+ *
+ *  OVERRIDING RULE (Aaron): the trade-average expense % must NEVER feed the filing
+ *  return. Box 20 must be the subbie's REAL expenses only. The assist has no expense
+ *  input of its own — it reflects the estimate — so when the estimate defaulted
+ *  expenses to a trade average (`expensesWereDefaulted`) we hold NO real figure and
+ *  must not fabricate one: box 20 (and the box-21 net profit that depends on it)
+ *  degrade to "you enter this yourself". See `deriveSa103sValues` below.
+ *  ----------------------------------------------------------------------------
+ *  GOING LIVE: flip `HMRC_BOXES_SIGNED_OFF` to `true`. That is the one-line change;
+ *  the confirmed box numbers are already in `SA103S_BOX_MAP`.
  *  ----------------------------------------------------------------------------
  */
 
 /**
  * Global gate. While `false`, the box guide shows a "numbers being finalised"
  * notice and a "box number to be confirmed" state on every row — never a box
- * number. Flipping this to `true` (with the numbers filled in above) is the
- * one-line go-live change. Mirrors `RATES_SIGNED_OFF`.
+ * number. Flipping this to `true` is the one-line go-live change. Mirrors
+ * `RATES_SIGNED_OFF`. Kept `false` until deliberately flipped after review.
  */
 export const HMRC_BOXES_SIGNED_OFF = false;
 
@@ -45,62 +63,167 @@ export const HMRC_BOXES_SIGNED_OFF = false;
  */
 export const SA103S_FORM_VERSION = "2025-26";
 
+/**
+ * Stable identity for each box we help with. Decouples the box ROW (label/hint/number,
+ * below) from how its VALUE is derived (`deriveSa103sValues`), so the guide never indexes
+ * a raw breakdown field for the computed boxes (20/21).
+ */
+export type Sa103sBoxKey =
+  | "turnover" // box 9
+  | "totalAllowableExpenses" // box 20 — single figure, real expenses only
+  | "netProfit" // box 21 — box 9 − box 20
+  | "cisDeducted"; // box 38
+
 /** A single SA103S box we help the subbie fill in. */
 export interface Sa103sBox {
-  /** SA103S box number, e.g. "20". PROVISIONAL until Aaron confirms — see TODO. */
+  /** SA103S box number, e.g. "20". Confirmed by Aaron for SA103S 2025/26. */
   box: string;
+  /** Stable key linking this row to its derived value (see `deriveSa103sValues`). */
+  key: Sa103sBoxKey;
   /** Human label as printed on the SA103S form. */
   label: string;
-  /** Which RefundBreakdown field supplies the value (or a note when it's not a direct field). */
-  source:
-    | "totalPaidBeforeDeductions"
-    | "expenses"
-    | "materials"
-    | "profit"
-    | "cisDeducted"
-    | "manual"; // subbie must fill from their own records — we don't hold it
   /** Short plain-English help shown under the box. */
   hint: string;
 }
 
 /**
- * Ordered mapping of the SA103S boxes we can help with from the engine breakdown.
- * The LABELS and SOURCE fields are the engineering contribution; the box NUMBERS
- * are Aaron's to confirm — every `box` is deliberately `"TODO(aaron)"` and must not
- * be shown to users as final while `HMRC_BOXES_SIGNED_OFF` is `false`.
+ * Ordered mapping of the four SA103S boxes we help with, in the reading order of the
+ * short form (turnover → total expenses → net profit → CIS deducted). Box numbers are
+ * Aaron-confirmed for the 2025/26 form; while `HMRC_BOXES_SIGNED_OFF` is false the UI
+ * still hides them behind the "to be confirmed" state.
  *
- * We do NOT guess real box numbers here. Order follows the natural reading order of
- * the short form (turnover → costs → expenses → net profit → tax deducted).
+ * Materials (SA103S box 11) and "other expenses" (box 19) are deliberately NOT rows here:
+ * on the simplified <£90k route their total goes into box 20 as one figure. Materials is
+ * folded into box 20 via the engine's net-profit maths (box 20 = turnover − net profit),
+ * so there is no separate materials box for the subbie to fill.
  */
 export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {
-    box: "TODO(aaron)",
+    box: "9",
+    key: "turnover",
     label: "Your turnover — the total takings, fees, sales or money earned by your business",
-    source: "totalPaidBeforeDeductions",
-    hint: "The total you were paid before any CIS tax was taken off.",
+    hint: "The total you were paid before CIS tax was deducted, including materials.",
   },
   {
-    box: "TODO(aaron)",
-    label: "Cost of goods bought for resale or goods used",
-    source: "materials",
-    hint: "The materials included in that total. CIS isn't charged on materials.",
+    box: "20",
+    key: "totalAllowableExpenses",
+    label: "Total allowable expenses",
+    hint: "Your own real work expenses for the year — tools, travel, gear, materials and other job costs. Use your actual figures, not an estimate.",
   },
   {
-    box: "TODO(aaron)",
-    label: "Other allowable business expenses",
-    source: "expenses",
-    hint: "Your work expenses (tools, travel, gear) — estimated from a trade average unless you entered your own.",
-  },
-  {
-    box: "TODO(aaron)",
+    box: "21",
+    key: "netProfit",
     label: "Net profit",
-    source: "profit",
     hint: "What's left after taking your costs and expenses off your turnover.",
   },
   {
-    box: "TODO(aaron)",
+    box: "38",
+    key: "cisDeducted",
     label: "Deductions on payments from contractors — CIS subcontractors only",
-    source: "cisDeducted",
-    hint: "The CIS tax already taken off your payments — this is what your refund is worked out against.",
+    hint: "The CIS tax already taken off your payments",
   },
 ] as const;
+
+/** Reason a box value isn't ours to supply — the subbie must enter it themselves. */
+export type Sa103sUnavailableReason = "needsRealExpenses";
+
+/** The whole-pound value for a box, or `null` when the subbie must enter it themselves. */
+export interface Sa103sBoxValue {
+  /** Whole-pound figure to show/copy, or `null` when we can't supply it. */
+  value: number | null;
+  /** Present iff `value` is null — why we can't supply it. */
+  unavailableReason?: Sa103sUnavailableReason;
+}
+
+/** Raw filing figures (whole or fractional £) that map onto the SA103S boxes. */
+export interface Sa103sFigures {
+  /** Turnover (→ box 9) — gross, includes labour + materials (£). */
+  turnover: number;
+  /** Total allowable expenses (→ box 20) — single figure, the subbie's REAL expenses (£). */
+  totalAllowableExpenses: number;
+  /** CIS tax deducted (→ box 38) (£). */
+  cisDeducted: number;
+}
+
+/** The four SA103S box figures, each a whole-pound integer ready for the form. */
+export interface Sa103sBoxFigures {
+  /** Box 9 — turnover. */
+  box9: number;
+  /** Box 20 — total allowable expenses. */
+  box20: number;
+  /** Box 21 — net profit (box 9 − box 20). */
+  box21: number;
+  /** Box 38 — CIS deducted. */
+  box38: number;
+}
+
+/**
+ * THE single definition of the SA103S box arithmetic, over RAW figures (no RefundEstimate).
+ * Both the estimate-based guide (`deriveSa103sValues`) and the paper-return generator
+ * (`lib/filing/sa103s-return.ts`) call this, so the box→field mapping and the net-profit
+ * formula live in ONE place and can never drift. Figures are rounded to whole pounds
+ * (HMRC's boxes take a bare whole-pound number).
+ *
+ *   box 9  = turnover
+ *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
+ *   box 21 = box 9 − box 20   ← the net-profit formula, defined once, here
+ *   box 38 = CIS deducted
+ *
+ * Callers own the "is this a real figure?" decision: `deriveSa103sValues` withholds
+ * box 20/21 when the estimate defaulted expenses; the generator only ever receives real,
+ * user-supplied figures. This helper just does the arithmetic on what it's given.
+ */
+export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
+  const box9 = Math.round(figures.turnover);
+  const box20 = Math.round(figures.totalAllowableExpenses);
+  const box38 = Math.round(figures.cisDeducted);
+  // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
+  // not read from any pre-computed profit. Both integers already, so this reconciles.
+  const box21 = box9 - box20;
+  return { box9, box20, box21, box38 };
+}
+
+/**
+ * Derive the whole-pound figure for each SA103S box from a finished estimate — the bridge
+ * from the estimate to the shared box arithmetic (`computeSa103sBoxes`), kept pure and
+ * framework-free so it's unit-tested.
+ *
+ * - Box 9 (turnover) and box 38 (CIS) are read straight from the breakdown — always real.
+ * - Box 20 (total allowable expenses) = turnover − net profit, i.e. every allowable cost
+ *   the engine deducted (labour-side expenses + materials) folded into ONE figure per
+ *   Aaron's simplified route. CRITICAL: when the estimate defaulted expenses to a trade
+ *   average (`expensesWereDefaulted`), we hold no real figure — the trade average must
+ *   never feed the filing return — so box 20 (and box 21, which depends on it) return
+ *   `null` with `needsRealExpenses`, and the guide asks the subbie to enter their own.
+ * - Box 21 (net profit) is box 9 − box 20 (via `computeSa103sBoxes`), so the three figures
+ *   reconcile on screen the way HMRC expects.
+ */
+export function deriveSa103sValues(
+  estimate: RefundEstimate,
+): Record<Sa103sBoxKey, Sa103sBoxValue> {
+  const b = estimate.breakdown;
+  // Box 20 folds materials + labour-side expenses into one figure: turnover − net profit.
+  const boxes = computeSa103sBoxes({
+    turnover: b.totalPaidBeforeDeductions,
+    totalAllowableExpenses: b.totalPaidBeforeDeductions - b.profit,
+    cisDeducted: b.cisDeducted,
+  });
+
+  // The trade-average default must never become a filing figure (Aaron). Without a real
+  // expenses figure we cannot supply box 20 — and therefore not box 21 either.
+  if (estimate.expensesWereDefaulted) {
+    return {
+      turnover: { value: boxes.box9 },
+      totalAllowableExpenses: { value: null, unavailableReason: "needsRealExpenses" },
+      netProfit: { value: null, unavailableReason: "needsRealExpenses" },
+      cisDeducted: { value: boxes.box38 },
+    };
+  }
+
+  return {
+    turnover: { value: boxes.box9 },
+    totalAllowableExpenses: { value: boxes.box20 },
+    netProfit: { value: boxes.box21 },
+    cisDeducted: { value: boxes.box38 },
+  };
+}
