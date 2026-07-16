@@ -226,14 +226,10 @@ develop ────────────────────────
 
 ## Work Ethics and Organization
 
-The behavioural rules in [.cursor/rules/](.cursor/rules/) still apply to this codebase:
+The **behavioural rules** — fix at cause, one fix at a time, be-better-not-just-helpful, Karpathy (think before coding / simplicity first / surgical changes), comment on changes, detailed summaries — now live **globally** in `~/.claude/rules/` (they used to be duplicated here as `.cursor/rules/*.mdc`) and apply to every project; follow them here too.
 
-- **Fix at cause** — root cause, not band-aids ([fix-at-cause.mdc](.cursor/rules/fix-at-cause.mdc)).
-- **One fix at a time** — change, validate, iterate; undo a failed fix before retrying ([debug-one-fix-at-a-time.mdc](.cursor/rules/debug-one-fix-at-a-time.mdc)).
-- **Be better, not just helpful** — correct over polite, precise over verbose ([dont-be-helpful-be-better.mdc](.cursor/rules/dont-be-helpful-be-better.mdc)).
-- **Think before coding / simplicity first / surgical changes** — Karpathy guidelines ([karpathy-guidelines.mdc](.cursor/rules/karpathy-guidelines.mdc)).
-- **Document intent** — comment non-obvious logic; keep comments in sync ([comment-on-changes.mdc](.cursor/rules/comment-on-changes.mdc)).
-- **Detailed summaries** — concrete and actionable ([detailed-summarization.mdc](.cursor/rules/detailed-summarization.mdc)).
+Repo-specific:
+
 - **Testing** — keep the engine tests green and add cases for new behaviour ([testing.mdc](.cursor/rules/testing.mdc)).
 
 > **Legacy rules:** several files in `.cursor/rules/` (and `.cursor/`, `.eas/`, `.github/`, env files) are carried over from the previous **Expo / React Native / Supabase** app that this project replaced — e.g. `typescript-react-native-expo.mdc`, `supabase-two-projects-migrations.mdc`, `release-notes.mdc`, `app-version-develop.mdc`, `use-design-tokens.mdc`. They do **not** apply to this Next.js app and are pending cleanup. Don't follow or cite them.
