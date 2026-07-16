@@ -4,6 +4,14 @@ This document is the **development guide** for AI and developers working in the 
 
 > **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, and document intake have moved there; each section below keeps a summary + pointer.
 
+## Corrections & gotchas
+
+A running list of mistakes to not repeat. **Append to this list whenever a correction is given** — record each as a one-line "don't do X, do Y instead" entry so the next session doesn't repeat it.
+
+- Don't invent or hard-code authoritative tax figures — every figure in [config/tax-rates.ts](config/tax-rates.ts) is a `TODO(aaron)` placeholder pending accountant sign-off; output stays an estimate until then.
+- Don't run `next lint` — it was removed in Next 16; use `npm run lint` (ESLint flat config).
+- Don't assume pages are statically prerendered — `[slug]` / `[town]` are dynamic SSR + 5-min ISR reading content and publish state from Supabase; there's no `generateStaticParams`.
+
 ## Project Overview
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
