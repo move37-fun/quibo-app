@@ -2,6 +2,8 @@
 
 This document is the **development guide** for AI and developers working in the repo. For getting started (install, first run, deploy), see [README.md](README.md). **README** is for humans and setup; **CLAUDE.md** is for code layout, commands, conventions, and the design system.
 
+> **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, and document intake have moved there; each section below keeps a summary + pointer.
+
 ## Project Overview
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
@@ -27,6 +29,7 @@ npm run dev          # Next dev server (http://localhost:3000)
 # Quality (run before opening a PR)
 npm test             # Vitest unit tests (engine)
 npm run test:watch   # Vitest in watch mode
+npm run test:e2e     # Playwright E2E smoke (Chromium; boots its own dev server, no Supabase)
 npm run typecheck    # tsc --noEmit
 npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
 npm run lint         # eslint . (ESLint flat config; `next lint` was removed in Next 16)
@@ -48,6 +51,17 @@ npm run cf-typegen   # Regenerate cloudflare-env.d.ts from wrangler bindings
 ```
 
 The tools only work with `npm run dev` running (the `next-devtools-mcp` bridge discovers that dev server's `/_next/mcp`). See the [Next.js MCP guide](https://nextjs.org/docs/app/guides/mcp).
+
+## MCP Servers (`.mcp.json`)
+
+The local `.mcp.json` (git-ignored — it carries Supabase secrets; each developer creates their own) registers **four** servers, not just `next-devtools`:
+
+| Server | What it is | Notes |
+| --- | --- | --- |
+| `next-devtools` | Live routes / build & runtime errors from the dev server | Needs `npm run dev` running — see above |
+| `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives (`components.json`) |
+| `supabase` | Supabase MCP bound to the **test** project (`jrfyfzmvrepjnlefimwm`) | Default target for schema exploration and SQL work |
+| `supabase-live` | Supabase MCP bound to the **LIVE production** project (`symmsokstcriudmhjdna`), started with `--read-only` | ⛔ **Production data — reads only, enforced.** The `--read-only` flag on the `supabase-live` server args (in the git-ignored `.mcp.json`) makes the server itself reject writes/migrations/DDL — this is a mechanism, not just the reads-only rule. When in doubt, work against `supabase` (test). Same mindset as the `RATES_SIGNED_OFF` gate: the dangerous path stays closed by default. |
 
 ## Project Structure
 
@@ -133,23 +147,15 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 ## Design System and Styling
 
-The UI is built on **shadcn/ui** (Radix primitives + Tailwind v4), themed to the Quibo brand (colours derived from the logo via Material Theme Builder). Components are owned in-repo under [components/ui/](components/ui/); add more with `npx shadcn add <component>` (config in [components.json](components.json)). Style with shadcn's semantic tokens (`bg-primary`, `text-muted-foreground`, `border-border`, …) and the `cn()` helper in [lib/utils.ts](lib/utils.ts) — avoid raw hex and bespoke CSS.
+**shadcn/ui** (Radix + Tailwind v4) themed to the Quibo brand. Single brand hue — amber `#F7B135` mapped to shadcn's `primary`, no per-trade accents; style with semantic tokens + `cn()`, not raw hex. Tokens live in [app/globals.css](app/globals.css) mirrored by [config/theme.ts](config/theme.ts) (change a colour in **both**). The amber→pink logo gradient is the one custom flourish (`--brand-gradient`, `.tb-mark`, `.tb-glow`).
 
-- **Single brand hue:** **amber `#F7B135`** is the only brand colour, mapped to shadcn's `primary` (dark ink on the amber fill via `primary-foreground`). There are **no per-trade accents** — every page is amber-primary and uniform. `secondary` / `muted` / `accent` stay neutral (warm stone) per shadcn convention.
-- **Tokens:** CSS variables in [app/globals.css](app/globals.css) — `:root` (light), `.dark` (kept so the future app gets dark mode for free; unused by this light-only site), and the `@theme inline` block that exposes them to Tailwind. [config/theme.ts](config/theme.ts) is the typed mirror for JS/TSX (`THEME_COLOR`, `BRAND`, `BRAND_GRADIENT`, `SURFACE`); [config/material-theme.json](config/material-theme.json) is the raw export (seed `#F7B135`). **Change a colour in both `globals.css` and `theme.ts`.**
-- **Surfaces:** default **light** theme — warm cream canvas (`--background`) with white cards (`--card`); muted text via `--muted-foreground`; hairlines via `--border`; semantic `--destructive`.
-- **Brand gradient:** the logo is an amber→pink swirl, so that gradient is the one irreducibly custom flourish — `--brand-gradient` plus the `.tb-mark` (gradient brandmark chip) and `.tb-glow` (hero glow) utilities at the bottom of `globals.css`. Pink (`#D40D55`) and green (`#1D9E75`) survive **only** inside this gradient, not as UI accents.
+> Full detail (brand hue, tokens, surfaces, gradient) → [.claude/rules/design-system.md](.claude/rules/design-system.md).
 
 ## Analytics & Events
 
-All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`. The default tracker POSTs each event (fire-and-forget) to [app/api/events/route.ts](app/api/events/route.ts), which persists it to the server-only `events` table via the `EventStore`. To swap providers (PostHog, GA4, …) implement the `Tracker` interface and call `setTracker()` once at bootstrap — no call sites change.
+All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`, POSTed fire-and-forget to [app/api/events/route.ts](app/api/events/route.ts) and persisted to the server-only `events` table via the `EventStore` (swap providers via the `Tracker` interface + `setTracker()`). Events: **`calc_done`** (result shown), **`calc_vat_gate`** (£90k gate blocks the calc), **`lead_captured`** (capture succeeds); `?ref=` is threaded into `lead_captured` + the lead. There is **no case-shaped record** — calculator figures live only in the `calc_done` payload, not in `leads`.
 
-- **`calc_done`** — fired when a result range is shown (payload: product, source, total, cisDeducted, materials, expenses, low/central/high, noRefundDue, expensesWereDefaulted, cisWasDefaulted).
-- **`calc_vat_gate`** — fired when the £90k VAT gate blocks a calculation, instead of `calc_done` (payload: product, source, total). Surfaces the out-of-scope, likely-VAT-registered segment that never reaches a result.
-- **`lead_captured`** — fired on successful capture (payload: product, source, ref, leadId).
-- `?ref=` is read from the URL and threaded into `lead_captured` and the saved lead.
-
-There is **no case-shaped record** aggregating a subcontractor's figures. The calculator inputs and the resulting range exist only as the JSON `payload` on the `calc_done` event row — the `leads` table stores contact/consent, not the computed figures.
+> Per-event payload fields and the full rationale → [.claude/rules/analytics-events.md](.claude/rules/analytics-events.md).
 
 ## Lead Capture
 
@@ -157,13 +163,19 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 
 ## Document Intake
 
-Beyond lead capture, two upload paths let a subcontractor hand over source documents. Both store **files + metadata only** — nothing parses, categorises, or recomputes from them, and neither feeds back into the estimate. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
+Two upload paths hand source documents over as **files + metadata only** — nothing parses or recomputes from them, none feed back into the estimate. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). (1) **Bank-statement upload** — optional `"upload"` step inside [components/Calculator.tsx](components/Calculator.tsx), bucket `bank-statements`. (2) **CIS-document upload** — standalone tokenised page [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), single-use link minted by ops, PII encrypted via `pgp_sym_encrypt`, bucket `cis-statements`. (3) **Return-declaration gate** — built but **not mounted** (nothing imports it yet). **Not built:** no compute/parse/second-check engine and no export to Aaron — collection + storage only.
 
-- **Bank-statement upload** — an **optional step inside the calculator**. [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx) renders as the `"upload"` step in [components/Calculator.tsx](components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. It POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](app/api/bank-statements/submit/route.ts), which validates the lead+session binding and writes a batch to the `bank_statement_uploads` table via [lib/bank-statements/store.ts](lib/bank-statements/store.ts). Bucket: `bank-statements`.
-- **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx). An ops caller mints a single-use link via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`); the page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](lib/cis-documents/store.ts). Bucket: `cis-statements`.
-- **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](lib/declarations/store.ts)) are **merged but not mounted**: nothing in the app imports the component, so nothing is written to `return_declarations` until it's wired into a flow. The endpoint requires **all four** confirmations to be true.
+> Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 
-> **Not built (and not needed for the First-20 launch):** there is no compute engine — no parse / categorise / recompute / second-check pass over uploaded statements — and no handoff/export to Aaron. Uploads are collected and stored; any processing is a future, separate task.
+## Billing (Stripe) — paid "test 2" cohort only
+
+A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **First-20 stays free** — the charge path can never fire for it. Everything is **TEST MODE only** until live keys are wired by hand; the live account/entity/bank setup happens outside the repo.
+
+- **Config gate** — [config/billing.ts](config/billing.ts): `BILLING_ENABLED` (defaults **false**; one-line flip to go live, mirrors `RATES_SIGNED_OFF`), `QUIBO_FEE_AMOUNT` (pence, **placeholder** — pricing not final), `QUIBO_FEE_CURRENCY`, `PAID_COHORT = "test-2"`, and `isBillingEligible(cohort)` — the authoritative default-closed gate (`BILLING_ENABLED && cohort === PAID_COHORT`). **Never store the fee in Supabase.** The refund-guarantee / money-back promise is deliberately **not built** (pending Aaron's wording), only commented.
+- **Two-step flow.** Mandate: [lib/billing/mandate.ts](lib/billing/mandate.ts) `createMandate()` creates a Stripe Customer + SetupIntent (`usage: off_session`) and returns `{ clientSecret, customerId, paymentId, publishableKey }`. Charge: [lib/billing/charge.ts](lib/billing/charge.ts) `chargeFilingFee()` creates an off-session, `confirm: true` PaymentIntent with a **stable idempotency key** (`filing-fee-<paymentId>`), returns `{ status, paymentIntentId }`, and **never throws on a declined card** (returns `failed`). Both are double-gated by `isBillingEligible`.
+- **Persistence** — [lib/billing/store.ts](lib/billing/store.ts) `PaymentStore` (Supabase + in-memory stub, chosen by `getPaymentStore()`), writing the `payments` table via the service-role client (explicit column inserts; RLS on, no policies; anon/authenticated grants revoked). **Stores only Stripe id references — never card data.** Client: [lib/stripe/server.ts](lib/stripe/server.ts) `getStripe()` (fetch HTTP client for Workers; `null` when unconfigured). Keys in [lib/env.ts](lib/env.ts): `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (secrets) + `STRIPE_PUBLISHABLE_KEY` (non-secret).
+- **Routes** — `POST /api/billing/setup-intent` (mandate), `POST /api/billing/charge` (hard-gated by `isBillingEligible`), `POST /api/stripe/webhook` (signature-verified with `constructEventAsync` + SubtleCrypto — required on Workers; handles `payment_intent.succeeded` / `.payment_failed`).
+- **Built but NOT mounted** — [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) (Stripe Elements card capture) and the charge route are imported by nothing (like `DeclarationGate`). Wiring them into a cohort-aware filing flow is a later task — deliberately not done so First-20 can't be charged.
 
 ## Deployment (Cloudflare / OpenNext)
 
@@ -255,6 +267,10 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Bank-statement upload (calc step)| [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx), [lib/bank-statements/store.ts](lib/bank-statements/store.ts) |
 | CIS-document upload (tokenised)  | [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx), [lib/cis-documents/store.ts](lib/cis-documents/store.ts) |
 | Return-declaration gate (unmounted) | [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx), [lib/declarations/store.ts](lib/declarations/store.ts) |
+| Billing config gate (fee + flag) | [config/billing.ts](config/billing.ts)                          |
+| Stripe billing (mandate + charge) | [lib/billing/mandate.ts](lib/billing/mandate.ts), [lib/billing/charge.ts](lib/billing/charge.ts), [lib/billing/store.ts](lib/billing/store.ts), [lib/stripe/server.ts](lib/stripe/server.ts) |
+| Billing routes + webhook         | [app/api/billing/setup-intent/route.ts](app/api/billing/setup-intent/route.ts), [app/api/billing/charge/route.ts](app/api/billing/charge/route.ts), [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) |
+| Card mandate form (unmounted)    | [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) |
 | Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |

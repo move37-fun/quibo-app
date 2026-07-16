@@ -1,0 +1,84 @@
+/**
+ * POST /api/stripe/webhook — receive Stripe events (charge outcomes).
+ *
+ * Runs on the Cloudflare Worker (server). Verifies the Stripe signature, then
+ * records the final charge status against the payment record. Minimal by design:
+ * handles only payment_intent.succeeded / payment_intent.payment_failed; other
+ * event types are acknowledged (200) and ignored.
+ *
+ * Cloudflare Workers: signature verification MUST use the async
+ * `constructEventAsync` with a SubtleCrypto provider (the sync `constructEvent`
+ * throws on the Workers runtime). The raw request body must be read verbatim
+ * (`request.text()`) — any re-parsing breaks the signature.
+ */
+
+import Stripe from "stripe";
+import { NextResponse } from "next/server";
+import { getStripe } from "@/lib/stripe/server";
+import { getPaymentStore } from "@/lib/billing/store";
+import { readEnv } from "@/lib/env";
+
+// Never prerender / cache — this mutates.
+export const dynamic = "force-dynamic";
+
+// Reused across invocations; SubtleCrypto is available on the Workers runtime.
+const cryptoProvider = Stripe.createSubtleCryptoProvider();
+
+export async function POST(request: Request) {
+  const stripe = getStripe();
+  const webhookSecret = readEnv("STRIPE_WEBHOOK_SECRET");
+  if (!stripe || !webhookSecret) {
+    // Billing not configured — nothing to verify against.
+    return NextResponse.json({ ok: false, error: "Not configured." }, { status: 503 });
+  }
+
+  const signature = request.headers.get("stripe-signature");
+  if (!signature) {
+    return NextResponse.json({ ok: false, error: "Missing signature." }, { status: 400 });
+  }
+
+  // Raw body, verbatim — required for signature verification.
+  const rawBody = await request.text();
+
+  let event: Stripe.Event;
+  try {
+    event = await stripe.webhooks.constructEventAsync(
+      rawBody,
+      signature,
+      webhookSecret,
+      undefined,
+      cryptoProvider,
+    );
+  } catch (err) {
+    console.error(
+      "[billing] webhook signature verification failed",
+      err instanceof Error ? err.message : String(err),
+    );
+    return NextResponse.json({ ok: false, error: "Bad signature." }, { status: 400 });
+  }
+
+  const store = getPaymentStore();
+
+  switch (event.type) {
+    case "payment_intent.succeeded": {
+      const intent = event.data.object as Stripe.PaymentIntent;
+      await store.updateChargeStatus(intent.id, "succeeded");
+      break;
+    }
+    case "payment_intent.payment_failed": {
+      const intent = event.data.object as Stripe.PaymentIntent;
+      const reason =
+        intent.last_payment_error?.code ??
+        intent.last_payment_error?.message ??
+        "payment_failed";
+      await store.updateChargeStatus(intent.id, "failed", reason);
+      break;
+    }
+    default:
+      // Acknowledge and ignore everything else.
+      break;
+  }
+
+  // Return 200 quickly so Stripe doesn't retry.
+  return NextResponse.json({ received: true }, { status: 200 });
+}
