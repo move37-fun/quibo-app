@@ -6,11 +6,11 @@ This document is the **development guide** for AI and developers working in the 
 
 ## Corrections & gotchas
 
-A running list of mistakes to not repeat. **Append to this list whenever a correction is given** — record each as a one-line "don't do X, do Y instead" entry so the next session doesn't repeat it.
+A running list of mistakes to not repeat. **Append whenever a correction is given**, each as a tight **Trap → why it silently breaks → do instead** entry (the shape below) so the next session doesn't repeat it.
 
-- Don't invent or hard-code authoritative tax figures — every figure in [config/tax-rates.ts](config/tax-rates.ts) is a `TODO(aaron)` placeholder pending accountant sign-off; output stays an estimate until then.
-- Don't run `next lint` — it was removed in Next 16; use `npm run lint` (ESLint flat config).
-- Don't assume pages are statically prerendered — `[slug]` / `[town]` are dynamic SSR + 5-min ISR reading content and publish state from Supabase; there's no `generateStaticParams`.
+- **Treating the figures in [config/tax-rates.ts](config/tax-rates.ts) as authoritative** — every one is a `TODO(aaron)` placeholder pending accountant sign-off, so shipping them as final numbers puts wrong tax figures in front of users. Keep the output an estimate until sign-off lands.
+- **Running `next lint`** — it was removed in Next 16, so it no longer runs the linter. Use `npm run lint` (ESLint flat config) instead.
+- **Assuming `[slug]` / `[town]` pages are statically prerendered** — they're dynamic SSR + 5-min ISR that read content and publish state from Supabase, with no `generateStaticParams`, so static assumptions break caching and publish-timing expectations. Treat them as dynamic (publishing goes live within minutes, no rebuild).
 
 ## Project Overview
 
@@ -215,7 +215,7 @@ develop ────────────────────────
 
 **Branch naming** (off `develop`): `feature/...`, `fix/...`, `docs/...`, `chore/...` (kebab-case).
 
-> The *why* behind the shape — the GitHub merge-policy flags, how `develop`/`main` stay in sync under squash, and the local-checkout janitor (`post-merge` hook, `npm run git:prune`) → [.claude/rules/git-workflow.md](.claude/rules/git-workflow.md).
+> The *why* behind the shape — the GitHub merge-policy flags, how `develop`/`main` stay in sync under squash, and the local-checkout janitor (`post-merge` hook, `/sync`, `npm run git:prune`) → [.claude/rules/git-workflow.md](.claude/rules/git-workflow.md).
 
 ## Naming
 
@@ -230,8 +230,6 @@ The **behavioural rules** — fix at cause, one fix at a time, be-better-not-jus
 Repo-specific:
 
 - **Testing** — keep the engine tests green and add cases for new behaviour ([testing.mdc](.cursor/rules/testing.mdc)).
-
-> **Legacy rules:** several files in `.cursor/rules/` (and `.cursor/`, `.eas/`, `.github/`, env files) are carried over from the previous **Expo / React Native / Supabase** app that this project replaced — e.g. `typescript-react-native-expo.mdc`, `supabase-two-projects-migrations.mdc`, `release-notes.mdc`, `app-version-develop.mdc`, `use-design-tokens.mdc`. They do **not** apply to this Next.js app and are pending cleanup. Don't follow or cite them.
 
 ## Subagents
 

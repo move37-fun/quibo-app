@@ -9,7 +9,7 @@ alwaysApply: true
 
 **Warnings** — CI does not require zero warnings across the whole repo. In code **you change in the PR**, fix warnings that are clearly worth it: correctness-adjacent rules (e.g. React hooks, a11y), quick hygiene (unused imports/variables), and anything that would mislead the next reader. Do not add new avoidable noise in your diff.
 
-**How to fix** — Prefer fixing the cause (see [.cursor/rules/fix-at-cause.mdc](fix-at-cause.mdc)). Avoid broad `eslint-disable` blocks. If a rule is genuinely wrong for one line, use a **narrow** disable with a short comment explaining why.
+**How to fix** — Prefer fixing the cause (see `~/.claude/rules/fix-at-cause.md`). Avoid broad `eslint-disable` blocks. If a rule is genuinely wrong for one line, use a **narrow** disable with a short comment explaining why.
 
 **Legacy code** — You do not need to clear every pre-existing warning in untouched files; separate cleanup PRs can reduce that debt. Optionally tightening CI (e.g. `--max-warnings 0`) belongs after a baseline cleanup and an explicit team decision.
 
