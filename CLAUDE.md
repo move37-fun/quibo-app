@@ -195,12 +195,9 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 
 > ⛔ **Never commit directly to `develop` or `main`.** Both are **protected, integration-only** branches — they only ever change via a merged pull request, never via a direct commit or push. All work happens on a short-lived branch cut from `develop`.
 
-**The rule, always:**
+**The rule, always:** branch off `develop` → commit on that branch → open a PR into `develop` (squash-merged, so its **title must be a Conventional Commit** — the title *is* the single commit that lands) → release by promoting `develop → main` via a squash-merged PR.
 
-1. **Branch off `develop`.** Start every change — feature, fix, docs, chore — from an up-to-date `develop`.
-2. **Commit to that branch**, never to `develop` or `main`.
-3. **Open a PR into `develop`.** Review + green checks (`npm test`, `npm run typecheck`, `npm run build`) before merge. The PR is **squash-merged**, so its **title must be a Conventional Commit** — that title becomes the single commit on `develop`.
-4. **Release** by promoting `develop → main` via a **squash-merged** PR. `main` reflects production only — one commit per release.
+**Run it, don't retype it:** [`/commit-push-pr`](.claude/commands/commit-push-pr.md) encodes the whole ship step — it branches off `develop` when you're on a protected branch, runs the pre-PR checks (`npm test`, `npm run typecheck`, `npm run build`) and refuses to open the PR if they fail, then commits, pushes, and opens the PR into `develop` with a Conventional-Commit title. Promote `develop → main` with [`/release`](.claude/commands/release.md). Neither ever commits to or pushes `develop`/`main` directly. The rest of this section explains *why* the flow is shaped this way.
 
 **Flow:**
 
@@ -221,8 +218,6 @@ develop ────────────────────────
 **Merge policy:** the repo is **squash-merge only** — merge-commit and rebase-merge are disabled at the GitHub level (`allow_merge_commit=false`, `allow_rebase_merge=false`). Every PR lands as **one commit** on its target, and GitHub is configured so the squashed commit's **message is the PR title** (`squash_merge_commit_title=PR_TITLE`) and its body is the PR description (`squash_merge_commit_message=PR_BODY`). So the **PR title must be a Conventional Commit** (`feat:`, `fix:`, `chore:`, …) — it *is* the commit message. The remote branch is deleted automatically on merge (`delete_branch_on_merge=true`).
 
 **How `develop` and `main` stay in sync under squash:** squash-merging `develop → main` makes each release **one commit on `main`**, whose parent chain diverges from `develop`'s history. That is expected, not a problem. `develop` is the single source of truth and is **never reset, rebased, or back-merged from `main`**; each release is a squashed **snapshot** of `develop`'s tree onto `main`. Because GitHub diffs *trees* (not commit ancestry), the next release PR's diff is exactly the changes since the last release — so the two stay correctly in sync **without any `main → develop` back-merge** (never do one; it only adds noise).
-
-**If you find yourself on `develop` or `main` with uncommitted changes:** stop, create a branch (`git switch -c feature/...`) and commit there. Do not push the protected branch.
 
 **Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, and removes worktrees / deletes branches it detects as **done** — never touching unmerged, dirty, locked, or the active worktree. Because a squash-merged branch is never an ancestor of `develop`/`main`, "done" is detected by **remote state**, not ancestry: an upstream that `fetch --prune` removed (GitHub deletes it on squash-merge, since `delete_branch_on_merge=true`), or — for a never-pushed branch — a merged PR reported by `gh`. Deletion uses `git branch -D` **gated by** that remote-state check (the gate is the safety, since `-d` would always refuse a squashed branch). Run it any time with `npm run git:prune` or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git).
 
