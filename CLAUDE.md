@@ -2,7 +2,7 @@
 
 This document is the **development guide** for AI and developers working in the repo. For getting started (install, first run, deploy), see [README.md](README.md). **README** is for humans and setup; **CLAUDE.md** is for code layout, commands, conventions, and the design system.
 
-> **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, and document intake have moved there; each section below keeps a summary + pointer.
+> **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, document intake, and the git-workflow internals have moved there; each section below keeps a summary + pointer.
 
 ## Corrections & gotchas
 
@@ -171,7 +171,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 
 ## Document Intake
 
-Two upload paths hand source documents over as **files + metadata only** — nothing parses or recomputes from them, none feed back into the estimate. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). (1) **Bank-statement upload** — optional `"upload"` step inside [components/Calculator.tsx](components/Calculator.tsx), bucket `bank-statements`. (2) **CIS-document upload** — standalone tokenised page [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), single-use link minted by ops, PII encrypted via `pgp_sym_encrypt`, bucket `cis-statements`. (3) **Return-declaration gate** — built but **not mounted** (nothing imports it yet). **Not built:** no compute/parse/second-check engine and no export to Aaron — collection + storage only.
+Two upload paths — an optional bank-statement step inside [components/Calculator.tsx](components/Calculator.tsx) and a tokenised CIS-document page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) — hand source documents over as **files + metadata only**: nothing parses, recomputes, or feeds back into the estimate. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). A return-declaration gate is built but **not mounted**. **Not built:** no compute/parse/second-check engine and no export to Aaron — collection + storage only.
 
 > Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 
@@ -197,7 +197,7 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 
 **The rule, always:** branch off `develop` → commit on that branch → open a PR into `develop` (squash-merged, so its **title must be a Conventional Commit** — the title *is* the single commit that lands) → release by promoting `develop → main` via a squash-merged PR.
 
-**Run it, don't retype it:** [`/commit-push-pr`](.claude/commands/commit-push-pr.md) encodes the whole ship step — it branches off `develop` when you're on a protected branch, runs the pre-PR checks (`npm test`, `npm run typecheck`, `npm run build`) and refuses to open the PR if they fail, then commits, pushes, and opens the PR into `develop` with a Conventional-Commit title. Promote `develop → main` with [`/release`](.claude/commands/release.md). Neither ever commits to or pushes `develop`/`main` directly. The rest of this section explains *why* the flow is shaped this way.
+**Run it, don't retype it:** [`/commit-push-pr`](.claude/commands/commit-push-pr.md) encodes the whole ship step — it branches off `develop` when you're on a protected branch, runs the pre-PR checks (`npm test`, `npm run typecheck`, `npm run build`) and refuses to open the PR if they fail, then commits, pushes, and opens the PR into `develop` with a Conventional-Commit title. Promote `develop → main` with [`/release`](.claude/commands/release.md). Neither ever commits to or pushes `develop`/`main` directly.
 
 **Flow:**
 
@@ -215,11 +215,7 @@ develop ────────────────────────
 
 **Branch naming** (off `develop`): `feature/...`, `fix/...`, `docs/...`, `chore/...` (kebab-case).
 
-**Merge policy:** the repo is **squash-merge only** — merge-commit and rebase-merge are disabled at the GitHub level (`allow_merge_commit=false`, `allow_rebase_merge=false`). Every PR lands as **one commit** on its target, and GitHub is configured so the squashed commit's **message is the PR title** (`squash_merge_commit_title=PR_TITLE`) and its body is the PR description (`squash_merge_commit_message=PR_BODY`). So the **PR title must be a Conventional Commit** (`feat:`, `fix:`, `chore:`, …) — it *is* the commit message. The remote branch is deleted automatically on merge (`delete_branch_on_merge=true`).
-
-**How `develop` and `main` stay in sync under squash:** squash-merging `develop → main` makes each release **one commit on `main`**, whose parent chain diverges from `develop`'s history. That is expected, not a problem. `develop` is the single source of truth and is **never reset, rebased, or back-merged from `main`**; each release is a squashed **snapshot** of `develop`'s tree onto `main`. Because GitHub diffs *trees* (not commit ancestry), the next release PR's diff is exactly the changes since the last release — so the two stay correctly in sync **without any `main → develop` back-merge** (never do one; it only adds noise).
-
-**Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, and removes worktrees / deletes branches it detects as **done** — never touching unmerged, dirty, locked, or the active worktree. Because a squash-merged branch is never an ancestor of `develop`/`main`, "done" is detected by **remote state**, not ancestry: an upstream that `fetch --prune` removed (GitHub deletes it on squash-merge, since `delete_branch_on_merge=true`), or — for a never-pushed branch — a merged PR reported by `gh`. Deletion uses `git branch -D` **gated by** that remote-state check (the gate is the safety, since `-d` would always refuse a squashed branch). Run it any time with [`/sync`](.claude/commands/sync.md), `npm run git:prune`, or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git).
+> The *why* behind the shape — the GitHub merge-policy flags, how `develop`/`main` stay in sync under squash, and the local-checkout janitor (`post-merge` hook, `/sync`, `npm run git:prune`) → [.claude/rules/git-workflow.md](.claude/rules/git-workflow.md).
 
 ## Naming
 
