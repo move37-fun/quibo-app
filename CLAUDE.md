@@ -191,8 +191,8 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 
 1. **Branch off `develop`.** Start every change — feature, fix, docs, chore — from an up-to-date `develop`.
 2. **Commit to that branch**, never to `develop` or `main`.
-3. **Open a PR into `develop`.** Review + green checks (`npm test`, `npm run typecheck`, `npm run build`) before merge.
-4. **Release** by promoting `develop → main` via PR. `main` reflects production only.
+3. **Open a PR into `develop`.** Review + green checks (`npm test`, `npm run typecheck`, `npm run build`) before merge. The PR is **squash-merged**, so its **title must be a Conventional Commit** — that title becomes the single commit on `develop`.
+4. **Release** by promoting `develop → main` via a **squash-merged** PR. `main` reflects production only — one commit per release.
 
 **Flow:**
 
@@ -205,16 +205,18 @@ develop ────────────────────────
                  fix/calc-rounding ──┘
 
   cut branch off develop  ─►  commit on the branch  ─►  PR into develop  ─►  promote develop → main
-  ✗ never commit on develop          ✗ never commit on main          (both change only via merged PRs)
+  ✗ never commit on develop          ✗ never commit on main          (both change only via squash-merged PRs)
 ```
 
 **Branch naming** (off `develop`): `feature/...`, `fix/...`, `docs/...`, `chore/...` (kebab-case).
 
-**Merge policy:** the repo uses **merge commits** (`--no-ff`) — never fast-forward or rebase-merge onto `develop`/`main`, so every integration keeps a traceable merge point.
+**Merge policy:** the repo is **squash-merge only** — merge-commit and rebase-merge are disabled at the GitHub level (`allow_merge_commit=false`, `allow_rebase_merge=false`). Every PR lands as **one commit** on its target, and GitHub is configured so the squashed commit's **message is the PR title** (`squash_merge_commit_title=PR_TITLE`) and its body is the PR description (`squash_merge_commit_message=PR_BODY`). So the **PR title must be a Conventional Commit** (`feat:`, `fix:`, `chore:`, …) — it *is* the commit message. The remote branch is deleted automatically on merge (`delete_branch_on_merge=true`).
+
+**How `develop` and `main` stay in sync under squash:** squash-merging `develop → main` makes each release **one commit on `main`**, whose parent chain diverges from `develop`'s history. That is expected, not a problem. `develop` is the single source of truth and is **never reset, rebased, or back-merged from `main`**; each release is a squashed **snapshot** of `develop`'s tree onto `main`. Because GitHub diffs *trees* (not commit ancestry), the next release PR's diff is exactly the changes since the last release — so the two stay correctly in sync **without any `main → develop` back-merge** (never do one; it only adds noise).
 
 **If you find yourself on `develop` or `main` with uncommitted changes:** stop, create a branch (`git switch -c feature/...`) and commit there. Do not push the protected branch.
 
-**Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull/merge that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, removes clean+merged worktrees, and safe-deletes (`git branch -d`, never force) branches fully merged into `develop`/`main` — never touching unmerged, dirty, locked, or the active worktree. Run it any time with `npm run git:prune` or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git). This relies on the `--no-ff` merge policy above — under squash-merges, `git branch -d` would stop recognising merged branches.
+**Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, and removes worktrees / deletes branches it detects as **done** — never touching unmerged, dirty, locked, or the active worktree. Because a squash-merged branch is never an ancestor of `develop`/`main`, "done" is detected by **remote state**, not ancestry: an upstream that `fetch --prune` removed (GitHub deletes it on squash-merge, since `delete_branch_on_merge=true`), or — for a never-pushed branch — a merged PR reported by `gh`. Deletion uses `git branch -D` **gated by** that remote-state check (the gate is the safety, since `-d` would always refuse a squashed branch). Run it any time with `npm run git:prune` or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git).
 
 ## Naming
 

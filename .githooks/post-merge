@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 #
-# post-merge — after a pull/merge that lands on develop or main, tidy the local
-# checkout (fetch+prune, fast-forward branches, remove merged worktrees, delete
-# merged branches) via scripts/git-sync-prune.sh.
+# post-merge — after a pull that lands on develop or main, tidy the local
+# checkout via scripts/git-sync-prune.sh (fetch+prune, fast-forward branches,
+# remove done worktrees, delete done branches).
+#
+# PRs are squash-merged on GitHub, so local develop/main advance by
+# fast-forwarding in the squashed history when you pull; this hook fires on that
+# pull. The script detects done branches by remote state, not merge ancestry.
 #
 # Enabled per clone with:  git config core.hooksPath .githooks
 #
