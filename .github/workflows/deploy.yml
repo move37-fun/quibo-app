@@ -88,13 +88,21 @@ jobs:
       # schema, so the schema must exist first. `db push` is forward-only and a
       # no-op when there are no new migrations. Credentials are read from env
       # (non-interactive) — no TTY prompt.
+      #
+      # --include-all: apply pending migrations even when one sorts BEFORE the last
+      # migration already on the remote. The develop/main two-branch flow lets a
+      # migration authored earlier reach `main` after a later-authored one has
+      # already shipped (e.g. payments 2026-07-09 promoted after fb-intake
+      # 2026-07-15 was live), which plain `db push` refuses as out-of-order. Our
+      # migrations are independent, forward-only DDL, so inserting the older one is
+      # safe; without this flag the deploy hard-fails and the worker never ships.
       - name: Apply database migrations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           supabase link --project-ref "${{ steps.target.outputs.supabase_ref }}"
-          supabase db push
+          supabase db push --include-all
 
       # opennextjs-cloudflare deploy shells out to wrangler, which authenticates
       # non-interactively from these two env vars. The Worker's
