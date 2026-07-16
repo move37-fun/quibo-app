@@ -4,6 +4,14 @@ This document is the **development guide** for AI and developers working in the 
 
 > **Deep-reference detail lives in [.claude/rules/](.claude/rules/).** To keep this file scannable, the full write-ups for the design system, analytics event payloads, and document intake have moved there; each section below keeps a summary + pointer.
 
+## Corrections & gotchas
+
+A running list of mistakes to not repeat. **Append to this list whenever a correction is given** — record each as a one-line "don't do X, do Y instead" entry so the next session doesn't repeat it.
+
+- Don't invent or hard-code authoritative tax figures — every figure in [config/tax-rates.ts](config/tax-rates.ts) is a `TODO(aaron)` placeholder pending accountant sign-off; output stays an estimate until then.
+- Don't run `next lint` — it was removed in Next 16; use `npm run lint` (ESLint flat config).
+- Don't assume pages are statically prerendered — `[slug]` / `[town]` are dynamic SSR + 5-min ISR reading content and publish state from Supabase; there's no `generateStaticParams`.
+
 ## Project Overview
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
@@ -187,12 +195,9 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 
 > ⛔ **Never commit directly to `develop` or `main`.** Both are **protected, integration-only** branches — they only ever change via a merged pull request, never via a direct commit or push. All work happens on a short-lived branch cut from `develop`.
 
-**The rule, always:**
+**The rule, always:** branch off `develop` → commit on that branch → open a PR into `develop` (squash-merged, so its **title must be a Conventional Commit** — the title *is* the single commit that lands) → release by promoting `develop → main` via a squash-merged PR.
 
-1. **Branch off `develop`.** Start every change — feature, fix, docs, chore — from an up-to-date `develop`.
-2. **Commit to that branch**, never to `develop` or `main`.
-3. **Open a PR into `develop`.** Review + green checks (`npm test`, `npm run typecheck`, `npm run build`) before merge. The PR is **squash-merged**, so its **title must be a Conventional Commit** — that title becomes the single commit on `develop`.
-4. **Release** by promoting `develop → main` via a **squash-merged** PR. `main` reflects production only — one commit per release.
+**Run it, don't retype it:** [`/commit-push-pr`](.claude/commands/commit-push-pr.md) encodes the whole ship step — it branches off `develop` when you're on a protected branch, runs the pre-PR checks (`npm test`, `npm run typecheck`, `npm run build`) and refuses to open the PR if they fail, then commits, pushes, and opens the PR into `develop` with a Conventional-Commit title. Promote `develop → main` with [`/release`](.claude/commands/release.md). Neither ever commits to or pushes `develop`/`main` directly. The rest of this section explains *why* the flow is shaped this way.
 
 **Flow:**
 
@@ -214,8 +219,6 @@ develop ────────────────────────
 
 **How `develop` and `main` stay in sync under squash:** squash-merging `develop → main` makes each release **one commit on `main`**, whose parent chain diverges from `develop`'s history. That is expected, not a problem. `develop` is the single source of truth and is **never reset, rebased, or back-merged from `main`**; each release is a squashed **snapshot** of `develop`'s tree onto `main`. Because GitHub diffs *trees* (not commit ancestry), the next release PR's diff is exactly the changes since the last release — so the two stay correctly in sync **without any `main → develop` back-merge** (never do one; it only adds noise).
 
-**If you find yourself on `develop` or `main` with uncommitted changes:** stop, create a branch (`git switch -c feature/...`) and commit there. Do not push the protected branch.
-
 **Keeping the local checkout tidy:** a committed `post-merge` git hook ([.githooks/post-merge](.githooks/post-merge)) runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh) after any pull that lands on `develop`/`main`. It `fetch --prune`s, fast-forwards local branches to their upstream, and removes worktrees / deletes branches it detects as **done** — never touching unmerged, dirty, locked, or the active worktree. Because a squash-merged branch is never an ancestor of `develop`/`main`, "done" is detected by **remote state**, not ancestry: an upstream that `fetch --prune` removed (GitHub deletes it on squash-merge, since `delete_branch_on_merge=true`), or — for a never-pushed branch — a merged PR reported by `gh`. Deletion uses `git branch -D` **gated by** that remote-state check (the gate is the safety, since `-d` would always refuse a squashed branch). Run it any time with `npm run git:prune` or via the [git-janitor](.claude/agents/git-janitor.md) subagent. **One-time per clone**, enable the hook with `git config core.hooksPath .githooks` (hook paths aren't shared by git).
 
 ## Naming
@@ -226,16 +229,11 @@ develop ────────────────────────
 
 ## Work Ethics and Organization
 
-The user's global behavioural rules in `~/.claude/rules/` apply to this codebase (they're shared across every project; a repo-specific rule wins on conflict):
+The **behavioural rules** — fix at cause, one fix at a time, be-better-not-just-helpful, Karpathy (think before coding / simplicity first / surgical changes), comment on changes, detailed summaries — now live **globally** in `~/.claude/rules/` (they used to be duplicated here as `.cursor/rules/*.mdc`) and apply to every project; follow them here too.
 
-- **Fix at cause** — root cause, not band-aids (`~/.claude/rules/fix-at-cause.md`).
-- **One fix at a time** — change, validate, iterate; undo a failed fix before retrying (`~/.claude/rules/debug-one-fix-at-a-time.md`).
-- **Be better, not just helpful** — correct over polite, precise over verbose (`~/.claude/rules/dont-be-helpful-be-better.md`).
-- **Think before coding / simplicity first / surgical changes** — Karpathy guidelines (`~/.claude/rules/karpathy-guidelines.md`).
-- **Document intent** — comment non-obvious logic; keep comments in sync (`~/.claude/rules/comment-on-changes.md`).
-- **Detailed summaries** — concrete and actionable (`~/.claude/rules/detailed-summarization.md`).
+Repo-specific:
 
-Plus one repo-specific rule: **keep the engine tests green and add cases for new behaviour** — see [Calculation Engine](#calculation-engine) for the test layout and `npm test`.
+- **Testing** — keep the engine tests green and add cases for new behaviour ([testing.mdc](.cursor/rules/testing.mdc)).
 
 ## Subagents
 
