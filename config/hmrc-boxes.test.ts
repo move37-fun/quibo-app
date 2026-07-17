@@ -135,7 +135,7 @@ describe("deriveSa103sValues", () => {
 });
 
 describe("sign-off gate", () => {
-  it("stays closed until deliberately flipped (this task must not flip it)", () => {
-    expect(HMRC_BOXES_SIGNED_OFF).toBe(false);
+  it("is live once the box mapping is signed off", () => {
+    expect(HMRC_BOXES_SIGNED_OFF).toBe(true);
   });
 });

@@ -52,9 +52,10 @@ import type { RefundEstimate } from "@/lib/engine/types";
  * Global gate. While `false`, the box guide shows a "numbers being finalised"
  * notice and a "box number to be confirmed" state on every row — never a box
  * number. Flipping this to `true` is the one-line go-live change. Mirrors
- * `RATES_SIGNED_OFF`. Kept `false` until deliberately flipped after review.
+ * `RATES_SIGNED_OFF`. Now `true`: Aaron signed off the box mapping (boxes 9/20/21/38,
+ * 2025/26 SA103S), so the guide presents the confirmed box numbers as final.
  */
-export const HMRC_BOXES_SIGNED_OFF = false;
+export const HMRC_BOXES_SIGNED_OFF = true;
 
 /**
  * The SA103S form year this mapping is valid for. Box numbering can shift between
