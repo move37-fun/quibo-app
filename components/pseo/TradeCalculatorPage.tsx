@@ -30,10 +30,14 @@ import { Footer } from "@/components/site/Footer";
 export function TradeCalculatorPage({
   content,
   town,
+  paperPostEnabled,
 }: {
   content: TradeContent;
   /** Present on the town variant; omit for the canonical trade page. */
   town?: TownContent;
+  /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
+   *  to the calculator (never read from client env). Absent ⇒ off. */
+  paperPostEnabled?: boolean;
 }) {
   const { trade } = content;
   const townName = town?.displayName;
@@ -62,7 +66,11 @@ export function TradeCalculatorPage({
       <TrustStripFixed />
 
       {/* 4 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED) */}
-      <CalculatorSection trade={trade} town={town?.id} />
+      <CalculatorSection
+        trade={trade}
+        town={town?.id}
+        paperPostEnabled={paperPostEnabled}
+      />
 
       {/* 5 · What you can claim — TRADE */}
       <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />

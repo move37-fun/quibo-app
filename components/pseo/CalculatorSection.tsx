@@ -13,10 +13,14 @@ import { CalculatorPlaceholder } from "./CalculatorPlaceholder";
 export function CalculatorSection({
   trade,
   town,
+  paperPostEnabled,
 }: {
   trade: Trade;
   /** Town slug for analytics attribution on town pages. */
   town?: string;
+  /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
+   *  through to the client Calculator (never read from client env). Absent ⇒ off. */
+  paperPostEnabled?: boolean;
 }) {
   return (
     <section id="calculator" className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pt-8">
@@ -25,6 +29,7 @@ export function CalculatorSection({
           trade={trade}
           expenseRate={avgExpensePctFor(trade.id)}
           town={town}
+          paperPostEnabled={paperPostEnabled}
         />
       ) : (
         <CalculatorPlaceholder />

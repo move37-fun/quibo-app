@@ -50,6 +50,18 @@ export interface AppEnv {
    * NEXT_PUBLIC_ build-time var wouldn't fit). Set per environment.
    */
   STRIPE_PUBLISHABLE_KEY?: string;
+  /**
+   * Staging-only gate for the no-PII sample prepared-return preview
+   * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
+   * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only.
+   */
+  FILE_HELP_PREVIEW_ENABLED?: string;
+  /**
+   * Staging-only gate for the customer-facing paper-post PII flow (the "prepare my return"
+   * calculator step + POST /api/prepared-return). Unset/absent ⇒ off (production stays dark).
+   * NON-secret. Set to "true" on the staging environment only.
+   */
+  PAPER_POST_FLOW_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

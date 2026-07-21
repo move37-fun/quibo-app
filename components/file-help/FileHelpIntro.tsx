@@ -30,6 +30,7 @@ const linkClass =
 export function FileHelpIntro({
   onDone,
   onShowBoxGuide,
+  onPrepareReturn,
 }: {
   /**
    * The lead this filing step belongs to, and the anonymous browser session. Both are
@@ -46,6 +47,12 @@ export function FileHelpIntro({
    * provided, so this intro degrades to its informational form if the guide isn't wired.
    */
   onShowBoxGuide?: () => void;
+  /**
+   * Advance to the "prepare my return to print & post" step (collects SA100 PII, renders a
+   * print-ready return). Optional — the parent only passes it when PAPER_POST_FLOW_ENABLED is
+   * on AND we hold real (non-defaulted) expenses, so the CTA is dark otherwise.
+   */
+  onPrepareReturn?: () => void;
 }) {
   // TODO(file-help): collect filing details (UTR/NI/…) here once (a) Aaron confirms the
   // software-not-agent line and (b) PII encryption/retention design is signed off —
@@ -66,6 +73,18 @@ export function FileHelpIntro({
       {onShowBoxGuide && (
         <Button onClick={onShowBoxGuide} className={ctaClass}>
           Show me which boxes to fill →
+        </Button>
+      )}
+
+      {/* Prepare-and-post: the fuller offering (collects your details, hands you a print-ready
+          return). Gated behind PAPER_POST_FLOW_ENABLED by the parent, so it's dark by default. */}
+      {onPrepareReturn && (
+        <Button
+          onClick={onPrepareReturn}
+          variant="outline"
+          className="mt-3 h-auto w-full rounded-full py-3.5 text-base font-bold"
+        >
+          Prepare my return to print & post →
         </Button>
       )}
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getTradeContent } from "@/lib/content/store";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
+import { readEnv } from "@/lib/env";
 
 // Dynamic SSR: trade content + publish state live in Supabase, so we render per
 // request and re-fetch at most every 5 minutes (ISR). Publishing a trade in
@@ -43,5 +44,10 @@ export default async function TradePage({
   // Publish gate (separate from the £-figure gate): unpublished or unknown → 404.
   if (!content || !content.isPublished) notFound();
 
-  return <TradeCalculatorPage content={content} />;
+  // Paper-post PII flow — staging-only gate, evaluated SERVER-SIDE here (readEnv reads the
+  // Worker context; empty in the browser) and prop-drilled to the client calculator. Unset
+  // ⇒ false, so production stays dark. Never exposed as a NEXT_PUBLIC_ / client-read env var.
+  const paperPostEnabled = readEnv("PAPER_POST_FLOW_ENABLED") === "true";
+
+  return <TradeCalculatorPage content={content} paperPostEnabled={paperPostEnabled} />;
 }
