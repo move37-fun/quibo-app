@@ -39,6 +39,7 @@ import {
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
@@ -46,6 +47,10 @@ import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
 // the HMRC self-assessment help; the flow already ended before it.
 // "box_guide" is the box-by-box SA103S assist reached FROM "file_help": which figure
 // from the estimate goes in which HMRC box. No PII, no submission — see HmrcBoxGuide.
+// "prepare_return" is the PII-collection step also reached FROM "file_help": it collects the
+// SA100 details and hands back a print-ready return. Gated behind the `paperPostEnabled` prop
+// (server-derived from the PAPER_POST_FLOW_ENABLED env var in page.tsx; dark by default) and
+// only offered when we hold real, non-defaulted expenses.
 type Step =
   | "input"
   | "result"
@@ -54,7 +59,8 @@ type Step =
   | "upload"
   | "done"
   | "file_help"
-  | "box_guide";
+  | "box_guide"
+  | "prepare_return";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -156,6 +162,7 @@ export function Calculator({
   trade,
   expenseRate,
   town,
+  paperPostEnabled,
 }: {
   trade: Trade;
   /**
@@ -168,6 +175,12 @@ export function Calculator({
   /** Town slug, when this calculator sits on a town variant page — for analytics
    *  attribution only (added to calc_done / lead_captured). */
   town?: string;
+  /**
+   * Staging-only gate for the paper-post PII flow. Evaluated SERVER-SIDE in page.tsx
+   * (readEnv of PAPER_POST_FLOW_ENABLED) and prop-drilled here — never read from client
+   * env. Absent/false ⇒ the "prepare my return" CTA and step are not rendered at all.
+   */
+  paperPostEnabled?: boolean;
 }) {
   const [step, setStep] = useState<Step>("input");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -369,8 +382,46 @@ export function Calculator({
             );
             setStep("box_guide");
           }}
+          // The prepare-and-post CTA is offered ONLY when the flow is enabled AND we hold real
+          // expenses: the generator needs the subbie's actual total expenses, and Aaron's rule
+          // forbids the trade-average default feeding a filing return (see config/hmrc-boxes.ts /
+          // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
+          onPrepareReturn={
+            paperPostEnabled && estimate && !estimate.expensesWereDefaulted
+              ? () => {
+                  // Bare internal event — trade/town only, NEVER a monetary/tax/personal figure.
+                  track(
+                    "prepared_return_opened",
+                    { product: trade.id, source: trade.slug, town },
+                    { sessionId, leadId: leadId ?? undefined },
+                  );
+                  setStep("prepare_return");
+                }
+              : undefined
+          }
         />
       )}
+
+      {/* Prepare-and-post PII step. Triple-guarded (gate prop + non-null estimate + real expenses)
+          so it is unreachable in production even if the step were forced: the CTA that sets it
+          is dark, and this block renders nothing when paperPostEnabled is off. Figures are derived
+          from the estimate the SAME way the box guide does — total allowable expenses folded into
+          one figure as turnover − net profit (valid only because expenses weren't defaulted). */}
+      {step === "prepare_return" &&
+        paperPostEnabled &&
+        estimate &&
+        !estimate.expensesWereDefaulted && (
+          <PrepareReturnForm
+            figures={{
+              turnover: estimate.breakdown.totalPaidBeforeDeductions,
+              totalAllowableExpenses:
+                estimate.breakdown.totalPaidBeforeDeductions - estimate.breakdown.profit,
+              cisDeducted: estimate.breakdown.cisDeducted,
+            }}
+            taxYear={taxYear}
+            onBack={() => setStep("file_help")}
+          />
+        )}
 
       {/* Guard on non-null estimate (same as "result"). The only way in is the
           box-guide CTA on "file_help", reachable only after "result" set the estimate,

@@ -1,0 +1,140 @@
+/**
+ * POST /api/prepared-return — prepare a print-ready SA100 + SA103S from the subbie's
+ * details + the figures already in their calculator state, and return the HTML they
+ * print, sign and post themselves. Software-not-agent: we prepare, they file.
+ *
+ * STATELESS by design: the personal details (name / UTR / NI / address) flow through
+ * this request only — they are used to render the return and are NEVER persisted. There
+ * is no store, no Supabase write, and no PII at rest. Mirrors the shape of
+ * app/api/return-declaration/route.ts (manual server-side validation, `{ ok, ... }` body).
+ *
+ * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
+ * the whole flow is dark in production. The client guard is a courtesy; this route
+ * re-validates everything and is authoritative.
+ *
+ * IMPORTANT: never log the personal details or the figures.
+ */
+
+import { NextResponse } from "next/server";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import {
+  prepareSa103sReturn,
+  renderPreparedReturnHtml,
+  type FilingFigures,
+  type FilingPersonalDetails,
+} from "@/lib/filing/sa103s-return";
+
+// Never prerender / cache — this reads request data and renders per request.
+export const dynamic = "force-dynamic";
+
+/** A trimmed non-empty string, or null if the input isn't a usable string. */
+const asRequired = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length > 0 ? t : null;
+};
+
+/** A finite, non-negative number (whole or fractional £), or null. */
+const asMoney = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+
+export async function POST(request: Request) {
+  // Flag guard FIRST: while the paper-post flow is off, the endpoint doesn't exist.
+  if (!PAPER_POST_FLOW_ENABLED) {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+  }
+
+  const rawPersonal = body.personal;
+  const rawFigures = body.figures;
+  if (
+    typeof rawPersonal !== "object" ||
+    rawPersonal === null ||
+    typeof rawFigures !== "object" ||
+    rawFigures === null
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Missing your details or figures." },
+      { status: 400 },
+    );
+  }
+
+  const p = rawPersonal as Record<string, unknown>;
+  const rawAddress = p.address;
+  const addr = (typeof rawAddress === "object" && rawAddress !== null
+    ? rawAddress
+    : {}) as Record<string, unknown>;
+
+  // Personal details — re-validated server-side using the SAME UTR/NI rules as the CIS
+  // upload flow (lib/cis-documents/validation) so client and server can't drift.
+  const fullName = asRequired(p.fullName);
+  const utr = asRequired(p.utr);
+  const nino = asRequired(p.nino);
+  const line1 = asRequired(addr.line1);
+  const town = asRequired(addr.town);
+  const postcode = asRequired(addr.postcode);
+  const taxYear = asRequired(p.taxYear);
+  // line2 is optional — keep it only when it's a usable string.
+  const line2 = asRequired(addr.line2) ?? undefined;
+
+  if (!fullName) {
+    return NextResponse.json({ ok: false, error: "Please enter your full name." }, { status: 400 });
+  }
+  if (!utr || !isValidUtr(utr)) {
+    return NextResponse.json(
+      { ok: false, error: "That UTR doesn't look right — it should be 10 digits." },
+      { status: 400 },
+    );
+  }
+  if (!nino || !isValidNino(nino)) {
+    return NextResponse.json(
+      { ok: false, error: "That National Insurance number doesn't look right." },
+      { status: 400 },
+    );
+  }
+  if (!line1 || !town || !postcode) {
+    return NextResponse.json(
+      { ok: false, error: "Please enter your address (street, town and postcode)." },
+      { status: 400 },
+    );
+  }
+  if (!taxYear) {
+    return NextResponse.json({ ok: false, error: "Please choose a tax year." }, { status: 400 });
+  }
+
+  // Figures — client-supplied (the estimate is computed client-side, like the box guide),
+  // so we don't recompute them here, but we DO re-validate their shape/bounds and never
+  // trust the payload blindly.
+  const f = rawFigures as Record<string, unknown>;
+  const turnover = asMoney(f.turnover);
+  const totalAllowableExpenses = asMoney(f.totalAllowableExpenses);
+  const cisDeducted = asMoney(f.cisDeducted);
+  if (turnover === null || totalAllowableExpenses === null || cisDeducted === null) {
+    return NextResponse.json(
+      { ok: false, error: "Your figures look incomplete. Please try again." },
+      { status: 400 },
+    );
+  }
+
+  const personal: FilingPersonalDetails = {
+    fullName,
+    utr,
+    nino,
+    address: { line1, line2, town, postcode },
+    taxYear,
+  };
+  const figures: FilingFigures = { turnover, totalAllowableExpenses, cisDeducted };
+
+  // Pure generator — no store, no Supabase, no persistence. The rendered HTML is the
+  // only output; the details are discarded when this request ends.
+  const html = renderPreparedReturnHtml(prepareSa103sReturn({ personal, figures }));
+
+  return NextResponse.json({ ok: true, html }, { status: 200 });
+}

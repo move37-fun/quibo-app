@@ -17,7 +17,10 @@ export type TrackEvent =
   // Fired when a subbie opts into the post-estimate "help me file my return" step.
   | "file_help_opened"
   // Fired when a subbie opens the box-by-box SA103S assist from the file-help intro.
-  | "hmrc_box_guide_opened";
+  | "hmrc_box_guide_opened"
+  // Fired when a subbie opens the "prepare my return to print & post" step from the
+  // file-help intro. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
+  | "prepared_return_opened";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;
