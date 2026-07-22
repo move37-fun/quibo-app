@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // getTradeContent/getTownContent call getServiceSupabase() internally (not injected),
 // so we mock the module to control "unconfigured" (null) vs a fake client per test.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { getTradeContent, getTownContent } from "./store";
+import { getTownContent, getTradeContent } from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
 
@@ -31,7 +31,8 @@ function fakeClient(results: Record<string, QueryResult>): SupabaseClient {
     return c;
   };
   return {
-    from: (table: string) => chain(results[table] ?? { data: null, error: null }),
+    from: (table: string) =>
+      chain(results[table] ?? { data: null, error: null }),
   } as unknown as SupabaseClient;
 }
 
@@ -94,8 +95,12 @@ describe("getTradeContent — infra error vs not-found", () => {
   });
 
   it("returns null (→ 404) when the trade row is genuinely absent, no throw", async () => {
-    mockGetClient.mockReturnValue(fakeClient({ trades: { data: null, error: null } }));
-    await expect(getTradeContent("electrician-tax-calculator")).resolves.toBeNull();
+    mockGetClient.mockReturnValue(
+      fakeClient({ trades: { data: null, error: null } }),
+    );
+    await expect(
+      getTradeContent("electrician-tax-calculator"),
+    ).resolves.toBeNull();
   });
 
   it("returns config-fallback content when Supabase is unconfigured (local dev)", async () => {
@@ -115,11 +120,15 @@ describe("getTradeContent — infra error vs not-found", () => {
 describe("getTownContent — infra error vs not-found", () => {
   it("throws when the towns query returns an error", async () => {
     mockGetClient.mockReturnValue(fakeClient({ towns: ERR }));
-    await expect(getTownContent("newcastle")).rejects.toThrow(/towns fetch failed/);
+    await expect(getTownContent("newcastle")).rejects.toThrow(
+      /towns fetch failed/,
+    );
   });
 
   it("returns null (→ 404) when the town is genuinely absent, no throw", async () => {
-    mockGetClient.mockReturnValue(fakeClient({ towns: { data: null, error: null } }));
+    mockGetClient.mockReturnValue(
+      fakeClient({ towns: { data: null, error: null } }),
+    );
     await expect(getTownContent("newcastle")).resolves.toBeNull();
   });
 
@@ -129,7 +138,9 @@ describe("getTownContent — infra error vs not-found", () => {
   });
 
   it("resolves town + region on a valid row", async () => {
-    mockGetClient.mockReturnValue(fakeClient({ towns: { data: TOWN_ROW, error: null } }));
+    mockGetClient.mockReturnValue(
+      fakeClient({ towns: { data: TOWN_ROW, error: null } }),
+    );
     const town = await getTownContent("newcastle");
     expect(town?.displayName).toBe("Newcastle");
     expect(town?.region.displayName).toBe("North East");

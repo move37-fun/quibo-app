@@ -35,7 +35,11 @@ export interface TrackContext {
 }
 
 export interface Tracker {
-  track(event: TrackEvent, payload?: TrackPayload, context?: TrackContext): void;
+  track(
+    event: TrackEvent,
+    payload?: TrackPayload,
+    context?: TrackContext,
+  ): void;
 }
 
 /**

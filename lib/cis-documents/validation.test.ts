@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_STATEMENT_FILE_MB,
+  MAX_STATEMENT_FILES,
+  MAX_STATEMENT_TOTAL_MB,
+} from "@/config/uploads";
+import {
+  type FileLike,
   isValidNino,
   isValidUtr,
   normaliseNino,
   sanitiseFilename,
   validateStatementFiles,
-  type FileLike,
 } from "./validation";
-import {
-  MAX_STATEMENT_FILE_MB,
-  MAX_STATEMENT_FILES,
-  MAX_STATEMENT_TOTAL_MB,
-} from "@/config/uploads";
 
 const file = (over: Partial<FileLike> = {}): FileLike => ({
   name: "statement.pdf",
@@ -53,7 +53,9 @@ describe("sanitiseFilename", () => {
     expect(sanitiseFilename("..")).toBe("statement"); // nothing usable left
   });
   it("collapses spaces and exotic chars to dashes", () => {
-    expect(sanitiseFilename("my statement (final).pdf")).toBe("my-statement-final-.pdf");
+    expect(sanitiseFilename("my statement (final).pdf")).toBe(
+      "my-statement-final-.pdf",
+    );
   });
   it("never returns an empty string", () => {
     expect(sanitiseFilename("")).toBe("statement");
@@ -66,7 +68,12 @@ describe("validateStatementFiles", () => {
     expect(validateStatementFiles([])).toMatch(/at least one/i);
   });
   it("passes a normal set", () => {
-    expect(validateStatementFiles([file(), file({ name: "two.jpg", type: "image/jpeg" })])).toBeNull();
+    expect(
+      validateStatementFiles([
+        file(),
+        file({ name: "two.jpg", type: "image/jpeg" }),
+      ]),
+    ).toBeNull();
   });
   it("rejects too many files", () => {
     const many = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => file());
@@ -75,12 +82,18 @@ describe("validateStatementFiles", () => {
   it("honours a caller-supplied maxFiles (bank flow uses a higher cap)", () => {
     // One file over the CIS default is rejected by default, but accepted when the
     // caller raises the cap — this is how the bank flow admits a full tax year.
-    const overCisDefault = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () => file());
+    const overCisDefault = Array.from({ length: MAX_STATEMENT_FILES + 1 }, () =>
+      file(),
+    );
     expect(validateStatementFiles(overCisDefault)).toMatch(/no more than/i);
-    expect(validateStatementFiles(overCisDefault, MAX_STATEMENT_FILES + 1)).toBeNull();
+    expect(
+      validateStatementFiles(overCisDefault, MAX_STATEMENT_FILES + 1),
+    ).toBeNull();
   });
   it("rejects a disallowed mime type", () => {
-    expect(validateStatementFiles([file({ type: "application/zip" })])).toMatch(/PDF, JPG or PNG/i);
+    expect(validateStatementFiles([file({ type: "application/zip" })])).toMatch(
+      /PDF, JPG or PNG/i,
+    );
   });
   it("rejects an oversized single file", () => {
     const big = file({ size: (MAX_STATEMENT_FILE_MB + 1) * 1024 * 1024 });
@@ -89,9 +102,11 @@ describe("validateStatementFiles", () => {
   it("rejects when the aggregate exceeds the total cap", () => {
     // Each file is within the per-file cap, but together they exceed the total.
     const perFile = MAX_STATEMENT_FILE_MB * 1024 * 1024;
-    const count = Math.ceil((MAX_STATEMENT_TOTAL_MB * 1024 * 1024) / perFile) + 1;
-    const set = Array.from({ length: Math.min(count, MAX_STATEMENT_FILES) }, () =>
-      file({ size: perFile }),
+    const count =
+      Math.ceil((MAX_STATEMENT_TOTAL_MB * 1024 * 1024) / perFile) + 1;
+    const set = Array.from(
+      { length: Math.min(count, MAX_STATEMENT_FILES) },
+      () => file({ size: perFile }),
     );
     // With MAX_STATEMENT_FILES files at the per-file cap, total = 8*15=120 > 90.
     expect(validateStatementFiles(set)).toMatch(/under .*MB/i);

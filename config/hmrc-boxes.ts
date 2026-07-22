@@ -102,7 +102,8 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {
     box: "9",
     key: "turnover",
-    label: "Your turnover — the total takings, fees, sales or money earned by your business",
+    label:
+      "Your turnover — the total takings, fees, sales or money earned by your business",
     hint: "The total you were paid before CIS tax was deducted, including materials.",
   },
   {
@@ -215,7 +216,10 @@ export function deriveSa103sValues(
   if (estimate.expensesWereDefaulted) {
     return {
       turnover: { value: boxes.box9 },
-      totalAllowableExpenses: { value: null, unavailableReason: "needsRealExpenses" },
+      totalAllowableExpenses: {
+        value: null,
+        unavailableReason: "needsRealExpenses",
+      },
       netProfit: { value: null, unavailableReason: "needsRealExpenses" },
       cisDeducted: { value: boxes.box38 },
     };

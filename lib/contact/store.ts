@@ -93,7 +93,10 @@ export class SupabaseContactStore implements ContactStore {
 
     if (error) {
       console.error("[contact] supabase insert failed", error.message);
-      return { ok: false, error: "Could not send your message. Please try again." };
+      return {
+        ok: false,
+        error: "Could not send your message. Please try again.",
+      };
     }
 
     return { ok: true, id: String(data.id) };

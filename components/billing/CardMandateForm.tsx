@@ -15,18 +15,18 @@
  * lib/billing/charge.ts (POST /api/billing/charge) using this paymentId.
  */
 
-import { useEffect, useState } from "react";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import {
   Elements,
   PaymentElement,
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
+import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PAID_COHORT, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
-import { QUIBO_FEE_AMOUNT, PAID_COHORT } from "@/config/billing";
 
 const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
 
@@ -53,9 +53,8 @@ export function CardMandateForm({
 }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
-  const [stripePromise, setStripePromise] = useState<Promise<Stripe | null> | null>(
-    null,
-  );
+  const [stripePromise, setStripePromise] =
+    useState<Promise<Stripe | null> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Mint the SetupIntent on mount and load Stripe.js with the returned key.
@@ -70,7 +69,12 @@ export function CardMandateForm({
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (cancelled) return;
-        if (!data.ok || !data.clientSecret || !data.publishableKey || !data.paymentId) {
+        if (
+          !data.ok ||
+          !data.clientSecret ||
+          !data.publishableKey ||
+          !data.paymentId
+        ) {
           setError(data.error ?? "Could not start payment setup.");
           return;
         }
@@ -105,10 +109,7 @@ export function CardMandateForm({
   return (
     <Card className="rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       <Elements stripe={stripePromise} options={{ clientSecret }}>
-        <MandateFields
-          paymentId={paymentId}
-          onSaved={onSaved}
-        />
+        <MandateFields paymentId={paymentId} onSaved={onSaved} />
       </Elements>
     </Card>
   );
@@ -140,7 +141,9 @@ function MandateFields({
 
     setSubmitting(false);
     if (confirmError) {
-      setError(confirmError.message ?? "Could not save your card. Please try again.");
+      setError(
+        confirmError.message ?? "Could not save your card. Please try again.",
+      );
       return;
     }
     onSaved?.(paymentId);
@@ -150,8 +153,8 @@ function MandateFields({
     <form onSubmit={onSubmit}>
       <h2 className="text-2xl font-bold">Save your card</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        We&apos;ll only take our flat {formatGBP(QUIBO_FEE_AMOUNT / 100)} fee when
-        your return is filed. Nothing is charged now.
+        We&apos;ll only take our flat {formatGBP(QUIBO_FEE_AMOUNT / 100)} fee
+        when your return is filed. Nothing is charged now.
       </p>
 
       <div className="mt-4">
@@ -170,7 +173,11 @@ function MandateFields({
         <p className="text-destructive mt-3 text-sm font-medium">{error}</p>
       )}
 
-      <Button type="submit" disabled={!stripe || submitting} className={ctaClass}>
+      <Button
+        type="submit"
+        disabled={!stripe || submitting}
+        className={ctaClass}
+      >
         {submitting ? "Saving…" : "Save my card"}
       </Button>
     </form>

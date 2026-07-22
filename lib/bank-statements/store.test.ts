@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it } from "vitest";
+import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import type { UploadFile } from "@/lib/uploads/files";
 import {
   memoryBankStatementStore,
-  SupabaseBankStatementStore,
   type SubmitStatementsInput,
+  SupabaseBankStatementStore,
 } from "./store";
-import type { UploadFile } from "@/lib/uploads/files";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 
 const pdf = (over: Partial<UploadFile> = {}): UploadFile => ({
   name: "statement.pdf",
@@ -16,7 +16,9 @@ const pdf = (over: Partial<UploadFile> = {}): UploadFile => ({
   ...over,
 });
 
-const input = (over: Partial<SubmitStatementsInput> = {}): SubmitStatementsInput => ({
+const input = (
+  over: Partial<SubmitStatementsInput> = {},
+): SubmitStatementsInput => ({
   leadId: "lead-123",
   sessionId: "sess-abc",
   consent: true,
@@ -33,18 +35,31 @@ describe("memoryBankStatementStore.submitStatements (validation)", () => {
   });
 
   it("rejects a missing consent", async () => {
-    const res = await memoryBankStatementStore.submitStatements(input({ consent: false }));
+    const res = await memoryBankStatementStore.submitStatements(
+      input({ consent: false }),
+    );
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/tick the box/i);
   });
 
   it("rejects a missing lead id or session id", async () => {
-    expect((await memoryBankStatementStore.submitStatements(input({ leadId: "" }))).ok).toBe(false);
-    expect((await memoryBankStatementStore.submitStatements(input({ sessionId: "" }))).ok).toBe(false);
+    expect(
+      (await memoryBankStatementStore.submitStatements(input({ leadId: "" })))
+        .ok,
+    ).toBe(false);
+    expect(
+      (
+        await memoryBankStatementStore.submitStatements(
+          input({ sessionId: "" }),
+        )
+      ).ok,
+    ).toBe(false);
   });
 
   it("requires at least one file", async () => {
-    const res = await memoryBankStatementStore.submitStatements(input({ files: [] }));
+    const res = await memoryBankStatementStore.submitStatements(
+      input({ files: [] }),
+    );
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/at least one/i);
   });
@@ -59,14 +74,20 @@ describe("memoryBankStatementStore.submitStatements (validation)", () => {
 
   it("accepts a full tax year (MAX_BANK_STATEMENT_FILES statements)", async () => {
     const year = Array.from({ length: MAX_BANK_STATEMENT_FILES }, () => pdf());
-    const res = await memoryBankStatementStore.submitStatements(input({ files: year }));
+    const res = await memoryBankStatementStore.submitStatements(
+      input({ files: year }),
+    );
     expect(res.ok).toBe(true);
     expect(res.id).toBeTruthy();
   });
 
   it("rejects too many files (one over the bank cap)", async () => {
-    const many = Array.from({ length: MAX_BANK_STATEMENT_FILES + 1 }, () => pdf());
-    const res = await memoryBankStatementStore.submitStatements(input({ files: many }));
+    const many = Array.from({ length: MAX_BANK_STATEMENT_FILES + 1 }, () =>
+      pdf(),
+    );
+    const res = await memoryBankStatementStore.submitStatements(
+      input({ files: many }),
+    );
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/no more than/i);
   });
@@ -84,7 +105,9 @@ function fakeClient(opts: {
       if (table === "leads") {
         return {
           select: () => ({
-            eq: () => ({ maybeSingle: async () => ({ data: opts.lead, error: null }) }),
+            eq: () => ({
+              maybeSingle: async () => ({ data: opts.lead, error: null }),
+            }),
           }),
         };
       }
@@ -103,7 +126,9 @@ function fakeClient(opts: {
     storage: {
       from: () => ({
         upload: async () =>
-          opts.uploadError ? { error: { message: "upload failed" } } : { error: null },
+          opts.uploadError
+            ? { error: { message: "upload failed" } }
+            : { error: null },
       }),
     },
   } as unknown as SupabaseClient;
@@ -137,7 +162,10 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
 
   it("surfaces a file-upload failure without inserting a batch row", async () => {
     const store = new SupabaseBankStatementStore(
-      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" }, uploadError: true }),
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        uploadError: true,
+      }),
     );
     const res = await store.submitStatements(input());
     expect(res.ok).toBe(false);

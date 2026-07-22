@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BILLING_ENABLED,
+  isBillingEligible,
   PAID_COHORT,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
-  isBillingEligible,
 } from "./billing";
 
 describe("billing eligibility gate", () => {
@@ -12,7 +12,9 @@ describe("billing eligibility gate", () => {
     // The hard rule: only the paid cohort is ever eligible. Nothing else — not the
     // free First-20, not an empty/undefined cohort — may ever return true.
     for (const cohort of ["first-20", "", "other", undefined, null]) {
-      expect(isBillingEligible(cohort as string | undefined | null)).toBe(false);
+      expect(isBillingEligible(cohort as string | undefined | null)).toBe(
+        false,
+      );
     }
   });
 

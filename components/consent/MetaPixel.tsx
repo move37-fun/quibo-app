@@ -17,9 +17,9 @@
  * (reload-to-clear; no runtime teardown).
  */
 
-import * as React from "react";
-import Script from "next/script";
 import { usePathname } from "next/navigation";
+import Script from "next/script";
+import * as React from "react";
 
 import { CONSENT } from "@/config/consent";
 import { useConsent } from "@/lib/consent/context";

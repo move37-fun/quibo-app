@@ -1,0 +1,59 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.5/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": false,
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!.next",
+      "!out",
+      "!build",
+      "!.open-next",
+      "!.wrangler",
+      "!dist",
+      "!.expo",
+      "!test-results",
+      "!playwright-report",
+      "!blob-report",
+      "!playwright/.cache",
+      "!scripts/out",
+      "!public",
+      "!next-env.d.ts",
+      "!cloudflare-env.d.ts",
+      "!lib/supabase/database.types.ts",
+      "!hmrc-sandbox-test",
+      "!.claude",
+      "!.cursor",
+      "!config/material-theme.json"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

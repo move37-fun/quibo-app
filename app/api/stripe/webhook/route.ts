@@ -12,11 +12,11 @@
  * (`request.text()`) — any re-parsing breaks the signature.
  */
 
-import Stripe from "stripe";
 import { NextResponse } from "next/server";
-import { getStripe } from "@/lib/stripe/server";
+import Stripe from "stripe";
 import { getPaymentStore } from "@/lib/billing/store";
 import { readEnv } from "@/lib/env";
+import { getStripe } from "@/lib/stripe/server";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -29,12 +29,18 @@ export async function POST(request: Request) {
   const webhookSecret = readEnv("STRIPE_WEBHOOK_SECRET");
   if (!stripe || !webhookSecret) {
     // Billing not configured — nothing to verify against.
-    return NextResponse.json({ ok: false, error: "Not configured." }, { status: 503 });
+    return NextResponse.json(
+      { ok: false, error: "Not configured." },
+      { status: 503 },
+    );
   }
 
   const signature = request.headers.get("stripe-signature");
   if (!signature) {
-    return NextResponse.json({ ok: false, error: "Missing signature." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Missing signature." },
+      { status: 400 },
+    );
   }
 
   // Raw body, verbatim — required for signature verification.
@@ -54,7 +60,10 @@ export async function POST(request: Request) {
       "[billing] webhook signature verification failed",
       err instanceof Error ? err.message : String(err),
     );
-    return NextResponse.json({ ok: false, error: "Bad signature." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Bad signature." },
+      { status: 400 },
+    );
   }
 
   const store = getPaymentStore();

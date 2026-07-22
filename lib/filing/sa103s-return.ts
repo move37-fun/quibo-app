@@ -24,13 +24,13 @@
  * the official templates + a PDF library) — deliberately out of scope here.
  */
 
+import { DECLARATION_VERSION } from "@/config/declaration";
 import {
-  SA103S_BOX_MAP,
   computeSa103sBoxes,
+  SA103S_BOX_MAP,
   type Sa103sBoxKey,
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
-import { DECLARATION_VERSION } from "@/config/declaration";
 import { formatGBP } from "@/lib/format";
 
 /** Real filing figures for the return. Reuses the box-config figure shape (the SSOT). */
@@ -160,7 +160,9 @@ function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
     (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ] as string,
   );
 }
 
