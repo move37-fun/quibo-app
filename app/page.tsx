@@ -147,10 +147,10 @@ export default function Home() {
 
           <div className="mt-8 flex flex-col items-center gap-5">
             <Button
-              asChild
               className="h-auto w-full max-w-xs rounded-full px-6 py-3.5 text-base font-bold sm:w-auto"
+              render={<a href="#trades" />}
             >
-              <a href="#trades">Pick your trade →</a>
+              Pick your trade →
             </Button>
             {/* Balanced 2×2 grid (1 column on mobile) so the four points never
                 wrap into a lopsided 3+1 / 2+1+1 layout. */}
@@ -173,17 +173,20 @@ export default function Home() {
           {TRADES.map((t) => (
             <Card
               key={t.id}
-              asChild
-              className="group hover:border-primary flex-row items-center justify-between gap-0 rounded-3xl p-5 shadow-sm shadow-black/5 transition hover:shadow-md"
+              className="group relative flex-row items-center justify-between gap-0 rounded-3xl p-5 shadow-sm shadow-black/5 transition hover:shadow-md hover:ring-primary"
             >
-              <a href={`/${t.slug}`}>
-                <span className="text-xl font-semibold capitalize">
-                  {t.plural}
-                </span>
-                <span className="text-primary transition group-hover:translate-x-1">
-                  →
-                </span>
-              </a>
+              {/* Stretched link — base-nova Card is a plain div (no asChild). */}
+              <a
+                href={`/${t.slug}`}
+                aria-label={t.plural}
+                className="absolute inset-0"
+              />
+              <span className="text-xl font-semibold capitalize">
+                {t.plural}
+              </span>
+              <span className="text-primary transition group-hover:translate-x-1">
+                →
+              </span>
             </Card>
           ))}
         </div>
@@ -234,19 +237,17 @@ export default function Home() {
           {CLAIMABLE.map((item) => (
             <Badge
               key={item}
-              asChild
               variant="outline"
               className="bg-card gap-2 px-4 py-2 text-sm font-medium"
+              render={<li />}
             >
-              <li>
-                <span
-                  aria-hidden
-                  className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
-                >
-                  ✓
-                </span>
-                {item}
-              </li>
+              <span
+                aria-hidden
+                className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
+              >
+                ✓
+              </span>
+              {item}
             </Badge>
           ))}
         </ul>
@@ -318,7 +319,7 @@ export default function Home() {
         className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
       >
         <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
-        <Accordion type="single" collapsible className="mt-7 space-y-3">
+        <Accordion multiple={false} className="mt-7 space-y-3">
           {FAQS.map((faq, i) => (
             <AccordionItem
               key={faq.q}
@@ -352,10 +353,10 @@ export default function Home() {
               lose but the tax you overpaid.
             </p>
             <Button
-              asChild
               className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
+              render={<a href="#trades" />}
             >
-              <a href="#trades">Pick your trade →</a>
+              Pick your trade →
             </Button>
           </div>
         </div>

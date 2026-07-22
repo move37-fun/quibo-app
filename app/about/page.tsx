@@ -186,10 +186,10 @@ export default function About() {
               see what you could be owed.
             </p>
             <Button
-              asChild
               className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
+              render={<Link href="/#trades" />}
             >
-              <Link href="/#trades">Pick your trade →</Link>
+              Pick your trade →
             </Button>
           </div>
         </div>

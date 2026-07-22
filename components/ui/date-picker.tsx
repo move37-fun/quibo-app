@@ -75,21 +75,23 @@ export function DatePicker({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          aria-label={ariaLabel}
-          className={cn(
-            "h-11 w-full justify-start rounded-md text-left font-normal",
-            !selected && "text-muted-foreground",
-          )}
-        >
-          <CalendarIcon className="mr-2 size-4 shrink-0" />
-          {selected ? format(selected, "PPP") : <span>{placeholder}</span>}
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            aria-label={ariaLabel}
+            className={cn(
+              "h-11 w-full justify-start rounded-md text-left font-normal",
+              !selected && "text-muted-foreground",
+            )}
+          />
+        }
+      >
+        <CalendarIcon className="mr-2 size-4 shrink-0" />
+        {selected ? format(selected, "PPP") : <span>{placeholder}</span>}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar

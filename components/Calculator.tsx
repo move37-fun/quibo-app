@@ -491,7 +491,10 @@ function InputForm({
           >
             Which tax year are you claiming for?
           </label>
-          <Select value={taxYear} onValueChange={onTaxYearChange}>
+          <Select
+            value={taxYear}
+            onValueChange={(value) => onTaxYearChange(value ?? "")}
+          >
             <SelectTrigger id="tax-year" className="h-11 w-full">
               <SelectValue />
             </SelectTrigger>

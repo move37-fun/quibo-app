@@ -14,8 +14,11 @@ export function Navbar() {
         <img src="/brandmark.svg" alt="Quibo home" className="h-8 w-8" />
         <span className="text-lg font-bold tracking-tight">Quibo</span>
       </Link>
-      <Button asChild className="rounded-full px-4 font-bold sm:px-5">
-        <Link href="/#trades">Check your refund</Link>
+      <Button
+        className="rounded-full px-4 font-bold sm:px-5"
+        render={<Link href="/#trades" />}
+      >
+        Check your refund
       </Button>
     </header>
   );
