@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
   // Pin the file-tracing root to this project: a stray lockfile in $HOME
   // otherwise makes Next infer the wrong workspace root.
   outputFileTracingRoot: __dirname,
+  // Allow Unsplash images used by Shadcn Studio-generated components/blocks
+  // (their registry embeds images.unsplash.com URLs) so next/image doesn't reject them.
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }],
+  },
 };
 
 export default nextConfig;
