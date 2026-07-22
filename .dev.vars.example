@@ -6,6 +6,9 @@
 
 SUPABASE_URL="https://YOUR_TEST_PROJECT_REF.supabase.co"
 SUPABASE_SERVICE_ROLE_KEY="your-test-project-service-role-key"
+# Supabase ANON / publishable key (non-secret). Used ONLY by the admin-dashboard
+# auth clients (magic-link login + session). Safe in the browser; RLS still applies.
+SUPABASE_ANON_KEY="your-test-project-anon-key"
 
 # Absolute site origin used to build CIS upload links (no trailing slash).
 BASE_URL="http://localhost:3000"
@@ -22,3 +25,12 @@ STRIPE_SECRET_KEY="sk_test_your-test-secret-key"
 STRIPE_PUBLISHABLE_KEY="pk_test_your-test-publishable-key"
 # From `stripe listen --forward-to localhost:3000/api/stripe/webhook` (starts with whsec_).
 STRIPE_WEBHOOK_SECRET="whsec_your-local-webhook-signing-secret"
+
+# ── Twilio (admin dashboard: WhatsApp/SMS backfill; Phase 2: sending) ──
+# Secrets. Used by scripts/backfill-whatsapp.mjs (reads message history via the
+# Twilio API) and later by the reply-send path. Only needed to run the backfill.
+TWILIO_ACCOUNT_SID="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+TWILIO_AUTH_TOKEN="your-twilio-auth-token"
+# The Quibo WhatsApp sender in Twilio's whatsapp:+E164 form. Used as the From when
+# replying from the admin WhatsApp inbox. Absent ⇒ sending is disabled.
+TWILIO_WHATSAPP_FROM="whatsapp:+441234567890"

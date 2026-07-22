@@ -24,10 +24,10 @@ export function FinalCta() {
             the tax you overpaid.
           </p>
           <Button
-            asChild
             className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
+            render={<a href="#calculator" />}
           >
-            <a href="#calculator">Check your number free →</a>
+            Check your number free →
           </Button>
         </div>
       </div>

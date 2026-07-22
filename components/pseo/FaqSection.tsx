@@ -16,7 +16,7 @@ export function FaqSection({ faqs }: { faqs: TradeFaq[] }) {
   return (
     <section className="mx-auto w-full max-w-3xl px-5 py-14">
       <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
-      <Accordion type="single" collapsible className="mt-7 space-y-3">
+      <Accordion multiple={false} className="mt-7 space-y-3">
         {faqs.map((faq, i) => (
           <AccordionItem
             key={`${i}-${faq.question}`}
