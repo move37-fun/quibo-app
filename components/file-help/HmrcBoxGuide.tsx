@@ -20,11 +20,13 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatGBP } from "@/lib/format";
+import { Input } from "@/components/ui/input";
+import { formatGBP, parseMoney } from "@/lib/format";
 import type { RefundEstimate } from "@/lib/engine/types";
 import {
   HMRC_BOXES_SIGNED_OFF,
   SA103S_BOX_MAP,
+  computeSa103sBoxes,
   deriveSa103sValues,
   type Sa103sBox,
   type Sa103sBoxValue,
@@ -49,6 +51,48 @@ export function HmrcBoxGuide({
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
 }) {
+  // Derive every box's whole-pound value once (pure, unit-tested in
+  // config/hmrc-boxes.test.ts). Box 9/38 are always real; box 20/21 are WITHHELD
+  // (value: null, unavailableReason: "needsRealExpenses") when the estimate defaulted
+  // expenses to a trade average — Aaron's overriding rule (config/hmrc-boxes.ts) that
+  // a trade-average % must never feed a filing figure.
+  const values = deriveSa103sValues(estimate);
+
+  // The subbie's REAL total-expenses figure, typed inline on the box-20 row. This is
+  // the ONLY way box 20/21 ever get a number: the trade-average default is withheld
+  // upstream and never reaches this state.
+  const [expensesInput, setExpensesInput] = useState("");
+
+  // When box 20 was withheld for missing real expenses, let the subbie supply it here
+  // and recompute box 20 (= entered) and box 21 (= box 9 − box 20) via the SHARED
+  // config helper — never by hand — so the on-screen figures reconcile exactly like the
+  // estimate-based path. Box 9 and box 38 come straight from the (always-real) values.
+  const needsExpenseInput =
+    values.totalAllowableExpenses.unavailableReason === "needsRealExpenses";
+  const box9 = values.turnover.value;
+  const box38 = values.cisDeducted.value;
+  const enteredExpenses = parseMoney(expensesInput);
+  const userBoxes =
+    needsExpenseInput &&
+    enteredExpenses !== null &&
+    enteredExpenses >= 0 &&
+    box9 !== null &&
+    box38 !== null
+      ? computeSa103sBoxes({
+          turnover: box9,
+          totalAllowableExpenses: enteredExpenses,
+          cisDeducted: box38,
+        })
+      : null;
+
+  // Effective value per box: a real user-entered figure overrides the withheld box
+  // 20/21; every other box keeps its derived value. Blank input → withheld state kept.
+  function effectiveValue(key: Sa103sBox["key"]): Sa103sBoxValue {
+    if (userBoxes && key === "totalAllowableExpenses") return { value: userBoxes.box20 };
+    if (userBoxes && key === "netProfit") return { value: userBoxes.box21 };
+    return values[key];
+  }
+
   return (
     <div>
       <div className="text-center">
@@ -82,14 +126,19 @@ export function HmrcBoxGuide({
       )}
 
       <ul className="mt-5 grid gap-3">
-        {(() => {
-          // Derive every box's whole-pound value once (pure, unit-tested in
-          // config/hmrc-boxes.test.ts), then render a row per box.
-          const values = deriveSa103sValues(estimate);
-          return SA103S_BOX_MAP.map((entry) => (
-            <BoxRow key={entry.key} entry={entry} boxValue={values[entry.key]} />
-          ));
-        })()}
+        {SA103S_BOX_MAP.map((entry) => (
+          <BoxRow
+            key={entry.key}
+            entry={entry}
+            boxValue={effectiveValue(entry.key)}
+            // Only box 20 collects the real-expenses figure; box 21 derives from it.
+            expenseInput={
+              needsExpenseInput && entry.key === "totalAllowableExpenses"
+                ? { value: expensesInput, onChange: setExpensesInput }
+                : undefined
+            }
+          />
+        ))}
       </ul>
 
       <p className="text-muted-foreground mt-5 text-center text-xs">
@@ -120,9 +169,14 @@ export function HmrcBoxGuide({
 function BoxRow({
   entry,
   boxValue,
+  expenseInput,
 }: {
   entry: Sa103sBox;
   boxValue: Sa103sBoxValue;
+  // Present only on the box-20 row when its real-expenses figure is missing: renders
+  // an inline money input (controlled by the parent) in place of the static "enter it
+  // yourself" text, so the subbie can supply their real total and populate box 20/21.
+  expenseInput?: { value: string; onChange: (v: string) => void };
 }) {
   // The whole-pound figure (what Copy puts on the clipboard — HMRC's boxes want a bare
   // number, not a "£…" string), or null when the subbie must enter it from their own
@@ -151,7 +205,22 @@ function BoxRow({
       <p className="mt-1.5 text-sm font-semibold">{entry.label}</p>
       <p className="text-muted-foreground mt-1 text-xs">{entry.hint}</p>
 
-      {rawValue !== null ? (
+      {expenseInput ? (
+        // Box 20 with no real figure yet: inline money input (matches Calculator's
+        // MoneyField styling — shadcn Input, inputMode="decimal", h-11). Copy appears
+        // only once a real figure is entered; blank keeps the withheld state (no number).
+        <>
+          <Input
+            inputMode="decimal"
+            aria-label={entry.label}
+            placeholder="e.g. 6,000"
+            className="mt-3 h-11"
+            value={expenseInput.value}
+            onChange={(e) => expenseInput.onChange(e.target.value)}
+          />
+          {rawValue !== null && <CopyButton value={String(rawValue)} />}
+        </>
+      ) : rawValue !== null ? (
         <CopyButton value={String(rawValue)} />
       ) : (
         <p className="text-muted-foreground mt-3 text-xs font-semibold">
