@@ -17,6 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import {
   prepareSa103sReturn,
@@ -24,6 +25,8 @@ import {
   type FilingFigures,
   type FilingPersonalDetails,
 } from "@/lib/filing/sa103s-return";
+import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
+import { loadFilingTemplates } from "@/lib/filing/load-templates";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -132,9 +135,40 @@ export async function POST(request: Request) {
   };
   const figures: FilingFigures = { turnover, totalAllowableExpenses, cisDeducted };
 
-  // Pure generator — no store, no Supabase, no persistence. The rendered HTML is the
-  // only output; the details are discarded when this request ends.
-  const html = renderPreparedReturnHtml(prepareSa103sReturn({ personal, figures }));
+  // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the
+  // only thing produced; the personal details are discarded when this request ends.
+  const prepared = prepareSa103sReturn({ personal, figures });
 
+  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; anything
+  // else keeps the existing HTML preparation aid (back-compatible).
+  if (new URL(request.url).searchParams.get("format") === "pdf") {
+    let pdf: Uint8Array<ArrayBuffer>;
+    try {
+      const templates = await loadFilingTemplates(request);
+      // SA103S coordinate overlay stays dark until Aaron signs the layout off, so the
+      // customer never receives unverified box placement — they get the filled SA100 + a
+      // blank SA103S to complete from the on-screen box guide.
+      pdf = await fillPreparedReturnPdf(prepared, templates, {
+        overlaySa103s: SA103S_PDF_LAYOUT_SIGNED_OFF,
+      });
+    } catch {
+      // Never leak internals (or PII); a generic 500 is enough for the client to retry.
+      return NextResponse.json(
+        { ok: false, error: "We couldn't prepare your PDF. Please try again." },
+        { status: 500 },
+      );
+    }
+    // Wrap the bytes in a Blob — a properly-typed BodyInit (a bare Uint8Array trips the
+    // Response body types). Valid on the Workers runtime.
+    return new NextResponse(new Blob([pdf], { type: "application/pdf" }), {
+      status: 200,
+      headers: {
+        "content-type": "application/pdf",
+        "content-disposition": `attachment; filename="prepared-tax-return-${prepared.sa100.taxYear}.pdf"`,
+      },
+    });
+  }
+
+  const html = renderPreparedReturnHtml(prepared);
   return NextResponse.json({ ok: true, html }, { status: 200 });
 }
