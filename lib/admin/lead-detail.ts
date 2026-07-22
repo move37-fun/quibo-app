@@ -11,6 +11,7 @@
 import "server-only";
 import { getAdminSupabase, fetchById, fetchWhere } from "@/lib/admin/data";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
+import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
   id: string;
@@ -40,6 +41,9 @@ export interface LeadDetail {
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
   messages: Record<string, unknown>[];
+  /** WhatsApp reply target (customer number on the latest message) + 24h window. */
+  waContact: string | null;
+  waWindowOpen: boolean;
 }
 
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
@@ -85,6 +89,11 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       }),
     ]);
 
+  // WhatsApp reply target + window, derived here (not in the page render).
+  const wa = messages as unknown as WaMessage[];
+  const waContact = wa.length ? contactOf(wa[wa.length - 1]) : null;
+  const waWindowOpen = isWindowOpen(wa, Date.now());
+
   return {
     lead,
     cisDocuments,
@@ -93,5 +102,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     declarations,
     events,
     messages,
+    waContact,
+    waWindowOpen,
   };
 }

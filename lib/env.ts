@@ -78,6 +78,12 @@ export interface AppEnv {
   TWILIO_ACCOUNT_SID?: string;
   /** Twilio auth token — SERVER-ONLY secret. Never logged. Pairs with TWILIO_ACCOUNT_SID. */
   TWILIO_AUTH_TOKEN?: string;
+  /**
+   * The Quibo WhatsApp sender, in Twilio's `whatsapp:+E164` form
+   * (e.g. `whatsapp:+447728327316`). Used as the `From` when replying from the
+   * admin WhatsApp inbox. Absent ⇒ sending is disabled (the composer says so).
+   */
+  TWILIO_WHATSAPP_FROM?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

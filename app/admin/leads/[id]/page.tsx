@@ -10,7 +10,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLeadDetail, type BankFile } from "@/lib/admin/lead-detail";
 import { FileLink } from "@/components/admin/FileLink";
-import { ConversationView } from "@/components/admin/ConversationView";
+import { ChatThread } from "@/components/admin/ChatThread";
 import {
   Card,
   CardContent,
@@ -64,8 +64,17 @@ export default async function LeadDetailPage({
   const detail = await getLeadDetail(id);
   if (!detail) notFound();
 
-  const { lead, cisDocuments, bankStatements, payments, declarations, messages, events } =
-    detail;
+  const {
+    lead,
+    cisDocuments,
+    bankStatements,
+    payments,
+    declarations,
+    messages,
+    events,
+    waContact,
+    waWindowOpen,
+  } = detail;
 
   return (
     <div className="space-y-6">
@@ -299,7 +308,22 @@ export default async function LeadDetailPage({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <ConversationView messages={messages} />
+            <div className="h-96">
+              <ChatThread
+                contact={waContact}
+                leadId={String(lead.id)}
+                windowOpen={waWindowOpen}
+                canReply={Boolean(waContact)}
+                initialMessages={messages.map((m) => ({
+                  id: String(m.id),
+                  direction: m.direction as "inbound" | "outbound",
+                  channel: (m.channel as string) ?? null,
+                  body: (m.body as string) ?? null,
+                  status: (m.status as string) ?? null,
+                  sent_at: (m.sent_at as string) ?? null,
+                }))}
+              />
+            </div>
           </CardContent>
         </Card>
 
