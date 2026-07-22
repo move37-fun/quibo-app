@@ -1,6 +1,11 @@
 /**
- * Next.js proxy (the Next 16 successor to middleware.ts) — Supabase session
- * refresh for the admin/auth surface only.
+ * Next.js middleware — Supabase session refresh for the admin/auth surface only.
+ *
+ * NOTE: this MUST stay `middleware.ts` (edge runtime), NOT Next 16's `proxy.ts`.
+ * `proxy` always runs on the Node.js runtime, and @opennextjs/cloudflare rejects
+ * Node.js middleware at build time ("Node.js middleware is not currently
+ * supported"). `middleware.ts` keeps the edge runtime OpenNext/Workers requires —
+ * and edge is the canonical runtime for the Supabase SSR cookie-refresh pattern.
  *
  * Scope is deliberately narrow (see `matcher`): it runs ONLY on /login, /admin,
  * /dashboard and /api/admin/*, so the live customer routes are never touched.
@@ -18,7 +23,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
 import { readEnv } from "@/lib/env";
 
-export async function proxy(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const response = NextResponse.next({ request });
 
   // Dark until deliberately enabled — the routes themselves also 404 when off.
