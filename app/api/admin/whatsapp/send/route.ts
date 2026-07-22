@@ -5,12 +5,16 @@
  * the outbound row is inserted so the thread updates immediately.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
-import { getCurrentProfile } from "@/lib/admin/session";
 import { getAdminSupabase } from "@/lib/admin/data";
-import { getAllMessages, threadFor, isWindowOpen } from "@/lib/whatsapp/conversations";
-import { sendWhatsAppMessage, senderE164 } from "@/lib/whatsapp/send";
+import { getCurrentProfile } from "@/lib/admin/session";
+import {
+  getAllMessages,
+  isWindowOpen,
+  threadFor,
+} from "@/lib/whatsapp/conversations";
+import { senderE164, sendWhatsAppMessage } from "@/lib/whatsapp/send";
 
 export async function POST(request: NextRequest) {
   if (!ADMIN_DASHBOARD_ENABLED) {
@@ -52,7 +56,10 @@ export async function POST(request: NextRequest) {
 
   const result = await sendWhatsAppMessage(to, text);
   if (!result.ok) {
-    return NextResponse.json({ error: result.error ?? "send_failed" }, { status: 502 });
+    return NextResponse.json(
+      { error: result.error ?? "send_failed" },
+      { status: 502 },
+    );
   }
 
   const sentAt = new Date().toISOString();
@@ -69,7 +76,9 @@ export async function POST(request: NextRequest) {
       status: result.status ?? "queued",
       sent_at: sentAt,
     })
-    .select("id, direction, channel, from_number, to_number, body, status, sent_at")
+    .select(
+      "id, direction, channel, from_number, to_number, body, status, sent_at",
+    )
     .single();
 
   if (error) {

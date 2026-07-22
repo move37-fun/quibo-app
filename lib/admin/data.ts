@@ -21,7 +21,9 @@ export const DEFAULT_PAGE_SIZE = 25;
 export function getAdminSupabase(): SupabaseClient {
   const client = getServiceSupabase();
   if (!client) {
-    throw new Error("Supabase is not configured — admin data layer unavailable.");
+    throw new Error(
+      "Supabase is not configured — admin data layer unavailable.",
+    );
   }
   return client;
 }
@@ -116,7 +118,9 @@ export async function fetchWhere(
   });
   const { data, error } = await query;
   if (error) {
-    throw new Error(`admin fetchWhere(${table}.${column}) failed: ${error.message}`);
+    throw new Error(
+      `admin fetchWhere(${table}.${column}) failed: ${error.message}`,
+    );
   }
   return (data ?? []) as unknown as Record<string, unknown>[];
 }

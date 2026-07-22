@@ -17,12 +17,11 @@
  * success-panel layout so it stays in the existing design language.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Form,
   FormControl,
@@ -31,6 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -44,15 +44,16 @@ const linkClass =
 // optional; everything else is required for a postable return.
 const prepareSchema = z.object({
   fullName: z.string().trim().min(1, "Please enter your full name."),
-  utr: z
+  utr: z.string().trim().refine(isValidUtr, {
+    message: "That UTR doesn't look right — it should be 10 digits.",
+  }),
+  nino: z.string().trim().refine(isValidNino, {
+    message: "That National Insurance number doesn't look right.",
+  }),
+  addressLine1: z
     .string()
     .trim()
-    .refine(isValidUtr, { message: "That UTR doesn't look right — it should be 10 digits." }),
-  nino: z
-    .string()
-    .trim()
-    .refine(isValidNino, { message: "That National Insurance number doesn't look right." }),
-  addressLine1: z.string().trim().min(1, "Please enter the first line of your address."),
+    .min(1, "Please enter the first line of your address."),
   addressLine2: z.string().trim().max(120).optional(),
   town: z.string().trim().min(1, "Please enter your town or city."),
   postcode: z.string().trim().min(1, "Please enter your postcode."),
@@ -103,7 +104,9 @@ export function PrepareReturnForm({
             address: {
               line1: values.addressLine1,
               // Omit line2 from the payload when blank so the generator skips the line.
-              line2: values.addressLine2?.trim() ? values.addressLine2 : undefined,
+              line2: values.addressLine2?.trim()
+                ? values.addressLine2
+                : undefined,
               town: values.town,
               postcode: values.postcode,
             },
@@ -144,9 +147,9 @@ export function PrepareReturnForm({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Prepare your return to post</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year from your figures.
-          You print it, check every box, sign it and post it to HMRC yourself — we don&apos;t
-          file on your behalf.
+          We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
+          from your figures. You print it, check every box, sign it and post it
+          to HMRC yourself — we don&apos;t file on your behalf.
         </p>
 
         <div className="mt-4 grid gap-3">
@@ -280,19 +283,33 @@ export function PrepareReturnForm({
         </div>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
-        <Button type="submit" disabled={form.formState.isSubmitting} className={ctaClass}>
-          {form.formState.isSubmitting ? "Preparing…" : "Prepare my return to print"}
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting}
+          className={ctaClass}
+        >
+          {form.formState.isSubmitting
+            ? "Preparing…"
+            : "Prepare my return to print"}
         </Button>
-        <Button type="button" variant="link" onClick={onBack} className={linkClass}>
+        <Button
+          type="button"
+          variant="link"
+          onClick={onBack}
+          className={linkClass}
+        >
           Back
         </Button>
 
         <p className="text-muted-foreground mt-3 text-center text-xs">
-          These figures are a preparation aid, not a filed return. Check every box against your
-          own records before you sign and post it. You can also file free at gov.uk.
+          These figures are a preparation aid, not a filed return. Check every
+          box against your own records before you sign and post it. You can also
+          file free at gov.uk.
         </p>
       </form>
     </Form>

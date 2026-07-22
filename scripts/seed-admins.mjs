@@ -18,7 +18,7 @@
  * Emails are passed explicitly — this script never hardcodes or guesses addresses.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 
 // Merge .dev.vars (KEY=value lines) into process.env so local runs "just work".
@@ -54,7 +54,10 @@ async function main() {
 
   const args = process.argv.slice(2);
   const sendInvite = args.includes("--invite");
-  const emails = args.filter((a) => !a.startsWith("--")).map((e) => e.trim()).filter(Boolean);
+  const emails = args
+    .filter((a) => !a.startsWith("--"))
+    .map((e) => e.trim())
+    .filter(Boolean);
 
   if (emails.length === 0) {
     console.error(
@@ -108,7 +111,9 @@ async function main() {
       if (/already|registered|exists/i.test(createErr.message)) {
         const err = await promoteExisting(supabase, email);
         console.log(
-          err ? `  ✗ ${email}: ${err}` : `  ✓ ${email}: already existed → promoted to admin`,
+          err
+            ? `  ✗ ${email}: ${err}`
+            : `  ✓ ${email}: already existed → promoted to admin`,
         );
         continue;
       }

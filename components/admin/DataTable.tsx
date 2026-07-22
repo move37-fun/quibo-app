@@ -8,11 +8,8 @@
  */
 
 import Link from "next/link";
-import type { PageResult } from "@/lib/admin/data";
-import type { ColumnKind, TableView } from "@/lib/admin/tables";
-import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -21,6 +18,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { PageResult } from "@/lib/admin/data";
+import type { ColumnKind, TableView } from "@/lib/admin/tables";
+import { cn } from "@/lib/utils";
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
@@ -40,7 +40,10 @@ function shortId(value: string): string {
 }
 
 /** Format one cell value for display; returns a React node. */
-function formatCell(kind: ColumnKind | undefined, value: unknown): React.ReactNode {
+function formatCell(
+  kind: ColumnKind | undefined,
+  value: unknown,
+): React.ReactNode {
   if (value === null || value === undefined || value === "") {
     return <span className="text-muted-foreground">—</span>;
   }
@@ -64,9 +67,13 @@ function formatCell(kind: ColumnKind | undefined, value: unknown): React.ReactNo
     case "number":
       return String(value);
     case "id":
-      return <span className="font-mono text-xs">{shortId(String(value))}</span>;
+      return (
+        <span className="font-mono text-xs">{shortId(String(value))}</span>
+      );
     case "token":
-      return <span className="font-mono text-xs">{shortId(String(value))}</span>;
+      return (
+        <span className="font-mono text-xs">{shortId(String(value))}</span>
+      );
     case "lead-ref":
       return (
         <Link
@@ -118,9 +125,10 @@ export function DataTable({
             ) : (
               rows.map((row) => {
                 const id = row.id ? String(row.id) : undefined;
-                const href = view.rowHrefBase && id
-                  ? `${view.rowHrefBase}/${id}`
-                  : undefined;
+                const href =
+                  view.rowHrefBase && id
+                    ? `${view.rowHrefBase}/${id}`
+                    : undefined;
                 return (
                   <TableRow key={id ?? JSON.stringify(row)}>
                     {view.columns.map((col, i) => {

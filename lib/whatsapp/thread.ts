@@ -36,10 +36,17 @@ export function contactOf(m: WaMessage): string | null {
 }
 
 /** Whether the newest inbound message in a thread is within `hours` of `now`. */
-export function isWindowOpen(messages: WaMessage[], now: number, hours = 24): boolean {
+export function isWindowOpen(
+  messages: WaMessage[],
+  now: number,
+  hours = 24,
+): boolean {
   const lastInbound = messages
     .filter((m) => m.direction === "inbound" && m.sent_at)
-    .reduce<number>((max, m) => Math.max(max, Date.parse(m.sent_at as string)), 0);
+    .reduce<number>(
+      (max, m) => Math.max(max, Date.parse(m.sent_at as string)),
+      0,
+    );
   if (!lastInbound) return false;
   return now - lastInbound <= hours * 60 * 60 * 1000;
 }
@@ -52,7 +59,10 @@ export function threadFor(messages: WaMessage[], contact: string): WaMessage[] {
 }
 
 /** Build the conversation list from all messages, newest-activity first. */
-export function buildConversations(messages: WaMessage[], now: number): Conversation[] {
+export function buildConversations(
+  messages: WaMessage[],
+  now: number,
+): Conversation[] {
   const byContact = new Map<string, WaMessage[]>();
   for (const m of messages) {
     const contact = contactOf(m);
@@ -77,5 +87,7 @@ export function buildConversations(messages: WaMessage[], now: number): Conversa
       windowOpen: isWindowOpen(sorted, now),
     });
   }
-  return convos.sort((a, b) => Date.parse(b.lastAt ?? "") - Date.parse(a.lastAt ?? ""));
+  return convos.sort(
+    (a, b) => Date.parse(b.lastAt ?? "") - Date.parse(a.lastAt ?? ""),
+  );
 }

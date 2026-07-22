@@ -42,9 +42,11 @@ export async function sendWhatsAppMessage(
     },
   );
 
-  const json = (await res.json().catch(() => null)) as
-    | { sid?: string; status?: string; message?: string }
-    | null;
+  const json = (await res.json().catch(() => null)) as {
+    sid?: string;
+    status?: string;
+    message?: string;
+  } | null;
   if (!res.ok) {
     return { ok: false, error: json?.message ?? `Twilio error ${res.status}` };
   }

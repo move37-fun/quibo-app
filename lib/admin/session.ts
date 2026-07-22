@@ -14,9 +14,9 @@
 
 import "server-only";
 import { redirect } from "next/navigation";
+import { ADMIN_ROLE, type AppRole, roleHomePath } from "@/config/admin";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { type AppRole, ADMIN_ROLE, roleHomePath } from "@/config/admin";
 
 export interface Profile {
   id: string;

@@ -5,9 +5,9 @@
  */
 
 import { notFound, redirect } from "next/navigation";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
 import { getCurrentProfile } from "@/lib/admin/session";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 

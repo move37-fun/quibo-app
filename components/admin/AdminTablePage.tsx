@@ -5,9 +5,9 @@
  */
 
 import { notFound } from "next/navigation";
+import { DataTable } from "@/components/admin/DataTable";
 import { fetchPage } from "@/lib/admin/data";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
-import { DataTable } from "@/components/admin/DataTable";
 
 export async function AdminTablePage({
   viewKey,

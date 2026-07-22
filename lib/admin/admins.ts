@@ -9,8 +9,8 @@
  */
 
 import "server-only";
-import { getAdminSupabase } from "@/lib/admin/data";
 import { ADMIN_ROLE } from "@/config/admin";
+import { getAdminSupabase } from "@/lib/admin/data";
 import { readEnv } from "@/lib/env";
 
 export interface ProfileRow {
@@ -58,13 +58,11 @@ export async function inviteAdminByEmail(
     if (alreadyExists) {
       const { error: updErr, count } = await svc
         .from("profiles")
-        .update(
-          { role: ADMIN_ROLE, invited_by: invitedBy },
-          { count: "exact" },
-        )
+        .update({ role: ADMIN_ROLE, invited_by: invitedBy }, { count: "exact" })
         .eq("email", email);
       if (updErr) return { ok: false, error: updErr.message };
-      if (!count) return { ok: false, error: "User exists but has no profile yet." };
+      if (!count)
+        return { ok: false, error: "User exists but has no profile yet." };
       return { ok: true, status: "promoted" };
     }
     return { ok: false, error: error.message };

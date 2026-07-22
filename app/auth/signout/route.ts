@@ -4,7 +4,7 @@
  * prefetch/navigation.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 export async function POST(request: NextRequest) {

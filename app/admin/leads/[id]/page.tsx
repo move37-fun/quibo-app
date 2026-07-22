@@ -8,16 +8,11 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getLeadDetail, type BankFile } from "@/lib/admin/lead-detail";
-import { FileLink } from "@/components/admin/FileLink";
 import { ChatThread } from "@/components/admin/ChatThread";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { FileLink } from "@/components/admin/FileLink";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +46,9 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 
 function YesNo({ value }: { value: unknown }) {
   return (
-    <Badge variant={value ? "default" : "secondary"}>{value ? "Yes" : "No"}</Badge>
+    <Badge variant={value ? "default" : "secondary"}>
+      {value ? "Yes" : "No"}
+    </Badge>
   );
 }
 
@@ -107,7 +104,10 @@ export default async function LeadDetailPage({
               <Field label="Mobile" value={fmt(lead.mobile)} />
               <Field label="Trade" value={fmt(lead.product)} />
               <Field label="Source" value={fmt(lead.source)} />
-              <Field label="Self-described trade" value={fmt(lead.self_described_trade)} />
+              <Field
+                label="Self-described trade"
+                value={fmt(lead.self_described_trade)}
+              />
               <Field label="Tax year" value={fmt(lead.tax_year)} />
               <Field label="CIS status" value={fmt(lead.cis_status)} />
               <Field label="Income band" value={fmt(lead.income_band)} />
@@ -134,9 +134,15 @@ export default async function LeadDetailPage({
               <p className="text-sm text-muted-foreground">No payments.</p>
             ) : (
               payments.map((p) => (
-                <div key={String(p.id)} className="rounded-md border border-border p-3">
+                <div
+                  key={String(p.id)}
+                  className="rounded-md border border-border p-3"
+                >
                   <dl className="grid grid-cols-2 gap-2">
-                    <Field label="Status" value={<Badge>{fmt(p.status)}</Badge>} />
+                    <Field
+                      label="Status"
+                      value={<Badge>{fmt(p.status)}</Badge>}
+                    />
                     <Field
                       label="Amount"
                       value={
@@ -168,7 +174,9 @@ export default async function LeadDetailPage({
           <CardHeader>
             <CardTitle className="text-base">
               CIS documents{" "}
-              <span className="text-muted-foreground">({cisDocuments.length})</span>
+              <span className="text-muted-foreground">
+                ({cisDocuments.length})
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -181,7 +189,9 @@ export default async function LeadDetailPage({
                     <Field
                       label="UTR"
                       value={
-                        <Badge variant={d.utrProvided ? "default" : "secondary"}>
+                        <Badge
+                          variant={d.utrProvided ? "default" : "secondary"}
+                        >
                           {d.utrProvided ? "Provided" : "Not provided"}
                         </Badge>
                       }
@@ -209,7 +219,9 @@ export default async function LeadDetailPage({
                       ))}
                     </div>
                   ) : (
-                    <p className="mt-2 text-xs text-muted-foreground">No files.</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      No files.
+                    </p>
                   )}
                 </div>
               ))
@@ -222,17 +234,26 @@ export default async function LeadDetailPage({
           <CardHeader>
             <CardTitle className="text-base">
               Bank statements{" "}
-              <span className="text-muted-foreground">({bankStatements.length})</span>
+              <span className="text-muted-foreground">
+                ({bankStatements.length})
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {bankStatements.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No bank statements.</p>
+              <p className="text-sm text-muted-foreground">
+                No bank statements.
+              </p>
             ) : (
               bankStatements.map((b) => {
-                const files = Array.isArray(b.files) ? (b.files as BankFile[]) : [];
+                const files = Array.isArray(b.files)
+                  ? (b.files as BankFile[])
+                  : [];
                 return (
-                  <div key={String(b.id)} className="rounded-md border border-border p-3">
+                  <div
+                    key={String(b.id)}
+                    className="rounded-md border border-border p-3"
+                  >
                     <dl className="grid grid-cols-2 gap-2">
                       <Field label="Account" value={fmt(b.account_label)} />
                       <Field label="Uploaded" value={fmtDate(b.uploaded_at)} />
@@ -253,7 +274,9 @@ export default async function LeadDetailPage({
                         )}
                       </div>
                     ) : (
-                      <p className="mt-2 text-xs text-muted-foreground">No files.</p>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        No files.
+                      </p>
                     )}
                   </div>
                 );
@@ -267,7 +290,9 @@ export default async function LeadDetailPage({
           <CardHeader>
             <CardTitle className="text-base">
               Declarations{" "}
-              <span className="text-muted-foreground">({declarations.length})</span>
+              <span className="text-muted-foreground">
+                ({declarations.length})
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -275,18 +300,26 @@ export default async function LeadDetailPage({
               <p className="text-sm text-muted-foreground">No declarations.</p>
             ) : (
               declarations.map((d) => (
-                <div key={String(d.id)} className="rounded-md border border-border p-3">
+                <div
+                  key={String(d.id)}
+                  className="rounded-md border border-border p-3"
+                >
                   <dl className="grid grid-cols-2 gap-2">
                     <Field label="Declared" value={fmtDate(d.declared_at)} />
                     <Field label="Version" value={fmt(d.declaration_version)} />
-                    <Field label="Accurate" value={<YesNo value={d.confirm_accurate} />} />
+                    <Field
+                      label="Accurate"
+                      value={<YesNo value={d.confirm_accurate} />}
+                    />
                     <Field
                       label="Responsible"
                       value={<YesNo value={d.confirm_personally_responsible} />}
                     />
                     <Field
                       label="Checked"
-                      value={<YesNo value={d.confirm_checked_income_expenses} />}
+                      value={
+                        <YesNo value={d.confirm_checked_income_expenses} />
+                      }
                     />
                     <Field
                       label="Complete"

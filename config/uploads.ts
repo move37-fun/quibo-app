@@ -8,7 +8,8 @@
  */
 
 /** Link validity window — how long a minted upload link stays usable. */
-export const UPLOAD_TOKEN_TTL_HOURS = 72;
+// 2026-07-20: widened 72h → 336h (14 days) so First-20 WhatsApp links survive a slow reply cycle.
+export const UPLOAD_TOKEN_TTL_HOURS = 336;
 
 /** Per-file size cap, in megabytes. */
 export const MAX_STATEMENT_FILE_MB = 15;

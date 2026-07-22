@@ -6,41 +6,52 @@
  * Admins. Footer = account menu (current user → theme switch + log out).
  */
 
-import * as React from "react";
+import {
+  Check,
+  ChevronRight,
+  EllipsisVertical,
+  Laptop,
+  LogOut,
+  Moon,
+  Sun,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, EllipsisVertical, LogOut, Sun, Moon, Laptop, Check } from "lucide-react";
-import { cn } from "@/lib/utils";
+import * as React from "react";
+import {
+  type ThemePref,
+  useAdminTheme,
+} from "@/components/admin/AdminThemeProvider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+} from "@/components/ui/sidebar";
 import {
   ADMIN_NAV_MAIN,
   ADMIN_NAV_RECORDS,
   ADMIN_NAV_SECONDARY,
   navIsActive,
 } from "@/lib/admin/nav";
-import { useAdminTheme, type ThemePref } from "@/components/admin/AdminThemeProvider";
-import {
-  Sidebar,
-  SidebarHeader,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
-  SidebarRail,
-} from "@/components/ui/sidebar";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 
 export function AppSidebar({ userEmail }: { userEmail: string }) {
   const pathname = usePathname();
@@ -54,8 +65,12 @@ export function AppSidebar({ userEmail }: { userEmail: string }) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip="Quibo" render={<Link href="/admin" />}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- static brand SVG */}
+            <SidebarMenuButton
+              size="lg"
+              tooltip="Quibo"
+              render={<Link href="/admin" />}
+            >
+              {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
               <img src="/brandmark.svg" alt="" className="size-7 shrink-0" />
               <span className="text-base font-bold tracking-tight">Quibo</span>
             </SidebarMenuButton>
@@ -168,7 +183,9 @@ function AccountMenu({ userEmail }: { userEmail: string }) {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Theme
+          </DropdownMenuLabel>
           {THEME_OPTIONS.map((opt) => (
             <DropdownMenuItem
               key={opt.value}
@@ -177,7 +194,9 @@ function AccountMenu({ userEmail }: { userEmail: string }) {
             >
               <opt.icon />
               {opt.label}
-              {theme === opt.value ? <Check className="ml-auto size-4" /> : null}
+              {theme === opt.value ? (
+                <Check className="ml-auto size-4" />
+              ) : null}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>

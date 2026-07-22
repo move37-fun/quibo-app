@@ -4,9 +4,9 @@
  * selects a conversation; defaults to the most recent.
  */
 
-import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
-import { ConversationList } from "@/components/admin/ConversationList";
 import { ChatThread } from "@/components/admin/ChatThread";
+import { ConversationList } from "@/components/admin/ConversationList";
+import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
 
 export const dynamic = "force-dynamic";
 

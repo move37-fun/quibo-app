@@ -18,10 +18,10 @@
  * Usage: node scripts/backfill-whatsapp.mjs
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import twilio from "twilio";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
+import twilio from "twilio";
 
 function loadDevVars() {
   const path = ".dev.vars";
@@ -43,10 +43,12 @@ function loadDevVars() {
 // Same rule as lib/admin/phone.ts (kept in sync; that logic is unit-tested).
 function normalizeE164(raw) {
   if (!raw) return null;
-  const cleaned = String(raw).replace(/^whatsapp:/i, "").trim();
+  const cleaned = String(raw)
+    .replace(/^whatsapp:/i, "")
+    .trim();
   if (!cleaned) return null;
   const parsed = parsePhoneNumberFromString(cleaned, "GB");
-  return parsed && parsed.isValid() ? parsed.number : null;
+  return parsed?.isValid() ? parsed.number : null;
 }
 
 function normalizeDirection(d) {
@@ -64,8 +66,12 @@ async function main() {
   const dryRun = process.env.DRY_RUN === "1";
   const max = process.env.MAX ? Number(process.env.MAX) : undefined;
 
-  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN } =
-    process.env;
+  const {
+    SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY,
+    TWILIO_ACCOUNT_SID,
+    TWILIO_AUTH_TOKEN,
+  } = process.env;
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     console.error("Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.");
     process.exit(1);
@@ -102,7 +108,9 @@ async function main() {
   );
 
   // 2. Fetch Twilio message history (auto-paged).
-  console.log(`Fetching Twilio messages${max ? ` (max ${max})` : " (full history)"}…`);
+  console.log(
+    `Fetching Twilio messages${max ? ` (max ${max})` : " (full history)"}…`,
+  );
   const messages = await tw.messages.list(max ? { limit: max } : {});
   console.log(`Fetched ${messages.length} messages.`);
 
@@ -127,9 +135,10 @@ async function main() {
       body: m.body ?? null,
       twilio_sid: m.sid,
       status: m.status ?? null,
-      sent_at: (m.dateSent ?? m.dateCreated ?? null)
-        ? new Date(m.dateSent ?? m.dateCreated).toISOString()
-        : null,
+      sent_at:
+        (m.dateSent ?? m.dateCreated ?? null)
+          ? new Date(m.dateSent ?? m.dateCreated).toISOString()
+          : null,
     });
   }
 

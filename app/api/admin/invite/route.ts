@@ -4,10 +4,10 @@
  * inviteAdminByEmail so the client form gets a JSON result.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
-import { getCurrentProfile } from "@/lib/admin/session";
 import { inviteAdminByEmail } from "@/lib/admin/admins";
+import { getCurrentProfile } from "@/lib/admin/session";
 
 export async function POST(request: NextRequest) {
   if (!ADMIN_DASHBOARD_ENABLED) {
@@ -19,10 +19,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => null)) as { email?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    email?: unknown;
+  } | null;
   const email = typeof body?.email === "string" ? body.email.trim() : "";
   // Minimal shape check — Supabase does the authoritative validation.
-  if (!email || !email.includes("@")) {
+  if (!email?.includes("@")) {
     return NextResponse.json({ error: "invalid_email" }, { status: 400 });
   }
 

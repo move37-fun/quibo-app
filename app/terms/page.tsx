@@ -9,8 +9,8 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
 
 export const metadata: Metadata = {
   title: "Terms & Conditions — Quibo",
@@ -43,7 +43,9 @@ export default function Terms() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section className="relative">
         <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 sm:pt-16">
-          <h1 className="text-4xl font-bold sm:text-6xl">Terms &amp; Conditions</h1>
+          <h1 className="text-4xl font-bold sm:text-6xl">
+            Terms &amp; Conditions
+          </h1>
 
           <p className="text-muted-foreground mt-3 text-sm">
             Last updated: {LAST_UPDATED}
@@ -123,8 +125,8 @@ export default function Terms() {
             refund at all.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            You don&apos;t have to use Quibo: you can claim a CIS refund yourself,
-            directly with HMRC, for free at{" "}
+            You don&apos;t have to use Quibo: you can claim a CIS refund
+            yourself, directly with HMRC, for free at{" "}
             <a
               href="https://www.gov.uk/what-you-must-do-as-a-cis-subcontractor"
               className="underline underline-offset-4"
@@ -159,9 +161,11 @@ export default function Terms() {
             When you save a payment card with us, you pre-authorise us to charge
             the flat fee to that card off-session (without you needing to be
             present). We will only ever make that charge{" "}
-            <strong>once your refund has been confirmed by HMRC and exceeds the
-            fee</strong> — consistent with our no-win-no-fee terms above. We
-            never charge a card before those conditions are met.
+            <strong>
+              once your refund has been confirmed by HMRC and exceeds the fee
+            </strong>{" "}
+            — consistent with our no-win-no-fee terms above. We never charge a
+            card before those conditions are met.
           </p>
         </div>
       </section>

@@ -1,25 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useState } from "react";
+import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
-import {
-  calculateRefund,
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
-import type { RefundEstimate } from "@/lib/engine/types";
-import { track } from "@/lib/analytics/track";
-import { useConsent } from "@/lib/consent/context";
-import { CONSENT } from "@/config/consent";
-import { getOrCreateSessionId } from "@/lib/session";
-import { formatGBP, parseMoney } from "@/lib/format";
-import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
-import type { Trade } from "@/config/trades";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
+import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -29,6 +19,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -36,10 +27,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
-import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
-import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { CONSENT } from "@/config/consent";
+import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import type { Trade } from "@/config/trades";
+import { track } from "@/lib/analytics/track";
+import { useConsent } from "@/lib/consent/context";
+import {
+  calculateRefund,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
+} from "@/lib/engine/calculator";
+import type { RefundEstimate } from "@/lib/engine/types";
+import { formatGBP, parseMoney } from "@/lib/format";
+import { getOrCreateSessionId } from "@/lib/session";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
@@ -108,7 +108,9 @@ const inputSchema = z
     // assets have no single tax treatment, so the engine must not touch them
     // (see onCalculate). No superRefine constraint — assets are unrelated to the
     // labour/materials maths and can legitimately exceed the total paid.
-    assetPurchases: optionalMoney("Assets bought must be a number (e.g. 12,000)."),
+    assetPurchases: optionalMoney(
+      "Assets bought must be a number (e.g. 12,000).",
+    ),
     assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
   })
   .superRefine((vals, ctx) => {
@@ -135,7 +137,7 @@ const captureSchema = z.object({
     // Allow digits + the usual separators, but require at least 7 actual digits.
     .refine(
       (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number — digits only." }
+      { message: "Please enter a valid mobile number — digits only." },
     ),
   email: z
     .string()
@@ -307,7 +309,9 @@ export function Calculator({
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
-          assetsEntered={assetPurchases !== undefined || assetDisposals !== undefined}
+          assetsEntered={
+            assetPurchases !== undefined || assetDisposals !== undefined
+          }
           onEdit={() => setStep("input")}
           onWantExact={() => setStep("capture")}
         />
@@ -415,7 +419,8 @@ export function Calculator({
             figures={{
               turnover: estimate.breakdown.totalPaidBeforeDeductions,
               totalAllowableExpenses:
-                estimate.breakdown.totalPaidBeforeDeductions - estimate.breakdown.profit,
+                estimate.breakdown.totalPaidBeforeDeductions -
+                estimate.breakdown.profit,
               cisDeducted: estimate.breakdown.cisDeducted,
             }}
             taxYear={taxYear}
@@ -485,10 +490,7 @@ function InputForm({
             calculateRefund, which always use the signed-off current-year rates). Kept
             out of react-hook-form / inputSchema, which are money-string specific. */}
         <div className="mt-4 grid gap-1.5">
-          <label
-            htmlFor="tax-year"
-            className="text-sm font-semibold"
-          >
+          <label htmlFor="tax-year" className="text-sm font-semibold">
             Which tax year are you claiming for?
           </label>
           <Select
@@ -631,8 +633,7 @@ function ResultView({
             You could be owed around
           </h2>
           <p className="mt-1 text-4xl font-bold tracking-tight sm:text-5xl">
-            {formatGBP(low)}{" "}
-            <span className="text-muted-foreground">–</span>{" "}
+            {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
             {formatGBP(high)}
           </p>
           {band && (
@@ -655,20 +656,29 @@ function ResultView({
       )}
 
       <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row label="Income used" value={formatGBP(breakdown.totalPaidBeforeDeductions)} />
+        <Row
+          label="Income used"
+          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
+        />
         {breakdown.materials > 0 && (
-          <Row label="Materials (no CIS)" value={formatGBP(breakdown.materials)} />
+          <Row
+            label="Materials (no CIS)"
+            value={formatGBP(breakdown.materials)}
+          />
         )}
         <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
         <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row label="Est. refund" value={formatGBP(Math.max(0, breakdown.refund))} />
+        <Row
+          label="Est. refund"
+          value={formatGBP(Math.max(0, breakdown.refund))}
+        />
       </dl>
 
       <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided — not a
-        filed tax return.
+        These figures are an estimate based on the information you provided —
+        not a filed tax return.
       </p>
 
       {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
@@ -683,9 +693,10 @@ function ResultView({
       <p className="text-muted-foreground mt-3 text-xs">
         This estimate is based only on the figures you&rsquo;ve entered and
         assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the final
-        figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve not told
-        us about them. If any apply to you, your actual refund may differ.
+        Allowance, other income, a pension or a student loan can change the
+        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
+        not told us about them. If any apply to you, your actual refund may
+        differ.
       </p>
 
       {/* The engine only holds the signed-off current-year (2025/26) rates, so an
@@ -701,9 +712,9 @@ function ResultView({
 
       {assetsEntered && (
         <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your accountant.
-          They&rsquo;re not reflected in this estimate — capital items (e.g. the
-          Annual Investment Allowance) are handled case by case.
+          We&rsquo;ve recorded your asset purchases/disposals for your
+          accountant. They&rsquo;re not reflected in this estimate — capital
+          items (e.g. the Annual Investment Allowance) are handled case by case.
         </p>
       )}
 
@@ -783,7 +794,13 @@ function CaptureForm({
 }) {
   const form = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
-    defaultValues: { name: "", mobile: "", email: "", consent: false, selfDescribedTrade: "" },
+    defaultValues: {
+      name: "",
+      mobile: "",
+      email: "",
+      consent: false,
+      selfDescribedTrade: "",
+    },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
@@ -867,8 +884,8 @@ function CaptureForm({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Want the exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Leave your details and we&apos;ll confirm exactly what you&apos;re owed
-          — flat fee from £99.
+          Leave your details and we&apos;ll confirm exactly what you&apos;re
+          owed — flat fee from £99.
         </p>
 
         <div className="mt-4 grid gap-3">
@@ -970,10 +987,10 @@ function CaptureForm({
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
                   {/* TODO(consent-copy): interim wording — get legal sign-off and
                       link the Privacy Policy before launch. See notes. */}
-                  I agree that Quibo can use the details I&apos;ve provided (name,
-                  email and mobile number) to calculate and confirm my CIS tax
-                  refund, and to contact me about it by phone, text or email. I can
-                  withdraw consent at any time.
+                  I agree that Quibo can use the details I&apos;ve provided
+                  (name, email and mobile number) to calculate and confirm my
+                  CIS tax refund, and to contact me about it by phone, text or
+                  email. I can withdraw consent at any time.
                 </FormLabel>
               </div>
               <FormMessage />

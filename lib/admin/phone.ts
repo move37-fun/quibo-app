@@ -27,7 +27,7 @@ export function normalizeE164(
   const cleaned = stripChannelPrefix(String(raw));
   if (!cleaned) return null;
   const parsed = parsePhoneNumberFromString(cleaned, defaultCountry);
-  if (!parsed || !parsed.isValid()) return null;
+  if (!parsed?.isValid()) return null;
   return parsed.number;
 }
 

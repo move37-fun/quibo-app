@@ -17,7 +17,9 @@ export * from "@/lib/whatsapp/thread";
 export async function getAllMessages(): Promise<WaMessage[]> {
   const { data, error } = await getAdminSupabase()
     .from("whatsapp_messages")
-    .select("id, lead_id, direction, channel, from_number, to_number, body, status, sent_at")
+    .select(
+      "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at",
+    )
     .order("sent_at", { ascending: false });
   if (error) throw new Error(`getAllMessages failed: ${error.message}`);
   return (data ?? []) as unknown as WaMessage[];

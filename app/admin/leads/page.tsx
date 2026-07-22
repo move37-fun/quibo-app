@@ -8,6 +8,10 @@ export default function Page({
   searchParams: Promise<{ page?: string }>;
 }) {
   return (
-    <AdminTablePage viewKey="leads" basePath="/admin/leads" searchParams={searchParams} />
+    <AdminTablePage
+      viewKey="leads"
+      basePath="/admin/leads"
+      searchParams={searchParams}
+    />
   );
 }

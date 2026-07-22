@@ -13,12 +13,15 @@
 
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import { readEnv } from "@/lib/env";
 
 /** Anon (url + publishable key) config, or null when unconfigured (local dev w/o .dev.vars). */
-export function getSupabaseAnonConfig(): { url: string; anonKey: string } | null {
+export function getSupabaseAnonConfig(): {
+  url: string;
+  anonKey: string;
+} | null {
   const url = readEnv("SUPABASE_URL");
   const anonKey = readEnv("SUPABASE_ANON_KEY");
   if (!url || !anonKey) return null;

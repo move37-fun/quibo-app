@@ -5,8 +5,8 @@
  * success so the new/promoted admin shows in the list.
  */
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,9 +26,11 @@ export function InviteAdminForm() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: email.trim() }),
     });
-    const data = (await res.json().catch(() => null)) as
-      | { ok?: boolean; status?: string; error?: string }
-      | null;
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      status?: string;
+      error?: string;
+    } | null;
 
     if (res.ok && data?.ok) {
       setState({
@@ -46,7 +48,10 @@ export function InviteAdminForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+    <form
+      onSubmit={onSubmit}
+      className="flex flex-col gap-3 sm:flex-row sm:items-end"
+    >
       <div className="flex-1 space-y-2">
         <Label htmlFor="invite-email">Invite an admin</Label>
         <Input

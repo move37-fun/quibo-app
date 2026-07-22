@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTownContent, getTradeContent } from "@/lib/content/store";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
+import { getTownContent, getTradeContent } from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
 // Town variant: /{trade}-tax-calculator/{town}. Same dynamic-SSR + ISR model as

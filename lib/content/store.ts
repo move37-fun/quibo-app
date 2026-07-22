@@ -11,8 +11,8 @@
  */
 
 import "server-only";
-import { getServiceSupabase } from "@/lib/supabase/server";
 import { getTradeBySlug, type Trade } from "@/config/trades";
+import { getServiceSupabase } from "@/lib/supabase/server";
 import type {
   RegionContent,
   TownContent,
@@ -126,8 +126,12 @@ function tradeContentFromConfig(slug: string): TradeContent | null {
 /** Surface a Supabase query error as a thrown 500 instead of a silent null/404.
  *  An auth/infra failure (e.g. a 401 from a rotated key) must never masquerade as
  *  "content not found" — that hid a multi-day outage. A missing ROW is still null. */
-function throwOnQueryError(scope: string, error: { message: string } | null): void {
-  if (error) throw new Error(`[content] ${scope} fetch failed: ${error.message}`);
+function throwOnQueryError(
+  scope: string,
+  error: { message: string } | null,
+): void {
+  if (error)
+    throw new Error(`[content] ${scope} fetch failed: ${error.message}`);
 }
 
 /**
@@ -135,7 +139,9 @@ function throwOnQueryError(scope: string, error: { message: string } | null): vo
  * Returns null when the slug is malformed or the trade doesn't exist. When Supabase
  * is unconfigured, falls back to the static trades config.
  */
-export async function getTradeContent(slug: string): Promise<TradeContent | null> {
+export async function getTradeContent(
+  slug: string,
+): Promise<TradeContent | null> {
   const tradeId = tradeIdFromSlug(slug);
   if (!tradeId) return null;
 
@@ -178,10 +184,12 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
     (expensesRes.data as ExpenseRow[] | null) ?? []
   ).map((e) => ({ label: e.label, description: e.description }));
 
-  const faqs: TradeFaq[] = ((faqsRes.data as FaqRow[] | null) ?? []).map((f) => ({
-    question: f.question,
-    answer: f.answer,
-  }));
+  const faqs: TradeFaq[] = ((faqsRes.data as FaqRow[] | null) ?? []).map(
+    (f) => ({
+      question: f.question,
+      answer: f.answer,
+    }),
+  );
 
   return {
     trade: tradeFromRow(tradeRow),
@@ -199,7 +207,9 @@ export async function getTradeContent(slug: string): Promise<TradeContent | null
  * town doesn't exist or Supabase isn't configured (town pages require Supabase —
  * there's no static config fallback for geography).
  */
-export async function getTownContent(townId: string): Promise<TownContent | null> {
+export async function getTownContent(
+  townId: string,
+): Promise<TownContent | null> {
   if (!SAFE_ID.test(townId)) return null;
   const client = getServiceSupabase();
   if (!client) return null;

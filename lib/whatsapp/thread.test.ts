@@ -1,9 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
+  buildConversations,
   contactOf,
   isWindowOpen,
   threadFor,
-  buildConversations,
   type WaMessage,
 } from "./thread";
 
@@ -26,34 +26,59 @@ function msg(over: Partial<WaMessage>): WaMessage {
 
 describe("contactOf", () => {
   it("is the sender for inbound, the recipient for outbound", () => {
-    expect(contactOf(msg({ direction: "inbound", from_number: "+447111111111" }))).toBe(
-      "+447111111111",
-    );
-    expect(contactOf(msg({ direction: "outbound", to_number: "+447222222222" }))).toBe(
-      "+447222222222",
-    );
+    expect(
+      contactOf(msg({ direction: "inbound", from_number: "+447111111111" })),
+    ).toBe("+447111111111");
+    expect(
+      contactOf(msg({ direction: "outbound", to_number: "+447222222222" })),
+    ).toBe("+447222222222");
   });
 });
 
 describe("isWindowOpen", () => {
   it("is open when the last inbound is within 24h", () => {
-    expect(isWindowOpen([msg({ sent_at: "2026-07-22T02:00:00Z" })], NOW)).toBe(true);
+    expect(isWindowOpen([msg({ sent_at: "2026-07-22T02:00:00Z" })], NOW)).toBe(
+      true,
+    );
   });
   it("is closed when the last inbound is older than 24h", () => {
-    expect(isWindowOpen([msg({ sent_at: "2026-07-20T11:00:00Z" })], NOW)).toBe(false);
+    expect(isWindowOpen([msg({ sent_at: "2026-07-20T11:00:00Z" })], NOW)).toBe(
+      false,
+    );
   });
   it("is closed when there is no inbound message", () => {
     expect(
-      isWindowOpen([msg({ direction: "outbound", sent_at: "2026-07-22T11:00:00Z" })], NOW),
+      isWindowOpen(
+        [msg({ direction: "outbound", sent_at: "2026-07-22T11:00:00Z" })],
+        NOW,
+      ),
     ).toBe(false);
   });
 });
 
 describe("threadFor / buildConversations", () => {
   const messages: WaMessage[] = [
-    msg({ id: "a", direction: "inbound", from_number: "+447111111111", sent_at: "2026-07-22T09:00:00Z", body: "first" }),
-    msg({ id: "b", direction: "outbound", to_number: "+447111111111", sent_at: "2026-07-22T10:00:00Z", body: "reply" }),
-    msg({ id: "c", direction: "inbound", from_number: "+447999999999", sent_at: "2026-07-19T10:00:00Z", body: "old" }),
+    msg({
+      id: "a",
+      direction: "inbound",
+      from_number: "+447111111111",
+      sent_at: "2026-07-22T09:00:00Z",
+      body: "first",
+    }),
+    msg({
+      id: "b",
+      direction: "outbound",
+      to_number: "+447111111111",
+      sent_at: "2026-07-22T10:00:00Z",
+      body: "reply",
+    }),
+    msg({
+      id: "c",
+      direction: "inbound",
+      from_number: "+447999999999",
+      sent_at: "2026-07-19T10:00:00Z",
+      body: "old",
+    }),
   ];
 
   it("threadFor returns one contact's messages oldest-first", () => {
@@ -63,7 +88,10 @@ describe("threadFor / buildConversations", () => {
 
   it("buildConversations groups by contact, newest-activity first, with window state", () => {
     const convos = buildConversations(messages, NOW);
-    expect(convos.map((c) => c.contact)).toEqual(["+447111111111", "+447999999999"]);
+    expect(convos.map((c) => c.contact)).toEqual([
+      "+447111111111",
+      "+447999999999",
+    ]);
     const [recent, stale] = convos;
     expect(recent.count).toBe(2);
     expect(recent.lastBody).toBe("reply");

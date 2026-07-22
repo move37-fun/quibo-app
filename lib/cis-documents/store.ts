@@ -14,8 +14,6 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getServiceSupabase } from "@/lib/supabase/server";
-import { readEnv } from "@/lib/env";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
   isValidNino,
@@ -24,6 +22,8 @@ import {
   sanitiseFilename,
   validateStatementFiles,
 } from "@/lib/cis-documents/validation";
+import { readEnv } from "@/lib/env";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 const BUCKET = "cis-statements";
 
@@ -31,6 +31,7 @@ const BUCKET = "cis-statements";
 // bank-statement flow); re-exported so `import { UploadFile } from ".../cis-documents/store"`
 // keeps resolving.
 export type { UploadFile } from "@/lib/uploads/files";
+
 import type { UploadFile } from "@/lib/uploads/files";
 
 export interface CreateLinkResult {
@@ -75,8 +76,10 @@ const INVALID_TOKEN_MESSAGE =
 
 /** Server-side shape validation shared by both implementations (never trusts the client). */
 function validateSubmission(input: SubmitInput): string | null {
-  if (!isValidUtr(input.utr)) return "That UTR doesn't look right — it should be 10 digits.";
-  if (!isValidNino(input.ni)) return "That National Insurance number doesn't look right.";
+  if (!isValidUtr(input.utr))
+    return "That UTR doesn't look right — it should be 10 digits.";
+  if (!isValidNino(input.ni))
+    return "That National Insurance number doesn't look right.";
   if (!input.consent) return "Please tick the box to agree before submitting.";
   return validateStatementFiles(input.files);
 }
@@ -96,10 +99,16 @@ class MemoryCisDocumentStore implements CisDocumentStore {
     }
     const token = crypto.randomUUID();
     this.tokens.set(token, { used: false });
-    const base = (readEnv("BASE_URL") ?? "http://localhost:3000").replace(/\/+$/, "");
+    const base = (readEnv("BASE_URL") ?? "http://localhost:3000").replace(
+      /\/+$/,
+      "",
+    );
     const link = `${base}/upload/${token}`;
     // eslint-disable-next-line no-console
-    console.info("[cis] upload link minted (stub, not persisted)", { leadId, token });
+    console.info("[cis] upload link minted (stub, not persisted)", {
+      leadId,
+      token,
+    });
     return { ok: true, link };
   }
 
@@ -122,13 +131,17 @@ class MemoryCisDocumentStore implements CisDocumentStore {
     // eslint-disable-next-line no-console
     console.info("[cis] submission received (stub, not persisted)", {
       token: input.token,
-      files: input.files.map((f) => ({ name: sanitiseFilename(f.name), size: f.size })),
+      files: input.files.map((f) => ({
+        name: sanitiseFilename(f.name),
+        size: f.size,
+      })),
     });
     return { ok: true };
   }
 }
 
-export const memoryCisDocumentStore: CisDocumentStore = new MemoryCisDocumentStore();
+export const memoryCisDocumentStore: CisDocumentStore =
+  new MemoryCisDocumentStore();
 
 /**
  * Supabase-backed store. Uses the service-role client (RLS-bypassing), so it must only
@@ -146,8 +159,13 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
     if (!base) {
       // No silent localhost fallback — a relative/localhost link must never reach WhatsApp.
-      console.error("[cis] BASE_URL is not configured; cannot mint an absolute link");
-      return { ok: false, error: "Upload links aren't configured. Please try again later." };
+      console.error(
+        "[cis] BASE_URL is not configured; cannot mint an absolute link",
+      );
+      return {
+        ok: false,
+        error: "Upload links aren't configured. Please try again later.",
+      };
     }
 
     // Confirm the lead exists before minting a link against it.
@@ -158,21 +176,31 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .maybeSingle();
     if (leadError) {
       console.error("[cis] lead lookup failed", leadError.message);
-      return { ok: false, error: "Could not create the link. Please try again." };
+      return {
+        ok: false,
+        error: "Could not create the link. Please try again.",
+      };
     }
     if (!lead) return { ok: false, error: "No matching lead." };
 
     const token = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + UPLOAD_TOKEN_TTL_HOURS * 3600_000).toISOString();
+    const expiresAt = new Date(
+      Date.now() + UPLOAD_TOKEN_TTL_HOURS * 3600_000,
+    ).toISOString();
 
-    const { error: insertError } = await this.client.from("cis_documents").insert({
-      lead_id: leadId,
-      upload_token: token,
-      token_expires_at: expiresAt,
-    });
+    const { error: insertError } = await this.client
+      .from("cis_documents")
+      .insert({
+        lead_id: leadId,
+        upload_token: token,
+        token_expires_at: expiresAt,
+      });
     if (insertError) {
       console.error("[cis] link insert failed", insertError.message);
-      return { ok: false, error: "Could not create the link. Please try again." };
+      return {
+        ok: false,
+        error: "Could not create the link. Please try again.",
+      };
     }
 
     return { ok: true, link: `${base}/upload/${token}` };
@@ -194,7 +222,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
     if (!data) return { status: "not_found" };
     if (data.submitted_at) return { status: "used" };
-    if (new Date(data.token_expires_at).getTime() <= Date.now()) return { status: "expired" };
+    if (new Date(data.token_expires_at).getTime() <= Date.now())
+      return { status: "expired" };
     return { status: "valid" };
   }
 
@@ -204,8 +233,13 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     const key = readEnv("SUPABASE_PII_ENCRYPTION_KEY");
     if (!key) {
-      console.error("[cis] SUPABASE_PII_ENCRYPTION_KEY is not configured; refusing to store PII");
-      return { ok: false, error: "Uploads aren't configured. Please try again later." };
+      console.error(
+        "[cis] SUPABASE_PII_ENCRYPTION_KEY is not configured; refusing to store PII",
+      );
+      return {
+        ok: false,
+        error: "Uploads aren't configured. Please try again later.",
+      };
     }
 
     // Pre-check the token: fail fast and get lead_id for the storage prefix. The RPC's
@@ -217,7 +251,10 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       .maybeSingle();
     if (lookupError) {
       console.error("[cis] submit token lookup failed", lookupError.message);
-      return { ok: false, error: "Could not process your upload. Please try again." };
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
+      };
     }
     if (
       !row ||
@@ -238,17 +275,23 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
         console.error("[cis] file upload failed", uploadError.message);
-        return { ok: false, error: "Couldn't upload one of your files. Please try again." };
+        return {
+          ok: false,
+          error: "Couldn't upload one of your files. Please try again.",
+        };
       }
     }
 
     // Encrypt UTR/NI and atomically claim the token, in Postgres. p_key never logged.
-    const { error: rpcError } = await this.client.rpc("save_cis_documents_pii", {
-      p_token: input.token,
-      p_utr: input.utr.trim(),
-      p_ni: normaliseNino(input.ni),
-      p_key: key,
-    });
+    const { error: rpcError } = await this.client.rpc(
+      "save_cis_documents_pii",
+      {
+        p_token: input.token,
+        p_utr: input.utr.trim(),
+        p_ni: normaliseNino(input.ni),
+        p_key: key,
+      },
+    );
     if (rpcError) {
       // The static 'cis_upload_invalid_token' marker means lost the single-use race /
       // expired between pre-check and now. Map to the friendly message; never log args.
@@ -256,7 +299,10 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         return { ok: false, error: INVALID_TOKEN_MESSAGE };
       }
       console.error("[cis] save_cis_documents_pii failed");
-      return { ok: false, error: "Could not save your details. Please try again." };
+      return {
+        ok: false,
+        error: "Could not save your details. Please try again.",
+      };
     }
 
     return { ok: true };

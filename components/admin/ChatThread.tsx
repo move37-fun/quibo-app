@@ -8,9 +8,9 @@
  */
 
 import * as React from "react";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
   id: string;
@@ -41,7 +41,8 @@ export function ChatThread({
   windowOpen: boolean;
   canReply?: boolean;
 }) {
-  const [messages, setMessages] = React.useState<ChatMessage[]>(initialMessages);
+  const [messages, setMessages] =
+    React.useState<ChatMessage[]>(initialMessages);
   const [text, setText] = React.useState("");
   const [confirming, setConfirming] = React.useState(false);
   const [sending, setSending] = React.useState(false);
@@ -51,6 +52,9 @@ export function ChatThread({
   React.useEffect(() => {
     setMessages(initialMessages);
   }, [initialMessages]);
+  // Auto-scroll to the newest message. messages.length is an intentional trigger
+  // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: length is the intended scroll trigger
   React.useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
@@ -64,11 +68,17 @@ export function ChatThread({
       const res = await fetch("/api/admin/whatsapp/send", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ to: contact, body: value, leadId: leadId ?? undefined }),
+        body: JSON.stringify({
+          to: contact,
+          body: value,
+          leadId: leadId ?? undefined,
+        }),
       });
-      const data = (await res.json().catch(() => null)) as
-        | { ok?: boolean; message?: ChatMessage; error?: string }
-        | null;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: ChatMessage;
+        error?: string;
+      } | null;
       if (res.ok && data?.ok) {
         const appended: ChatMessage = data.message ?? {
           id: `local-${messages.length}`,
@@ -105,7 +115,10 @@ export function ChatThread({
             return (
               <div
                 key={m.id}
-                className={cn("flex flex-col gap-1", outbound ? "items-end" : "items-start")}
+                className={cn(
+                  "flex flex-col gap-1",
+                  outbound ? "items-end" : "items-start",
+                )}
               >
                 <div
                   className={cn(
@@ -118,7 +131,10 @@ export function ChatThread({
                   {m.body}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                  <Badge
+                    variant="secondary"
+                    className="px-1.5 py-0 text-[10px]"
+                  >
                     {m.channel ?? "whatsapp"}
                   </Badge>
                   <span>{at ? timeFmt.format(at) : "—"}</span>
@@ -155,7 +171,12 @@ export function ChatThread({
                     <span className="mr-auto text-xs text-muted-foreground">
                       Send this WhatsApp message?
                     </span>
-                    <Button variant="ghost" size="sm" onClick={() => setConfirming(false)} disabled={sending}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setConfirming(false)}
+                      disabled={sending}
+                    >
                       Cancel
                     </Button>
                     <Button size="sm" onClick={send} disabled={sending}>
@@ -175,8 +196,8 @@ export function ChatThread({
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Outside the 24-hour reply window. A free-form message can&apos;t be
-              delivered; an approved template is required (not built yet).
+              Outside the 24-hour reply window. A free-form message can&apos;t
+              be delivered; an approved template is required (not built yet).
             </p>
           )}
         </div>

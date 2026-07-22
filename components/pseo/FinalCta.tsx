@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 
 export function FinalCta() {
   return (
-    <section id="final-cta" className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pb-14">
+    <section
+      id="final-cta"
+      className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pb-14"
+    >
       <div className="border-border bg-card relative overflow-hidden rounded-3xl border p-8 text-center shadow-sm shadow-black/5 sm:p-12">
         <div
           aria-hidden
@@ -17,8 +20,8 @@ export function FinalCta() {
             Check your number free
           </h2>
           <p className="text-muted-foreground mx-auto mt-3 max-w-md">
-            No sign-up to see your estimate. You&rsquo;ve nothing to lose but the
-            tax you overpaid.
+            No sign-up to see your estimate. You&rsquo;ve nothing to lose but
+            the tax you overpaid.
           </p>
           <Button
             className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"

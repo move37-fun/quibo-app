@@ -13,8 +13,8 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
 
 export const metadata: Metadata = {
   title: "Cookie Policy — Quibo",
@@ -55,9 +55,9 @@ export default function CookiePolicy() {
 
           <p className="text-muted-foreground mt-5 max-w-xl text-lg">
             This policy explains how Quibo uses cookies and similar technologies
-            on quibo.co.uk. Quibo is a product of Allen Living Limited (Companies
-            House 14787139), registered with the Information Commissioner&apos;s
-            Office (registration ZC177345).
+            on quibo.co.uk. Quibo is a product of Allen Living Limited
+            (Companies House 14787139), registered with the Information
+            Commissioner&apos;s Office (registration ZC177345).
           </p>
         </div>
       </section>
@@ -67,9 +67,9 @@ export default function CookiePolicy() {
         <h2 className="text-2xl font-bold sm:text-3xl">What cookies are</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           Cookies are small text files stored on your device when you visit a
-          website. They let a site remember your actions and preferences. Similar
-          technologies such as tracking pixels work in a comparable way. We group
-          everything we use into the two categories below.
+          website. They let a site remember your actions and preferences.
+          Similar technologies such as tracking pixels work in a comparable way.
+          We group everything we use into the two categories below.
         </p>
       </section>
 
@@ -86,8 +86,8 @@ export default function CookiePolicy() {
             (quibo_consent), which lasts 6 months (182 days).
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            <strong>Analytics &amp; advertising</strong> — off until you turn them
-            on. These help us understand how people find and use Quibo, and
+            <strong>Analytics &amp; advertising</strong> — off until you turn
+            them on. These help us understand how people find and use Quibo, and
             measure the performance of our advertising. They only run if you
             accept them, and you can change your mind at any time. This category
             includes the Meta (Facebook) Pixel — see below.
@@ -99,16 +99,16 @@ export default function CookiePolicy() {
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">The Meta Pixel</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          If, and only if, you accept analytics &amp; advertising cookies, we load
-          the Meta Pixel. It tells us when a visit or a sign-up came from one of
-          our Facebook or Instagram adverts, so we can see which adverts work and
-          stop paying for the ones that don&apos;t.
+          If, and only if, you accept analytics &amp; advertising cookies, we
+          load the Meta Pixel. It tells us when a visit or a sign-up came from
+          one of our Facebook or Instagram adverts, so we can see which adverts
+          work and stop paying for the ones that don&apos;t.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          We do not send Meta any of your financial information through the Pixel.
-          It never receives your income, your CIS deductions, or any refund
-          estimate. If you don&apos;t accept analytics &amp; advertising cookies,
-          the Meta Pixel does not load at all.
+          We do not send Meta any of your financial information through the
+          Pixel. It never receives your income, your CIS deductions, or any
+          refund estimate. If you don&apos;t accept analytics &amp; advertising
+          cookies, the Meta Pixel does not load at all.
         </p>
       </section>
 
@@ -121,14 +121,14 @@ export default function CookiePolicy() {
           <p className="text-muted-foreground mt-3 max-w-xl">
             When you first visit Quibo you&apos;re asked to accept or reject
             analytics &amp; advertising cookies. Rejecting is as easy as
-            accepting. Strictly necessary cookies aren&apos;t part of that choice
-            because the site needs them to work.
+            accepting. Strictly necessary cookies aren&apos;t part of that
+            choice because the site needs them to work.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             You can change your choice at any time using the &quot;Cookie
-            settings&quot; link on the site, which reopens the cookie banner. You
-            can also block or delete cookies in your browser settings, though
-            doing so may stop parts of the site working.
+            settings&quot; link on the site, which reopens the cookie banner.
+            You can also block or delete cookies in your browser settings,
+            though doing so may stop parts of the site working.
           </p>
         </div>
       </section>

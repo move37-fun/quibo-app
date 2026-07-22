@@ -5,14 +5,18 @@
  */
 
 import Link from "next/link";
-import { countRows } from "@/lib/admin/data";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { countRows } from "@/lib/admin/data";
 
 export const dynamic = "force-dynamic";
 
 const TILES: { label: string; table: string; href?: string }[] = [
   { label: "Leads", table: "leads", href: "/admin/leads" },
-  { label: "CIS documents", table: "cis_documents", href: "/admin/cis-documents" },
+  {
+    label: "CIS documents",
+    table: "cis_documents",
+    href: "/admin/cis-documents",
+  },
   {
     label: "Bank statements",
     table: "bank_statement_uploads",
@@ -49,7 +53,10 @@ export default async function AdminOverviewPage() {
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {TILES.map((tile, i) => {
           const count = counts[i];
+          // The list key lives on the returned Link/div wrapper below, not on this
+          // intermediate Card fragment.
           const body = (
+            // biome-ignore lint/correctness/useJsxKeyInIterable: key is on the wrapper element
             <Card className="h-full">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium text-muted-foreground">

@@ -1,25 +1,35 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { DECLARATION_VERSION } from "@/config/declaration";
+import { formatGBP } from "@/lib/format";
 import {
   PREPARE_AND_POST_NOTICE,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
 } from "./sa103s-return";
-import { DECLARATION_VERSION } from "@/config/declaration";
-import { formatGBP } from "@/lib/format";
 
 // Synthetic figures + synthetic personal details — NEVER real data. This mirrors how the
 // generator is used until PII collection is unblocked: everything is a supplied parameter.
-function fixture(overrides: Partial<Sa103sReturnInput> = {}): Sa103sReturnInput {
+function fixture(
+  overrides: Partial<Sa103sReturnInput> = {},
+): Sa103sReturnInput {
   return {
-    figures: { turnover: 42_000, totalAllowableExpenses: 9_000, cisDeducted: 8_400 },
+    figures: {
+      turnover: 42_000,
+      totalAllowableExpenses: 9_000,
+      cisDeducted: 8_400,
+    },
     personal: {
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
-      address: { line1: "12 Example Row", town: "Newcastle", postcode: "NE1 1AA" },
+      address: {
+        line1: "12 Example Row",
+        town: "Newcastle",
+        postcode: "NE1 1AA",
+      },
       taxYear: "2025-26",
     },
     ...overrides,
@@ -53,7 +63,13 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
 
   it("rounds fractional figures to whole pounds", () => {
     const p = prepareSa103sReturn(
-      fixture({ figures: { turnover: 42_000.4, totalAllowableExpenses: 9_000.6, cisDeducted: 8_399.5 } }),
+      fixture({
+        figures: {
+          turnover: 42_000.4,
+          totalAllowableExpenses: 9_000.6,
+          cisDeducted: 8_399.5,
+        },
+      }),
     );
     expect(box(p, "9")?.value).toBe(42_000);
     expect(box(p, "20")?.value).toBe(9_001);
@@ -90,7 +106,9 @@ describe("prepareSa103sReturn — SA100 details + framing", () => {
   });
 
   it("is deterministic — same input, same output", () => {
-    expect(prepareSa103sReturn(fixture())).toEqual(prepareSa103sReturn(fixture()));
+    expect(prepareSa103sReturn(fixture())).toEqual(
+      prepareSa103sReturn(fixture()),
+    );
   });
 });
 
@@ -108,15 +126,21 @@ describe("renderPreparedReturnHtml", () => {
 
   it("HTML-escapes user-supplied details (no injection)", () => {
     const html = renderPreparedReturnHtml(
-      prepareSa103sReturn(fixture({
-        personal: {
-          fullName: "<script>alert(1)</script>",
-          utr: "1234567890",
-          nino: "AB123456C",
-          address: { line1: "12 Example Row", town: "Newcastle", postcode: "NE1 1AA" },
-          taxYear: "2025-26",
-        },
-      })),
+      prepareSa103sReturn(
+        fixture({
+          personal: {
+            fullName: "<script>alert(1)</script>",
+            utr: "1234567890",
+            nino: "AB123456C",
+            address: {
+              line1: "12 Example Row",
+              town: "Newcastle",
+              postcode: "NE1 1AA",
+            },
+            taxYear: "2025-26",
+          },
+        }),
+      ),
     );
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");

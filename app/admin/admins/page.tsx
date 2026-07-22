@@ -2,7 +2,6 @@
  * Admins — list current profiles and invite/promote new admins (self-serve).
  */
 
-import { listProfiles } from "@/lib/admin/admins";
 import { InviteAdminForm } from "@/components/admin/InviteAdminForm";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { listProfiles } from "@/lib/admin/admins";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +51,10 @@ export default async function AdminsPage() {
           <TableBody>
             {profiles.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={3} className="text-center text-muted-foreground">
+                <TableCell
+                  colSpan={3}
+                  className="text-center text-muted-foreground"
+                >
                   No profiles yet.
                 </TableCell>
               </TableRow>
@@ -60,7 +63,9 @@ export default async function AdminsPage() {
                 <TableRow key={p.id}>
                   <TableCell>{p.email ?? "—"}</TableCell>
                   <TableCell>
-                    <Badge variant={p.role === "admin" ? "default" : "secondary"}>
+                    <Badge
+                      variant={p.role === "admin" ? "default" : "secondary"}
+                    >
                       {p.role}
                     </Badge>
                   </TableCell>

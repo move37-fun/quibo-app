@@ -94,3 +94,8 @@ git-status.sh
 
 # Playwright MCP capture artifacts (page/console dumps from the removed Playwright MCP server)
 .playwright-mcp/
+
+# Claude Code: track the shared settings.json baseline; ignore personal local settings.
+# (settings.local.json is also covered by the global ~/.config/git/ignore, but pin it
+# here too so the split holds for collaborators who lack that global rule.)
+.claude/settings.local.json

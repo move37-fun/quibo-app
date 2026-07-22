@@ -8,7 +8,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getEventStore, type AppEvent } from "@/lib/events/store";
+import { type AppEvent, getEventStore } from "@/lib/events/store";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -21,7 +21,10 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   if (!isNonEmpty(body.type) || !isNonEmpty(body.sessionId)) {

@@ -6,9 +6,6 @@
  */
 
 import { notFound, redirect } from "next/navigation";
-import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
-import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
-import { getCurrentProfile } from "@/lib/admin/session";
 import { LoginForm } from "@/components/admin/LoginForm";
 import {
   Card,
@@ -17,6 +14,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
+import { getCurrentProfile } from "@/lib/admin/session";
+import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
 
 // Auth state is per-request; never cache this page.
 export const dynamic = "force-dynamic";

@@ -6,10 +6,10 @@
  * pointed at an arbitrary bucket. The URL expires in 60s — enough to open once.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
-import { getCurrentProfile } from "@/lib/admin/session";
 import { createSignedUrl, isAdminBucket } from "@/lib/admin/files";
+import { getCurrentProfile } from "@/lib/admin/session";
 
 export async function POST(request: NextRequest) {
   if (!ADMIN_DASHBOARD_ENABLED) {
@@ -27,7 +27,11 @@ export async function POST(request: NextRequest) {
   } | null;
   const bucket = body?.bucket;
   const path = body?.path;
-  if (typeof bucket !== "string" || typeof path !== "string" || !isAdminBucket(bucket)) {
+  if (
+    typeof bucket !== "string" ||
+    typeof path !== "string" ||
+    !isAdminBucket(bucket)
+  ) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 

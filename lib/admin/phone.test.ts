@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { normalizeE164, stripChannelPrefix, customerNumber } from "./phone";
+import { describe, expect, it } from "vitest";
+import { customerNumber, normalizeE164, stripChannelPrefix } from "./phone";
 
 // NB: uses a real-format UK mobile (07911 123456). The Ofcom "drama" range
 // 07700 900xxx parses but is isValid()=false, so it would (correctly) not match.
@@ -36,7 +36,11 @@ describe("normalizeE164", () => {
 describe("customerNumber", () => {
   it("uses the from-number for inbound messages", () => {
     expect(
-      customerNumber("inbound", "whatsapp:+447911123456", "whatsapp:+441134960000"),
+      customerNumber(
+        "inbound",
+        "whatsapp:+447911123456",
+        "whatsapp:+441134960000",
+      ),
     ).toBe("+447911123456");
   });
   it("uses the to-number for outbound messages", () => {

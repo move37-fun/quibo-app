@@ -32,7 +32,9 @@ export function FileLink({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ bucket, path }),
       });
-      const data = (await res.json().catch(() => null)) as { url?: string } | null;
+      const data = (await res.json().catch(() => null)) as {
+        url?: string;
+      } | null;
       if (res.ok && data?.url) {
         window.open(data.url, "_blank", "noopener,noreferrer");
       } else {
@@ -55,7 +57,11 @@ export function FileLink({
       className="max-w-full justify-start"
     >
       <span className="truncate">
-        {loading ? "Opening…" : error ? "Unavailable — retry" : (name ?? "Open file")}
+        {loading
+          ? "Opening…"
+          : error
+            ? "Unavailable — retry"
+            : (name ?? "Open file")}
       </span>
     </Button>
   );

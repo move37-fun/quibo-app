@@ -133,7 +133,10 @@ export class SupabaseLeadStore implements LeadStore {
 
     if (error) {
       console.error("[leads] supabase insert failed", error.message);
-      return { ok: false, error: "Could not save your details. Please try again." };
+      return {
+        ok: false,
+        error: "Could not save your details. Please try again.",
+      };
     }
 
     return { ok: true, id: String(data.id) };

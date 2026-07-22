@@ -9,7 +9,7 @@
  */
 
 import "server-only";
-import { getAdminSupabase, fetchById, fetchWhere } from "@/lib/admin/data";
+import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 

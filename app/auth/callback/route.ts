@@ -5,10 +5,10 @@
  * routes back to /login with a coarse error tag (no detail leaked to the URL).
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
-import { createAuthServerClient } from "@/lib/supabase/auth-server";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);

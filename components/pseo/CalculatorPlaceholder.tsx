@@ -5,8 +5,8 @@
  *  the page's final lead-capture entry (the real interactive calculator replaces
  *  this card the moment the gate flips). */
 
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 export function CalculatorPlaceholder() {
   return (

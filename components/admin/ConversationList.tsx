@@ -3,11 +3,11 @@
 /** WhatsApp inbox conversation list with a client-side search filter. Each row
  *  links to ?c=<contact>; the active one is highlighted. */
 
-import * as React from "react";
 import Link from "next/link";
-import { cn } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
+import * as React from "react";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 export interface ConversationListItem {
   contact: string;
@@ -74,7 +74,10 @@ export function ConversationList({
                   {c.lastBody ?? "—"}
                 </span>
                 {!c.windowOpen ? (
-                  <Badge variant="secondary" className="ml-auto shrink-0 px-1.5 py-0 text-[10px]">
+                  <Badge
+                    variant="secondary"
+                    className="ml-auto shrink-0 px-1.5 py-0 text-[10px]"
+                  >
                     closed
                   </Badge>
                 ) : null}

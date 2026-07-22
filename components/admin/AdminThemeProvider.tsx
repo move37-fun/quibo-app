@@ -30,15 +30,21 @@ function prefersDark(): boolean {
   );
 }
 
-export function AdminThemeProvider({ children }: { children: React.ReactNode }) {
+export function AdminThemeProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   // SSR + first client render must agree (light), then we reconcile on mount.
   const [theme, setThemeState] = React.useState<ThemePref>("system");
   const [resolved, setResolved] = React.useState<"light" | "dark">("light");
 
   // Load the stored preference once on mount.
   React.useEffect(() => {
-    const stored = (typeof localStorage !== "undefined" &&
-      (localStorage.getItem(STORAGE_KEY) as ThemePref | null)) || "system";
+    const stored =
+      (typeof localStorage !== "undefined" &&
+        (localStorage.getItem(STORAGE_KEY) as ThemePref | null)) ||
+      "system";
     setThemeState(stored);
   }, []);
 
@@ -46,7 +52,9 @@ export function AdminThemeProvider({ children }: { children: React.ReactNode }) 
   React.useEffect(() => {
     const resolve = () =>
       setResolved(
-        theme === "dark" || (theme === "system" && prefersDark()) ? "dark" : "light",
+        theme === "dark" || (theme === "system" && prefersDark())
+          ? "dark"
+          : "light",
       );
     resolve();
     if (theme !== "system" || typeof window === "undefined") return;
@@ -74,6 +82,7 @@ export function AdminThemeProvider({ children }: { children: React.ReactNode }) 
 
 export function useAdminTheme(): ThemeCtx {
   const ctx = React.useContext(Ctx);
-  if (!ctx) throw new Error("useAdminTheme must be used within AdminThemeProvider");
+  if (!ctx)
+    throw new Error("useAdminTheme must be used within AdminThemeProvider");
   return ctx;
 }

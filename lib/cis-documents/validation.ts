@@ -23,18 +23,20 @@ export const UTR_RE = /^\d{10}$/;
 export const NINO_RE = /^[A-Z]{2}\d{6}[A-D]$/;
 
 /** Strip whitespace and upper-case a NINO so "ab 12 34 56 c" validates. */
-export const normaliseNino = (s: string): string => s.replace(/\s+/g, "").toUpperCase();
+export const normaliseNino = (s: string): string =>
+  s.replace(/\s+/g, "").toUpperCase();
 
 export const isValidUtr = (s: string): boolean => UTR_RE.test(s.trim());
 
-export const isValidNino = (s: string): boolean => NINO_RE.test(normaliseNino(s));
+export const isValidNino = (s: string): boolean =>
+  NINO_RE.test(normaliseNino(s));
 
 // Generic, upload-agnostic file helpers — re-exported so CIS call sites (and the
 // validation test) can keep importing them from this module.
 export {
+  type FileLike,
   isAllowedMime,
   sanitiseFilename,
-  validateStatementFiles,
-  type FileLike,
   type UploadFile,
+  validateStatementFiles,
 } from "@/lib/uploads/files";

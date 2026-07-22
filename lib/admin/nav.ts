@@ -5,17 +5,17 @@
  */
 
 import {
-  LayoutDashboard,
-  Users,
-  MessageCircle,
-  FolderOpen,
-  ShieldCheck,
-  FileText,
-  Landmark,
   CreditCard,
   FileCheck2,
-  Mail,
+  FileText,
+  FolderOpen,
+  Landmark,
+  LayoutDashboard,
   type LucideIcon,
+  Mail,
+  MessageCircle,
+  ShieldCheck,
+  Users,
 } from "lucide-react";
 
 export interface NavLink {
@@ -43,10 +43,22 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
   icon: FolderOpen,
   items: [
     { label: "CIS documents", href: "/admin/cis-documents", icon: FileText },
-    { label: "Bank statements", href: "/admin/bank-statements", icon: Landmark },
+    {
+      label: "Bank statements",
+      href: "/admin/bank-statements",
+      icon: Landmark,
+    },
     { label: "Payments", href: "/admin/payments", icon: CreditCard },
-    { label: "Declarations", href: "/admin/return-declarations", icon: FileCheck2 },
-    { label: "Contact enquiries", href: "/admin/contact-enquiries", icon: Mail },
+    {
+      label: "Declarations",
+      href: "/admin/return-declarations",
+      icon: FileCheck2,
+    },
+    {
+      label: "Contact enquiries",
+      href: "/admin/contact-enquiries",
+      icon: Mail,
+    },
   ],
 };
 

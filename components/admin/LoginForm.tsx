@@ -9,10 +9,10 @@
  */
 
 import { useState } from "react";
-import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
 

@@ -13,8 +13,8 @@
  * in the layouts via requireAdmin(), which can read the role via the service role.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
 import { readEnv } from "@/lib/env";
 
@@ -48,5 +48,10 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Keep this in lockstep with the flag's promise: admin/auth paths only.
-  matcher: ["/admin/:path*", "/login", "/dashboard/:path*", "/api/admin/:path*"],
+  matcher: [
+    "/admin/:path*",
+    "/login",
+    "/dashboard/:path*",
+    "/api/admin/:path*",
+  ],
 };
