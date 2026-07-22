@@ -6,9 +6,18 @@
 -- reachable only through the service-role client on the server, and the role is
 -- read there (never trusted from a client claim, never via an RLS policy).
 
-create type public.app_role as enum ('admin', 'user');
+-- Idempotent: the objects may already exist on an environment where a prior run
+-- (or a manual apply) created them, so guard every create. This lets `db push`
+-- succeed whether the schema is fresh (live) or already present (test).
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'app_role') then
+    create type public.app_role as enum ('admin', 'user');
+  end if;
+end
+$$;
 
-create table public.profiles (
+create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text,
   role public.app_role not null default 'user',
@@ -45,6 +54,7 @@ begin
 end;
 $$;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
@@ -62,6 +72,7 @@ begin
 end;
 $$;
 
+drop trigger if exists profiles_set_updated_at on public.profiles;
 create trigger profiles_set_updated_at
   before update on public.profiles
   for each row execute function public.tg_profiles_updated_at();
