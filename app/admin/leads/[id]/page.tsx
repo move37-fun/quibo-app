@@ -6,13 +6,25 @@
  * lib/admin/lead-detail.ts). Files open via short-lived signed URLs (FileLink).
  */
 
-import Link from "next/link";
+import {
+  CreditCard,
+  FileCheck2,
+  FileText,
+  Landmark,
+  type LucideIcon,
+  MessageCircle,
+  User,
+  Waypoints,
+} from "lucide-react";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
+import { statusStyle } from "@/lib/admin/status";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +64,39 @@ function YesNo({ value }: { value: unknown }) {
   );
 }
 
+/** Coloured status badge (payment/declaration states) via lib/admin/status.ts. */
+function StatusBadge({ value }: { value: unknown }) {
+  const s = statusStyle(value);
+  const Icon = s.icon;
+  return (
+    <Badge variant={s.variant}>
+      <Icon />
+      {s.label}
+    </Badge>
+  );
+}
+
+/** Card title with a leading icon and an optional count suffix. */
+function SectionTitle({
+  icon: Icon,
+  children,
+  count,
+}: {
+  icon: LucideIcon;
+  children: ReactNode;
+  count?: number;
+}) {
+  return (
+    <CardTitle className="flex items-center gap-2 text-base">
+      <Icon className="size-4 text-muted-foreground" />
+      {children}
+      {count !== undefined ? (
+        <span className="text-muted-foreground">({count})</span>
+      ) : null}
+    </CardTitle>
+  );
+}
+
 export default async function LeadDetailPage({
   params,
 }: {
@@ -75,31 +120,30 @@ export default async function LeadDetailPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <Link
-            href="/admin/leads"
-            className="text-sm text-muted-foreground underline underline-offset-2"
-          >
-            ← Leads
-          </Link>
-          <h1 className="mt-1 text-xl font-semibold">
-            {fmt(lead.name)}{" "}
-            <span className="font-mono text-sm text-muted-foreground">
-              {String(lead.id)}
-            </span>
-          </h1>
-        </div>
-      </div>
+      <PageHeader
+        icon={User}
+        title={fmt(lead.name)}
+        description={
+          <span className="font-mono text-xs">{String(lead.id)}</span>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{fmt(lead.product)}</Badge>
+            <Badge variant={lead.consent ? "default" : "secondary"}>
+              {lead.consent ? "Consented" : "No consent"}
+            </Badge>
+          </div>
+        }
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Contact & capture */}
-        <Card>
+        {/* Contact & capture — full width, the primary summary. */}
+        <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">Contact & capture</CardTitle>
+            <SectionTitle icon={User}>Contact &amp; capture</SectionTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-2 gap-4">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               <Field label="Email" value={fmt(lead.email)} />
               <Field label="Mobile" value={fmt(lead.mobile)} />
               <Field label="Trade" value={fmt(lead.product)} />
@@ -124,10 +168,9 @@ export default async function LeadDetailPage({
         {/* Payments */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              Payments{" "}
-              <span className="text-muted-foreground">({payments.length})</span>
-            </CardTitle>
+            <SectionTitle icon={CreditCard} count={payments.length}>
+              Payments
+            </SectionTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {payments.length === 0 ? (
@@ -141,7 +184,7 @@ export default async function LeadDetailPage({
                   <dl className="grid grid-cols-2 gap-2">
                     <Field
                       label="Status"
-                      value={<Badge>{fmt(p.status)}</Badge>}
+                      value={<StatusBadge value={p.status} />}
                     />
                     <Field
                       label="Amount"
@@ -172,12 +215,9 @@ export default async function LeadDetailPage({
         {/* CIS documents */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              CIS documents{" "}
-              <span className="text-muted-foreground">
-                ({cisDocuments.length})
-              </span>
-            </CardTitle>
+            <SectionTitle icon={FileText} count={cisDocuments.length}>
+              CIS documents
+            </SectionTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {cisDocuments.length === 0 ? (
@@ -232,12 +272,9 @@ export default async function LeadDetailPage({
         {/* Bank statements */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              Bank statements{" "}
-              <span className="text-muted-foreground">
-                ({bankStatements.length})
-              </span>
-            </CardTitle>
+            <SectionTitle icon={Landmark} count={bankStatements.length}>
+              Bank statements
+            </SectionTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {bankStatements.length === 0 ? (
@@ -288,12 +325,9 @@ export default async function LeadDetailPage({
         {/* Declarations */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              Declarations{" "}
-              <span className="text-muted-foreground">
-                ({declarations.length})
-              </span>
-            </CardTitle>
+            <SectionTitle icon={FileCheck2} count={declarations.length}>
+              Declarations
+            </SectionTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {declarations.length === 0 ? (
@@ -335,10 +369,9 @@ export default async function LeadDetailPage({
         {/* Conversation */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">
-              WhatsApp / SMS{" "}
-              <span className="text-muted-foreground">({messages.length})</span>
-            </CardTitle>
+            <SectionTitle icon={MessageCircle} count={messages.length}>
+              WhatsApp / SMS
+            </SectionTitle>
           </CardHeader>
           <CardContent>
             <div className="h-96">
@@ -363,10 +396,9 @@ export default async function LeadDetailPage({
         {/* Events */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">
-              Events{" "}
-              <span className="text-muted-foreground">({events.length})</span>
-            </CardTitle>
+            <SectionTitle icon={Waypoints} count={events.length}>
+              Events
+            </SectionTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {events.length === 0 ? (

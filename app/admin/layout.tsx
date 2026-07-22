@@ -6,8 +6,10 @@
 
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { AdminBreadcrumb } from "@/components/admin/AdminBreadcrumb";
 import { AdminThemeProvider } from "@/components/admin/AdminThemeProvider";
 import { AppSidebar } from "@/components/admin/AppSidebar";
+import { Separator } from "@/components/ui/separator";
 import {
   SidebarInset,
   SidebarProvider,
@@ -30,13 +32,17 @@ export default async function AdminLayout({
   return (
     <AdminThemeProvider>
       <SidebarProvider>
-        <AppSidebar userEmail={session.profile.email ?? session.userId} />
+        <AppSidebar
+          userEmail={session.profile.email ?? session.userId}
+          userRole={session.profile.role}
+        />
         <SidebarInset>
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
+          {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the
+              static "Admin" label). */}
+          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <SidebarTrigger className="-ml-1" />
-            <span className="text-sm font-medium text-muted-foreground">
-              Admin
-            </span>
+            <Separator orientation="vertical" className="mr-1 h-4" />
+            <AdminBreadcrumb />
           </header>
           <div className="min-w-0 flex-1 p-4 md:p-6">{children}</div>
         </SidebarInset>

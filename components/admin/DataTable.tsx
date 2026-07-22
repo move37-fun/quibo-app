@@ -7,6 +7,7 @@
  * Deliberately read-only: no row actions, no inline editing.
  */
 
+import { Inbox } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { PageResult } from "@/lib/admin/data";
+import { statusStyle } from "@/lib/admin/status";
 import type { ColumnKind, TableView } from "@/lib/admin/tables";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +60,17 @@ function formatCell(
           {value ? "Yes" : "No"}
         </Badge>
       );
+    case "status": {
+      // Tokenised variant + lucide icon (see lib/admin/status.ts).
+      const s = statusStyle(value);
+      const Icon = s.icon;
+      return (
+        <Badge variant={s.variant}>
+          <Icon />
+          {s.label}
+        </Badge>
+      );
+    }
     case "money-pence": {
       const pence = Number(value);
       return Number.isFinite(pence)
@@ -97,16 +110,22 @@ export function DataTable({
   result: PageResult;
   basePath: string;
 }) {
-  const { rows, page, pageCount, total } = result;
+  const { rows, page, pageCount, total, pageSize } = result;
+  // Human row range for the current page, e.g. "1–25 of 132".
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
 
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto rounded-lg border border-border">
         <Table>
-          <TableHeader>
-            <TableRow>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
               {view.columns.map((col) => (
-                <TableHead key={col.key} className="whitespace-nowrap">
+                <TableHead
+                  key={col.key}
+                  className="whitespace-nowrap text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                >
                   {col.label}
                 </TableHead>
               ))}
@@ -114,12 +133,17 @@ export function DataTable({
           </TableHeader>
           <TableBody>
             {rows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={view.columns.length}
-                  className="text-center text-muted-foreground"
-                >
-                  No rows.
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={view.columns.length} className="h-40">
+                  <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                    <span className="flex size-10 items-center justify-center rounded-full bg-muted">
+                      <Inbox className="size-5" />
+                    </span>
+                    <p className="text-sm font-medium text-foreground">
+                      Nothing here yet
+                    </p>
+                    <p className="text-xs">Rows will appear as they come in.</p>
+                  </div>
                 </TableCell>
               </TableRow>
             ) : (
@@ -130,7 +154,10 @@ export function DataTable({
                     ? `${view.rowHrefBase}/${id}`
                     : undefined;
                 return (
-                  <TableRow key={id ?? JSON.stringify(row)}>
+                  <TableRow
+                    key={id ?? JSON.stringify(row)}
+                    className="transition-colors hover:bg-muted/50"
+                  >
                     {view.columns.map((col, i) => {
                       const content = formatCell(col.kind, row[col.key]);
                       // First cell links to the detail page when available.
@@ -163,8 +190,10 @@ export function DataTable({
       </div>
 
       <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>
-          Page {page} of {pageCount} · {total} total
+        <span className="tabular-nums">
+          {total === 0 ? "No rows" : `${from}–${to} of ${total}`}
+          <span className="mx-2 opacity-40">·</span>
+          Page {page} of {pageCount}
         </span>
         <div className="flex gap-2">
           <PageLink basePath={basePath} page={page - 1} disabled={page <= 1}>
