@@ -36,8 +36,7 @@ export const CONSENT = {
 
   COPY: {
     TITLE: "Your privacy",
-    BODY:
-      "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel) to measure and improve our marketing. You can change your choice at any time.",
+    BODY: "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel) to measure and improve our marketing. You can change your choice at any time.",
     ACCEPT: "Accept",
     REJECT: "Reject",
     MANAGE: "Manage preferences",

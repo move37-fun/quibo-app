@@ -17,8 +17,8 @@ import {
   lowFigureNudge,
   multiYearBand,
   PERSONAL_ALLOWANCE,
-  TRADE_EXPENSE_RATES,
   type TaxBand,
+  TRADE_EXPENSE_RATES,
 } from "@/config/tax-rates";
 import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
 

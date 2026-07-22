@@ -10,10 +10,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS",
+    "binding": "ASSETS"
   },
   "observability": {
-    "enabled": true,
+    "enabled": true
   },
 
   // ── Environments ─────────────────────────────────────────────────────────
@@ -38,17 +38,17 @@
       "name": "quibo",
       "routes": [
         { "pattern": "quibo.co.uk", "custom_domain": true },
-        { "pattern": "www.quibo.co.uk", "custom_domain": true },
+        { "pattern": "www.quibo.co.uk", "custom_domain": true }
       ],
       "vars": {
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
-        "BASE_URL": "https://quibo.co.uk",
+        "BASE_URL": "https://quibo.co.uk"
         // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
         // live STRIPE_PUBLISHABLE_KEY (var) + STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET
         // (secrets) manually when going live. Billing stays off until then
         // (config/billing.ts BILLING_ENABLED = false).
-      },
+      }
     },
 
     // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
@@ -66,8 +66,8 @@
         // Paper-post flow ON for STAGING ONLY so Aaron can review the SA100+SA103S
         // prepare-and-post step. Non-secret gate (config/paper-post.ts). Deliberately
         // NOT added to the production vars block above — production stays dark.
-        "PAPER_POST_FLOW_ENABLED": "true",
-      },
-    },
-  },
+        "PAPER_POST_FLOW_ENABLED": "true"
+      }
+    }
+  }
 }

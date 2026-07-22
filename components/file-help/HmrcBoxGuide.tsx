@@ -21,16 +21,16 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatGBP, parseMoney } from "@/lib/format";
-import type { RefundEstimate } from "@/lib/engine/types";
 import {
-  HMRC_BOXES_SIGNED_OFF,
-  SA103S_BOX_MAP,
   computeSa103sBoxes,
   deriveSa103sValues,
+  HMRC_BOXES_SIGNED_OFF,
+  SA103S_BOX_MAP,
   type Sa103sBox,
   type Sa103sBoxValue,
 } from "@/config/hmrc-boxes";
+import type { RefundEstimate } from "@/lib/engine/types";
+import { formatGBP, parseMoney } from "@/lib/format";
 
 // Official HMRC SA103S landing page — plain text/URL, not a fabricated deep link.
 const HMRC_SA103S_URL =
@@ -88,7 +88,8 @@ export function HmrcBoxGuide({
   // Effective value per box: a real user-entered figure overrides the withheld box
   // 20/21; every other box keeps its derived value. Blank input → withheld state kept.
   function effectiveValue(key: Sa103sBox["key"]): Sa103sBoxValue {
-    if (userBoxes && key === "totalAllowableExpenses") return { value: userBoxes.box20 };
+    if (userBoxes && key === "totalAllowableExpenses")
+      return { value: userBoxes.box20 };
     if (userBoxes && key === "netProfit") return { value: userBoxes.box21 };
     return values[key];
   }
@@ -101,9 +102,9 @@ export function HmrcBoxGuide({
         </span>
         <h2 className="mt-4 text-2xl font-bold">Which box gets which figure</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Filing your own {taxYear} return? Here&apos;s where each figure from your
-          estimate goes on the HMRC SA103S (self-employment, short) form. Copy each
-          one across — you stay in control and file it yourself.
+          Filing your own {taxYear} return? Here&apos;s where each figure from
+          your estimate goes on the HMRC SA103S (self-employment, short) form.
+          Copy each one across — you stay in control and file it yourself.
         </p>
       </div>
 
@@ -116,11 +117,13 @@ export function HmrcBoxGuide({
           provisional — never let the page imply HMRC has verified them. */}
       {!HMRC_BOXES_SIGNED_OFF && (
         <div className="border-border bg-muted mt-4 rounded-2xl border p-4 text-sm">
-          <p className="font-semibold">We&apos;re still finalising the box numbers.</p>
+          <p className="font-semibold">
+            We&apos;re still finalising the box numbers.
+          </p>
           <p className="text-muted-foreground mt-1">
-            The figures below are yours to use, but check each one against the box
-            labels on your own SA103S form before you enter it — the box numbers
-            here are being confirmed and aren&apos;t final yet.
+            The figures below are yours to use, but check each one against the
+            box labels on your own SA103S form before you enter it — the box
+            numbers here are being confirmed and aren&apos;t final yet.
           </p>
         </div>
       )}
@@ -142,8 +145,8 @@ export function HmrcBoxGuide({
       </ul>
 
       <p className="text-muted-foreground mt-5 text-center text-xs">
-        These are estimates based on what you entered — not a filed tax return. You
-        can also file free at{" "}
+        These are estimates based on what you entered — not a filed tax return.
+        You can also file free at{" "}
         <a
           href={HMRC_SA103S_URL}
           target="_blank"

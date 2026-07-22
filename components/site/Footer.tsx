@@ -4,8 +4,8 @@
  *  14-day cancellation terms, privacy, and ICO registration. */
 
 import Link from "next/link";
-import { TRADES } from "@/config/trades";
 import { CookieSettingsLink } from "@/components/consent/CookieSettingsLink";
+import { TRADES } from "@/config/trades";
 
 const COMPANY_LINKS = [
   { label: "About", href: "/about" },
@@ -22,8 +22,7 @@ const LEGAL_LINKS = [
 
 const linkClass =
   "text-muted-foreground hover:text-foreground underline-offset-4 hover:underline";
-const headingClass =
-  "mb-4 text-sm font-semibold uppercase tracking-wide";
+const headingClass = "mb-4 text-sm font-semibold uppercase tracking-wide";
 
 export function Footer() {
   const year = new Date().getFullYear();
@@ -50,7 +49,10 @@ export function Footer() {
             <ul className="text-sm font-medium">
               {TRADES.map((t) => (
                 <li key={t.id} className="mb-3">
-                  <Link href={`/${t.slug}`} className={`${linkClass} capitalize`}>
+                  <Link
+                    href={`/${t.slug}`}
+                    className={`${linkClass} capitalize`}
+                  >
                     {t.plural}
                   </Link>
                 </li>
@@ -107,13 +109,13 @@ export function Footer() {
 
         {/* Legal/compliance disclaimer — kept verbatim. */}
         <p className="text-muted-foreground/70 mt-10 max-w-3xl text-xs leading-relaxed">
-          Figures shown are conservative estimates, not tax advice or a guarantee
-          of a refund — your final figure is subject to HMRC review. Quibo is
-          software that helps you prepare and file your own claim; we are not a
-          tax agent and the refund is always paid to your own account. We charge a
-          flat fee on success — never a percentage — and you can cancel within 14
-          days. You can claim a CIS refund yourself for free at gov.uk. Quibo is
-          registered with the ICO (data protection).
+          Figures shown are conservative estimates, not tax advice or a
+          guarantee of a refund — your final figure is subject to HMRC review.
+          Quibo is software that helps you prepare and file your own claim; we
+          are not a tax agent and the refund is always paid to your own account.
+          We charge a flat fee on success — never a percentage — and you can
+          cancel within 14 days. You can claim a CIS refund yourself for free at
+          gov.uk. Quibo is registered with the ICO (data protection).
         </p>
 
         <div className="border-border mt-8 border-t pt-6">
@@ -123,8 +125,8 @@ export function Footer() {
           {/* Legal-entity line — makes the Quibo brand ↔ Allen Living Limited link
               evident site-wide (required for Meta WhatsApp branding-consistency review). */}
           <span className="text-muted-foreground/70 mt-2 block text-sm">
-            Quibo is a product of Allen Living Limited (registered in England &amp;
-            Wales, Companies House number 14787139).
+            Quibo is a product of Allen Living Limited (registered in England
+            &amp; Wales, Companies House number 14787139).
           </span>
         </div>
       </div>

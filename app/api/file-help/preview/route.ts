@@ -14,7 +14,10 @@
 
 import { NextResponse } from "next/server";
 import { readEnv } from "@/lib/env";
-import { prepareSa103sReturn, renderPreparedReturnHtml } from "@/lib/filing/sa103s-return";
+import {
+  prepareSa103sReturn,
+  renderPreparedReturnHtml,
+} from "@/lib/filing/sa103s-return";
 import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 
 // Never prerender / cache — the gate is read from the runtime env per request.
@@ -27,7 +30,9 @@ export async function GET() {
   }
 
   // Pure generator over the fabricated sample — no PII, no store, no persistence.
-  const html = renderPreparedReturnHtml(prepareSa103sReturn(SAMPLE_RETURN_INPUT));
+  const html = renderPreparedReturnHtml(
+    prepareSa103sReturn(SAMPLE_RETURN_INPUT),
+  );
 
   return new NextResponse(html, {
     status: 200,

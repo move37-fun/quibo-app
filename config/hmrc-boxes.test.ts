@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  deriveSa103sValues,
   HMRC_BOXES_SIGNED_OFF,
   SA103S_BOX_MAP,
   SA103S_FORM_VERSION,
-  deriveSa103sValues,
   type Sa103sBoxKey,
 } from "@/config/hmrc-boxes";
 import type { RefundBreakdown, RefundEstimate } from "@/lib/engine/types";
@@ -83,14 +83,24 @@ describe("deriveSa103sValues", () => {
     // total 30,000; materials 2,000; labour-side expenses 6,600 → profit 21,400.
     // box 20 must be 30,000 − 21,400 = 8,600 = 6,600 + 2,000 (expenses + materials).
     const v = deriveSa103sValues(
-      estimateWith({ totalPaidBeforeDeductions: 30_000, materials: 2_000, expenses: 6_600, profit: 21_400 }),
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000,
+        materials: 2_000,
+        expenses: 6_600,
+        profit: 21_400,
+      }),
     );
     expect(v.totalAllowableExpenses.value).toBe(8_600);
   });
 
   it("box 21 (net profit) is computed as box 9 − box 20 exactly", () => {
     const v = deriveSa103sValues(
-      estimateWith({ totalPaidBeforeDeductions: 30_000, materials: 2_000, expenses: 6_600, profit: 21_400 }),
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000,
+        materials: 2_000,
+        expenses: 6_600,
+        profit: 21_400,
+      }),
     );
     expect(v.netProfit.value).toBe(
       (v.turnover.value as number) - (v.totalAllowableExpenses.value as number),
@@ -100,7 +110,11 @@ describe("deriveSa103sValues", () => {
 
   it("rounds each figure to whole pounds", () => {
     const v = deriveSa103sValues(
-      estimateWith({ totalPaidBeforeDeductions: 30_000.4, profit: 21_400.6, cisDeducted: 5_999.5 }),
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000.4,
+        profit: 21_400.6,
+        cisDeducted: 5_999.5,
+      }),
     );
     expect(v.turnover.value).toBe(30_000);
     // box 20 = round(30000.4) is not how it's built; box20 = round(total − profit) = round(8599.8) = 8600
@@ -115,14 +129,20 @@ describe("deriveSa103sValues", () => {
   describe("when the estimate used a trade-average default (Aaron: never feed the filing return)", () => {
     const v = deriveSa103sValues(
       estimateWith(
-        { totalPaidBeforeDeductions: 30_000, profit: 23_400, cisDeducted: 6_000 },
+        {
+          totalPaidBeforeDeductions: 30_000,
+          profit: 23_400,
+          cisDeducted: 6_000,
+        },
         { expensesWereDefaulted: true },
       ),
     );
 
     it("withholds box 20 and box 21 (subbie enters their own real figure)", () => {
       expect(v.totalAllowableExpenses.value).toBeNull();
-      expect(v.totalAllowableExpenses.unavailableReason).toBe("needsRealExpenses");
+      expect(v.totalAllowableExpenses.unavailableReason).toBe(
+        "needsRealExpenses",
+      );
       expect(v.netProfit.value).toBeNull();
       expect(v.netProfit.unavailableReason).toBe("needsRealExpenses");
     });

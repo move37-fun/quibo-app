@@ -12,4 +12,5 @@ export default nextConfig;
 // Enable OpenNext's Cloudflare dev bindings when running `next dev` locally so
 // `getCloudflareContext()` works without a full `wrangler` build.
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+
 initOpenNextCloudflareForDev();

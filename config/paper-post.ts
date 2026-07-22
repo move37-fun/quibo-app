@@ -41,4 +41,5 @@ import { readEnv } from "@/lib/env";
  * client calculator receives the same flag server-evaluated in page.tsx and prop-drilled in
  * as `paperPostEnabled` — it never imports this module or reads env in the browser.
  */
-export const PAPER_POST_FLOW_ENABLED = readEnv("PAPER_POST_FLOW_ENABLED") === "true";
+export const PAPER_POST_FLOW_ENABLED =
+  readEnv("PAPER_POST_FLOW_ENABLED") === "true";

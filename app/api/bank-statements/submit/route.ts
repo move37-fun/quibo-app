@@ -14,9 +14,9 @@
  */
 
 import { NextResponse } from "next/server";
-import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
-import { validateStatementFiles, type UploadFile } from "@/lib/uploads/files";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -29,14 +29,21 @@ export async function POST(request: Request) {
   try {
     form = await request.formData();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   const leadId = asString(form.get("leadId")).trim();
   const sessionId = asString(form.get("sessionId")).trim();
   if (leadId.length === 0 || sessionId.length === 0) {
     return NextResponse.json(
-      { ok: false, error: "We couldn't match this upload to your session. Please start again." },
+      {
+        ok: false,
+        error:
+          "We couldn't match this upload to your session. Please start again.",
+      },
       { status: 400 },
     );
   }
@@ -46,7 +53,9 @@ export async function POST(request: Request) {
   const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
 
-  const fileEntries = form.getAll("files").filter((f): f is File => f instanceof File);
+  const fileEntries = form
+    .getAll("files")
+    .filter((f): f is File => f instanceof File);
 
   // Cheap shape check before reading bytes into memory (the store re-validates the files
   // again; this avoids buffering oversized payloads needlessly).

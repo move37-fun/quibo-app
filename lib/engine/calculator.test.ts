@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { INCOME_TAX_BANDS } from "@/config/tax-rates";
 import {
   applyBands,
   calculateRefund,
@@ -8,7 +9,6 @@ import {
   multiYearBandFor,
   shouldShowLowFigureNudge,
 } from "./calculator";
-import { INCOME_TAX_BANDS } from "@/config/tax-rates";
 import type { RefundInput } from "./types";
 
 describe("applyBands", () => {
@@ -66,7 +66,10 @@ describe("expenseRateForTrade", () => {
 
 describe("calculateRefund", () => {
   it("computes a typical plumber refund with all defaults", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 40_000, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
     // expenses 10,000 → profit 30,000
     // income tax (30,000 − 12,570) @ 20% = 3,486
     // class4 (30,000 − 12,570) @ 6% = 1,045.8
@@ -86,7 +89,10 @@ describe("calculateRefund", () => {
   });
 
   it("returns low ≤ central ≤ high spanning the configured spread", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 40_000, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
     expect(r.low).toBeLessThanOrEqual(r.central);
     expect(r.high).toBeGreaterThanOrEqual(r.central);
     expect(r.low).toBe(Math.round(3_468.2 * 0.9)); // 3,121
@@ -147,7 +153,10 @@ describe("calculateRefund", () => {
   });
 
   it("flags no refund when tax due exceeds CIS withheld", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 100_000, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 100_000,
+      trade: "plumber",
+    });
     expect(r.noRefundDue).toBe(true);
     expect(r.central).toBe(0);
     expect(r.low).toBe(0);
@@ -156,7 +165,10 @@ describe("calculateRefund", () => {
   });
 
   it("returns the full CIS amount when profit is below the personal allowance", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 15_000, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 15_000,
+      trade: "plumber",
+    });
     // expenses 3,750 → profit 11,250 (< £12,570) → no income tax, no NIC
     expect(r.breakdown.incomeTax).toBe(0);
     expect(r.breakdown.class4Nic).toBe(0);
@@ -178,21 +190,32 @@ describe("calculateRefund", () => {
   });
 
   it("handles a zero-income edge case", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 0, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 0,
+      trade: "plumber",
+    });
     expect(r.central).toBe(0);
     expect(r.noRefundDue).toBe(true);
     expect(r.breakdown.profit).toBe(0);
   });
 
   it("throws on invalid total", () => {
-    expect(() => calculateRefund({ totalPaidBeforeDeductions: -1, trade: "plumber" })).toThrow();
     expect(() =>
-      calculateRefund({ totalPaidBeforeDeductions: Number.NaN, trade: "plumber" }),
+      calculateRefund({ totalPaidBeforeDeductions: -1, trade: "plumber" }),
+    ).toThrow();
+    expect(() =>
+      calculateRefund({
+        totalPaidBeforeDeductions: Number.NaN,
+        trade: "plumber",
+      }),
     ).toThrow();
   });
 
   it("defaults materials to zero when not supplied", () => {
-    const r = calculateRefund({ totalPaidBeforeDeductions: 40_000, trade: "plumber" });
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    });
     expect(r.breakdown.materials).toBe(0);
     expect(r.breakdown.cisDeducted).toBe(8_000); // full 20% × total
   });
@@ -379,7 +402,10 @@ describe("calculateRefund", () => {
     // widened cast asserts the engine ignores them and produces an identical result.
     // If someone ever wires an asset field into RefundInput and lets it move
     // profit/refund, this guard fails.
-    const base: RefundInput = { totalPaidBeforeDeductions: 40_000, trade: "plumber" };
+    const base: RefundInput = {
+      totalPaidBeforeDeductions: 40_000,
+      trade: "plumber",
+    };
     const withAssets = {
       ...base,
       assetPurchases: 12_000,
@@ -395,7 +421,10 @@ describe("multiYearBandFor", () => {
     // midpoint (3,000 + 4,000)/2 = 3,500 → ×4 = 14,000
     // low  14,000 × 0.85 = 11,900 → £11,900
     // high 14,000 × 1.15 = 16,100 → £16,100
-    expect(multiYearBandFor(3_000, 4_000)).toEqual({ low: 11_900, high: 16_100 });
+    expect(multiYearBandFor(3_000, 4_000)).toEqual({
+      low: 11_900,
+      high: 16_100,
+    });
   });
 
   it("keys off the midpoint, not low/high multiplied separately", () => {
@@ -428,10 +457,14 @@ describe("multiYearBandFor — config-driven", () => {
   async function withBandConfig(overrides: Record<string, unknown>) {
     vi.resetModules();
     vi.doMock("@/config/tax-rates", async () => {
-      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
-        "@/config/tax-rates",
-      );
-      return { ...actual, multiYearBand: { ...actual.multiYearBand, ...overrides } };
+      const actual =
+        await vi.importActual<typeof import("@/config/tax-rates")>(
+          "@/config/tax-rates",
+        );
+      return {
+        ...actual,
+        multiYearBand: { ...actual.multiYearBand, ...overrides },
+      };
     });
     return (await import("./calculator")).multiYearBandFor;
   }
@@ -479,9 +512,10 @@ describe("shouldShowLowFigureNudge — config-driven", () => {
   async function withNudgeConfig(overrides: Record<string, unknown>) {
     vi.resetModules();
     vi.doMock("@/config/tax-rates", async () => {
-      const actual = await vi.importActual<typeof import("@/config/tax-rates")>(
-        "@/config/tax-rates",
-      );
+      const actual =
+        await vi.importActual<typeof import("@/config/tax-rates")>(
+          "@/config/tax-rates",
+        );
       return {
         ...actual,
         lowFigureNudge: { ...actual.lowFigureNudge, ...overrides },

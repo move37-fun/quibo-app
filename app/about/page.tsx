@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
-import { Button } from "@/components/ui/button";
+import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardDescription,
@@ -68,16 +68,16 @@ export default function About() {
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
             Quibo is software that helps UK construction subcontractors prepare
-            and file their own CIS tax refund. You stay in control the whole way:
-            you file the claim, and the refund is paid straight into your own
-            account.
+            and file their own CIS tax refund. You stay in control the whole
+            way: you file the claim, and the refund is paid straight into your
+            own account.
           </p>
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-base">
-            We&apos;re not a tax agent and we&apos;re not here to replace your accountant.
-            We&apos;re the tool that does the slow, fiddly part — the digging, the
-            sorting and the paperwork — so checking what you&apos;re owed takes
-            minutes instead of an evening.
+            We&apos;re not a tax agent and we&apos;re not here to replace your
+            accountant. We&apos;re the tool that does the slow, fiddly part —
+            the digging, the sorting and the paperwork — so checking what
+            you&apos;re owed takes minutes instead of an evening.
           </p>
         </div>
       </section>
@@ -90,8 +90,8 @@ export default function About() {
         <p className="text-muted-foreground mt-3 max-w-xl">
           The Construction Industry Scheme takes 20–30% off your pay at source,
           before a single tool, mile or tank of diesel is counted.
-          {/* TODO(aaron): confirm regulated claim — "most subcontractors overpay" is on the homepage; keep wording aligned with sign-off */}
-          {" "}That&apos;s exactly why so many subcontractors end up overpaying.
+          {/* TODO(aaron): confirm regulated claim — "most subcontractors overpay" is on the homepage; keep wording aligned with sign-off */}{" "}
+          That&apos;s exactly why so many subcontractors end up overpaying.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           We built Quibo around how that scheme actually works on the ground —
@@ -122,7 +122,9 @@ export default function About() {
                   {i + 1}
                 </span>
                 <h3 className="mt-4 text-lg font-semibold">{step.title}</h3>
-                <p className="text-muted-foreground mt-2 text-sm">{step.body}</p>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  {step.body}
+                </p>
               </li>
             ))}
           </ol>
@@ -131,10 +133,12 @@ export default function About() {
 
       {/* ── Conservative by design ──────────────────────────────── */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
-        <h2 className="text-2xl font-bold sm:text-3xl">Conservative by design</h2>
+        <h2 className="text-2xl font-bold sm:text-3xl">
+          Conservative by design
+        </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          Over-claiming isn&apos;t a shortcut — it&apos;s a problem waiting to land back on
-          you. So Quibo is built to be cautious on purpose.
+          Over-claiming isn&apos;t a shortcut — it&apos;s a problem waiting to
+          land back on you. So Quibo is built to be cautious on purpose.
         </p>
 
         <div className="mt-7 grid gap-4 sm:grid-cols-2">
@@ -144,29 +148,33 @@ export default function About() {
               <CardDescription>
                 {/* TODO(aaron): confirm regulated claim — refund-estimate framing and "subject to HMRC review" wording */}
                 Every figure is shown as a conservative estimate, not a
-                guarantee. Your final refund is subject to HMRC review — we never
-                put a number on it we can&apos;t stand behind.
+                guarantee. Your final refund is subject to HMRC review — we
+                never put a number on it we can&apos;t stand behind.
               </CardDescription>
             </CardHeader>
           </Card>
 
           <Card className="rounded-3xl shadow-sm shadow-black/5">
             <CardHeader className="gap-2">
-              <CardTitle className="text-lg">Double-checked, not inflated</CardTitle>
+              <CardTitle className="text-lg">
+                Double-checked, not inflated
+              </CardTitle>
               <CardDescription>
                 {/* TODO(aaron): confirm regulated claim — "only what you can reasonably claim" edges toward a tax-correctness assertion */}
-                Where something is borderline, we ask rather than assume, and the
-                claim only includes what you can reasonably stand behind if asked.
+                Where something is borderline, we ask rather than assume, and
+                the claim only includes what you can reasonably stand behind if
+                asked.
               </CardDescription>
             </CardHeader>
           </Card>
         </div>
 
         <p className="text-muted-foreground mt-6 max-w-xl text-sm">
-          It&apos;s a flat fee — typically cheaper than a traditional accountant — and
-          it&apos;s no-win, no-fee: you&apos;re only charged once your refund is confirmed.
-          What it isn&apos;t is a replacement for regulated tax advice. If your affairs
-          are complex, an accountant is still the right call.
+          It&apos;s a flat fee — typically cheaper than a traditional accountant
+          — and it&apos;s no-win, no-fee: you&apos;re only charged once your
+          refund is confirmed. What it isn&apos;t is a replacement for regulated
+          tax advice. If your affairs are complex, an accountant is still the
+          right call.
         </p>
       </section>
 
@@ -182,8 +190,8 @@ export default function About() {
               See your number in 60 seconds
             </h2>
             <p className="text-muted-foreground mx-auto mt-3 max-w-md">
-              Free to check, no sign-up to see your estimate. Pick your trade and
-              see what you could be owed.
+              Free to check, no sign-up to see your estimate. Pick your trade
+              and see what you could be owed.
             </p>
             <Button
               asChild

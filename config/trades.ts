@@ -29,7 +29,8 @@ export const TRADES: readonly Trade[] = [
     name: "plumber",
     plural: "plumbers",
     headline: "Plumbers — how much CIS tax are you owed back?",
-    subhead: "Most subcontractor plumbers overpay through CIS. Check your estimate in 60 seconds.",
+    subhead:
+      "Most subcontractor plumbers overpay through CIS. Check your estimate in 60 seconds.",
   },
   {
     id: "electrician",
@@ -37,7 +38,8 @@ export const TRADES: readonly Trade[] = [
     name: "electrician",
     plural: "electricians",
     headline: "Electricians — claim back the CIS tax you overpaid",
-    subhead: "20% gets knocked off your pay before you see it. A chunk of that is usually yours to reclaim.",
+    subhead:
+      "20% gets knocked off your pay before you see it. A chunk of that is usually yours to reclaim.",
   },
   {
     id: "roofer",
@@ -45,7 +47,8 @@ export const TRADES: readonly Trade[] = [
     name: "roofer",
     plural: "roofers",
     headline: "Roofers — your CIS tax refund, estimated free",
-    subhead: "High tools-and-travel costs mean roofers are often owed more than they think.",
+    subhead:
+      "High tools-and-travel costs mean roofers are often owed more than they think.",
   },
   {
     id: "brickie",
@@ -53,7 +56,8 @@ export const TRADES: readonly Trade[] = [
     name: "bricklayer",
     plural: "bricklayers",
     headline: "Bricklayers — see your CIS refund estimate",
-    subhead: "If you're CIS-registered and self-employed, you've likely overpaid. Find out by how much.",
+    subhead:
+      "If you're CIS-registered and self-employed, you've likely overpaid. Find out by how much.",
   },
   {
     id: "groundworker",
@@ -61,7 +65,8 @@ export const TRADES: readonly Trade[] = [
     name: "groundworker",
     plural: "groundworkers",
     headline: "Groundworkers — how big is your CIS refund?",
-    subhead: "Heavy plant, travel and gear add up. Conservative estimate, no jargon.",
+    subhead:
+      "Heavy plant, travel and gear add up. Conservative estimate, no jargon.",
   },
   {
     // Catch-all for any CIS subcontractor whose trade isn't listed above

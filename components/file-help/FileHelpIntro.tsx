@@ -65,9 +65,9 @@ export function FileHelpIntro({
       </span>
       <h2 className="mt-4 text-2xl font-bold">We&apos;ll help you file it</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-        Filing it yourself? We can show you exactly which figure from your estimate
-        goes in which box on the HMRC self-employment form — in plain English, no
-        guessing. You copy each one across and file it yourself.
+        Filing it yourself? We can show you exactly which figure from your
+        estimate goes in which box on the HMRC self-employment form — in plain
+        English, no guessing. You copy each one across and file it yourself.
       </p>
 
       {onShowBoxGuide && (
@@ -89,8 +89,8 @@ export function FileHelpIntro({
       )}
 
       <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-xs">
-        Prefer us to walk you through the whole thing step by step? That fully guided
-        service is coming soon — we&apos;ll be in touch.
+        Prefer us to walk you through the whole thing step by step? That fully
+        guided service is coming soon — we&apos;ll be in touch.
       </p>
 
       <Button variant="link" onClick={onDone} className={linkClass}>
