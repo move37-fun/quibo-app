@@ -36,6 +36,7 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -159,22 +160,27 @@ function AccountMenu({ userEmail }: { userEmail: string }) {
         <EllipsisVertical className="ml-auto" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-56">
-        <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
-          {userEmail}
-        </DropdownMenuLabel>
+        {/* Base UI: GroupLabel must live inside a Group. */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
+            {userEmail}
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
-        {THEME_OPTIONS.map((opt) => (
-          <DropdownMenuItem
-            key={opt.value}
-            onClick={() => setTheme(opt.value)}
-            closeOnClick={false}
-          >
-            <opt.icon />
-            {opt.label}
-            {theme === opt.value ? <Check className="ml-auto size-4" /> : null}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
+          {THEME_OPTIONS.map((opt) => (
+            <DropdownMenuItem
+              key={opt.value}
+              onClick={() => setTheme(opt.value)}
+              closeOnClick={false}
+            >
+              <opt.icon />
+              {opt.label}
+              {theme === opt.value ? <Check className="ml-auto size-4" /> : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {/* Log out clears the Supabase session server-side, then redirects to /login. */}
         <form action="/auth/signout" method="post">
