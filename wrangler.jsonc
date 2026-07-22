@@ -63,6 +63,10 @@
         // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
         // secrets — set via `wrangler secret put … --env preview`, not here.
         "STRIPE_PUBLISHABLE_KEY": "pk_test_REPLACE_ME",
+        // Paper-post flow ON for STAGING ONLY so Aaron can review the SA100+SA103S
+        // prepare-and-post step. Non-secret gate (config/paper-post.ts). Deliberately
+        // NOT added to the production vars block above — production stays dark.
+        "PAPER_POST_FLOW_ENABLED": "true",
       },
     },
   },
