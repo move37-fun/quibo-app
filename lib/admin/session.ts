@@ -1,0 +1,80 @@
+/**
+ * Admin session + role resolution (server-only).
+ *
+ * Identity comes from the @supabase/ssr auth client (getUser, verifies the JWT);
+ * the ROLE comes from a service-role read of `profiles` — never from a client-
+ * trusted claim and never via an RLS policy (profiles has none, by design). This
+ * split is why the anon auth client can't be used to escalate: it only proves who
+ * you are; the service role decides what you can see.
+ *
+ * `AdminSession.actingAs` is the seam for a future "impersonate user" feature: the
+ * server can carry a subject profile distinct from the real admin. In v1 it is
+ * always undefined — nothing sets it — but callers can read it today.
+ */
+
+import "server-only";
+import { redirect } from "next/navigation";
+import { createAuthServerClient } from "@/lib/supabase/auth-server";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { type AppRole, ADMIN_ROLE, roleHomePath } from "@/config/admin";
+
+export interface Profile {
+  id: string;
+  email: string | null;
+  role: AppRole;
+}
+
+export interface AdminSession {
+  /** The authenticated auth.users id. */
+  userId: string;
+  /** The real signed-in admin. */
+  profile: Profile;
+  /**
+   * Impersonation subject, when acting as another user. Always undefined in v1
+   * (impersonation is Phase 2) — present so the type/plumbing exists now.
+   */
+  actingAs?: Profile;
+}
+
+/**
+ * Resolve the current user's profile (identity + role), or null if not signed in
+ * or auth/DB is unconfigured. Falls back to a `user`-role profile if the row is
+ * somehow missing (the handle_new_user trigger normally creates it), so an
+ * authenticated-but-profileless user is never treated as an admin.
+ */
+export async function getCurrentProfile(): Promise<Profile | null> {
+  const auth = await createAuthServerClient();
+  if (!auth) return null;
+
+  const {
+    data: { user },
+  } = await auth.auth.getUser();
+  if (!user) return null;
+
+  const svc = getServiceSupabase();
+  if (!svc) return null;
+
+  const { data } = await svc
+    .from("profiles")
+    .select("id, email, role")
+    .eq("id", user.id)
+    .single();
+
+  if (!data) {
+    // Safe default: authenticated but no profile row ⇒ least privilege.
+    return { id: user.id, email: user.email ?? null, role: "user" };
+  }
+  return { id: data.id, email: data.email, role: data.role as AppRole };
+}
+
+/**
+ * Gate an admin-only server component/route: redirect to /login when signed out,
+ * or to the role's home (/dashboard) when signed in but not an admin. Returns the
+ * session when access is granted.
+ */
+export async function requireAdmin(): Promise<AdminSession> {
+  const profile = await getCurrentProfile();
+  if (!profile) redirect("/login");
+  if (profile.role !== ADMIN_ROLE) redirect(roleHomePath(profile.role));
+  return { userId: profile.id, profile };
+}
