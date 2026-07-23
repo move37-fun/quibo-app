@@ -19,7 +19,11 @@ interface AssetsFetcher {
 }
 
 /** Fetch one asset's bytes via the ASSETS binding, resolving its path against the request. */
-async function readAsset(path: string, request: Request, assets: AssetsFetcher): Promise<Uint8Array> {
+async function readAsset(
+  path: string,
+  request: Request,
+  assets: AssetsFetcher,
+): Promise<Uint8Array> {
   const res = await assets.fetch(new URL(path, request.url));
   if (!res.ok) throw new Error(`ASSETS fetch ${path} -> ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
@@ -30,7 +34,9 @@ async function readAsset(path: string, request: Request, assets: AssetsFetcher):
  * unavailable (e.g. outside the Worker runtime) or an asset is missing — callers turn that
  * into a 500 rather than leaking internals.
  */
-export async function loadFilingTemplates(request: Request): Promise<FilingTemplates> {
+export async function loadFilingTemplates(
+  request: Request,
+): Promise<FilingTemplates> {
   const { env } = getCloudflareContext();
   const assets = (env as unknown as { ASSETS?: AssetsFetcher }).ASSETS;
   if (!assets) throw new Error("ASSETS binding unavailable");

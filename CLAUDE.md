@@ -11,6 +11,7 @@ A running list of mistakes to not repeat. **Append whenever a correction is give
 - **Treating the figures in [config/tax-rates.ts](config/tax-rates.ts) as authoritative** — every one is a `TODO(aaron)` placeholder pending accountant sign-off, so shipping them as final numbers puts wrong tax figures in front of users. Keep the output an estimate until sign-off lands.
 - **Running `next lint`** — it was removed in Next 16, so it no longer runs the linter. Use `npm run lint` (ESLint flat config) instead.
 - **Assuming `[slug]` / `[town]` pages are statically prerendered** — they're dynamic SSR + 5-min ISR that read content and publish state from Supabase, with no `generateStaticParams`, so static assumptions break caching and publish-timing expectations. Treat them as dynamic (publishing goes live within minutes, no rebuild).
+- **Using Next 16's `proxy.ts` for middleware** — `proxy` always runs on the **Node.js** runtime (it can't be set to edge; exporting `runtime` throws), and `@opennextjs/cloudflare` rejects Node.js middleware at build time (`Node.js middleware is not currently supported`), so the deploy fails *after* a green typecheck/test/build. Keep the edge-runtime **`middleware.ts`** (export `middleware`) instead — it's still supported in Next 16 and is the runtime the Supabase SSR cookie-refresh pattern expects.
 
 ## Project Overview
 
@@ -21,7 +22,7 @@ A running list of mistakes to not repeat. **Append whenever a correction is give
 **Tech stack:**
 
 - **Next.js 16** (App Router, React 19; Turbopack by default) with **TypeScript** (strict)
-- **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`) with **shadcn/ui** (Radix primitives, components owned in `components/ui/`)
+- **Tailwind CSS v4** (CSS-first `@theme`; no `tailwind.config.js`) with **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui/react`; migrated from Radix/new-york), components owned in `components/ui/`. Base UI uses a `render` prop for polymorphism (not Radix's `asChild`).
 - **Cloudflare Workers** via **OpenNext** ([@opennextjs/cloudflare](https://opennext.js.org/cloudflare)) — `wrangler` for preview/deploy
 - **Vitest** for unit tests (the calculation engine is fully unit-tested)
 - Fonts via `next/font/google` (Space Grotesk display, Inter body)
@@ -62,14 +63,15 @@ The tools only work with `npm run dev` running (the `next-devtools-mcp` bridge d
 
 ## MCP Servers (`.mcp.json`)
 
-The local `.mcp.json` (git-ignored — it carries Supabase secrets; each developer creates their own) registers **four** servers, not just `next-devtools`:
+The local `.mcp.json` (git-ignored — it carries Supabase secrets; each developer creates their own) registers **five** servers, not just `next-devtools`:
 
 | Server | What it is | Notes |
 | --- | --- | --- |
 | `next-devtools` | Live routes / build & runtime errors from the dev server | Needs `npm run dev` running — see above |
-| `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives (`components.json`) |
+| `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives. Reads the registries in [components.json](components.json): the stock `@shadcn` registry **plus Shadcn Studio Pro** (`@ss-components`, `@ss-blocks`, `@ss-themes` → premium components/blocks/themes). Studio adds need `EMAIL` + `LICENSE_KEY` in the git-ignored `.env` and `style: "new-york-v4"` (see the design-system rule). Reconnect the server after editing `.mcp.json`/registries so it picks them up. |
 | `supabase` | Supabase MCP bound to the **test** project (`jrfyfzmvrepjnlefimwm`) | Default target for schema exploration and SQL work |
 | `supabase-live` | Supabase MCP bound to the **LIVE production** project (`symmsokstcriudmhjdna`), started with `--read-only` | ⛔ **Production data — reads only, enforced.** The `--read-only` flag on the `supabase-live` server args (in the git-ignored `.mcp.json`) makes the server itself reject writes/migrations/DDL — this is a mechanism, not just the reads-only rule. When in doubt, work against `supabase` (test). Same mindset as the `RATES_SIGNED_OFF` gate: the dangerous path stays closed by default. |
+| `shadcn-studio-mcp` | Shadcn Studio's **own** MCP server (`npx -y shadcn-studio-mcp`) — conversational generation/refinement of Studio blocks, components, and full pages | Distinct from `shadcn`: that one adds registry items via the CLI; this one generates. Auth is the license passed as **trailing args** (`API_KEY=…`, `EMAIL=…`), not env vars. Installed at **project scope** (`.mcp.json`), not `--scope user` as the vendor's default suggests — per the global MCP policy (`~/.claude/MCP.md`) and Shadcn Studio's own per-project docs. Restart the session to load/approve it. Its workflow directives (`/cui` `/iui` `/rui` `/ftc`) are vendored in [.claude/rules/shadcn-studio.md](.claude/rules/shadcn-studio.md) — scoped so they don't override the repo's guardrails. |
 
 ## Project Structure
 
@@ -155,7 +157,7 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 ## Design System and Styling
 
-**shadcn/ui** (Radix + Tailwind v4) themed to the Quibo brand. Single brand hue — amber `#F7B135` mapped to shadcn's `primary`, no per-trade accents; style with semantic tokens + `cn()`, not raw hex. Tokens live in [app/globals.css](app/globals.css) mirrored by [config/theme.ts](config/theme.ts) (change a colour in **both**). The amber→pink logo gradient is the one custom flourish (`--brand-gradient`, `.tb-mark`, `.tb-glow`).
+**shadcn/ui `base-nova` (Base UI) + Tailwind v4** themed to the Quibo brand. The theme structure (radius `0.625` + extended `--radius-*` scale, `@theme inline` map, `--sidebar-*`/`--chart-*` tokens, `shadcn/tailwind.css` base) comes from the base-nova preset; the **colours are ours** — single brand hue amber `#F7B135` mapped to `primary`, no per-trade accents; style with semantic tokens + `cn()`, not raw hex. Tokens live in [app/globals.css](app/globals.css) mirrored by [config/theme.ts](config/theme.ts) (change a colour in **both**). The amber→pink logo gradient is the one custom flourish (`--brand-gradient`, `.tb-mark`, `.tb-glow`). **Dark mode is admin-only** — scoped to a `.dark` wrapper in the admin shell (see below); the marketing site is light-only.
 
 > Full detail (brand hue, tokens, surfaces, gradient) → [.claude/rules/design-system.md](.claude/rules/design-system.md).
 
@@ -185,6 +187,17 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 - **Routes** — `POST /api/billing/setup-intent` (mandate), `POST /api/billing/charge` (hard-gated by `isBillingEligible`), `POST /api/stripe/webhook` (signature-verified with `constructEventAsync` + SubtleCrypto — required on Workers; handles `payment_intent.succeeded` / `.payment_failed`).
 - **Built but NOT mounted** — [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) (Stripe Elements card capture) and the charge route are imported by nothing (like `DeclarationGate`). Wiring them into a cohort-aware filing flow is a later task — deliberately not done so First-20 can't be charged.
 
+## Admin Dashboard (internal) — feature-flagged, default OFF
+
+An **internal, staff-only** dashboard (v1) behind Supabase magic-link auth. **Off by default** and it cannot affect the live customer app until enabled: the gate `ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false** (one-line flip, mirrors `BILLING_ENABLED`), and the `middleware.ts` matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only — customer routes are never touched. When off, those routes `notFound()`. (Edge-runtime `middleware.ts`, **not** Next 16's Node-only `proxy.ts` — OpenNext/Workers rejects Node.js middleware.)
+
+- **Auth** — magic-link / email OTP only (no passwords). New `@supabase/ssr` cookie clients ([lib/supabase/auth-server.ts](lib/supabase/auth-server.ts), [lib/supabase/auth-browser.ts](lib/supabase/auth-browser.ts)) handle **identity only**; **all PII/table reads still go through the service-role client** ([lib/supabase/server.ts](lib/supabase/server.ts)) on the server. Url + anon key are read at runtime (`SUPABASE_ANON_KEY`) and threaded to the browser via a server prop — no `NEXT_PUBLIC_` (same reason as `STRIPE_PUBLISHABLE_KEY`). Role/routing + the impersonation "acting-as" seam live in [lib/admin/session.ts](lib/admin/session.ts); `admin → /admin`, else `/dashboard` (placeholder for the future user dashboard).
+- **Role model** — `profiles` table (id FK `auth.users`, `role app_role` enum, `invited_by`), RLS on / **no policies** like every other table; role read via the service role, never a client claim. A `handle_new_user` trigger auto-creates a `user`-role profile on signup. Seed/promote admins with `npm run seed:admins -- <email> …` ([scripts/seed-admins.mjs](scripts/seed-admins.mjs)); admins self-serve invite others from `/admin/admins` (`POST /api/admin/invite`).
+- **Shell + theming** — base-nova sidebar that **collapses to icons** ([components/admin/AppSidebar.tsx](components/admin/AppSidebar.tsx)): brandmark + "Quibo", primary links + a collapsible **Records** submenu, and a footer **account menu** (current user → theme switch + **Log out**, via `POST /auth/signout`). Admin-only **light/dark** toggle ([components/admin/AdminThemeProvider.tsx](components/admin/AdminThemeProvider.tsx)) applies a `.dark` class to the admin wrapper only. Layout: [app/admin/layout.tsx](app/admin/layout.tsx) (`SidebarProvider` + `SidebarInset`).
+- **Read-only views** — paginated tables for leads, cis_documents, bank_statement_uploads, payments, return_declarations, contact_enquiries (config in [lib/admin/tables.ts](lib/admin/tables.ts), data layer [lib/admin/data.ts](lib/admin/data.ts)). Lead detail ([app/admin/leads/[id]/page.tsx](app/admin/leads/%5Bid%5D/page.tsx)) joins a lead to its docs/uploads/payments/declarations/events + WhatsApp thread. **CIS `utr_encrypted`/`ni_encrypted` are shown only as "provided/not" — never decrypted.** Files open via **short-lived (60s) signed URLs** minted server-side (`POST /api/admin/file-url`, buckets `cis-statements` / `bank-statements`).
+- **WhatsApp inbox + live reply** — `whatsapp_messages` table (RLS on, no policies), backfilled from the **Twilio API** (full history, not the Sheet) by [scripts/backfill-whatsapp.mjs](scripts/backfill-whatsapp.mjs) (`npm run backfill:whatsapp`; `DRY_RUN=1`). Idempotent (upsert on unique `twilio_sid`); matches to leads by E.164 phone ([lib/admin/phone.ts](lib/admin/phone.ts), unit-tested). The inbox ([app/admin/whatsapp/page.tsx](app/admin/whatsapp/page.tsx)) groups messages by contact ([lib/whatsapp/thread.ts](lib/whatsapp/thread.ts), pure + tested) and **sends real replies** via `POST /api/admin/whatsapp/send` → Twilio REST (fetch, Workers-safe; [lib/whatsapp/send.ts](lib/whatsapp/send.ts)), **guarded by the 24h customer-service window** (outside it, a template is required — not built) + a send confirm. Env: `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` (secrets) + `TWILIO_WHATSAPP_FROM` (`whatsapp:+E164`).
+- **Not built beyond the 24h window** — approved WhatsApp templates + SMS fallback for out-of-window replies (see [PHASE2.md](PHASE2.md)); UK SMS geo-permission must be enabled on the Twilio account.
+
 ## Deployment (Cloudflare / OpenNext)
 
 - The trade/town pages are dynamically server-rendered with ISR (`revalidate = 300`), reading content from Supabase — they are **not** prebuilt at deploy, so adding trades/towns needs no rebuild. Lead capture POSTs to a server route backed by Supabase. OpenNext bundles it all into a Cloudflare Worker.
@@ -193,7 +206,7 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 
 ## Branching & Git Workflow
 
-> ⛔ **Never commit directly to `develop` or `main`.** Both are **protected, integration-only** branches — they only ever change via a merged pull request, never via a direct commit or push. All work happens on a short-lived branch cut from `develop`.
+> ⛔ **Never commit directly to `develop` or `main`** — now **mechanically enforced** by a PreToolUse hook ([.claude/hooks/protect-branch.mjs](.claude/hooks/protect-branch.mjs), wired in [.claude/settings.json](.claude/settings.json)) that blocks `git commit`/`git push` on those branches. Both are protected, integration-only branches: they change only via squash-merged PRs. All work happens on a short-lived branch cut from `develop`.
 
 **The rule, always:** branch off `develop` → commit on that branch → open a PR into `develop` (squash-merged, so its **title must be a Conventional Commit** — the title *is* the single commit that lands) → release by promoting `develop → main` via a squash-merged PR.
 
@@ -266,6 +279,14 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Stripe billing (mandate + charge) | [lib/billing/mandate.ts](lib/billing/mandate.ts), [lib/billing/charge.ts](lib/billing/charge.ts), [lib/billing/store.ts](lib/billing/store.ts), [lib/stripe/server.ts](lib/stripe/server.ts) |
 | Billing routes + webhook         | [app/api/billing/setup-intent/route.ts](app/api/billing/setup-intent/route.ts), [app/api/billing/charge/route.ts](app/api/billing/charge/route.ts), [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) |
 | Card mandate form (unmounted)    | [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) |
+| Admin dashboard gate + role model | [config/admin.ts](config/admin.ts), [lib/admin/session.ts](lib/admin/session.ts), [middleware.ts](middleware.ts) |
+| Admin auth clients (ssr)         | [lib/supabase/auth-server.ts](lib/supabase/auth-server.ts), [lib/supabase/auth-browser.ts](lib/supabase/auth-browser.ts), [app/login/page.tsx](app/login/page.tsx), [app/auth/callback/route.ts](app/auth/callback/route.ts) |
+| Admin views + data layer         | [app/admin/](app/admin/), [lib/admin/data.ts](lib/admin/data.ts), [lib/admin/tables.ts](lib/admin/tables.ts), [lib/admin/lead-detail.ts](lib/admin/lead-detail.ts) |
+| Admin files (signed URLs)        | [lib/admin/files.ts](lib/admin/files.ts), [app/api/admin/file-url/route.ts](app/api/admin/file-url/route.ts) |
+| Admin seeding + invite           | [scripts/seed-admins.mjs](scripts/seed-admins.mjs), [lib/admin/admins.ts](lib/admin/admins.ts), [app/api/admin/invite/route.ts](app/api/admin/invite/route.ts) |
+| Admin shell + theming            | [app/admin/layout.tsx](app/admin/layout.tsx), [components/admin/AppSidebar.tsx](components/admin/AppSidebar.tsx), [components/admin/AdminThemeProvider.tsx](components/admin/AdminThemeProvider.tsx), [lib/admin/nav.ts](lib/admin/nav.ts), [app/auth/signout/route.ts](app/auth/signout/route.ts) |
+| WhatsApp inbox + live reply      | [app/admin/whatsapp/page.tsx](app/admin/whatsapp/page.tsx), [components/admin/ChatThread.tsx](components/admin/ChatThread.tsx), [lib/whatsapp/thread.ts](lib/whatsapp/thread.ts), [lib/whatsapp/send.ts](lib/whatsapp/send.ts), [app/api/admin/whatsapp/send/route.ts](app/api/admin/whatsapp/send/route.ts) |
+| WhatsApp backfill + phone match  | [scripts/backfill-whatsapp.mjs](scripts/backfill-whatsapp.mjs), [lib/admin/phone.ts](lib/admin/phone.ts), [PHASE2.md](PHASE2.md) |
 | Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |

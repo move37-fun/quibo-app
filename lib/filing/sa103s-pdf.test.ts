@@ -6,23 +6,27 @@
  */
 
 import { readFileSync } from "node:fs";
-import { describe, it, expect } from "vitest";
 import { PDF } from "@libpdf/core";
-import {
-  fillPreparedReturnPdf,
-  placeCombDigits,
-  type FilingTemplates,
-} from "@/lib/filing/sa103s-pdf";
-import { prepareSa103sReturn } from "@/lib/filing/sa103s-return";
-import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
+import { describe, expect, it } from "vitest";
 import {
   SA103S_BOX_COMBS,
   SA103S_CELL_DIGIT_DX,
 } from "@/config/hmrc-pdf-layout";
+import {
+  type FilingTemplates,
+  fillPreparedReturnPdf,
+  placeCombDigits,
+} from "@/lib/filing/sa103s-pdf";
+import { prepareSa103sReturn } from "@/lib/filing/sa103s-return";
+import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 
 const templates: FilingTemplates = {
-  sa100: new Uint8Array(readFileSync(new URL("../../public/hmrc/SA100-2026.pdf", import.meta.url))),
-  sa103s: new Uint8Array(readFileSync(new URL("../../public/hmrc/SA103S-2026.pdf", import.meta.url))),
+  sa100: new Uint8Array(
+    readFileSync(new URL("../../public/hmrc/SA100-2026.pdf", import.meta.url)),
+  ),
+  sa103s: new Uint8Array(
+    readFileSync(new URL("../../public/hmrc/SA103S-2026.pdf", import.meta.url)),
+  ),
 };
 
 const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
@@ -34,14 +38,18 @@ function isPdf(bytes: Uint8Array): boolean {
 
 describe("fillPreparedReturnPdf", () => {
   it("returns one combined, valid PDF of the SA100 (10pp) + SA103S (2pp)", async () => {
-    const out = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: true });
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: true,
+    });
     expect(isPdf(out)).toBe(true);
     const doc = await PDF.load(out);
     expect(doc.getPageCount()).toBe(12);
   });
 
   it("fills and FLATTENS the SA100 fields (no interactive fields remain)", async () => {
-    const out = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: false });
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: false,
+    });
     const doc = await PDF.load(out);
     const form = doc.getForm();
     // After flatten, the Name/UTR/NINO fields are baked into page content, not live fields.
@@ -49,15 +57,23 @@ describe("fillPreparedReturnPdf", () => {
   });
 
   it("draws the SA103S overlay only when opted in (gated by the caller)", async () => {
-    const withOverlay = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: true });
-    const withoutOverlay = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: false });
+    const withOverlay = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: true,
+    });
+    const withoutOverlay = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: false,
+    });
     // Overlaying four figures adds page content, so the byte streams must differ.
     expect(withOverlay.length).not.toBe(withoutOverlay.length);
   });
 
   it("is deterministic — same input, same output bytes", async () => {
-    const a = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: true });
-    const b = await fillPreparedReturnPdf(prepared, templates, { overlaySa103s: true });
+    const a = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: true,
+    });
+    const b = await fillPreparedReturnPdf(prepared, templates, {
+      overlaySa103s: true,
+    });
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
 
@@ -67,9 +83,9 @@ describe("fillPreparedReturnPdf", () => {
       ...SAMPLE_RETURN_INPUT,
       figures: { ...SAMPLE_RETURN_INPUT.figures, turnover: 12_345_678 },
     });
-    await expect(fillPreparedReturnPdf(huge, templates, { overlaySa103s: true })).rejects.toThrow(
-      /overflow/i,
-    );
+    await expect(
+      fillPreparedReturnPdf(huge, templates, { overlaySa103s: true }),
+    ).rejects.toThrow(/overflow/i);
   });
 });
 
@@ -82,29 +98,38 @@ describe("placeCombDigits — per-cell, right-aligned, no separator", () => {
     { label: "box 38 CIS", key: "cisDeducted", value: 9600 },
   ] as const;
 
-  it.each(cases)("$label: one digit per cell, right-aligned, no separator", ({ key, value }) => {
-    const comb = SA103S_BOX_COMBS[key];
-    const placements = placeCombDigits(value, comb);
+  it.each(cases)(
+    "$label: one digit per cell, right-aligned, no separator",
+    ({ key, value }) => {
+      const comb = SA103S_BOX_COMBS[key];
+      const placements = placeCombDigits(value, comb);
 
-    // Digits reconstruct the whole-pound value with NO thousands separator, NO £, NO pence.
-    expect(placements.map((p) => p.digit).join("")).toBe(String(value));
-    expect(placements.some((p) => p.digit === "," || p.digit === "£" || p.digit === ".")).toBe(false);
+      // Digits reconstruct the whole-pound value with NO thousands separator, NO £, NO pence.
+      expect(placements.map((p) => p.digit).join("")).toBe(String(value));
+      expect(
+        placements.some(
+          (p) => p.digit === "," || p.digit === "£" || p.digit === ".",
+        ),
+      ).toBe(false);
 
-    // One placement per digit, never more than the box has pound cells.
-    expect(placements).toHaveLength(String(value).length);
-    expect(placements.length).toBeLessThanOrEqual(comb.cellXs.length);
+      // One placement per digit, never more than the box has pound cells.
+      expect(placements).toHaveLength(String(value).length);
+      expect(placements.length).toBeLessThanOrEqual(comb.cellXs.length);
 
-    // Right-aligned: the units digit lands in the RIGHTMOST pound cell (flush to the point).
-    const units = placements[placements.length - 1];
-    expect(units.x).toBe(comb.cellXs[comb.cellXs.length - 1] + SA103S_CELL_DIGIT_DX);
+      // Right-aligned: the units digit lands in the RIGHTMOST pound cell (flush to the point).
+      const units = placements[placements.length - 1];
+      expect(units.x).toBe(
+        comb.cellXs[comb.cellXs.length - 1] + SA103S_CELL_DIGIT_DX,
+      );
 
-    // Each digit maps to consecutive cells ending at the rightmost; all share the baseline.
-    const startCell = comb.cellXs.length - placements.length;
-    placements.forEach((p, i) => {
-      expect(p.x).toBe(comb.cellXs[startCell + i] + SA103S_CELL_DIGIT_DX);
-      expect(p.y).toBe(comb.baselineY);
-    });
-  });
+      // Each digit maps to consecutive cells ending at the rightmost; all share the baseline.
+      const startCell = comb.cellXs.length - placements.length;
+      placements.forEach((p, i) => {
+        expect(p.x).toBe(comb.cellXs[startCell + i] + SA103S_CELL_DIGIT_DX);
+        expect(p.y).toBe(comb.baselineY);
+      });
+    },
+  );
 
   it("leaves leading cells empty when the value is shorter than the cell count", () => {
     const comb = SA103S_BOX_COMBS.cisDeducted; // 7 pound cells
@@ -140,7 +165,9 @@ describe("baselineY is tied to each field's printed £ baseline (drift-proof)", 
   ] as const;
 
   /** The printed £ baseline for a box's field: the £ glyph in that column nearest the row. */
-  async function referenceBaseline(key: (typeof cases)[number]["key"]): Promise<number | null> {
+  async function referenceBaseline(
+    key: (typeof cases)[number]["key"],
+  ): Promise<number | null> {
     const comb = SA103S_BOX_COMBS[key];
     const doc = await PDF.load(templates.sa103s);
     const pageText = doc.getPages()[comb.page].extractText();
@@ -163,12 +190,18 @@ describe("baselineY is tied to each field's printed £ baseline (drift-proof)", 
     return ref;
   }
 
-  it.each(cases)("$label: baselineY sits on the field's printed £ baseline", async ({ key }) => {
-    const comb = SA103S_BOX_COMBS[key];
-    const ref = await referenceBaseline(key);
-    expect(ref, `no £ glyph found near x=${comb.cellXs[0]} on page ${comb.page}`).not.toBeNull();
-    // Digits are placed from their baseline, so matching baselineY to the £ baseline makes
-    // them share a baseline regardless of font metrics. Small tolerance for rounding.
-    expect(Math.abs(comb.baselineY - (ref as number))).toBeLessThan(1.5);
-  });
+  it.each(cases)(
+    "$label: baselineY sits on the field's printed £ baseline",
+    async ({ key }) => {
+      const comb = SA103S_BOX_COMBS[key];
+      const ref = await referenceBaseline(key);
+      expect(
+        ref,
+        `no £ glyph found near x=${comb.cellXs[0]} on page ${comb.page}`,
+      ).not.toBeNull();
+      // Digits are placed from their baseline, so matching baselineY to the £ baseline makes
+      // them share a baseline regardless of font metrics. Small tolerance for rounding.
+      expect(Math.abs(comb.baselineY - (ref as number))).toBeLessThan(1.5);
+    },
+  );
 });

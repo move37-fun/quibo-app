@@ -18,13 +18,13 @@
 
 import "server-only";
 import Stripe from "stripe";
-import { getStripe } from "@/lib/stripe/server";
-import { getPaymentStore } from "@/lib/billing/store";
 import {
   isBillingEligible,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
+import { getPaymentStore } from "@/lib/billing/store";
+import { getStripe } from "@/lib/stripe/server";
 
 export interface ChargeInput {
   /** Our payment record id from createMandate(). */
@@ -45,7 +45,9 @@ export interface ChargeResult {
  * Charge the saved card for the flat fee. Returns a status the caller handles —
  * it never throws on a declined card.
  */
-export async function chargeFilingFee(input: ChargeInput): Promise<ChargeResult> {
+export async function chargeFilingFee(
+  input: ChargeInput,
+): Promise<ChargeResult> {
   // Safety gate — First-20 and any non-paid cohort are never charged.
   if (!isBillingEligible(input.cohort)) {
     return { status: "skipped" };
@@ -122,7 +124,11 @@ export async function chargeFilingFee(input: ChargeInput): Promise<ChargeResult>
       const intentId = err.payment_intent?.id;
       if (intentId) {
         await store.recordChargeAttempt(record.id, intentId);
-        await store.updateChargeStatus(intentId, "failed", err.code ?? err.message);
+        await store.updateChargeStatus(
+          intentId,
+          "failed",
+          err.code ?? err.message,
+        );
       }
       return { status: "failed", paymentIntentId: intentId };
     }

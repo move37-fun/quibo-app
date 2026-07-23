@@ -15,12 +15,11 @@
  * courtesy; the server (route + store + DB) re-validates and is authoritative.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -31,6 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
@@ -66,7 +66,12 @@ export function StatementUploadForm({
 }) {
   const form = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
-    defaultValues: { accountLabel: "", periodStart: "", periodEnd: "", consent: false },
+    defaultValues: {
+      accountLabel: "",
+      periodStart: "",
+      periodEnd: "",
+      consent: false,
+    },
   });
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -109,7 +114,10 @@ export function StatementUploadForm({
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch("/api/bank-statements/submit", { method: "POST", body });
+      const res = await fetch("/api/bank-statements/submit", {
+        method: "POST",
+        body,
+      });
       result = await res.json();
     } catch {
       result = { ok: false, error: "Network error. Please try again." };
@@ -124,7 +132,12 @@ export function StatementUploadForm({
 
   /** Reset for a fresh batch (a second account) after a successful upload. */
   function addAnother() {
-    form.reset({ accountLabel: "", periodStart: "", periodEnd: "", consent: false });
+    form.reset({
+      accountLabel: "",
+      periodStart: "",
+      periodEnd: "",
+      consent: false,
+    });
     setFiles([]);
     setFileError(null);
     setServerError(null);
@@ -139,8 +152,9 @@ export function StatementUploadForm({
         </span>
         <h2 className="mt-4 text-xl font-bold">Statements received</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          They&apos;re with us securely. Got statements from another bank account? Add them
-          now — otherwise there&apos;s one last step to finish.
+          They&apos;re with us securely. Got statements from another bank
+          account? Add them now — otherwise there&apos;s one last step to
+          finish.
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -168,8 +182,8 @@ export function StatementUploadForm({
       <form onSubmit={form.handleSubmit(onSubmit)} className="p-1">
         <h2 className="text-2xl font-bold">Send us your bank statements</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Upload one account at a time (PDF or photo). We store these securely to work out
-          your refund — you can skip and do this later.
+          Upload one account at a time (PDF or photo). We store these securely
+          to work out your refund — you can skip and do this later.
         </p>
 
         <div className="mt-4 grid gap-4">
@@ -180,7 +194,9 @@ export function StatementUploadForm({
               <FormItem>
                 <FormLabel>
                   Which account?{" "}
-                  <span className="text-muted-foreground font-normal">(optional)</span>
+                  <span className="text-muted-foreground font-normal">
+                    (optional)
+                  </span>
                 </FormLabel>
                 <FormControl>
                   <Input
@@ -203,7 +219,9 @@ export function StatementUploadForm({
                 <FormItem>
                   <FormLabel>
                     Period from{" "}
-                    <span className="text-muted-foreground font-normal">(optional)</span>
+                    <span className="text-muted-foreground font-normal">
+                      (optional)
+                    </span>
                   </FormLabel>
                   <FormControl>
                     <DatePicker
@@ -223,7 +241,9 @@ export function StatementUploadForm({
                 <FormItem>
                   <FormLabel>
                     to{" "}
-                    <span className="text-muted-foreground font-normal">(optional)</span>
+                    <span className="text-muted-foreground font-normal">
+                      (optional)
+                    </span>
                   </FormLabel>
                   <FormControl>
                     <DatePicker
@@ -242,7 +262,8 @@ export function StatementUploadForm({
             <FormLabel>
               Statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_BANK_STATEMENT_FILES} files, {MAX_STATEMENT_FILE_MB}MB each)
+                (PDF or photo — up to {MAX_BANK_STATEMENT_FILES} files,{" "}
+                {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
             <FormControl>
@@ -256,11 +277,14 @@ export function StatementUploadForm({
             </FormControl>
             {files.length > 0 && !fileError && (
               <p className="text-muted-foreground mt-1 text-xs">
-                {files.length} file{files.length === 1 ? "" : "s"} ready to send.
+                {files.length} file{files.length === 1 ? "" : "s"} ready to
+                send.
               </p>
             )}
             {fileError && (
-              <p className="text-destructive mt-1 text-sm font-medium">{fileError}</p>
+              <p className="text-destructive mt-1 text-sm font-medium">
+                {fileError}
+              </p>
             )}
           </FormItem>
         </div>
@@ -279,7 +303,8 @@ export function StatementUploadForm({
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  I agree to Quibo securely storing these statements to check my refund.
+                  I agree to Quibo securely storing these statements to check my
+                  refund.
                 </FormLabel>
               </div>
               <FormMessage />
@@ -288,7 +313,9 @@ export function StatementUploadForm({
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
         <div className="mt-5 flex flex-col gap-2">

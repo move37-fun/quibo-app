@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTradeContent } from "@/lib/content/store";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
+import { getTradeContent } from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
 // Dynamic SSR: trade content + publish state live in Supabase, so we render per
@@ -49,5 +49,10 @@ export default async function TradePage({
   // ⇒ false, so production stays dark. Never exposed as a NEXT_PUBLIC_ / client-read env var.
   const paperPostEnabled = readEnv("PAPER_POST_FLOW_ENABLED") === "true";
 
-  return <TradeCalculatorPage content={content} paperPostEnabled={paperPostEnabled} />;
+  return (
+    <TradeCalculatorPage
+      content={content}
+      paperPostEnabled={paperPostEnabled}
+    />
+  );
 }

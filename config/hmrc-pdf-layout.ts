@@ -88,11 +88,23 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
   // box 9 — turnover (SES 1, left column): 6 pound cells; baseline = its printed £.
   turnover: { page: 0, baselineY: 322.5, cellXs: [66, 82, 97, 113, 128, 144] },
   // box 20 — total allowable expenses (SES 1, right column, foot): 7 pound cells.
-  totalAllowableExpenses: { page: 0, baselineY: 41.7, cellXs: [325, 340, 356, 372, 387, 403, 418] },
+  totalAllowableExpenses: {
+    page: 0,
+    baselineY: 41.7,
+    cellXs: [325, 340, 356, 372, 387, 403, 418],
+  },
   // box 21 — net profit (SES 2, left column, head): 7 pound cells.
-  netProfit: { page: 1, baselineY: 748.2, cellXs: [66, 82, 97, 113, 128, 144, 160] },
+  netProfit: {
+    page: 1,
+    baselineY: 748.2,
+    cellXs: [66, 82, 97, 113, 128, 144, 160],
+  },
   // box 38 — CIS deducted (SES 2, right column, foot): 7 pound cells.
-  cisDeducted: { page: 1, baselineY: 78.1, cellXs: [325, 340, 356, 372, 387, 403, 418] },
+  cisDeducted: {
+    page: 1,
+    baselineY: 78.1,
+    cellXs: [325, 340, 356, 372, 387, 403, 418],
+  },
 };
 
 /**

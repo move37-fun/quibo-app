@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
-import { TRADES } from "@/config/trades";
-import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
 import { TrustStrip } from "@/components/TrustStrip";
-import { Button } from "@/components/ui/button";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -12,12 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { TRADES } from "@/config/trades";
 
 export const metadata: Metadata = {
   title: "Quibo — claim back the CIS tax you overpaid",
@@ -73,10 +73,7 @@ const PLANS = [
     price: "£299",
     blurb:
       "Go back the full four years HMRC allows. Older years are claimed from your uploaded statements.",
-    points: [
-      "No-win, no-fee",
-      "Only charged if you're owed more than the fee",
-    ],
+    points: ["No-win, no-fee", "Only charged if you're owed more than the fee"],
     featured: true,
   },
 ];
@@ -132,14 +129,16 @@ export default function Home() {
           </h1>
 
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            HMRC takes 20–30% off your pay before you&apos;ve counted a single tool,
-            mile or tank of diesel. Most subcontractors overpay — check what
-            you&apos;re owed in 60 seconds.
+            HMRC takes 20–30% off your pay before you&apos;ve counted a single
+            tool, mile or tank of diesel. Most subcontractors overpay — check
+            what you&apos;re owed in 60 seconds.
           </p>
 
           {/* The one hard number the brief says to lead with everywhere. */}
           <div className="border-border bg-card mx-auto mt-8 inline-flex items-baseline gap-2 rounded-3xl border px-5 py-3 shadow-sm shadow-black/5">
-            <span className="text-muted-foreground text-sm">Typical refund</span>
+            <span className="text-muted-foreground text-sm">
+              Typical refund
+            </span>
             <span className="bg-[image:var(--brand-gradient)] bg-clip-text text-2xl font-bold text-transparent sm:text-3xl">
               £2,000–£3,000
             </span>
@@ -147,10 +146,10 @@ export default function Home() {
 
           <div className="mt-8 flex flex-col items-center gap-5">
             <Button
-              asChild
               className="h-auto w-full max-w-xs rounded-full px-6 py-3.5 text-base font-bold sm:w-auto"
+              render={<a href="#trades" />}
             >
-              <a href="#trades">Pick your trade →</a>
+              Pick your trade →
             </Button>
             {/* Balanced 2×2 grid (1 column on mobile) so the four points never
                 wrap into a lopsided 3+1 / 2+1+1 layout. */}
@@ -164,7 +163,9 @@ export default function Home() {
         id="trades"
         className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
       >
-        <h2 className="text-2xl font-bold sm:text-3xl">Start with your trade</h2>
+        <h2 className="text-2xl font-bold sm:text-3xl">
+          Start with your trade
+        </h2>
         <p className="text-muted-foreground mt-2">
           Same conservative engine, examples tailored to your line of work.
         </p>
@@ -173,17 +174,20 @@ export default function Home() {
           {TRADES.map((t) => (
             <Card
               key={t.id}
-              asChild
-              className="group hover:border-primary flex-row items-center justify-between gap-0 rounded-3xl p-5 shadow-sm shadow-black/5 transition hover:shadow-md"
+              className="group relative flex-row items-center justify-between gap-0 rounded-3xl p-5 shadow-sm shadow-black/5 transition hover:shadow-md hover:ring-primary"
             >
-              <a href={`/${t.slug}`}>
-                <span className="text-xl font-semibold capitalize">
-                  {t.plural}
-                </span>
-                <span className="text-primary transition group-hover:translate-x-1">
-                  →
-                </span>
+              {/* Stretched link — base-nova Card is a plain div (no asChild). The
+                  anchor carries the visible label (accessible name) and covers the
+                  whole card via a ::before pseudo-element. */}
+              <a
+                href={`/${t.slug}`}
+                className="text-xl font-semibold capitalize before:absolute before:inset-0 before:content-['']"
+              >
+                {t.plural}
               </a>
+              <span className="text-primary transition group-hover:translate-x-1">
+                →
+              </span>
             </Card>
           ))}
         </div>
@@ -227,26 +231,25 @@ export default function Home() {
         </h2>
         <p className="text-muted-foreground mt-2 max-w-xl">
           The everyday costs of being on the tools come off your taxable profit.
-          Most lads never claim half of them — that&apos;s where your refund hides.
+          Most lads never claim half of them — that&apos;s where your refund
+          hides.
         </p>
 
         <ul className="mt-7 flex flex-wrap gap-2.5">
           {CLAIMABLE.map((item) => (
             <Badge
               key={item}
-              asChild
               variant="outline"
               className="bg-card gap-2 px-4 py-2 text-sm font-medium"
+              render={<li />}
             >
-              <li>
-                <span
-                  aria-hidden
-                  className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
-                >
-                  ✓
-                </span>
-                {item}
-              </li>
+              <span
+                aria-hidden
+                className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
+              >
+                ✓
+              </span>
+              {item}
             </Badge>
           ))}
         </ul>
@@ -318,7 +321,7 @@ export default function Home() {
         className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 py-14"
       >
         <h2 className="text-2xl font-bold sm:text-3xl">Questions, answered</h2>
-        <Accordion type="single" collapsible className="mt-7 space-y-3">
+        <Accordion multiple={false} className="mt-7 space-y-3">
           {FAQS.map((faq, i) => (
             <AccordionItem
               key={faq.q}
@@ -348,14 +351,14 @@ export default function Home() {
               See your number in 60 seconds
             </h2>
             <p className="text-muted-foreground mx-auto mt-3 max-w-md">
-              Free to check, no sign-up to see your estimate. You&apos;ve nothing to
-              lose but the tax you overpaid.
+              Free to check, no sign-up to see your estimate. You&apos;ve
+              nothing to lose but the tax you overpaid.
             </p>
             <Button
-              asChild
               className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
+              render={<a href="#trades" />}
             >
-              <a href="#trades">Pick your trade →</a>
+              Pick your trade →
             </Button>
           </div>
         </div>

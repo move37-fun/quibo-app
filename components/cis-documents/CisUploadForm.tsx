@@ -22,12 +22,12 @@
  * advance, so no case can reach /api/cis-documents/submit without a declaration first.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -37,13 +37,18 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
-import { NINO_RE, UTR_RE, normaliseNino, validateStatementFiles } from "@/lib/cis-documents/validation";
-import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import {
+  NINO_RE,
+  normaliseNino,
+  UTR_RE,
+  validateStatementFiles,
+} from "@/lib/cis-documents/validation";
 
 // Same rules the server enforces (lib/cis-documents/validation.ts), kept friendly for a
 // non-technical tradesperson.
@@ -56,7 +61,8 @@ const uploadSchema = z.object({
     .string()
     .trim()
     .refine((v) => NINO_RE.test(normaliseNino(v)), {
-      message: "That National Insurance number doesn't look right (e.g. QQ123456C).",
+      message:
+        "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
@@ -136,7 +142,10 @@ export function CisUploadForm({ token }: { token: string }) {
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch("/api/cis-documents/submit", { method: "POST", body });
+      const res = await fetch("/api/cis-documents/submit", {
+        method: "POST",
+        body,
+      });
       result = await res.json();
     } catch {
       result = { ok: false, error: "Network error. Please try again." };
@@ -157,8 +166,8 @@ export function CisUploadForm({ token }: { token: string }) {
         </span>
         <h2 className="mt-4 text-xl font-bold">Got it — thank you</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Your documents are with us securely. We&apos;ll check your CIS refund and a real
-          person will be in touch.
+          Your documents are with us securely. We&apos;ll check your CIS refund
+          and a real person will be in touch.
         </p>
       </div>
     );
@@ -189,7 +198,9 @@ export function CisUploadForm({ token }: { token: string }) {
       <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
         {serverError ? (
           <>
-            <h2 className="text-xl font-bold">We couldn&apos;t send your documents</h2>
+            <h2 className="text-xl font-bold">
+              We couldn&apos;t send your documents
+            </h2>
             <p className="text-destructive mx-auto mt-2 max-w-sm text-sm font-medium">
               {serverError}
             </p>
@@ -202,7 +213,9 @@ export function CisUploadForm({ token }: { token: string }) {
             </Button>
           </>
         ) : (
-          <p className="text-muted-foreground text-sm">Sending your documents…</p>
+          <p className="text-muted-foreground text-sm">
+            Sending your documents…
+          </p>
         )}
       </div>
     );
@@ -259,7 +272,8 @@ export function CisUploadForm({ token }: { token: string }) {
             <FormLabel>
               CIS statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_STATEMENT_FILES} files, {MAX_STATEMENT_FILE_MB}MB each)
+                (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+                {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
             <FormControl>
@@ -273,11 +287,14 @@ export function CisUploadForm({ token }: { token: string }) {
             </FormControl>
             {files.length > 0 && !fileError && (
               <p className="text-muted-foreground mt-1 text-xs">
-                {files.length} file{files.length === 1 ? "" : "s"} ready to send.
+                {files.length} file{files.length === 1 ? "" : "s"} ready to
+                send.
               </p>
             )}
             {fileError && (
-              <p className="text-destructive mt-1 text-sm font-medium">{fileError}</p>
+              <p className="text-destructive mt-1 text-sm font-medium">
+                {fileError}
+              </p>
             )}
           </FormItem>
         </div>
@@ -296,7 +313,8 @@ export function CisUploadForm({ token }: { token: string }) {
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  I agree to Quibo securely storing these documents to check my CIS refund.
+                  I agree to Quibo securely storing these documents to check my
+                  CIS refund.
                 </FormLabel>
               </div>
               <FormMessage />
@@ -305,7 +323,9 @@ export function CisUploadForm({ token }: { token: string }) {
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
         <Button

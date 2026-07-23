@@ -18,21 +18,21 @@
  */
 
 import { NextResponse } from "next/server";
-import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import { loadFilingTemplates } from "@/lib/filing/load-templates";
+import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
-  prepareSa103sReturn,
-  renderPreparedReturnHtml,
   type FilingFigures,
   type FilingPersonalDetails,
+  prepareSa103sReturn,
+  renderPreparedReturnHtml,
 } from "@/lib/filing/sa103s-return";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
-import { loadFilingTemplates } from "@/lib/filing/load-templates";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -51,14 +51,20 @@ const asMoney = (v: unknown): number | null =>
 export async function POST(request: Request) {
   // Flag guard FIRST: while the paper-post flow is off, the endpoint doesn't exist.
   if (!PAPER_POST_FLOW_ENABLED) {
-    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+    return NextResponse.json(
+      { ok: false, error: "Not found." },
+      { status: 404 },
+    );
   }
 
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   const rawPersonal = body.personal;
@@ -77,9 +83,9 @@ export async function POST(request: Request) {
 
   const p = rawPersonal as Record<string, unknown>;
   const rawAddress = p.address;
-  const addr = (typeof rawAddress === "object" && rawAddress !== null
-    ? rawAddress
-    : {}) as Record<string, unknown>;
+  const addr = (
+    typeof rawAddress === "object" && rawAddress !== null ? rawAddress : {}
+  ) as Record<string, unknown>;
 
   // Personal details — re-validated server-side using the SAME UTR/NI rules as the CIS
   // upload flow (lib/cis-documents/validation) so client and server can't drift.
@@ -94,28 +100,43 @@ export async function POST(request: Request) {
   const line2 = asRequired(addr.line2) ?? undefined;
 
   if (!fullName) {
-    return NextResponse.json({ ok: false, error: "Please enter your full name." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Please enter your full name." },
+      { status: 400 },
+    );
   }
   if (!utr || !isValidUtr(utr)) {
     return NextResponse.json(
-      { ok: false, error: "That UTR doesn't look right — it should be 10 digits." },
+      {
+        ok: false,
+        error: "That UTR doesn't look right — it should be 10 digits.",
+      },
       { status: 400 },
     );
   }
   if (!nino || !isValidNino(nino)) {
     return NextResponse.json(
-      { ok: false, error: "That National Insurance number doesn't look right." },
+      {
+        ok: false,
+        error: "That National Insurance number doesn't look right.",
+      },
       { status: 400 },
     );
   }
   if (!line1 || !town || !postcode) {
     return NextResponse.json(
-      { ok: false, error: "Please enter your address (street, town and postcode)." },
+      {
+        ok: false,
+        error: "Please enter your address (street, town and postcode).",
+      },
       { status: 400 },
     );
   }
   if (!taxYear) {
-    return NextResponse.json({ ok: false, error: "Please choose a tax year." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Please choose a tax year." },
+      { status: 400 },
+    );
   }
 
   // Figures — client-supplied (the estimate is computed client-side, like the box guide),
@@ -125,7 +146,11 @@ export async function POST(request: Request) {
   const turnover = asMoney(f.turnover);
   const totalAllowableExpenses = asMoney(f.totalAllowableExpenses);
   const cisDeducted = asMoney(f.cisDeducted);
-  if (turnover === null || totalAllowableExpenses === null || cisDeducted === null) {
+  if (
+    turnover === null ||
+    totalAllowableExpenses === null ||
+    cisDeducted === null
+  ) {
     return NextResponse.json(
       { ok: false, error: "Your figures look incomplete. Please try again." },
       { status: 400 },
@@ -141,7 +166,10 @@ export async function POST(request: Request) {
   const rawDeclaration = body.declaration;
   if (typeof rawDeclaration !== "object" || rawDeclaration === null) {
     return NextResponse.json(
-      { ok: false, error: "Please confirm the declaration before we prepare your return." },
+      {
+        ok: false,
+        error: "Please confirm the declaration before we prepare your return.",
+      },
       { status: 400 },
     );
   }
@@ -150,19 +178,29 @@ export async function POST(request: Request) {
   // declaration past the current copy.
   if (d.declarationVersion !== DECLARATION_VERSION) {
     return NextResponse.json(
-      { ok: false, error: "This declaration is out of date — please reload the page and try again." },
+      {
+        ok: false,
+        error:
+          "This declaration is out of date — please reload the page and try again.",
+      },
       { status: 400 },
     );
   }
   const rawConfirmations = d.confirmations;
-  const confirmations = (typeof rawConfirmations === "object" && rawConfirmations !== null
-    ? rawConfirmations
-    : {}) as Record<string, unknown>;
+  const confirmations = (
+    typeof rawConfirmations === "object" && rawConfirmations !== null
+      ? rawConfirmations
+      : {}
+  ) as Record<string, unknown>;
   // Every statement must be exactly `true` — no partial/omitted confirmation (Aaron).
   for (const id of DECLARATION_STATEMENT_IDS) {
     if (confirmations[id] !== true) {
       return NextResponse.json(
-        { ok: false, error: "Please confirm every statement in the declaration to continue." },
+        {
+          ok: false,
+          error:
+            "Please confirm every statement in the declaration to continue.",
+        },
         { status: 400 },
       );
     }
@@ -175,7 +213,11 @@ export async function POST(request: Request) {
     address: { line1, line2, town, postcode },
     taxYear,
   };
-  const figures: FilingFigures = { turnover, totalAllowableExpenses, cisDeducted };
+  const figures: FilingFigures = {
+    turnover,
+    totalAllowableExpenses,
+    cisDeducted,
+  };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the
   // only thing produced; the personal details are discarded when this request ends.

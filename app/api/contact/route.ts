@@ -8,7 +8,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getContactStore, type ContactEnquiry } from "@/lib/contact/store";
+import { type ContactEnquiry, getContactStore } from "@/lib/contact/store";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -16,18 +16,26 @@ export const dynamic = "force-dynamic";
 const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
 
-const looksLikeEmail = (v: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const looksLikeEmail = (v: string): boolean =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   // Validate required fields.
-  if (!isNonEmpty(body.name) || !isNonEmpty(body.email) || !isNonEmpty(body.message)) {
+  if (
+    !isNonEmpty(body.name) ||
+    !isNonEmpty(body.email) ||
+    !isNonEmpty(body.message)
+  ) {
     return NextResponse.json(
       { ok: false, error: "Please fill in your name, email and message." },
       { status: 400 },

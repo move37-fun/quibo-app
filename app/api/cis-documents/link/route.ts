@@ -40,20 +40,31 @@ function isAuthorised(request: Request): boolean {
 
 export async function POST(request: Request) {
   if (!isAuthorised(request)) {
-    return NextResponse.json({ ok: false, error: "Unauthorised." }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, error: "Unauthorised." },
+      { status: 401 },
+    );
   }
 
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   if (!isNonEmpty(body.lead_id)) {
-    return NextResponse.json({ ok: false, error: "lead_id is required." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "lead_id is required." },
+      { status: 400 },
+    );
   }
 
-  const result = await getCisDocumentStore().createUploadLink(body.lead_id.trim());
+  const result = await getCisDocumentStore().createUploadLink(
+    body.lead_id.trim(),
+  );
   return NextResponse.json(result, { status: result.ok ? 201 : 400 });
 }

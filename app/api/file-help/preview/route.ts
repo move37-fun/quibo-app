@@ -13,12 +13,15 @@
  */
 
 import { NextResponse } from "next/server";
-import { readEnv } from "@/lib/env";
-import { prepareSa103sReturn, renderPreparedReturnHtml } from "@/lib/filing/sa103s-return";
-import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
+import { readEnv } from "@/lib/env";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
+import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
+import {
+  prepareSa103sReturn,
+  renderPreparedReturnHtml,
+} from "@/lib/filing/sa103s-return";
+import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 
 // Never prerender / cache — the gate is read from the runtime env per request.
 export const dynamic = "force-dynamic";

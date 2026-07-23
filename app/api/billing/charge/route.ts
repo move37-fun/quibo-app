@@ -11,8 +11,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { chargeFilingFee } from "@/lib/billing/charge";
 import { isBillingEligible } from "@/config/billing";
+import { chargeFilingFee } from "@/lib/billing/charge";
 
 // Never prerender / cache — this mutates (creates a charge).
 export const dynamic = "force-dynamic";
@@ -25,7 +25,10 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   if (!isNonEmpty(body.paymentId) || !isNonEmpty(body.cohort)) {

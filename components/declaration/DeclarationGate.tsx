@@ -15,9 +15,9 @@
  * + zod + shadcn Form/Checkbox/Button — so it stays in the existing design language.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,7 +29,10 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { DECLARATION_STATEMENTS, DECLARATION_STATEMENT_IDS } from "@/config/declaration";
+import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_STATEMENTS,
+} from "@/config/declaration";
 import { cn } from "@/lib/utils";
 
 // One required checkbox per statement. `.refine(v === true)` enforces an explicit tick
@@ -92,7 +95,9 @@ export function DeclarationGate({
 
   // Enable Submit only when every statement is ticked — no partial confirmation.
   const values = form.watch();
-  const allTicked = DECLARATION_STATEMENT_IDS.every((id) => values[id] === true);
+  const allTicked = DECLARATION_STATEMENT_IDS.every(
+    (id) => values[id] === true,
+  );
 
   async function onSubmit(vals: DeclarationValues) {
     setServerError(null);
@@ -138,8 +143,8 @@ export function DeclarationGate({
         </span>
         <h2 className="mt-4 text-xl font-bold">Declaration recorded</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Thanks — your confirmation is saved. This is where your return would be
-          submitted.
+          Thanks — your confirmation is saved. This is where your return would
+          be submitted.
         </p>
       </div>
     );
@@ -186,7 +191,9 @@ export function DeclarationGate({
         </div>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
         <Button

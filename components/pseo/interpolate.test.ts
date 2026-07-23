@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { interpolateTown } from "./interpolate";
 
 describe("interpolateTown", () => {
-  const template = "Electricians in {town} — claim back the CIS tax you overpaid";
+  const template =
+    "Electricians in {town} — claim back the CIS tax you overpaid";
 
   it("substitutes the town name on a town page", () => {
     expect(interpolateTown(template, "Newcastle")).toBe(

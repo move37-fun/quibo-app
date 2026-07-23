@@ -20,7 +20,9 @@ export function LocalBlock({ town }: { town: TownContent }) {
       </h2>
 
       {region.localBlock && (
-        <p className="text-muted-foreground mt-3 max-w-xl">{region.localBlock}</p>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          {region.localBlock}
+        </p>
       )}
 
       {stats.length > 0 && (

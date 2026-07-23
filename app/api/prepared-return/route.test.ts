@@ -12,16 +12,18 @@ vi.mock("@/config/paper-post", () => ({
   },
 }));
 
-import { POST } from "./route";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import { POST } from "./route";
 
 /** All four statements confirmed for the current version — the happy-path declaration. */
 function validDeclaration() {
   return {
-    confirmations: Object.fromEntries(DECLARATION_STATEMENT_IDS.map((id) => [id, true])),
+    confirmations: Object.fromEntries(
+      DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+    ),
     declarationVersion: DECLARATION_VERSION,
   };
 }
@@ -41,10 +43,18 @@ function validBody() {
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
-      address: { line1: "12 Example Row", town: "Newcastle", postcode: "NE1 1AA" },
+      address: {
+        line1: "12 Example Row",
+        town: "Newcastle",
+        postcode: "NE1 1AA",
+      },
       taxYear: "2025/26",
     },
-    figures: { turnover: 42_000, totalAllowableExpenses: 9_000, cisDeducted: 8_400 },
+    figures: {
+      turnover: 42_000,
+      totalAllowableExpenses: 9_000,
+      cisDeducted: 8_400,
+    },
     declaration: validDeclaration(),
   };
 }

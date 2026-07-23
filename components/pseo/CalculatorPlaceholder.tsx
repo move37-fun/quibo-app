@@ -5,8 +5,8 @@
  *  the page's final lead-capture entry (the real interactive calculator replaces
  *  this card the moment the gate flips). */
 
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 export function CalculatorPlaceholder() {
   return (
@@ -30,10 +30,10 @@ export function CalculatorPlaceholder() {
       </div>
 
       <Button
-        asChild
         className="mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold"
+        render={<a href="#final-cta" />}
       >
-        <a href="#final-cta">Sign up for your exact figure →</a>
+        Sign up for your exact figure →
       </Button>
 
       <p className="text-muted-foreground mt-3 text-center text-xs">

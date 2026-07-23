@@ -118,7 +118,10 @@ class MemoryPaymentStore implements PaymentStore {
     return this.rows.get(id) ?? null;
   }
 
-  async attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult> {
+  async attachPaymentMethod(
+    id: string,
+    paymentMethodId: string,
+  ): Promise<SaveResult> {
     const row = this.rows.get(id);
     if (!row) return { ok: false, error: "Payment not found." };
     row.stripePaymentMethodId = paymentMethodId;
@@ -126,7 +129,10 @@ class MemoryPaymentStore implements PaymentStore {
     return { ok: true, id };
   }
 
-  async recordChargeAttempt(id: string, paymentIntentId: string): Promise<SaveResult> {
+  async recordChargeAttempt(
+    id: string,
+    paymentIntentId: string,
+  ): Promise<SaveResult> {
     const row = this.rows.get(id);
     if (!row) return { ok: false, error: "Payment not found." };
     row.stripePaymentIntentId = paymentIntentId;
@@ -167,8 +173,10 @@ function rowToRecord(row: Record<string, unknown>): PaymentRecord {
     cohort: (row.cohort as string | null) ?? null,
     stripeCustomerId: String(row.stripe_customer_id),
     stripeSetupIntentId: (row.stripe_setup_intent_id as string | null) ?? null,
-    stripePaymentMethodId: (row.stripe_payment_method_id as string | null) ?? null,
-    stripePaymentIntentId: (row.stripe_payment_intent_id as string | null) ?? null,
+    stripePaymentMethodId:
+      (row.stripe_payment_method_id as string | null) ?? null,
+    stripePaymentIntentId:
+      (row.stripe_payment_intent_id as string | null) ?? null,
     amountPence: (row.amount_pence as number | null) ?? null,
     currency: (row.currency as string | null) ?? null,
     status: row.status as PaymentStatus,
@@ -200,7 +208,10 @@ export class SupabasePaymentStore implements PaymentStore {
 
     if (error) {
       console.error("[billing] supabase mandate insert failed", error.message);
-      return { ok: false, error: "Could not start payment setup. Please try again." };
+      return {
+        ok: false,
+        error: "Could not start payment setup. Please try again.",
+      };
     }
     return { ok: true, id: String(data.id) };
   }
@@ -221,7 +232,10 @@ export class SupabasePaymentStore implements PaymentStore {
     return data ? rowToRecord(data) : null;
   }
 
-  async attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult> {
+  async attachPaymentMethod(
+    id: string,
+    paymentMethodId: string,
+  ): Promise<SaveResult> {
     const { error } = await this.client
       .from("payments")
       .update({
@@ -238,7 +252,10 @@ export class SupabasePaymentStore implements PaymentStore {
     return { ok: true, id };
   }
 
-  async recordChargeAttempt(id: string, paymentIntentId: string): Promise<SaveResult> {
+  async recordChargeAttempt(
+    id: string,
+    paymentIntentId: string,
+  ): Promise<SaveResult> {
     const { error } = await this.client
       .from("payments")
       .update({

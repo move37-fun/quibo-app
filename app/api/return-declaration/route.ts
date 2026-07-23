@@ -10,14 +10,14 @@
 
 import { NextResponse } from "next/server";
 import {
-  getDeclarationStore,
-  type Declaration,
-  type DeclarationConfirmations,
-} from "@/lib/declarations/store";
-import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import {
+  type Declaration,
+  type DeclarationConfirmations,
+  getDeclarationStore,
+} from "@/lib/declarations/store";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -30,7 +30,10 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   const raw = body.confirmations;
@@ -49,7 +52,10 @@ export async function POST(request: Request) {
   for (const id of DECLARATION_STATEMENT_IDS) {
     if (source[id] !== true) {
       return NextResponse.json(
-        { ok: false, error: "Please tick every box to confirm before submitting." },
+        {
+          ok: false,
+          error: "Please tick every box to confirm before submitting.",
+        },
         { status: 400 },
       );
     }

@@ -22,12 +22,12 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getServiceSupabase } from "@/lib/supabase/server";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   sanitiseFilename,
-  validateStatementFiles,
   type UploadFile,
+  validateStatementFiles,
 } from "@/lib/uploads/files";
 
 const BUCKET = "bank-statements";
@@ -62,16 +62,20 @@ export interface SubmitStatementsResult {
 
 export interface BankStatementStore {
   /** Accept one batch of statements for a lead: validate, store files, record the batch. */
-  submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult>;
+  submitStatements(
+    input: SubmitStatementsInput,
+  ): Promise<SubmitStatementsResult>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
-const BINDING_ERROR = "We couldn't match this upload to your session. Please start again.";
+const BINDING_ERROR =
+  "We couldn't match this upload to your session. Please start again.";
 
 /** Server-side shape validation shared by both implementations (never trusts the client). */
 function validateSubmission(input: SubmitStatementsInput): string | null {
   if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
-  if (!input.sessionId || input.sessionId.trim().length === 0) return BINDING_ERROR;
+  if (!input.sessionId || input.sessionId.trim().length === 0)
+    return BINDING_ERROR;
   if (!input.consent) return "Please tick the box to agree before uploading.";
   // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
   // or files 9–12 the route accepted would be silently rejected here.
@@ -80,7 +84,12 @@ function validateSubmission(input: SubmitStatementsInput): string | null {
 
 /** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
 function fileMetadata(file: UploadFile, path: string) {
-  return { name: sanitiseFilename(file.name), type: file.type, size: file.size, path };
+  return {
+    name: sanitiseFilename(file.name),
+    type: file.type,
+    size: file.size,
+    path,
+  };
 }
 
 /**
@@ -91,7 +100,9 @@ function fileMetadata(file: UploadFile, path: string) {
 class MemoryBankStatementStore implements BankStatementStore {
   private seq = 0;
 
-  async submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult> {
+  async submitStatements(
+    input: SubmitStatementsInput,
+  ): Promise<SubmitStatementsResult> {
     const validationError = validateSubmission(input);
     if (validationError) return { ok: false, error: validationError };
 
@@ -102,13 +113,17 @@ class MemoryBankStatementStore implements BankStatementStore {
       id,
       leadId: input.leadId,
       accountLabel: input.accountLabel,
-      files: input.files.map((f) => ({ name: sanitiseFilename(f.name), size: f.size })),
+      files: input.files.map((f) => ({
+        name: sanitiseFilename(f.name),
+        size: f.size,
+      })),
     });
     return { ok: true, id };
   }
 }
 
-export const memoryBankStatementStore: BankStatementStore = new MemoryBankStatementStore();
+export const memoryBankStatementStore: BankStatementStore =
+  new MemoryBankStatementStore();
 
 /**
  * Supabase-backed store. Uses the service-role client (RLS-bypassing), so it must only run
@@ -119,7 +134,9 @@ export const memoryBankStatementStore: BankStatementStore = new MemoryBankStatem
 export class SupabaseBankStatementStore implements BankStatementStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async submitStatements(input: SubmitStatementsInput): Promise<SubmitStatementsResult> {
+  async submitStatements(
+    input: SubmitStatementsInput,
+  ): Promise<SubmitStatementsResult> {
     const validationError = validateSubmission(input);
     if (validationError) return { ok: false, error: validationError };
 
@@ -133,7 +150,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .maybeSingle();
     if (leadError) {
       console.error("[bank-statements] lead lookup failed", leadError.message);
-      return { ok: false, error: "Could not process your upload. Please try again." };
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
+      };
     }
     if (!lead || lead.session_id !== input.sessionId) {
       return { ok: false, error: BINDING_ERROR };
@@ -154,8 +174,14 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
-        console.error("[bank-statements] file upload failed", uploadError.message);
-        return { ok: false, error: "Couldn't upload one of your files. Please try again." };
+        console.error(
+          "[bank-statements] file upload failed",
+          uploadError.message,
+        );
+        return {
+          ok: false,
+          error: "Couldn't upload one of your files. Please try again.",
+        };
       }
       stored.push(fileMetadata(file, path));
     }
@@ -178,8 +204,14 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .select("id")
       .single();
     if (insertError) {
-      console.error("[bank-statements] batch insert failed", insertError.message);
-      return { ok: false, error: "Could not save your upload. Please try again." };
+      console.error(
+        "[bank-statements] batch insert failed",
+        insertError.message,
+      );
+      return {
+        ok: false,
+        error: "Could not save your upload. Please try again.",
+      };
     }
 
     return { ok: true, id: String(row.id) };
@@ -219,5 +251,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
  */
 export function getBankStatementStore(): BankStatementStore {
   const client = getServiceSupabase();
-  return client ? new SupabaseBankStatementStore(client) : memoryBankStatementStore;
+  return client
+    ? new SupabaseBankStatementStore(client)
+    : memoryBankStatementStore;
 }

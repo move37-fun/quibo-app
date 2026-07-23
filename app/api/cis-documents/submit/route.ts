@@ -11,7 +11,10 @@
  */
 
 import { NextResponse } from "next/server";
-import { getCisDocumentStore, type UploadFile } from "@/lib/cis-documents/store";
+import {
+  getCisDocumentStore,
+  type UploadFile,
+} from "@/lib/cis-documents/store";
 import { validateStatementFiles } from "@/lib/cis-documents/validation";
 
 // Never prerender / cache — this mutates.
@@ -25,19 +28,27 @@ export async function POST(request: Request) {
   try {
     form = await request.formData();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   const token = asString(form.get("token")).trim();
   if (token.length === 0) {
-    return NextResponse.json({ ok: false, error: "Missing upload link." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Missing upload link." },
+      { status: 400 },
+    );
   }
 
   const utr = asString(form.get("utr"));
   const ni = asString(form.get("ni"));
   const consent = asString(form.get("consent")) === "true";
 
-  const fileEntries = form.getAll("files").filter((f): f is File => f instanceof File);
+  const fileEntries = form
+    .getAll("files")
+    .filter((f): f is File => f instanceof File);
 
   // Cheap shape check before reading bytes into memory (the store re-validates UTR/NI
   // and the files again; this avoids buffering oversized payloads needlessly).

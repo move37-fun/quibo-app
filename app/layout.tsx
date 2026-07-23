@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
-import { THEME_COLOR } from "@/config/theme";
-import { CookieConsentProvider } from "@/lib/consent/context";
 import { CookieConsent } from "@/components/blocks/cookie-consent";
 import { MetaPixel } from "@/components/consent/MetaPixel";
+import { THEME_COLOR } from "@/config/theme";
+import { CookieConsentProvider } from "@/lib/consent/context";
 import "./globals.css";
 
 const nunito = Nunito({

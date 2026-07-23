@@ -7,10 +7,10 @@
  *
  *  The engine is pure and runs fine server-side, so this stays a server component. */
 
+import { avgExpensePctFor, RATES_SIGNED_OFF } from "@/config/trade-rates";
+import type { Trade } from "@/config/trades";
 import { calculateRefund } from "@/lib/engine/calculator";
 import { formatGBP } from "@/lib/format";
-import { RATES_SIGNED_OFF, avgExpensePctFor } from "@/config/trade-rates";
-import type { Trade } from "@/config/trades";
 
 // Illustrative income for the example. This is an example INPUT (what a subbie
 // was paid), deliberately below the VAT threshold — NOT a tax figure or a rate.
@@ -55,18 +55,27 @@ function SignedOffExample({ trade }: { trade: Trade }) {
       </p>
 
       <dl className="bg-muted mt-6 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm sm:grid-cols-3">
-        <Row label="Paid before deductions" value={formatGBP(breakdown.totalPaidBeforeDeductions)} />
-        <Row label="Expenses (trade avg)" value={formatGBP(breakdown.expenses)} />
+        <Row
+          label="Paid before deductions"
+          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
+        />
+        <Row
+          label="Expenses (trade avg)"
+          value={formatGBP(breakdown.expenses)}
+        />
         <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row label="Estimated refund" value={`${formatGBP(example.low)}–${formatGBP(example.high)}`} />
+        <Row
+          label="Estimated refund"
+          value={`${formatGBP(example.low)}–${formatGBP(example.high)}`}
+        />
       </dl>
 
       <p className="text-muted-foreground mt-3 text-xs">
-        {example.disclaimer} Illustrative figures for a {formatGBP(ILLUSTRATIVE_TOTAL)}{" "}
-        year — your real numbers will differ. Not a guarantee. You can also claim
-        free at gov.uk.
+        {example.disclaimer} Illustrative figures for a{" "}
+        {formatGBP(ILLUSTRATIVE_TOTAL)} year — your real numbers will differ.
+        Not a guarantee. You can also claim free at gov.uk.
       </p>
     </>
   );

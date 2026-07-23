@@ -22,8 +22,7 @@
  * as coordinate overlays.
  */
 
-import { PDF, StandardFonts, rgb } from "@libpdf/core";
-import type { PreparedReturn } from "@/lib/filing/sa103s-return";
+import { PDF, rgb, StandardFonts } from "@libpdf/core";
 import { SA103S_BOX_MAP } from "@/config/hmrc-boxes";
 import {
   SA100_FIELD_NAMES,
@@ -32,6 +31,7 @@ import {
   SA103S_CELL_DIGIT_SIZE,
   type Sa103sBoxComb,
 } from "@/config/hmrc-pdf-layout";
+import type { PreparedReturn } from "@/lib/filing/sa103s-return";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
 export interface FilingTemplates {
@@ -76,7 +76,10 @@ export interface DigitPlacement {
  * cells stay empty. No thousands separator, no £, no pence. Throws (fail loud) if the value
  * has more digits than the box has pound cells, rather than overflowing the grid.
  */
-export function placeCombDigits(value: number, comb: Sa103sBoxComb): DigitPlacement[] {
+export function placeCombDigits(
+  value: number,
+  comb: Sa103sBoxComb,
+): DigitPlacement[] {
   const digits = wholePoundDigits(value);
   if (digits.length > comb.cellXs.length) {
     throw new Error(

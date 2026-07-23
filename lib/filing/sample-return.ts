@@ -12,12 +12,20 @@ import type { Sa103sReturnInput } from "@/lib/filing/sa103s-return";
 
 /** Aaron's worked example — fabricated, staging-review-only. Never real PII. */
 export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
-  figures: { turnover: 48_000, totalAllowableExpenses: 12_000, cisDeducted: 9_600 },
+  figures: {
+    turnover: 48_000,
+    totalAllowableExpenses: 12_000,
+    cisDeducted: 9_600,
+  },
   personal: {
     fullName: "Sample Subbie",
     utr: "1234567890",
     nino: "QQ123456C",
-    address: { line1: "1 Example Street", town: "Newcastle", postcode: "NE1 1AA" },
+    address: {
+      line1: "1 Example Street",
+      town: "Newcastle",
+      postcode: "NE1 1AA",
+    },
     taxYear: "2025-26",
   },
 };

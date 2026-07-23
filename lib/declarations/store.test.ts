@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
+} from "@/config/declaration";
+import {
   allStatementsConfirmed,
-  memoryDeclarationStore,
   type DeclarationConfirmations,
+  memoryDeclarationStore,
 } from "./store";
-import { DECLARATION_STATEMENT_IDS, DECLARATION_VERSION } from "@/config/declaration";
 
 /** All four statements confirmed. */
 const allTrue = (): DeclarationConfirmations =>
