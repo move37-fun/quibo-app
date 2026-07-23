@@ -16,9 +16,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
+  isNonEmptyText,
+  isValidDob,
+  isValidEmployerRef,
   isValidNino,
+  isValidPostcode,
+  isValidUkPhone,
   isValidUtr,
   normaliseNino,
+  normalisePostcode,
   sanitiseFilename,
   validateStatementFiles,
 } from "@/lib/cis-documents/validation";
@@ -52,6 +58,14 @@ export interface SubmitInput {
   token: string;
   utr: string;
   ni: string;
+  // SA100 page TR 1 personal details — return-quality identity, captured fresh (not
+  // reused from the marketing lead). All PII, encrypted server-side via the RPC.
+  fullName: string;
+  dateOfBirth: string; // ISO "YYYY-MM-DD" (from an <input type="date">)
+  address: string;
+  postcode: string;
+  phone: string;
+  employerRef?: string; // optional — "if you have one"
   consent: boolean;
   files: UploadFile[];
 }
@@ -80,6 +94,17 @@ function validateSubmission(input: SubmitInput): string | null {
     return "That UTR doesn't look right — it should be 10 digits.";
   if (!isValidNino(input.ni))
     return "That National Insurance number doesn't look right.";
+  if (!isNonEmptyText(input.fullName)) return "Please enter your full name.";
+  if (!isValidDob(input.dateOfBirth))
+    return "Please enter a valid date of birth.";
+  if (!isNonEmptyText(input.address)) return "Please enter your address.";
+  if (!isValidPostcode(input.postcode))
+    return "That postcode doesn't look right.";
+  if (!isValidUkPhone(input.phone))
+    return "That phone number doesn't look right.";
+  // employerRef is optional; validate only its shape when present.
+  if (!isValidEmployerRef(input.employerRef ?? ""))
+    return "That employer reference doesn't look right.";
   if (!input.consent) return "Please tick the box to agree before submitting.";
   return validateStatementFiles(input.files);
 }
@@ -127,7 +152,7 @@ class MemoryCisDocumentStore implements CisDocumentStore {
     if (entry.used) return { ok: false, error: INVALID_TOKEN_MESSAGE };
 
     entry.used = true;
-    // File names/sizes only — never UTR / NI values.
+    // File names/sizes only — never UTR / NI or the SA100 identity fields.
     // eslint-disable-next-line no-console
     console.info("[cis] submission received (stub, not persisted)", {
       token: input.token,
@@ -282,13 +307,21 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       }
     }
 
-    // Encrypt UTR/NI and atomically claim the token, in Postgres. p_key never logged.
+    // Encrypt UTR/NI + the SA100 identity fields and atomically claim the token, in
+    // Postgres. Values are trimmed/normalised here; employerRef is optional (null when
+    // blank). p_key and all PII args are never logged.
     const { error: rpcError } = await this.client.rpc(
       "save_cis_documents_pii",
       {
         p_token: input.token,
         p_utr: input.utr.trim(),
         p_ni: normaliseNino(input.ni),
+        p_full_name: input.fullName.trim(),
+        p_date_of_birth: input.dateOfBirth.trim(),
+        p_address: input.address.trim(),
+        p_postcode: normalisePostcode(input.postcode),
+        p_phone: input.phone.trim(),
+        p_employer_ref: input.employerRef?.trim() || null,
         p_key: key,
       },
     );
