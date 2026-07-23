@@ -32,6 +32,10 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
+} from "@/config/declaration";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
 // Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
@@ -112,6 +116,16 @@ export function PrepareReturnForm({
             taxYear,
           },
           figures,
+          // The declaration was already confirmed on the preceding step (the calculator
+          // only reaches this form via DeclarationGate's onConfirmed, which requires all
+          // four ticked), so every statement is true here. The prepared-return route is the
+          // authoritative gate and re-validates these against the current version.
+          declaration: {
+            confirmations: Object.fromEntries(
+              DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+            ),
+            declarationVersion: DECLARATION_VERSION,
+          },
         }),
       });
     } catch {

@@ -10,7 +10,9 @@
  *
  * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
  * the whole flow is dark in production. The client guard is a courtesy; this route
- * re-validates everything and is authoritative.
+ * re-validates everything and is authoritative — including the pre-submit DECLARATION: it
+ * refuses to prepare a return unless every fixed statement (config/declaration.ts) is
+ * confirmed for the current DECLARATION_VERSION. The confirmation is validated, not stored.
  *
  * IMPORTANT: never log the personal details or the figures.
  */
@@ -18,6 +20,10 @@
 import { NextResponse } from "next/server";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
+import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
+} from "@/config/declaration";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import {
   prepareSa103sReturn,
@@ -124,6 +130,42 @@ export async function POST(request: Request) {
       { ok: false, error: "Your figures look incomplete. Please try again." },
       { status: 400 },
     );
+  }
+
+  // Declaration gate — the subbie must confirm every fixed statement before we prepare the
+  // return (Aaron's requirement). This route is the AUTHORITATIVE gate, exactly like the
+  // UTR/NI/figures checks above: it re-validates the confirmations carried in this request
+  // and refuses to prepare anything (pdf OR html) unless they all pass. The confirmation is
+  // NOT persisted here — the flow stays stateless; DeclarationGate records its own evidence
+  // via /api/return-declaration. Mirrors the loop in app/api/return-declaration/route.ts.
+  const rawDeclaration = body.declaration;
+  if (typeof rawDeclaration !== "object" || rawDeclaration === null) {
+    return NextResponse.json(
+      { ok: false, error: "Please confirm the declaration before we prepare your return." },
+      { status: 400 },
+    );
+  }
+  const d = rawDeclaration as Record<string, unknown>;
+  // Version must match the wording actually shown — a stale client can't slip an old
+  // declaration past the current copy.
+  if (d.declarationVersion !== DECLARATION_VERSION) {
+    return NextResponse.json(
+      { ok: false, error: "This declaration is out of date — please reload the page and try again." },
+      { status: 400 },
+    );
+  }
+  const rawConfirmations = d.confirmations;
+  const confirmations = (typeof rawConfirmations === "object" && rawConfirmations !== null
+    ? rawConfirmations
+    : {}) as Record<string, unknown>;
+  // Every statement must be exactly `true` — no partial/omitted confirmation (Aaron).
+  for (const id of DECLARATION_STATEMENT_IDS) {
+    if (confirmations[id] !== true) {
+      return NextResponse.json(
+        { ok: false, error: "Please confirm every statement in the declaration to continue." },
+        { status: 400 },
+      );
+    }
   }
 
   const personal: FilingPersonalDetails = {

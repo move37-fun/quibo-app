@@ -40,6 +40,7 @@ import { StatementUploadForm } from "@/components/bank-statements/StatementUploa
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
@@ -51,6 +52,9 @@ import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 // SA100 details and hands back a print-ready return. Gated behind the `paperPostEnabled` prop
 // (server-derived from the PAPER_POST_FLOW_ENABLED env var in page.tsx; dark by default) and
 // only offered when we hold real, non-defaulted expenses.
+// "declaration" sits BETWEEN "file_help" and "prepare_return": the subbie must confirm the
+// four fixed declaration statements (DeclarationGate) before we prepare the return. Same
+// gating as "prepare_return"; the /api/prepared-return route re-checks the confirmation.
 type Step =
   | "input"
   | "result"
@@ -60,6 +64,7 @@ type Step =
   | "done"
   | "file_help"
   | "box_guide"
+  | "declaration"
   | "prepare_return";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
@@ -395,12 +400,46 @@ export function Calculator({
                     { product: trade.id, source: trade.slug, town },
                     { sessionId, leadId: leadId ?? undefined },
                   );
-                  setStep("prepare_return");
+                  // Route via the declaration gate FIRST — the return can't be prepared until
+                  // the four statements are confirmed (DeclarationGate → then "prepare_return").
+                  setStep("declaration");
                 }
               : undefined
           }
         />
       )}
+
+      {/* Declaration gate — shown BEFORE the prepare-return PII step. The subbie must confirm
+          the four fixed statements (config/declaration.ts) before we prepare anything. Reuses
+          DeclarationGate unmodified: it records the confirmation via /api/return-declaration,
+          then onConfirmed advances to "prepare_return". Same triple-guard as that step so it's
+          unreachable in production. Copy is overridden to "prepare" (not "submit") framing —
+          Quibo prepares, the subbie files. */}
+      {step === "declaration" &&
+        paperPostEnabled &&
+        estimate &&
+        !estimate.expensesWereDefaulted && (
+          <>
+            <DeclarationGate
+              framed={false}
+              heading="Before we prepare your return"
+              intro="Please confirm each of these. All four are required before we prepare your return to print and post."
+              ctaLabel="Confirm and continue"
+              leadId={leadId ?? undefined}
+              product={trade.id}
+              source={trade.slug}
+              onConfirmed={() => setStep("prepare_return")}
+            />
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => setStep("file_help")}
+              className="mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
+            >
+              Back
+            </Button>
+          </>
+        )}
 
       {/* Prepare-and-post PII step. Triple-guarded (gate prop + non-null estimate + real expenses)
           so it is unreachable in production even if the step were forced: the CTA that sets it
