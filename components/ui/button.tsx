@@ -1,5 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
+import { isValidElement } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -44,12 +45,23 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  render,
+  nativeButton,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  // Base UI's Button assumes a native <button> (nativeButton defaults true). When
+  // it's rendered as something else via `render` — e.g. a Next.js <Link> (→ <a>)
+  // for a link-styled button — that assumption is wrong and Base UI warns. Infer
+  // the flag from the render element's tag (only a real <button> is native),
+  // while still honouring an explicit `nativeButton` from the caller.
+  const resolvedNativeButton =
+    nativeButton ?? (!isValidElement(render) || render.type === "button");
   return (
     <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      nativeButton={resolvedNativeButton}
+      render={render}
       {...props}
     />
   );
