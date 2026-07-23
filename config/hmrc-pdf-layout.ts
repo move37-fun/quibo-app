@@ -53,7 +53,12 @@ export const SA100_FIELD_NAMES: Sa100FieldNames = {
 export interface Sa103sBoxComb {
   /** 0-based page index within the SA103S PDF (0 = page SES 1, 1 = page SES 2). */
   page: number;
-  /** Text baseline for the digits, in points from the page bottom (PDF origin bottom-left). */
+  /**
+   * Text baseline for the digits, in points from the page bottom (PDF origin bottom-left,
+   * matching LibPDF `drawText`). This is the field's OWN pre-printed `£` baseline, measured
+   * per box from the template, so the drawn digits sit on the same baseline as the printed
+   * `£` / `• 0 0` glyphs. Baselines differ per box — do not assume one shared value.
+   */
   baselineY: number;
   /** Left-edge x (points) of each whole-pound cell, left→right. Length = pound-cell count. */
   cellXs: number[];
@@ -71,22 +76,23 @@ export const SA103S_CELL_DIGIT_SIZE = 11;
  * SA103S_BOX_MAP (config/hmrc-boxes.ts), which links each key to its box number (9/20/21/38).
  *
  * Geometry was MEASURED from the official template (public/hmrc/SA103S-2026.pdf): the cell
- * x-grid comes from the form's vector cell rectangles, and each box's pound-cell count +
- * baseline were confirmed by rendering a digit into every cell and eyeballing the result.
- * Box 9 (turnover) has 6 pound cells; boxes 20/21/38 have 7 — do not assume they match.
- * Still needs Aaron's visual sign-off on the rendered preview before going live.
+ * x-grid comes from the form's vector cell rectangles; each box's pound-cell count was
+ * confirmed by rendering a digit into every cell; and each `baselineY` is that field's own
+ * pre-printed `£` text baseline (pypdf `tm[5]`), so drawn digits share the printed baseline.
+ * Box 9 (turnover) has 6 pound cells; boxes 20/21/38 have 7 — do not assume they match, and
+ * the baselines differ per box too. Still needs Aaron's visual sign-off before going live.
  * TODO(aaron): confirm each figure sits in the correct box + cells, then flip
  * SA103S_PDF_LAYOUT_SIGNED_OFF.
  */
 export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
-  // box 9 — turnover (SES 1, left column): 6 pound cells.
-  turnover: { page: 0, baselineY: 326, cellXs: [66, 82, 97, 113, 128, 144] },
+  // box 9 — turnover (SES 1, left column): 6 pound cells; baseline = its printed £.
+  turnover: { page: 0, baselineY: 322.5, cellXs: [66, 82, 97, 113, 128, 144] },
   // box 20 — total allowable expenses (SES 1, right column, foot): 7 pound cells.
-  totalAllowableExpenses: { page: 0, baselineY: 46, cellXs: [325, 340, 356, 372, 387, 403, 418] },
+  totalAllowableExpenses: { page: 0, baselineY: 41.7, cellXs: [325, 340, 356, 372, 387, 403, 418] },
   // box 21 — net profit (SES 2, left column, head): 7 pound cells.
-  netProfit: { page: 1, baselineY: 752, cellXs: [66, 82, 97, 113, 128, 144, 160] },
+  netProfit: { page: 1, baselineY: 748.2, cellXs: [66, 82, 97, 113, 128, 144, 160] },
   // box 38 — CIS deducted (SES 2, right column, foot): 7 pound cells.
-  cisDeducted: { page: 1, baselineY: 85, cellXs: [325, 340, 356, 372, 387, 403, 418] },
+  cisDeducted: { page: 1, baselineY: 78.1, cellXs: [325, 340, 356, 372, 387, 403, 418] },
 };
 
 /**

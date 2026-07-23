@@ -125,3 +125,50 @@ describe("placeCombDigits — per-cell, right-aligned, no separator", () => {
     expect(SA103S_BOX_COMBS.cisDeducted.cellXs).toHaveLength(7);
   });
 });
+
+describe("baselineY is tied to each field's printed £ baseline (drift-proof)", () => {
+  // Derive the reference baseline from the TEMPLATE's own pre-printed £ glyph for each field
+  // and assert baselineY matches it — so drawn digits share the printed baseline, and any
+  // future drift (or a template swap) fails here rather than shipping mis-aligned digits.
+  // LibPDF reports char.baseline in bottom-left points, the same space as drawText/baselineY
+  // (verified: box 9 £ baseline ≈ 323).
+  const cases = [
+    { label: "box 9 turnover", key: "turnover" },
+    { label: "box 20 expenses", key: "totalAllowableExpenses" },
+    { label: "box 21 net profit", key: "netProfit" },
+    { label: "box 38 CIS", key: "cisDeducted" },
+  ] as const;
+
+  /** The printed £ baseline for a box's field: the £ glyph in that column nearest the row. */
+  async function referenceBaseline(key: (typeof cases)[number]["key"]): Promise<number | null> {
+    const comb = SA103S_BOX_COMBS[key];
+    const doc = await PDF.load(templates.sa103s);
+    const pageText = doc.getPages()[comb.page].extractText();
+    const targetX = comb.cellXs[0];
+    let ref: number | null = null;
+    let best = Infinity;
+    for (const line of pageText.lines) {
+      for (const span of line.spans) {
+        for (const ch of span.chars) {
+          if (ch.char !== "£") continue;
+          if (Math.abs(ch.bbox.x - targetX) > 12) continue; // same column as this box
+          const dist = Math.abs(ch.baseline - comb.baselineY);
+          if (dist < best) {
+            best = dist;
+            ref = ch.baseline;
+          }
+        }
+      }
+    }
+    return ref;
+  }
+
+  it.each(cases)("$label: baselineY sits on the field's printed £ baseline", async ({ key }) => {
+    const comb = SA103S_BOX_COMBS[key];
+    const ref = await referenceBaseline(key);
+    expect(ref, `no £ glyph found near x=${comb.cellXs[0]} on page ${comb.page}`).not.toBeNull();
+    // Digits are placed from their baseline, so matching baselineY to the £ baseline makes
+    // them share a baseline regardless of font metrics. Small tolerance for rounding.
+    expect(Math.abs(comb.baselineY - (ref as number))).toBeLessThan(1.5);
+  });
+});
