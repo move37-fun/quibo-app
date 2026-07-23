@@ -7,7 +7,16 @@
   "account_id": "cfed206b3690d5baeb89e248191f81af",
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-03-25",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // enable_weak_ref exposes WeakRef + FinalizationRegistry on the Workers runtime (default
+  // only from compatibility_date 2025-05-05). @libpdf/core — the paper-post PDF filler
+  // (lib/filing/sa103s-pdf.ts) — uses a FinalizationRegistry for an in-memory PdfName
+  // intern-cache; without this flag it throws "FinalizationRegistry is not defined" at
+  // import. Added explicitly rather than bumping the date, to keep the change surgical.
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "enable_weak_ref"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

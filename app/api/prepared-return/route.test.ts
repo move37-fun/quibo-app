@@ -12,7 +12,21 @@ vi.mock("@/config/paper-post", () => ({
   },
 }));
 
+import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
+} from "@/config/declaration";
 import { POST } from "./route";
+
+/** All four statements confirmed for the current version — the happy-path declaration. */
+function validDeclaration() {
+  return {
+    confirmations: Object.fromEntries(
+      DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+    ),
+    declarationVersion: DECLARATION_VERSION,
+  };
+}
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api/prepared-return", {
@@ -41,6 +55,7 @@ function validBody() {
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
     },
+    declaration: validDeclaration(),
   };
 }
 
@@ -89,5 +104,33 @@ describe("POST /api/prepared-return — with the flow enabled", () => {
     const res = await POST(post(validBody()));
     const json = (await res.json()) as Record<string, unknown>;
     expect(Object.keys(json).sort()).toEqual(["html", "ok"]);
+  });
+
+  it("rejects a missing declaration with 400", async () => {
+    state.flag = true;
+    const body = validBody() as Record<string, unknown>;
+    delete body.declaration;
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects when any single statement is not confirmed (400, no return prepared)", async () => {
+    state.flag = true;
+    const body = validBody();
+    // Un-tick exactly one statement — the gate is all-or-nothing (Aaron).
+    body.declaration.confirmations[DECLARATION_STATEMENT_IDS[0]] = false;
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { ok: boolean; html?: string };
+    expect(json.ok).toBe(false);
+    expect(json.html).toBeUndefined();
+  });
+
+  it("rejects a stale declarationVersion with 400", async () => {
+    state.flag = true;
+    const body = validBody();
+    body.declaration.declarationVersion = "1999-01-01";
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
   });
 });

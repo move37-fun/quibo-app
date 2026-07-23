@@ -27,10 +27,13 @@ import {
   FormControl,
   FormField,
   FormItem,
-  FormLabel,
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import {
+  DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
+} from "@/config/declaration";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -91,9 +94,11 @@ export function PrepareReturnForm({
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
 
-    let result: { ok: boolean; html?: string; error?: string };
+    // Request the filled OFFICIAL HMRC SA100 + SA103S as a print-ready PDF (`?format=pdf`).
+    // On success the response is a PDF blob; on failure the route returns JSON { error }.
+    let res: Response;
     try {
-      const res = await fetch("/api/prepared-return", {
+      res = await fetch("/api/prepared-return?format=pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -113,32 +118,47 @@ export function PrepareReturnForm({
             taxYear,
           },
           figures,
+          // The declaration was already confirmed on the preceding step (the calculator
+          // only reaches this form via DeclarationGate's onConfirmed, which requires all
+          // four ticked), so every statement is true here. The prepared-return route is the
+          // authoritative gate and re-validates these against the current version.
+          declaration: {
+            confirmations: Object.fromEntries(
+              DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+            ),
+            declarationVersion: DECLARATION_VERSION,
+          },
         }),
       });
-      result = await res.json();
     } catch {
-      result = { ok: false, error: "Network error. Please try again." };
-    }
-
-    if (!result.ok || !result.html) {
-      setServerError(result.error ?? "Something went wrong. Please try again.");
+      setServerError("Network error. Please try again.");
       return;
     }
 
-    // Open the print-ready return in a new tab (blob URL) so the subbie can print it. If the
-    // browser blocks the popup, surface a message rather than failing silently.
-    const blob = new Blob([result.html], { type: "text/html" });
+    if (
+      !res.ok ||
+      !res.headers.get("content-type")?.includes("application/pdf")
+    ) {
+      // Error responses are JSON { ok:false, error }; fall back to a generic message.
+      const msg = await res
+        .json()
+        .then((b: { error?: string }) => b.error)
+        .catch(() => undefined);
+      setServerError(msg ?? "Something went wrong. Please try again.");
+      return;
+    }
+
+    // Download the PDF via a temporary blob URL + programmatic anchor click, so the subbie
+    // gets a real file to print, sign and post (no pop-up to be blocked).
+    const blob = await res.blob();
     const url = URL.createObjectURL(blob);
-    const win = window.open(url, "_blank", "noopener,noreferrer");
-    if (!win) {
-      URL.revokeObjectURL(url);
-      setServerError(
-        "We couldn't open your return — please allow pop-ups for this site and try again.",
-      );
-      return;
-    }
-    // Revoke shortly after so the new tab has loaded the document (immediate revoke can race
-    // the load in some browsers).
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `prepared-tax-return-${taxYear}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Revoke shortly after so the download has started (immediate revoke can race it).
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
