@@ -21,7 +21,10 @@ export interface ChatMessage {
   sent_at: string | null;
 }
 
+// Pin the timezone so server (UTC) and client (local) render the same time —
+// otherwise message timestamps hydrate mismatched. UK product → London.
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
   day: "2-digit",
   month: "short",
   hour: "2-digit",

@@ -66,6 +66,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -339,7 +340,10 @@ export function DataTableClient({
               }
             />
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
+              {/* Base UI: GroupLabel must live inside a Group. */}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
+              </DropdownMenuGroup>
               <DropdownMenuSeparator />
               {table
                 .getAllColumns()
@@ -372,12 +376,19 @@ export function DataTableClient({
       {/* Table */}
       <div className="overflow-x-auto rounded-lg border border-border">
         <DndContext
+          // Stable id: dnd-kit's accessibility ids come from a process-global
+          // counter (not React useId), so without an explicit id the server and
+          // client disagree → hydration mismatch on the draggable grip buttons.
+          id={`admin-table-${view.table}`}
           sensors={sensors}
           collisionDetection={closestCenter}
           modifiers={[restrictToHorizontalAxis]}
           onDragEnd={handleDragEnd}
         >
-          <Table style={{ width: table.getCenterTotalSize() }}>
+          {/* Full-width by default: the Table primitive is already w-full; we only
+              pin explicit column widths for columns the user resized/auto-fit
+              (see columnSizing below), so untouched columns distribute to fill. */}
+          <Table className="min-w-full">
             <TableHeader className="bg-muted/50">
               {table.getHeaderGroups().map((hg) => (
                 <TableRow key={hg.id} className="hover:bg-transparent">
@@ -389,6 +400,7 @@ export function DataTableClient({
                       <DraggableHeader
                         key={header.id}
                         header={header}
+                        sized={columnSizing[header.column.id] != null}
                         onAutoSize={autoSizeColumn}
                       />
                     ))}
@@ -442,7 +454,13 @@ export function DataTableClient({
                       {row.getVisibleCells().map((cell) => (
                         <TableCell
                           key={cell.id}
-                          style={{ width: cell.column.getSize() }}
+                          // Only pin width for user-sized columns; others fill.
+                          style={{
+                            width:
+                              columnSizing[cell.column.id] != null
+                                ? cell.column.getSize()
+                                : undefined,
+                          }}
                           className="truncate align-top"
                         >
                           {flexRender(
@@ -536,9 +554,12 @@ export function DataTableClient({
  *  drag the right edge to resize (double-click it to fit the content). */
 function DraggableHeader({
   header,
+  sized,
   onAutoSize,
 }: {
   header: Header<AdminRow, unknown>;
+  /** Whether the user has explicitly resized/auto-fit this column. */
+  sized: boolean;
   onAutoSize: (columnId: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
@@ -547,7 +568,8 @@ function DraggableHeader({
   const canSort = header.column.getCanSort();
 
   const style: React.CSSProperties = {
-    width: header.getSize(),
+    // Only pin width for user-sized columns; others fill the table width.
+    width: sized ? header.getSize() : undefined,
     transform: CSS.Translate.toString(transform),
     opacity: isDragging ? 0.7 : 1,
     zIndex: isDragging ? 1 : 0,

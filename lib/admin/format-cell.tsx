@@ -13,12 +13,16 @@ import { Badge } from "@/components/ui/badge";
 import { statusStyle } from "@/lib/admin/status";
 import type { ColumnKind } from "@/lib/admin/tables";
 
+// Pin the timezone so server (UTC) and client (local) format identically —
+// otherwise datetime cells hydrate with mismatched text. UK product → London.
 const dateFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
   day: "2-digit",
   month: "short",
   year: "numeric",
 });
 const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
   day: "2-digit",
   month: "short",
   year: "numeric",
