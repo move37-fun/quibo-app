@@ -77,6 +77,10 @@
         "SUPABASE_ANON_KEY": "sb_publishable_REPLACE_ME",
         // Quibo WhatsApp sender for admin replies (non-secret). Replace before enabling.
         "TWILIO_WHATSAPP_FROM": "whatsapp:+441234567890",
+        // Quibo SMS sender for admin replies (non-secret, bare +E164). Enables the
+        // composer's SMS channel (isSmsConfigured / no 24h window). NB: UK SMS delivery
+        // also needs UK geo-permission on the Twilio account (see PHASE2.md).
+        "TWILIO_SMS_FROM": "+447728327316",
         // Stripe TEST-mode publishable key (non-secret). Replace with the real pk_test_…
         // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
         // secrets — set via `wrangler secret put … --env preview`, not here.
