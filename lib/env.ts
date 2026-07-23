@@ -84,6 +84,14 @@ export interface AppEnv {
    * admin WhatsApp inbox. Absent ⇒ sending is disabled (the composer says so).
    */
   TWILIO_WHATSAPP_FROM?: string;
+  /**
+   * The Quibo SMS sender, a bare `+E164` number (e.g. `+447728327316`). Used as
+   * the `From` when the admin composer sends an SMS instead of a WhatsApp message.
+   * Absent ⇒ the SMS option is disabled (default-closed, like TWILIO_WHATSAPP_FROM).
+   * NB: SMS to UK numbers also requires UK geo-permission on the Twilio account
+   * (see PHASE2.md) before messages will actually deliver.
+   */
+  TWILIO_SMS_FROM?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

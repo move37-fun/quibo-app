@@ -1,33 +1,23 @@
 /**
- * Shared server component behind each /admin data-table route. Resolves the page
- * number from the query string (Next 16: searchParams is a Promise), fetches one
- * page via the service-role data layer, and renders the generic DataTable.
+ * Shared server component behind each /admin data-table route. Loads the whole
+ * table (up to the row cap) via the service-role data layer and hands it to the
+ * client TanStack table, which does all sorting/filtering/paging in-browser.
  */
 
 import { notFound } from "next/navigation";
-import { DataTable } from "@/components/admin/DataTable";
+import { DataTableClient } from "@/components/admin/DataTableClient";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { fetchPage } from "@/lib/admin/data";
+import { DEFAULT_ROW_CAP, fetchAllRows } from "@/lib/admin/data";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
 
-export async function AdminTablePage({
-  viewKey,
-  basePath,
-  searchParams,
-}: {
-  viewKey: string;
-  basePath: string;
-  searchParams: Promise<{ page?: string }>;
-}) {
+export async function AdminTablePage({ viewKey }: { viewKey: string }) {
   const view = TABLE_VIEWS[viewKey];
   if (!view) notFound();
 
-  const sp = await searchParams;
-  const page = Math.max(1, Number(sp?.page ?? "1") || 1);
-  const result = await fetchPage(view.table, {
-    page,
+  const { rows, capped } = await fetchAllRows(view.table, {
     orderBy: view.orderBy,
     select: view.select,
+    cap: DEFAULT_ROW_CAP,
   });
 
   return (
@@ -37,7 +27,12 @@ export async function AdminTablePage({
         title={view.title}
         description={view.description}
       />
-      <DataTable view={view} result={result} basePath={basePath} />
+      <DataTableClient
+        view={view}
+        rows={rows}
+        capped={capped}
+        cap={DEFAULT_ROW_CAP}
+      />
     </div>
   );
 }

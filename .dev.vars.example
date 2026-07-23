@@ -34,3 +34,7 @@ TWILIO_AUTH_TOKEN="your-twilio-auth-token"
 # The Quibo WhatsApp sender in Twilio's whatsapp:+E164 form. Used as the From when
 # replying from the admin WhatsApp inbox. Absent ⇒ sending is disabled.
 TWILIO_WHATSAPP_FROM="whatsapp:+441234567890"
+# The Quibo SMS sender, a bare +E164 number. Enables the composer's SMS channel.
+# Absent ⇒ SMS is disabled. NB: SMS to UK numbers also needs UK geo-permission
+# enabled on the Twilio account before it will deliver (see PHASE2.md).
+TWILIO_SMS_FROM="+441234567890"

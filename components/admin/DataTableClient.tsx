@@ -1,0 +1,602 @@
+"use client";
+
+/**
+ * Client-side data table for the admin read-only views. Each table loads all its
+ * rows once (server passes them in) and TanStack handles everything in-browser:
+ * sorting, global filter, column show/hide, resize (double-click a column edge to
+ * fit its content), drag-to-reorder columns, a "reset width" control, page-size
+ * choice (10/25/50/100) with numbered pagination, and clickable rows that open the
+ * related lead detail when there is one. Column order / visibility / widths and the
+ * page size persist per table in localStorage.
+ *
+ * Value formatting is shared with lib/admin/format-cell.tsx.
+ */
+
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
+import {
+  arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type ColumnOrderState,
+  type ColumnSizingState,
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  type Header,
+  type PaginationState,
+  type SortingState,
+  type Row as TanStackRow,
+  useReactTable,
+  type VisibilityState,
+} from "@tanstack/react-table";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  ChevronUp,
+  Columns3,
+  GripVertical,
+  Inbox,
+  RotateCcw,
+  Search,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import * as React from "react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { usePagination } from "@/hooks/use-pagination";
+import { formatCell, plainCellText } from "@/lib/admin/format-cell";
+import type { TableView } from "@/lib/admin/tables";
+import { cn } from "@/lib/utils";
+
+type AdminRow = Record<string, unknown>;
+
+const PAGE_SIZES = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 25;
+const DEFAULT_COL_SIZE = 170;
+
+// ── Column auto-fit (double-click a resize handle) ─────────────────────────────
+// Measure the natural width of a column with a reusable offscreen canvas.
+let measureCanvas: HTMLCanvasElement | null = null;
+function measureText(text: string, font: string): number {
+  if (typeof document === "undefined") return text.length * 8;
+  if (!measureCanvas) measureCanvas = document.createElement("canvas");
+  const ctx = measureCanvas.getContext("2d");
+  if (!ctx) return text.length * 8;
+  ctx.font = font;
+  return ctx.measureText(text).width;
+}
+
+interface PersistedPrefs {
+  columnOrder?: ColumnOrderState;
+  columnVisibility?: VisibilityState;
+  columnSizing?: ColumnSizingState;
+  pageSize?: number;
+}
+
+function prefsKey(table: string): string {
+  return `qa:table:${table}`;
+}
+
+export function DataTableClient({
+  view,
+  rows,
+  capped,
+  cap,
+}: {
+  view: TableView;
+  rows: AdminRow[];
+  capped: boolean;
+  cap: number;
+}) {
+  const router = useRouter();
+
+  const columns = React.useMemo<ColumnDef<AdminRow>[]>(
+    () =>
+      view.columns.map((col) => ({
+        id: col.key,
+        accessorKey: col.key,
+        header: col.label,
+        cell: ({ getValue }) => formatCell(col.kind, getValue()),
+        enableHiding: true,
+        enableSorting: true,
+        enableResizing: true,
+        size: DEFAULT_COL_SIZE,
+        minSize: 60,
+      })),
+    [view],
+  );
+
+  const defaultOrder = React.useMemo(
+    () => view.columns.map((c) => c.key),
+    [view],
+  );
+
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
+    [],
+  );
+  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [columnVisibility, setColumnVisibility] =
+    React.useState<VisibilityState>({});
+  const [columnOrder, setColumnOrder] =
+    React.useState<ColumnOrderState>(defaultOrder);
+  const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>({});
+  const [pagination, setPagination] = React.useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
+
+  // Load persisted layout after mount (avoids SSR/client hydration mismatch).
+  React.useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(prefsKey(view.table));
+      if (!raw) return;
+      const p = JSON.parse(raw) as PersistedPrefs;
+      if (p.columnOrder?.length) setColumnOrder(p.columnOrder);
+      if (p.columnVisibility) setColumnVisibility(p.columnVisibility);
+      if (p.columnSizing) setColumnSizing(p.columnSizing);
+      if (p.pageSize)
+        setPagination((prev) => ({ ...prev, pageSize: p.pageSize as number }));
+    } catch {
+      // Corrupt/blocked storage — fall back to defaults.
+    }
+  }, [view.table]);
+
+  // Persist layout whenever it changes.
+  React.useEffect(() => {
+    try {
+      const payload: PersistedPrefs = {
+        columnOrder,
+        columnVisibility,
+        columnSizing,
+        pageSize: pagination.pageSize,
+      };
+      window.localStorage.setItem(
+        prefsKey(view.table),
+        JSON.stringify(payload),
+      );
+    } catch {
+      // Ignore storage failures (private mode, quota).
+    }
+  }, [
+    view.table,
+    columnOrder,
+    columnVisibility,
+    columnSizing,
+    pagination.pageSize,
+  ]);
+
+  const table = useReactTable({
+    data: rows,
+    columns,
+    columnResizeMode: "onChange",
+    getRowId: (row, index) => String(row.id ?? index),
+    state: {
+      sorting,
+      columnFilters,
+      globalFilter,
+      columnVisibility,
+      columnOrder,
+      columnSizing,
+      pagination,
+    },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    onGlobalFilterChange: setGlobalFilter,
+    onColumnVisibilityChange: setColumnVisibility,
+    onColumnOrderChange: setColumnOrder,
+    onColumnSizingChange: setColumnSizing,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setColumnOrder((prev) => {
+      const from = prev.indexOf(String(active.id));
+      const to = prev.indexOf(String(over.id));
+      if (from < 0 || to < 0) return prev;
+      return arrayMove(prev, from, to);
+    });
+  }
+
+  // Fit a column to its content: measure the header label + every filtered cell.
+  function autoSizeColumn(columnId: string) {
+    const col = view.columns.find((c) => c.key === columnId);
+    const font = "14px ui-sans-serif, system-ui, sans-serif";
+    let max = measureText(col?.label ?? columnId, font) + 44; // header icons allowance
+    for (const row of table.getFilteredRowModel().rows) {
+      const text = plainCellText(col?.kind, row.getValue(columnId));
+      const w = measureText(text, font);
+      if (w > max) max = w;
+    }
+    const width = Math.min(480, Math.max(90, Math.ceil(max) + 32));
+    setColumnSizing((prev) => ({ ...prev, [columnId]: width }));
+  }
+
+  function resetLayout() {
+    setColumnSizing({});
+    setColumnVisibility({});
+    setColumnOrder(defaultOrder);
+    setGlobalFilter("");
+  }
+
+  // Where a row click should go, if anywhere.
+  function rowHref(row: TanStackRow<AdminRow>): string | undefined {
+    const r = row.original;
+    if (view.rowHrefBase && r.id) return `${view.rowHrefBase}/${String(r.id)}`;
+    if (r.lead_id) return `/admin/leads/${String(r.lead_id)}`;
+    return undefined;
+  }
+
+  const totalRows = table.getFilteredRowModel().rows.length;
+  const { pageIndex, pageSize } = table.getState().pagination;
+  const firstRow = totalRows === 0 ? 0 : pageIndex * pageSize + 1;
+  const lastRow = Math.min((pageIndex + 1) * pageSize, totalRows);
+  const pageCount = table.getPageCount();
+  const { pages, showLeftEllipsis, showRightEllipsis } = usePagination({
+    currentPage: pageIndex + 1,
+    totalPages: pageCount,
+    paginationItemsToDisplay: 5,
+  });
+
+  return (
+    <div className="space-y-3">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative max-w-xs flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={globalFilter}
+            onChange={(e) => setGlobalFilter(e.target.value)}
+            placeholder="Search…"
+            className="h-8 pl-8"
+            aria-label="Search table"
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => table.resetColumnSizing()}
+          >
+            <RotateCcw />
+            Reset width
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="outline" size="sm">
+                  <Columns3 />
+                  Columns
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {table
+                .getAllColumns()
+                .filter((c) => c.getCanHide())
+                .map((column) => {
+                  const label =
+                    view.columns.find((c) => c.key === column.id)?.label ??
+                    column.id;
+                  return (
+                    <DropdownMenuCheckboxItem
+                      key={column.id}
+                      checked={column.getIsVisible()}
+                      onCheckedChange={(v) => column.toggleVisibility(!!v)}
+                      closeOnClick={false}
+                    >
+                      {label}
+                    </DropdownMenuCheckboxItem>
+                  );
+                })}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={resetLayout}>
+                <RotateCcw />
+                Reset layout
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToHorizontalAxis]}
+          onDragEnd={handleDragEnd}
+        >
+          <Table style={{ width: table.getCenterTotalSize() }}>
+            <TableHeader className="bg-muted/50">
+              {table.getHeaderGroups().map((hg) => (
+                <TableRow key={hg.id} className="hover:bg-transparent">
+                  <SortableContext
+                    items={columnOrder}
+                    strategy={horizontalListSortingStrategy}
+                  >
+                    {hg.headers.map((header) => (
+                      <DraggableHeader
+                        key={header.id}
+                        header={header}
+                        onAutoSize={autoSizeColumn}
+                      />
+                    ))}
+                  </SortableContext>
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    colSpan={table.getVisibleLeafColumns().length}
+                    className="h-40"
+                  >
+                    <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                      <span className="flex size-10 items-center justify-center rounded-full bg-muted">
+                        <Inbox className="size-5" />
+                      </span>
+                      <p className="text-sm font-medium text-foreground">
+                        {globalFilter ? "No matches" : "Nothing here yet"}
+                      </p>
+                      <p className="text-xs">
+                        {globalFilter
+                          ? "Try a different search."
+                          : "Rows will appear as they come in."}
+                      </p>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                table.getRowModel().rows.map((row) => {
+                  const href = rowHref(row);
+                  return (
+                    <TableRow
+                      key={row.id}
+                      className={cn(
+                        "transition-colors hover:bg-muted/50",
+                        href && "cursor-pointer",
+                      )}
+                      {...(href
+                        ? {
+                            role: "link",
+                            tabIndex: 0,
+                            onClick: () => router.push(href),
+                            onKeyDown: (e: React.KeyboardEvent) => {
+                              if (e.key === "Enter") router.push(href);
+                            },
+                          }
+                        : {})}
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          style={{ width: cell.column.getSize() }}
+                          className="truncate align-top"
+                        >
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext(),
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </DndContext>
+      </div>
+
+      {/* Footer: counts + page size + pagination */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+        <div className="flex items-center gap-3">
+          <span className="tabular-nums">
+            {totalRows === 0
+              ? "No rows"
+              : `${firstRow}–${lastRow} of ${totalRows}`}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-xs">Rows per page</span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => table.setPageSize(Number(v))}
+            >
+              <SelectTrigger size="sm" className="w-16">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZES.map((n) => (
+                  <SelectItem key={n} value={String(n)}>
+                    {n}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </span>
+          {capped ? (
+            <span className="text-xs text-amber-600 dark:text-amber-500">
+              Showing newest {cap.toLocaleString()} rows
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => table.previousPage()}
+            disabled={!table.getCanPreviousPage()}
+            aria-label="Previous page"
+          >
+            <ChevronLeft />
+          </Button>
+          {showLeftEllipsis ? <span className="px-1">…</span> : null}
+          {pages.map((p) => (
+            <Button
+              key={p}
+              variant={p === pageIndex + 1 ? "default" : "outline"}
+              size="icon-sm"
+              onClick={() => table.setPageIndex(p - 1)}
+              aria-label={`Page ${p}`}
+              aria-current={p === pageIndex + 1 ? "page" : undefined}
+            >
+              {p}
+            </Button>
+          ))}
+          {showRightEllipsis ? <span className="px-1">…</span> : null}
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => table.nextPage()}
+            disabled={!table.getCanNextPage()}
+            aria-label="Next page"
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A sortable, resizable header cell. Drag by the grip; click the label to sort;
+ *  drag the right edge to resize (double-click it to fit the content). */
+function DraggableHeader({
+  header,
+  onAutoSize,
+}: {
+  header: Header<AdminRow, unknown>;
+  onAutoSize: (columnId: string) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useSortable({ id: header.column.id });
+  const sorted = header.column.getIsSorted();
+  const canSort = header.column.getCanSort();
+
+  const style: React.CSSProperties = {
+    width: header.getSize(),
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.7 : 1,
+    zIndex: isDragging ? 1 : 0,
+  };
+
+  return (
+    <TableHead
+      ref={setNodeRef}
+      style={style}
+      aria-sort={
+        sorted === "asc"
+          ? "ascending"
+          : sorted === "desc"
+            ? "descending"
+            : undefined
+      }
+      className="relative whitespace-nowrap text-xs font-medium tracking-wide text-muted-foreground uppercase"
+    >
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="-ml-1 cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-foreground"
+          aria-label="Drag to reorder column"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={
+            canSort ? header.column.getToggleSortingHandler() : undefined
+          }
+          className={cn(
+            "flex items-center gap-1 uppercase",
+            canSort && "cursor-pointer hover:text-foreground",
+          )}
+        >
+          {flexRender(header.column.columnDef.header, header.getContext())}
+          {canSort ? (
+            sorted === "asc" ? (
+              <ChevronUp className="size-3.5" />
+            ) : sorted === "desc" ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronsUpDown className="size-3.5 opacity-40" />
+            )
+          ) : null}
+        </button>
+      </div>
+      {header.column.getCanResize() ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: resize affordance, keyboard resize not supported
+        <div
+          onDoubleClick={() => onAutoSize(header.column.id)}
+          onMouseDown={header.getResizeHandler()}
+          onTouchStart={header.getResizeHandler()}
+          className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none select-none hover:bg-border"
+          title="Drag to resize · double-click to fit"
+        />
+      ) : null}
+    </TableHead>
+  );
+}
