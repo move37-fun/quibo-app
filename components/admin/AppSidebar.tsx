@@ -36,6 +36,7 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -45,6 +46,7 @@ import {
   SidebarMenuSubItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import type { AppRole } from "@/config/admin";
 import {
   ADMIN_NAV_MAIN,
   ADMIN_NAV_RECORDS,
@@ -53,7 +55,17 @@ import {
 } from "@/lib/admin/nav";
 import { cn } from "@/lib/utils";
 
-export function AppSidebar({ userEmail }: { userEmail: string }) {
+// Amber left-accent bar shown on the active item — the one brand cue in the nav.
+const ACTIVE_ACCENT =
+  "relative data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-primary";
+
+export function AppSidebar({
+  userEmail,
+  userRole,
+}: {
+  userEmail: string;
+  userRole?: AppRole;
+}) {
   const pathname = usePathname();
   const recordsActive = ADMIN_NAV_RECORDS.items.some((i) =>
     navIsActive(pathname, i.href),
@@ -70,20 +82,31 @@ export function AppSidebar({ userEmail }: { userEmail: string }) {
               tooltip="Quibo"
               render={<Link href="/admin" />}
             >
-              {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
-              <img src="/brandmark.svg" alt="" className="size-7 shrink-0" />
-              <span className="text-base font-bold tracking-tight">Quibo</span>
+              {/* Gradient brand chip (the logo's amber→pink flourish). */}
+              <span className="tb-mark flex size-7 shrink-0 items-center justify-center rounded-md">
+                {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
+                <img src="/brandmark.svg" alt="" className="size-5" />
+              </span>
+              <span className="grid flex-1 leading-tight">
+                <span className="text-base font-bold tracking-tight">
+                  Quibo
+                </span>
+                <span className="text-xs text-muted-foreground">Admin</span>
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
       <SidebarContent>
+        {/* Platform — primary destinations + the Records submenu. */}
         <SidebarGroup>
+          <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarMenu>
             {ADMIN_NAV_MAIN.map((item) => (
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
                   tooltip={item.label}
                   isActive={navIsActive(pathname, item.href)}
                   render={<Link href={item.href} />}
@@ -97,6 +120,7 @@ export function AppSidebar({ userEmail }: { userEmail: string }) {
             {/* Records — expandable submenu. */}
             <SidebarMenuItem>
               <SidebarMenuButton
+                className={ACTIVE_ACCENT}
                 tooltip={ADMIN_NAV_RECORDS.label}
                 isActive={recordsActive}
                 onClick={() => setRecordsOpen((o) => !o)}
@@ -126,10 +150,17 @@ export function AppSidebar({ userEmail }: { userEmail: string }) {
                 </SidebarMenuSub>
               )}
             </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
 
+        {/* Access — administrative destinations. */}
+        <SidebarGroup>
+          <SidebarGroupLabel>Access</SidebarGroupLabel>
+          <SidebarMenu>
             {ADMIN_NAV_SECONDARY.map((item) => (
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
                   tooltip={item.label}
                   isActive={navIsActive(pathname, item.href)}
                   render={<Link href={item.href} />}
@@ -146,7 +177,7 @@ export function AppSidebar({ userEmail }: { userEmail: string }) {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <AccountMenu userEmail={userEmail} />
+            <AccountMenu userEmail={userEmail} userRole={userRole} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
@@ -161,17 +192,30 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Laptop },
 ];
 
-function AccountMenu({ userEmail }: { userEmail: string }) {
+function AccountMenu({
+  userEmail,
+  userRole,
+}: {
+  userEmail: string;
+  userRole?: AppRole;
+}) {
   const { theme, setTheme } = useAdminTheme();
   const initial = userEmail.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
-        <span className="bg-sidebar-primary text-sidebar-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
+        <span className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
           {initial}
         </span>
-        <span className="truncate text-sm">{userEmail}</span>
+        <span className="grid flex-1 text-left leading-tight">
+          <span className="truncate text-sm font-medium">{userEmail}</span>
+          {userRole ? (
+            <span className="truncate text-xs text-muted-foreground capitalize">
+              {userRole}
+            </span>
+          ) : null}
+        </span>
         <EllipsisVertical className="ml-auto" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="w-56">

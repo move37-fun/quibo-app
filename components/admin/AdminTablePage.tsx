@@ -6,6 +6,7 @@
 
 import { notFound } from "next/navigation";
 import { DataTable } from "@/components/admin/DataTable";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { fetchPage } from "@/lib/admin/data";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
 
@@ -30,8 +31,12 @@ export async function AdminTablePage({
   });
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{view.title}</h1>
+    <div className="space-y-6">
+      <PageHeader
+        icon={view.icon}
+        title={view.title}
+        description={view.description}
+      />
       <DataTable view={view} result={result} basePath={basePath} />
     </div>
   );

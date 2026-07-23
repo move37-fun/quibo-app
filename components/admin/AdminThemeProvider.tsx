@@ -74,8 +74,13 @@ export function AdminThemeProvider({
 
   return (
     <Ctx.Provider value={{ theme, resolved, setTheme }}>
-      {/* The `.dark` class here scopes dark tokens to the admin subtree only. */}
-      <div className={cn(resolved === "dark" && "dark")}>{children}</div>
+      {/* The `.dark` class here scopes dark tokens to the admin subtree only.
+          bg-background + min-h-svh keep the themed surface behind the whole
+          subtree, so a viewport-height sidebar never lets the light <body> bleed
+          through below the fold in dark mode. */}
+      <div className={cn("min-h-svh bg-background", resolved === "dark" && "dark")}>
+        {children}
+      </div>
     </Ctx.Provider>
   );
 }

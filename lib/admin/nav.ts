@@ -72,3 +72,51 @@ export function navIsActive(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+export interface Crumb {
+  label: string;
+  /** Present when the crumb is a link (i.e. not the current page). */
+  href?: string;
+}
+
+// Every top-level destination, flattened, for prefix matching.
+const ALL_NAV_LINKS: NavLink[] = [
+  ...ADMIN_NAV_MAIN,
+  ...ADMIN_NAV_RECORDS.items,
+  ...ADMIN_NAV_SECONDARY,
+];
+
+/** Shorten a UUID-ish trailing segment for display (e.g. a lead id). */
+function shortSegment(segment: string): string {
+  const decoded = decodeURIComponent(segment);
+  return decoded.length > 12 ? `${decoded.slice(0, 8)}…` : decoded;
+}
+
+/**
+ * Breadcrumb trail for an /admin pathname, always rooted at "Overview". Returns a
+ * single Overview crumb on /admin; on a section route, [Overview, Section]; on a
+ * detail route (e.g. /admin/leads/<id>), [Overview, Section, <short id>]. Pure so
+ * it can be unit-tested. The last crumb is the current page (no href).
+ */
+export function breadcrumbTrail(pathname: string): Crumb[] {
+  const overview: Crumb = { label: "Overview", href: "/admin" };
+  if (pathname === "/admin") return [{ label: "Overview" }];
+
+  // Longest-prefix match against the known section links (skip the /admin root).
+  const section = ALL_NAV_LINKS.filter((l) => l.href !== "/admin")
+    .filter((l) => navIsActive(pathname, l.href))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+
+  if (!section) return [overview];
+
+  const isDetail = pathname !== section.href;
+  const trail: Crumb[] = [
+    overview,
+    { label: section.label, href: isDetail ? section.href : undefined },
+  ];
+  if (isDetail) {
+    const last = pathname.split("/").filter(Boolean).pop() ?? "";
+    trail.push({ label: shortSegment(last) });
+  }
+  return trail;
+}
