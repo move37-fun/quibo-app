@@ -11,6 +11,15 @@
 // 2026-07-20: widened 72h → 336h (14 days) so First-20 WhatsApp links survive a slow reply cycle.
 export const UPLOAD_TOKEN_TTL_HOURS = 336;
 
+/**
+ * Plausible age bounds for a CIS subcontractor's date of birth (SA100 box 1). Used by the
+ * shared DOB validator (lib/cis-documents/validation.ts) to reject a mistyped or nonsensical
+ * date on both the client form and the server route. Tunable — a working subbie sits well
+ * inside this window; the check only screens out obvious errors, not edge-case retirees.
+ */
+export const CIS_MIN_AGE_YEARS = 16;
+export const CIS_MAX_AGE_YEARS = 100;
+
 /** Per-file size cap, in megabytes. */
 export const MAX_STATEMENT_FILE_MB = 15;
 

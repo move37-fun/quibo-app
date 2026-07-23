@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  CIS_MAX_AGE_YEARS,
+  CIS_MIN_AGE_YEARS,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
   MAX_STATEMENT_TOTAL_MB,
 } from "@/config/uploads";
 import {
   type FileLike,
+  isNonEmptyText,
+  isValidDob,
+  isValidEmployerRef,
   isValidNino,
+  isValidPostcode,
+  isValidUkPhone,
   isValidUtr,
   normaliseNino,
+  normalisePostcode,
   sanitiseFilename,
   validateStatementFiles,
 } from "./validation";
@@ -19,6 +27,16 @@ const file = (over: Partial<FileLike> = {}): FileLike => ({
   type: "application/pdf",
   ...over,
 });
+
+/**
+ * Build an ISO "YYYY-MM-DD" date exactly `years` before today (UTC), so DOB tests stay
+ * correct whenever they run rather than pinning to a fixed date. Negative = future.
+ */
+const isoYearsAgo = (years: number): string => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  return d.toISOString().slice(0, 10);
+};
 
 describe("isValidUtr", () => {
   it("accepts exactly 10 digits (trimming surrounding space)", () => {
@@ -110,5 +128,77 @@ describe("validateStatementFiles", () => {
     );
     // With MAX_STATEMENT_FILES files at the per-file cap, total = 8*15=120 > 90.
     expect(validateStatementFiles(set)).toMatch(/under .*MB/i);
+  });
+});
+
+describe("isNonEmptyText", () => {
+  it("accepts any non-blank text", () => {
+    expect(isNonEmptyText("Allen Living")).toBe(true);
+    expect(isNonEmptyText("12 Example Street")).toBe(true);
+  });
+  it("rejects empty or whitespace-only input", () => {
+    expect(isNonEmptyText("")).toBe(false);
+    expect(isNonEmptyText("   ")).toBe(false);
+  });
+});
+
+describe("isValidPostcode / normalisePostcode", () => {
+  it("accepts UK postcodes regardless of spacing/case", () => {
+    expect(isValidPostcode("SW1A 1AA")).toBe(true);
+    expect(isValidPostcode("m1 1aa")).toBe(true);
+    expect(isValidPostcode("ec1a1bb")).toBe(true);
+    expect(normalisePostcode("sw1a 1aa")).toBe("SW1A1AA");
+  });
+  it("rejects things that aren't postcode-shaped", () => {
+    expect(isValidPostcode("")).toBe(false);
+    expect(isValidPostcode("ABC")).toBe(false);
+    expect(isValidPostcode("12345")).toBe(false);
+  });
+});
+
+describe("isValidUkPhone", () => {
+  it("accepts common UK formats (spacing/punctuation ignored)", () => {
+    expect(isValidUkPhone("07123 456789")).toBe(true);
+    expect(isValidUkPhone("+44 7123 456789")).toBe(true);
+    expect(isValidUkPhone("(0113) 496 0000")).toBe(true);
+  });
+  it("rejects clearly-wrong input", () => {
+    expect(isValidUkPhone("")).toBe(false);
+    expect(isValidUkPhone("123")).toBe(false); // too short
+    expect(isValidUkPhone("not a phone")).toBe(false);
+  });
+});
+
+describe("isValidDob", () => {
+  it("accepts a plausible working-age date of birth", () => {
+    expect(isValidDob(isoYearsAgo(30))).toBe(true);
+    expect(isValidDob(isoYearsAgo(CIS_MIN_AGE_YEARS + 1))).toBe(true);
+    expect(isValidDob(isoYearsAgo(CIS_MAX_AGE_YEARS - 1))).toBe(true);
+  });
+  it("rejects ages below the minimum or above the maximum", () => {
+    expect(isValidDob(isoYearsAgo(CIS_MIN_AGE_YEARS - 1))).toBe(false); // too young
+    expect(isValidDob(isoYearsAgo(CIS_MAX_AGE_YEARS + 2))).toBe(false); // too old
+  });
+  it("rejects future dates", () => {
+    expect(isValidDob(isoYearsAgo(-1))).toBe(false);
+  });
+  it("rejects malformed or non-calendar dates", () => {
+    expect(isValidDob("")).toBe(false);
+    expect(isValidDob("14/05/1990")).toBe(false); // wrong format
+    expect(isValidDob("1990-13-01")).toBe(false); // no month 13
+    expect(isValidDob("2020-02-30")).toBe(false); // rolled-over date
+  });
+});
+
+describe("isValidEmployerRef", () => {
+  it("treats a blank value as valid (the field is optional)", () => {
+    expect(isValidEmployerRef("")).toBe(true);
+    expect(isValidEmployerRef("   ")).toBe(true);
+  });
+  it("accepts a reasonable reference", () => {
+    expect(isValidEmployerRef("123/AB456")).toBe(true);
+  });
+  it("rejects an implausibly long value", () => {
+    expect(isValidEmployerRef("x".repeat(31))).toBe(false);
   });
 });

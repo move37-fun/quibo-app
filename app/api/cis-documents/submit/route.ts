@@ -2,12 +2,13 @@
  * POST /api/cis-documents/submit — accept a completed CIS document submission.
  *
  * Public endpoint behind a tokenised link (app/upload/[token]). Receives multipart
- * form-data (token + UTR + NI + consent + statement files), re-validates everything
- * server-side (never trusting the client guard), then hands off to the store, which
- * uploads files to the private bucket and encrypts UTR/NI + claims the token in
- * Postgres. consent_at / submitted_at are server-stamped, never read from the client.
+ * form-data (token + UTR + NI + the SA100 page TR 1 identity fields + consent +
+ * statement files), re-validates everything server-side (never trusting the client
+ * guard), then hands off to the store, which uploads files to the private bucket and
+ * encrypts UTR/NI + identity + claims the token in Postgres. consent_at / submitted_at
+ * are server-stamped, never read from the client.
  *
- * IMPORTANT: never log UTR, NI, the encryption key, or file contents.
+ * IMPORTANT: never log UTR, NI, the identity fields, the encryption key, or file contents.
  */
 
 import { NextResponse } from "next/server";
@@ -44,6 +45,13 @@ export async function POST(request: Request) {
 
   const utr = asString(form.get("utr"));
   const ni = asString(form.get("ni"));
+  // SA100 page TR 1 identity fields (snake_case FormData keys → camelCase SubmitInput).
+  const fullName = asString(form.get("full_name"));
+  const dateOfBirth = asString(form.get("date_of_birth"));
+  const address = asString(form.get("address"));
+  const postcode = asString(form.get("postcode"));
+  const phone = asString(form.get("phone"));
+  const employerRef = asString(form.get("employer_ref"));
   const consent = asString(form.get("consent")) === "true";
 
   const fileEntries = form
@@ -74,6 +82,12 @@ export async function POST(request: Request) {
     token,
     utr,
     ni,
+    fullName,
+    dateOfBirth,
+    address,
+    postcode,
+    phone,
+    employerRef,
     consent,
     files,
   });
