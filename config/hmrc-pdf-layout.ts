@@ -43,33 +43,50 @@ export const SA100_FIELD_NAMES: Sa100FieldNames = {
   nino: "NINO",
 };
 
-/** A whole-page coordinate (PDF points, origin bottom-left) for one overlaid figure. */
-export interface Sa103sBoxCoord {
+/**
+ * Per-box COMB geometry for one SA103S money field. HMRC money boxes are per-digit comb
+ * boxes: a `£`, then N individual whole-pound cells, then a `•` and two PRE-PRINTED pence
+ * cells. We only fill the whole-pound cells (right-aligned), one digit per cell — never the
+ * £ or pence. `cellXs` is the left-edge x of each pound cell, left→right, so different boxes
+ * can have different cell counts (measured per box — box 9 has 6, boxes 20/21/38 have 7).
+ */
+export interface Sa103sBoxComb {
   /** 0-based page index within the SA103S PDF (0 = page SES 1, 1 = page SES 2). */
   page: number;
-  /** X in points from the left edge. */
-  x: number;
-  /** Y in points from the bottom edge (PDF origin is bottom-left). */
-  y: number;
+  /** Text baseline for the digits, in points from the page bottom (PDF origin bottom-left). */
+  baselineY: number;
+  /** Left-edge x (points) of each whole-pound cell, left→right. Length = pound-cell count. */
+  cellXs: number[];
 }
 
+/** X offset (points) from a cell's left edge to where its digit is drawn (centres it). */
+export const SA103S_CELL_DIGIT_DX = 3.4;
+/** Font size (points) for the overlaid comb digits — sized to sit inside one cell. */
+export const SA103S_CELL_DIGIT_SIZE = 11;
+
 /**
- * DRAFT coordinate overlay map for the four SA103S figures — UNSIGNED, do NOT treat as
- * final. SA103S-2026 is a FLAT PDF (no interactive fields), so each figure is drawn at a
- * fixed coordinate onto the page. Keyed by Sa103sBoxKey so it stays aligned with
+ * DRAFT comb geometry for the four SA103S figures — UNSIGNED, do NOT treat as final.
+ * SA103S-2026 is a FLAT PDF (no interactive fields), so each figure is drawn per-digit onto
+ * the page's printed comb cells. Keyed by Sa103sBoxKey so it stays aligned with
  * SA103S_BOX_MAP (config/hmrc-boxes.ts), which links each key to its box number (9/20/21/38).
  *
- * These values are a best-effort DRAFT produced by rendering the sample return and eyeing
- * the result; they still need Aaron's visual sign-off that each figure sits in the correct
- * box and comb.
- * TODO(aaron): confirm placement (and per-digit comb alignment) on the staging preview,
- * then flip SA103S_PDF_LAYOUT_SIGNED_OFF.
+ * Geometry was MEASURED from the official template (public/hmrc/SA103S-2026.pdf): the cell
+ * x-grid comes from the form's vector cell rectangles, and each box's pound-cell count +
+ * baseline were confirmed by rendering a digit into every cell and eyeballing the result.
+ * Box 9 (turnover) has 6 pound cells; boxes 20/21/38 have 7 — do not assume they match.
+ * Still needs Aaron's visual sign-off on the rendered preview before going live.
+ * TODO(aaron): confirm each figure sits in the correct box + cells, then flip
+ * SA103S_PDF_LAYOUT_SIGNED_OFF.
  */
-export const SA103S_BOX_COORDS: Record<Sa103sBoxKey, Sa103sBoxCoord> = {
-  turnover: { page: 0, x: 85, y: 323 }, // box 9  — turnover (page SES 1, left column)
-  totalAllowableExpenses: { page: 0, x: 345, y: 42 }, // box 20 — total expenses (SES 1, right column, foot)
-  netProfit: { page: 1, x: 85, y: 747 }, // box 21 — net profit (page SES 2, left column, head)
-  cisDeducted: { page: 1, x: 345, y: 73 }, // box 38 — CIS deducted (SES 2, right column, foot)
+export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
+  // box 9 — turnover (SES 1, left column): 6 pound cells.
+  turnover: { page: 0, baselineY: 326, cellXs: [66, 82, 97, 113, 128, 144] },
+  // box 20 — total allowable expenses (SES 1, right column, foot): 7 pound cells.
+  totalAllowableExpenses: { page: 0, baselineY: 46, cellXs: [325, 340, 356, 372, 387, 403, 418] },
+  // box 21 — net profit (SES 2, left column, head): 7 pound cells.
+  netProfit: { page: 1, baselineY: 752, cellXs: [66, 82, 97, 113, 128, 144, 160] },
+  // box 38 — CIS deducted (SES 2, right column, foot): 7 pound cells.
+  cisDeducted: { page: 1, baselineY: 85, cellXs: [325, 340, 356, 372, 387, 403, 418] },
 };
 
 /**
@@ -84,6 +101,6 @@ export const SA103S_BOX_COORDS: Record<Sa103sBoxKey, Sa103sBoxCoord> = {
  *    render the draft overlay with a "DRAFT — layout pending sign-off" stamp, because that
  *    preview is exactly the tool Aaron uses to sign the coordinates off.
  *
- * Flip to `true` only after Aaron has visually confirmed SA103S_BOX_COORDS.
+ * Flip to `true` only after Aaron has visually confirmed SA103S_BOX_COMBS.
  */
 export const SA103S_PDF_LAYOUT_SIGNED_OFF = false;

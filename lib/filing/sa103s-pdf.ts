@@ -27,7 +27,10 @@ import type { PreparedReturn } from "@/lib/filing/sa103s-return";
 import { SA103S_BOX_MAP } from "@/config/hmrc-boxes";
 import {
   SA100_FIELD_NAMES,
-  SA103S_BOX_COORDS,
+  SA103S_BOX_COMBS,
+  SA103S_CELL_DIGIT_DX,
+  SA103S_CELL_DIGIT_SIZE,
+  type Sa103sBoxComb,
 } from "@/config/hmrc-pdf-layout";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
@@ -53,10 +56,40 @@ export interface FillPdfOptions {
   draftStamp?: boolean;
 }
 
-/** Whole-pound figure as grouped digits (no £ — the form pre-prints the symbol + ".00"). */
-function wholePounds(value: number): string {
-  // Values from computeSa103sBoxes are already whole-pound integers; guard anyway.
-  return new Intl.NumberFormat("en-GB").format(Math.round(value));
+/** Whole-pound digits only — NO thousands separator, NO £, NO pence (the form pre-prints
+ * `£`, `•` and the `0 0` pence cells; we fill only the whole-pound comb cells). */
+function wholePoundDigits(value: number): string {
+  return String(Math.round(value));
+}
+
+/** One digit placed at an absolute page coordinate (PDF points, origin bottom-left). */
+export interface DigitPlacement {
+  digit: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * Compute where each whole-pound digit of `value` is drawn in a box's comb — the pure,
+ * unit-tested geometry behind the SA103S overlay. Digits are RIGHT-ALIGNED: the units digit
+ * lands in the rightmost pound cell (flush to the pence point) and fills leftward; leading
+ * cells stay empty. No thousands separator, no £, no pence. Throws (fail loud) if the value
+ * has more digits than the box has pound cells, rather than overflowing the grid.
+ */
+export function placeCombDigits(value: number, comb: Sa103sBoxComb): DigitPlacement[] {
+  const digits = wholePoundDigits(value);
+  if (digits.length > comb.cellXs.length) {
+    throw new Error(
+      `SA103S comb overflow: value ${value} needs ${digits.length} digit cells but the comb ` +
+        `has only ${comb.cellXs.length}.`,
+    );
+  }
+  const startCell = comb.cellXs.length - digits.length; // right-align
+  return [...digits].map((digit, i) => ({
+    digit,
+    x: comb.cellXs[startCell + i] + SA103S_CELL_DIGIT_DX,
+    y: comb.baselineY,
+  }));
 }
 
 /**
@@ -83,27 +116,35 @@ export async function fillPreparedReturnPdf(
   }
   const sa100Bytes = await sa100.save();
 
-  // ── SA103S: flat PDF, so figures are drawn as coordinate overlays (only when the caller
-  // opted in via the sign-off gate). Values are looked up by box number from `prepared`,
-  // linked to a coordinate by key through SA103S_BOX_MAP (the SSOT for key↔box). ─────────
+  // ── SA103S: flat PDF, so figures are drawn per-digit into the printed comb cells (only
+  // when the caller opted in via the sign-off gate). Values are looked up by box number from
+  // `prepared`, linked to their comb geometry by key through SA103S_BOX_MAP (the SSOT for
+  // key↔box). Each whole-pound value is drawn RIGHT-ALIGNED — one digit per cell, units in
+  // the rightmost pound cell (flush to the pence point) — with no separator/£/pence. ──────
   const sa103s = await PDF.load(templates.sa103s);
   if (options.overlaySa103s) {
     const pages = sa103s.getPages();
+    const font = StandardFonts.Helvetica;
     const valueByBox = new Map(prepared.sa103s.map((b) => [b.box, b.value]));
 
     for (const entry of SA103S_BOX_MAP) {
-      const coord = SA103S_BOX_COORDS[entry.key];
+      const comb = SA103S_BOX_COMBS[entry.key];
       const value = valueByBox.get(entry.box);
       if (value === undefined) continue; // box present in map but absent from prepared — skip
-      const page = pages[coord.page];
+      const page = pages[comb.page];
       if (!page) continue;
-      page.drawText(wholePounds(value), {
-        x: coord.x,
-        y: coord.y,
-        size: 11,
-        font: StandardFonts.Helvetica,
-        color: rgb(0, 0, 0),
-      });
+
+      // placeCombDigits does the right-align + fail-loud-on-overflow (unit-tested); we just
+      // draw each returned digit at its cell coordinate.
+      for (const placement of placeCombDigits(value, comb)) {
+        page.drawText(placement.digit, {
+          x: placement.x,
+          y: placement.y,
+          size: SA103S_CELL_DIGIT_SIZE,
+          font,
+          color: rgb(0, 0, 0),
+        });
+      }
     }
 
     // Draft stamp (preview only, while coordinates are unsigned) — a light red diagonal
