@@ -15,8 +15,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-export const DEFAULT_PAGE_SIZE = 25;
-
 /** Service client or throw — admin pages require a configured environment. */
 export function getAdminSupabase(): SupabaseClient {
   const client = getServiceSupabase();
@@ -28,49 +26,45 @@ export function getAdminSupabase(): SupabaseClient {
   return client;
 }
 
-export interface PageResult<T = Record<string, unknown>> {
+/** Default upper bound on rows pulled into the client tables. */
+export const DEFAULT_ROW_CAP = 2000;
+
+export interface AllRowsResult<T = Record<string, unknown>> {
   rows: T[];
   total: number;
-  page: number;
-  pageSize: number;
-  pageCount: number;
+  /** True when `total` exceeded `cap`, so `rows` is only the newest `cap`. */
+  capped: boolean;
 }
 
-/** One page of a table, newest-first by default, with an exact total count. */
-export async function fetchPage(
+/**
+ * Fetch up to `cap` rows for a table, newest-first, with an exact total count.
+ * Backs the client-side TanStack tables (sort/filter/paginate happen in-browser),
+ * so we pull the whole table once. `capped` lets the UI warn when a table is
+ * larger than the cap — a signal to move that view to server-side paging later.
+ */
+export async function fetchAllRows(
   table: string,
   opts: {
-    page?: number;
-    pageSize?: number;
     select?: string;
     orderBy?: string;
     ascending?: boolean;
+    cap?: number;
   } = {},
-): Promise<PageResult> {
-  const page = Math.max(1, opts.page ?? 1);
-  const pageSize = opts.pageSize ?? DEFAULT_PAGE_SIZE;
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-
-  let query = getAdminSupabase()
+): Promise<AllRowsResult> {
+  const cap = opts.cap ?? DEFAULT_ROW_CAP;
+  const { data, error, count } = await getAdminSupabase()
     .from(table)
     .select(opts.select ?? "*", { count: "exact" })
-    .range(from, to);
-  query = query.order(opts.orderBy ?? "created_at", {
-    ascending: opts.ascending ?? false,
-  });
-
-  const { data, error, count } = await query;
+    .order(opts.orderBy ?? "created_at", { ascending: opts.ascending ?? false })
+    .range(0, cap - 1);
   if (error) {
-    throw new Error(`admin fetchPage(${table}) failed: ${error.message}`);
+    throw new Error(`admin fetchAllRows(${table}) failed: ${error.message}`);
   }
   const total = count ?? 0;
   return {
     rows: (data ?? []) as unknown as Record<string, unknown>[],
     total,
-    page,
-    pageSize,
-    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+    capped: total > cap,
   };
 }
 

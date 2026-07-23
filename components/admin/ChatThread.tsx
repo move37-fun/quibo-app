@@ -21,24 +21,32 @@ export interface ChatMessage {
   sent_at: string | null;
 }
 
+// Pin the timezone so server (UTC) and client (local) render the same time —
+// otherwise message timestamps hydrate mismatched. UK product → London.
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
   day: "2-digit",
   month: "short",
   hour: "2-digit",
   minute: "2-digit",
 });
 
+type Channel = "whatsapp" | "sms";
+
 export function ChatThread({
   contact,
   leadId,
   initialMessages,
   windowOpen,
+  smsConfigured = false,
   canReply = true,
 }: {
   contact: string | null;
   leadId?: string | null;
   initialMessages: ChatMessage[];
   windowOpen: boolean;
+  /** Whether TWILIO_SMS_FROM is set — enables the SMS channel option. */
+  smsConfigured?: boolean;
   canReply?: boolean;
 }) {
   const [messages, setMessages] =
@@ -47,6 +55,11 @@ export function ChatThread({
   const [confirming, setConfirming] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Default to the channel that can actually send now: WhatsApp inside its 24h
+  // window, else SMS when configured (SMS has no window).
+  const [channel, setChannel] = React.useState<Channel>(
+    windowOpen ? "whatsapp" : smsConfigured ? "sms" : "whatsapp",
+  );
   const endRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -72,6 +85,7 @@ export function ChatThread({
           to: contact,
           body: value,
           leadId: leadId ?? undefined,
+          channel,
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -83,7 +97,7 @@ export function ChatThread({
         const appended: ChatMessage = data.message ?? {
           id: `local-${messages.length}`,
           direction: "outbound",
-          channel: "whatsapp",
+          channel,
           body: value,
           status: "sent",
           sent_at: new Date().toISOString(),
@@ -102,6 +116,10 @@ export function ChatThread({
       setSending(false);
     }
   }
+
+  const channelLabel = channel === "sms" ? "SMS" : "WhatsApp";
+  // WhatsApp can only send inside its 24h window; SMS has no such window.
+  const canSendOnChannel = channel === "sms" ? smsConfigured : windowOpen;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -149,15 +167,27 @@ export function ChatThread({
 
       {/* Composer */}
       {canReply && contact ? (
-        <div className="mt-2 border-t border-border pt-3">
-          {windowOpen ? (
+        <div className="mt-2 space-y-2 border-t border-border pt-3">
+          {/* Channel toggle — WhatsApp vs SMS. SMS is disabled until a sender
+              number is configured; switching channel resets the confirm step. */}
+          <ChannelToggle
+            channel={channel}
+            smsConfigured={smsConfigured}
+            disabled={sending}
+            onChange={(next) => {
+              setChannel(next);
+              setConfirming(false);
+              setError(null);
+            }}
+          />
+          {canSendOnChannel ? (
             <>
               <textarea
                 rows={2}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 disabled={sending}
-                placeholder={`Reply to ${contact}…`}
+                placeholder={`Reply to ${contact} by ${channelLabel}…`}
                 className="w-full resize-none rounded-md border border-input bg-background p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               />
               {error ? (
@@ -169,7 +199,7 @@ export function ChatThread({
                 {confirming ? (
                   <>
                     <span className="mr-auto text-xs text-muted-foreground">
-                      Send this WhatsApp message?
+                      Send this {channelLabel} message?
                     </span>
                     <Button
                       variant="ghost"
@@ -195,13 +225,65 @@ export function ChatThread({
               </div>
             </>
           ) : (
+            // Only reachable on WhatsApp outside the 24h window (SMS has none).
             <p className="text-sm text-muted-foreground">
-              Outside the 24-hour reply window. A free-form message can&apos;t
-              be delivered; an approved template is required (not built yet).
+              Outside the 24-hour WhatsApp window. A free-form WhatsApp message
+              can&apos;t be delivered; an approved template is required (not
+              built yet)
+              {smsConfigured ? " — or switch to SMS above." : "."}
             </p>
           )}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Segmented WhatsApp/SMS channel picker for the composer. */
+function ChannelToggle({
+  channel,
+  smsConfigured,
+  disabled,
+  onChange,
+}: {
+  channel: Channel;
+  smsConfigured: boolean;
+  disabled: boolean;
+  onChange: (next: Channel) => void;
+}) {
+  const options: { value: Channel; label: string; enabled: boolean }[] = [
+    { value: "whatsapp", label: "WhatsApp", enabled: true },
+    { value: "sms", label: "SMS", enabled: smsConfigured },
+  ];
+  return (
+    <fieldset
+      aria-label="Message channel"
+      className="m-0 inline-flex min-w-0 rounded-md border border-input p-0.5"
+    >
+      {options.map((opt) => {
+        const active = channel === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={disabled || !opt.enabled}
+            aria-pressed={active}
+            title={
+              opt.enabled ? undefined : "SMS sending isn't configured yet."
+            }
+            onClick={() => onChange(opt.value)}
+            className={cn(
+              "rounded-[5px] px-2.5 py-1 text-xs font-medium transition-colors",
+              active
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+              (disabled || !opt.enabled) && "cursor-not-allowed opacity-50",
+            )}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </fieldset>
   );
 }

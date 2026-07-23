@@ -7,6 +7,7 @@
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
 import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
+import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ export default async function WhatsAppPage({
 }) {
   const sp = await searchParams;
   const { messages: all, conversations } = await getInbox();
+  // Whether the SMS channel is available (drives the composer's SMS toggle).
+  const smsConfigured = isSmsConfigured();
   const selected = sp.c ?? conversations[0]?.contact ?? null;
   const active = conversations.find((c) => c.contact === selected) ?? null;
   const thread = selected ? threadFor(all, selected) : [];
@@ -42,6 +45,7 @@ export default async function WhatsAppPage({
               contact={selected}
               leadId={active.leadId}
               windowOpen={active.windowOpen}
+              smsConfigured={smsConfigured}
               initialMessages={thread.map((m) => ({
                 id: m.id,
                 direction: m.direction,

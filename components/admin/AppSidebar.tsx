@@ -82,11 +82,10 @@ export function AppSidebar({
               tooltip="Quibo"
               render={<Link href="/admin" />}
             >
-              {/* Gradient brand chip (the logo's amber→pink flourish). */}
-              <span className="tb-mark flex size-7 shrink-0 items-center justify-center rounded-md">
-                {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
-                <img src="/brandmark.svg" alt="" className="size-5" />
-              </span>
+              {/* Bare brandmark (matches the marketing site) — the SVG already
+                  carries the amber→pink glyph, so no gradient chip behind it. */}
+              {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
+              <img src="/brandmark.svg" alt="" className="size-7 shrink-0" />
               <span className="grid flex-1 leading-tight">
                 <span className="text-base font-bold tracking-tight">
                   Quibo
@@ -249,6 +248,7 @@ function AccountMenu({
         <form action="/auth/signout" method="post">
           <DropdownMenuItem
             variant="destructive"
+            nativeButton
             render={<button type="submit" className="w-full" />}
           >
             <LogOut />
