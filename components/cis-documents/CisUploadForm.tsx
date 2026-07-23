@@ -44,6 +44,11 @@ import {
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
 import {
+  isNonEmptyText,
+  isValidDob,
+  isValidEmployerRef,
+  isValidPostcode,
+  isValidUkPhone,
   NINO_RE,
   normaliseNino,
   UTR_RE,
@@ -51,8 +56,30 @@ import {
 } from "@/lib/cis-documents/validation";
 
 // Same rules the server enforces (lib/cis-documents/validation.ts), kept friendly for a
-// non-technical tradesperson.
+// non-technical tradesperson. The SA100 page TR 1 identity fields reuse the shared
+// validators so the client guard can't drift from the server.
 const uploadSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .refine(isNonEmptyText, { message: "Please enter your full name." }),
+  dateOfBirth: z.string().refine(isValidDob, {
+    message: "Enter your date of birth (you must be 16 or over).",
+  }),
+  address: z
+    .string()
+    .trim()
+    .refine(isNonEmptyText, { message: "Please enter your address." }),
+  postcode: z
+    .string()
+    .trim()
+    .refine(isValidPostcode, { message: "That postcode doesn't look right." }),
+  phone: z
+    .string()
+    .trim()
+    .refine(isValidUkPhone, {
+      message: "That phone number doesn't look right.",
+    }),
   utr: z
     .string()
     .trim()
@@ -64,6 +91,10 @@ const uploadSchema = z.object({
       message:
         "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
+  // Optional — blank is valid ("if you have one").
+  employerRef: z.string().trim().refine(isValidEmployerRef, {
+    message: "That employer reference doesn't look right.",
+  }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
   }),
@@ -86,7 +117,17 @@ type Step = "form" | "declaration" | "finalizing";
 export function CisUploadForm({ token }: { token: string }) {
   const form = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
-    defaultValues: { utr: "", ni: "", consent: false },
+    defaultValues: {
+      fullName: "",
+      dateOfBirth: "",
+      address: "",
+      postcode: "",
+      phone: "",
+      utr: "",
+      ni: "",
+      employerRef: "",
+      consent: false,
+    },
   });
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -136,6 +177,13 @@ export function CisUploadForm({ token }: { token: string }) {
     body.set("token", token);
     body.set("utr", values.utr);
     body.set("ni", values.ni);
+    // SA100 page TR 1 identity fields (snake_case keys the route reads).
+    body.set("full_name", values.fullName);
+    body.set("date_of_birth", values.dateOfBirth);
+    body.set("address", values.address);
+    body.set("postcode", values.postcode);
+    body.set("phone", values.phone);
+    body.set("employer_ref", values.employerRef);
     body.set("consent", values.consent ? "true" : "false");
     for (const file of files) body.append("files", file);
 
@@ -230,6 +278,104 @@ export function CisUploadForm({ token }: { token: string }) {
         <div className="grid gap-4">
           <FormField
             control={form.control}
+            name="fullName"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Full name</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="As on your tax records"
+                    autoComplete="name"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="dateOfBirth"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Date of birth</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    autoComplete="bday"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="address"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Address</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="House and street"
+                    autoComplete="street-address"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="postcode"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Postcode</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="e.g. SW1A 1AA"
+                    autoComplete="postal-code"
+                    autoCapitalize="characters"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="phone"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Phone number</FormLabel>
+                <FormControl>
+                  <Input
+                    type="tel"
+                    placeholder="Mobile or landline"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
             name="utr"
             render={({ field }) => (
               <FormItem>
@@ -259,6 +405,30 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="QQ 12 34 56 C"
                     autoComplete="off"
                     autoCapitalize="characters"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="employerRef"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  Employer reference{" "}
+                  <span className="text-muted-foreground font-normal">
+                    (if you have one)
+                  </span>
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Optional"
+                    autoComplete="off"
                     className="h-11"
                     {...field}
                   />
