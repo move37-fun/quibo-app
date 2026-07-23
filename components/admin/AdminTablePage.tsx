@@ -28,7 +28,13 @@ export async function AdminTablePage({ viewKey }: { viewKey: string }) {
         description={view.description}
       />
       <DataTableClient
-        view={view}
+        // Only the serializable fields — the full view carries a lucide `icon`
+        // (a function) which can't be passed to a client component.
+        view={{
+          table: view.table,
+          columns: view.columns,
+          rowHrefBase: view.rowHrefBase,
+        }}
         rows={rows}
         capped={capped}
         cap={DEFAULT_ROW_CAP}

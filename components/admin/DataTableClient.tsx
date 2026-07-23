@@ -89,10 +89,21 @@ import {
 } from "@/components/ui/table";
 import { usePagination } from "@/hooks/use-pagination";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
-import type { TableView } from "@/lib/admin/tables";
+import type { ViewColumn } from "@/lib/admin/tables";
 import { cn } from "@/lib/utils";
 
 type AdminRow = Record<string, unknown>;
+
+/**
+ * The serializable subset of a TableView that the client table needs. The full
+ * TableView carries a lucide `icon` (a function/component) which can't cross the
+ * server→client boundary — the server keeps that for the page header.
+ */
+export interface ClientTableView {
+  table: string;
+  columns: ViewColumn[];
+  rowHrefBase?: string;
+}
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 25;
@@ -127,7 +138,7 @@ export function DataTableClient({
   capped,
   cap,
 }: {
-  view: TableView;
+  view: ClientTableView;
   rows: AdminRow[];
   capped: boolean;
   cap: number;
