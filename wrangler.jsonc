@@ -57,6 +57,10 @@
         // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
         // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
         "ADMIN_DASHBOARD_ENABLED": "true",
+        // Paper-post flow ON for production — customer-facing SA100+SA103S "prepare my
+        // return" step. Aaron sign-off 24 Jul 2026. Non-secret gate (config/paper-post.ts);
+        // staging (env.preview) already carries it.
+        "PAPER_POST_FLOW_ENABLED": "true",
         // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
         "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
         // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). Same
