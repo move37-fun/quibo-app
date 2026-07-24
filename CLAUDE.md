@@ -9,7 +9,7 @@ This document is the **development guide** for AI and developers working in the 
 A running list of mistakes to not repeat. **Append whenever a correction is given**, each as a tight **Trap → why it silently breaks → do instead** entry (the shape below) so the next session doesn't repeat it.
 
 - **Treating the figures in [config/tax-rates.ts](config/tax-rates.ts) as authoritative** — every one is a `TODO(aaron)` placeholder pending accountant sign-off, so shipping them as final numbers puts wrong tax figures in front of users. Keep the output an estimate until sign-off lands.
-- **Running `next lint`** — it was removed in Next 16, so it no longer runs the linter. Use `npm run lint` (ESLint flat config) instead.
+- **Running `next lint`** — it was removed in Next 16, so it no longer runs the linter. Use `npm run lint` (Biome — `biome check .`; ESLint was replaced by Biome in #105) instead.
 - **Assuming `[slug]` / `[town]` pages are statically prerendered** — they're dynamic SSR + 5-min ISR that read content and publish state from Supabase, with no `generateStaticParams`, so static assumptions break caching and publish-timing expectations. Treat them as dynamic (publishing goes live within minutes, no rebuild).
 - **Using Next 16's `proxy.ts` for middleware** — `proxy` always runs on the **Node.js** runtime (it can't be set to edge; exporting `runtime` throws), and `@opennextjs/cloudflare` rejects Node.js middleware at build time (`Node.js middleware is not currently supported`), so the deploy fails *after* a green typecheck/test/build. Keep the edge-runtime **`middleware.ts`** (export `middleware`) instead — it's still supported in Next 16 and is the runtime the Supabase SSR cookie-refresh pattern expects.
 
@@ -41,7 +41,7 @@ npm run test:watch   # Vitest in watch mode
 npm run test:e2e     # Playwright E2E smoke (Chromium; boots its own dev server, no Supabase)
 npm run typecheck    # tsc --noEmit
 npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
-npm run lint         # eslint . (ESLint flat config; `next lint` was removed in Next 16)
+npm run lint         # biome check . (Biome lint + format; replaced ESLint in #105. `next lint` was removed in Next 16)
 
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally

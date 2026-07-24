@@ -282,8 +282,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       };
     }
     if (
-      !row ||
-      !row.lead_id ||
+      !row?.lead_id ||
       row.submitted_at ||
       new Date(row.token_expires_at).getTime() <= Date.now()
     ) {
