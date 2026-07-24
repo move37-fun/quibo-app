@@ -45,6 +45,20 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "async": false,
+            "timeout": 60,
+            "statusMessage": "Biome + typecheck…",
+            "command": "f=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty')\nprintf '%s' \"$f\" | grep -qE '\\.(ts|tsx|js|jsx|mjs|cjs)$' || exit 0\ncd \"$CLAUDE_PROJECT_DIR\" || exit 0\nif ! out=\"$(npx biome check --write \"$f\" 2>&1)\"; then printf 'Biome found issues in %s:\\n%s\\n' \"$f\" \"$out\" >&2; exit 2; fi\nif ! out=\"$(npm run typecheck 2>&1)\"; then printf 'Type check failed:\\n%s\\n' \"$out\" >&2; exit 2; fi"
+          }
+        ]
+      }
     ]
   }
 }
