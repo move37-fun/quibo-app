@@ -65,7 +65,14 @@
         "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
         // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). Same
         // Twilio number as staging (one Quibo Twilio account, in whatsapp:+E164 form).
-        "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316"
+        "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316",
+        // Quibo SMS sender for admin replies from the LIVE inbox (non-secret, bare +E164).
+        // Enables the composer's SMS channel (isSmsConfigured / no 24h window) as the
+        // out-of-window fallback when WhatsApp's window has closed. Same Twilio number as
+        // TWILIO_WHATSAPP_FROM above. NB: UK SMS delivery ALSO needs UK geo-permission enabled
+        // on the Twilio account (ops, outside the repo) — until then the toggle appears and
+        // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
+        "TWILIO_SMS_FROM": "+447728327316"
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
