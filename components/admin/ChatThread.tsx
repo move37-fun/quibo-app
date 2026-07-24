@@ -167,7 +167,7 @@ export function ChatThread({
 
       {/* Composer */}
       {canReply && contact ? (
-        <div className="mt-2 space-y-2 border-t border-border pt-3">
+        <div className="mt-2 border-t border-border pt-3">
           {/* Channel toggle — WhatsApp vs SMS. SMS is disabled until a sender
               number is configured; switching channel resets the confirm step. */}
           <ChannelToggle
@@ -181,7 +181,9 @@ export function ChatThread({
             }}
           />
           {canSendOnChannel ? (
-            <>
+            // mt-3 gives the message input breathing room below the channel
+            // toggle; the inner space-y-2 keeps input/error/actions grouped.
+            <div className="mt-3 space-y-2">
               <textarea
                 rows={2}
                 value={text}
@@ -223,10 +225,11 @@ export function ChatThread({
                   </Button>
                 )}
               </div>
-            </>
+            </div>
           ) : (
             // Only reachable on WhatsApp outside the 24h window (SMS has none).
-            <p className="text-sm text-muted-foreground">
+            // mt-3 matches the send-area's gap below the channel toggle.
+            <p className="mt-3 text-sm text-muted-foreground">
               Outside the 24-hour WhatsApp window. A free-form WhatsApp message
               can&apos;t be delivered; an approved template is required (not
               built yet)
