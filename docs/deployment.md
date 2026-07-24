@@ -181,9 +181,9 @@ Rows arrive three ways:
    incoming customer WhatsApp/SMS as Twilio delivers it. The route is public but
    verifies the `X-Twilio-Signature` (so only genuine Twilio calls are accepted);
    it needs `TWILIO_AUTH_TOKEN` set (Worker secret) and `BASE_URL` correct for the
-   environment (it rebuilds the signed URL from `BASE_URL`). **One-time Twilio
-   console step:** in the Messaging settings for the Quibo sender, set **"A message
-   comes in"** (webhook, `HTTP POST`) to:
+   environment (it rebuilds the signed URL from `BASE_URL`). **One-time step**
+   (console **or** CLI — see "Pointing the webhook" below): set the sender's
+   **"A message comes in"** webhook (`HTTP POST`) to:
    - Production → `https://quibo.co.uk/api/twilio/incoming`
    - Staging → `https://staging.quibo.co.uk/api/twilio/incoming`
    Until this is set, incoming messages stay in Twilio and never reach the app.
@@ -203,3 +203,39 @@ Rows arrive three ways:
 Twilio is a single shared account for both environments; `TWILIO_ACCOUNT_SID` /
 `TWILIO_AUTH_TOKEN` are Worker secrets (`wrangler secret put … --env preview|production`),
 and `TWILIO_WHATSAPP_FROM` is set per env in `wrangler.jsonc`.
+
+### Pointing the webhook (console or CLI)
+
+Instead of the console you can set the inbound webhook with the
+[Twilio CLI](https://www.twilio.com/docs/twilio-cli/general-usage/work-with-webhooks).
+Authenticate first with `twilio profiles:create` (or export `TWILIO_ACCOUNT_SID` +
+`TWILIO_AUTH_TOKEN` — the same shared-account creds, no new secrets).
+
+Note SMS and WhatsApp route differently: `phone-numbers:update --sms-url` controls
+**SMS** on the PSTN number, not WhatsApp. WhatsApp inbound is routed by the WhatsApp
+**Sender**, most cleanly via the **Messaging Service** it's attached to — so prefer
+the Messaging Service command for WhatsApp (it also covers SMS on the same service).
+
+```bash
+# SMS on the number
+twilio phone-numbers:list                                 # find the PN… SID
+twilio phone-numbers:update PNxxxxxxxx \
+  --sms-url https://quibo.co.uk/api/twilio/incoming \
+  --sms-method POST \
+  --sms-fallback-url https://quibo.co.uk/api/twilio/incoming
+
+# WhatsApp (recommended: via the Messaging Service the sender is attached to)
+twilio api:messaging:v1:services:list                     # find the MG… SID
+twilio api:messaging:v1:services:update --sid MGxxxxxxxx \
+  --inbound-request-url https://quibo.co.uk/api/twilio/incoming \
+  --inbound-method POST
+
+# Verify
+twilio phone-numbers:list                                 # shows smsUrl
+twilio api:messaging:v1:services:fetch --sid MGxxxxxxxx   # shows inboundRequestUrl
+```
+
+> **One sender → one inbound URL.** With a single shared account and one WhatsApp
+> number, the sender can POST inbound to only one environment at a time — live
+> inbound goes to prod **or** staging, not both. Use the backfill to reconcile the
+> other environment. Receiving live in both would need a separate staging sender/number.
