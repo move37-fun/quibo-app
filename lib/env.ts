@@ -59,6 +59,13 @@ export interface AppEnv {
    */
   STRIPE_PUBLISHABLE_KEY?: string;
   /**
+   * Per-environment gate for the internal admin dashboard + auth surface (/login,
+   * /admin, /dashboard, /api/admin/*). Unset/absent ⇒ off (the routes 404 and the
+   * middleware is a pass-through). NON-secret. Set to "true" per environment to
+   * enable it there — see config/admin.ts (ADMIN_DASHBOARD_ENABLED).
+   */
+  ADMIN_DASHBOARD_ENABLED?: string;
+  /**
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
    * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only.
