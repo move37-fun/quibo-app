@@ -149,8 +149,8 @@ confirm the row landed in the **test** Supabase project), then promote to produc
 
 ## Auth email templates (branded)
 
-The admin dashboard's magic-link + invite emails are branded HTML authored with
-react-email in [emails/](../emails/). They live in **Supabase config**, not the app
+The admin dashboard's auth emails (magic link, invite, email change,
+reauthentication) are branded HTML authored with react-email in [emails/](../emails/). They live in **Supabase config**, not the app
 runtime — updating them touches no Worker code. The rendered HTML is committed under
 [supabase/email-templates/](../supabase/email-templates/) and pushed via the Management
 API. Requires `SUPABASE_ACCESS_TOKEN` (a Supabase PAT) in `.dev.vars` or the environment.
