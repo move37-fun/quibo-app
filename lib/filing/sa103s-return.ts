@@ -181,7 +181,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
     sa100.address.town,
     sa100.address.postcode,
   ]
-    .filter((line): line is string => Boolean(line && line.trim()))
+    .filter((line): line is string => Boolean(line?.trim()))
     .map((line) => escapeHtml(line))
     .join("<br />");
 

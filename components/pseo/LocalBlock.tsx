@@ -7,7 +7,7 @@ import type { TownContent } from "@/lib/content/types";
 export function LocalBlock({ town }: { town: TownContent }) {
   const { region } = town;
   const stats = [region.localStat1, region.localStat2].filter(
-    (s): s is string => Boolean(s && s.trim()),
+    (s): s is string => Boolean(s?.trim()),
   );
 
   // Nothing meaningful to show for this region — skip rather than render an empty box.

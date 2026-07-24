@@ -20,8 +20,8 @@ export async function generateMetadata({
     getTradeContent(slug),
     getTownContent(town),
   ]);
-  if (!content || !content.isPublished) return {};
-  if (!townContent || !townContent.isPublished) return {};
+  if (!content?.isPublished) return {};
+  if (!townContent?.isPublished) return {};
 
   const title = `${interpolateTown(content.heroHeadline, townContent.displayName)} | Quibo`;
   return {
@@ -45,8 +45,8 @@ export default async function TownTradePage({
   ]);
 
   // Publish gate: the trade AND the town must both be published.
-  if (!content || !content.isPublished) notFound();
-  if (!townContent || !townContent.isPublished) notFound();
+  if (!content?.isPublished) notFound();
+  if (!townContent?.isPublished) notFound();
 
   // Paper-post PII flow — staging-only gate, evaluated SERVER-SIDE here and prop-drilled to
   // the client calculator (same as the canonical page). Unset ⇒ false, production stays dark.

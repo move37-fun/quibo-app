@@ -14,9 +14,7 @@
 const COOKIE = "qb_sid";
 
 function readCookie(name: string): string | undefined {
-  const match = document.cookie.match(
-    new RegExp("(?:^|; )" + name + "=([^;]*)"),
-  );
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
@@ -32,6 +30,7 @@ export function getOrCreateSessionId(): string {
 
   const id = crypto.randomUUID();
   // Session cookie: path=/ so it's seen everywhere; SameSite=Lax is enough (same-site POSTs).
+  // biome-ignore lint/suspicious/noDocumentCookie: intentional first-party cookie write; document.cookie is the correct client-side API here (no async CookieStore requirement)
   document.cookie = `${COOKIE}=${id}; path=/; SameSite=Lax`;
   return id;
 }
