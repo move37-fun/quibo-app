@@ -14,9 +14,9 @@ import type { ReactNode } from "react";
 // Hosted PNG (see scripts/export-brandmark-png.mjs). Absolute URL — it MUST be live
 // in production before these templates are pushed, since email clients fetch it at
 // open time. SVG/data-URI are not used because Gmail strips them.
-// ?v=2 cache-busts Gmail's image proxy, which cached the earlier white-background
-// version by URL; the ?v bump forces a fresh fetch of the transparent PNG.
-const LOGO_URL = "https://quibo.co.uk/brandmark-email.png?v=2";
+// ?v bump cache-busts Gmail's image proxy (it caches by URL); ?v=3 is the
+// cream-background portrait logo (v2 was transparent, which Gmail composited to white).
+const LOGO_URL = "https://quibo.co.uk/brandmark-email.png?v=3";
 
 // The app uses a single font (Nunito, see app/layout.tsx). Email clients that block
 // web fonts fall back down this stack. Hardcoded because CSS variables/Tailwind don't
@@ -105,7 +105,7 @@ export function QuiboEmailLayout({
           <Section style={{ textAlign: "center", paddingBottom: "16px" }}>
             <Img
               src={LOGO_URL}
-              width="48"
+              width="45"
               height="48"
               alt="Quibo"
               style={{ margin: "0 auto" }}
