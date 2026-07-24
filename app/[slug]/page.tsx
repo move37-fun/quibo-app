@@ -23,7 +23,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const content = await getTradeContent(slug);
-  if (!content || !content.isPublished) return {};
+  if (!content?.isPublished) return {};
   // Canonical page → no town; interpolateTown strips any {town} token cleanly.
   const title = `${interpolateTown(content.heroHeadline)} | Quibo`;
   return {
@@ -42,7 +42,7 @@ export default async function TradePage({
   const content = await getTradeContent(slug);
 
   // Publish gate (separate from the £-figure gate): unpublished or unknown → 404.
-  if (!content || !content.isPublished) notFound();
+  if (!content?.isPublished) notFound();
 
   // Paper-post PII flow — staging-only gate, evaluated SERVER-SIDE here (readEnv reads the
   // Worker context; empty in the browser) and prop-drilled to the client calculator. Unset

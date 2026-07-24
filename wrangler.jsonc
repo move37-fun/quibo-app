@@ -58,10 +58,12 @@
         // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
-        "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC"
-        // TWILIO_WHATSAPP_FROM (non-secret sender) is still NOT set — WhatsApp replies
-        // stay disabled on production until the real whatsapp:+E164 sender is added.
-        // TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are secrets — `wrangler secret put`.
+        "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
+        // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). Same
+        // Twilio number as staging (one Quibo Twilio account, in whatsapp:+E164 form).
+        "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316"
+        // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
+        // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
         // live STRIPE_PUBLISHABLE_KEY (var) + STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET
         // (secrets) manually when going live. Billing stays off until then

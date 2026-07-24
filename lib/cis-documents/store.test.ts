@@ -39,6 +39,7 @@ const PII_VALUES = [
 async function mintToken(leadId = "lead-1"): Promise<string> {
   const res = await memoryCisDocumentStore.createUploadLink(leadId);
   expect(res.ok).toBe(true);
+  // biome-ignore lint/style/noNonNullAssertion: res.ok asserted true above, so link is present
   return res.link!.split("/upload/")[1];
 }
 

@@ -74,12 +74,9 @@ const uploadSchema = z.object({
     .string()
     .trim()
     .refine(isValidPostcode, { message: "That postcode doesn't look right." }),
-  phone: z
-    .string()
-    .trim()
-    .refine(isValidUkPhone, {
-      message: "That phone number doesn't look right.",
-    }),
+  phone: z.string().trim().refine(isValidUkPhone, {
+    message: "That phone number doesn't look right.",
+  }),
   utr: z
     .string()
     .trim()

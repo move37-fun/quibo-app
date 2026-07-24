@@ -34,7 +34,7 @@ export function Footer() {
           {/* Brand */}
           <div>
             <Link href="/" className="flex items-center gap-2">
-              {/* eslint-disable-next-line @next/next/no-img-element -- fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
+              {/* biome-ignore lint/performance/noImgElement: fixed-size static brand SVG; next/image adds no value and would need dangerouslyAllowSVG */}
               <img src="/brandmark.svg" alt="" className="h-7 w-7" />
               <span className="text-lg font-bold tracking-tight">Quibo</span>
             </Link>

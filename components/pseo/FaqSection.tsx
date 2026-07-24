@@ -19,7 +19,7 @@ export function FaqSection({ faqs }: { faqs: TradeFaq[] }) {
       <Accordion multiple={false} className="mt-7 space-y-3">
         {faqs.map((faq, i) => (
           <AccordionItem
-            key={`${i}-${faq.question}`}
+            key={faq.question}
             value={`faq-${i}`}
             className="bg-card rounded-2xl border px-5 last:border-b"
           >

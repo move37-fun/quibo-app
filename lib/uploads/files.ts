@@ -29,9 +29,8 @@ export const isAllowedMime = (mime: string): boolean => MIME_SET.has(mime);
  * nothing usable remains.
  */
 export function sanitiseFilename(name: string): string {
-  const base = name
-    .split(/[\\/]/) // drop any directory components
-    .pop()!
+  const segments = name.split(/[\\/]/); // drop any directory components
+  const base = (segments.at(-1) ?? name)
     .replace(/[^A-Za-z0-9._-]+/g, "-") // control chars, spaces, anything exotic -> dash
     .replace(/^[.-]+/, "") // no leading dots/dashes (e.g. "..", ".hidden")
     .replace(/-+/g, "-")

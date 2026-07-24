@@ -236,7 +236,7 @@ npm test                   # engine unit tests (vitest)
 npm run test:watch         # vitest in watch mode
 npm run typecheck          # tsc --noEmit
 npm run build              # next build (Turbopack; pages render at request time, not prebuilt)
-npm run lint               # eslint . (flat config; `next lint` removed in Next 16)
+npm run lint               # biome check . (Biome; replaced ESLint in #105. `next lint` removed in Next 16)
 npm run preview            # build + run on the Cloudflare Workers runtime locally
 npm run deploy:staging     # build + deploy to staging.quibo.co.uk (test Supabase)
 npm run deploy:production  # build + deploy to quibo.co.uk (live Supabase)
