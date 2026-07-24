@@ -81,8 +81,10 @@
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.
         "SUPABASE_ANON_KEY": "sb_publishable_C6wX74TmqaH6821Lb83cfw_aEiP-EWA",
-        // Quibo WhatsApp sender for admin replies (non-secret). Replace before enabling.
-        "TWILIO_WHATSAPP_FROM": "whatsapp:+441234567890",
+        // Quibo WhatsApp sender for admin replies (non-secret, whatsapp:+E164). Enables the
+        // composer's WhatsApp channel (still guarded by the 24h customer-service window).
+        // Same Twilio number as TWILIO_SMS_FROM below, in WhatsApp form.
+        "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316",
         // Quibo SMS sender for admin replies (non-secret, bare +E164). Enables the
         // composer's SMS channel (isSmsConfigured / no 24h window). NB: UK SMS delivery
         // also needs UK geo-permission on the Twilio account (see PHASE2.md).
