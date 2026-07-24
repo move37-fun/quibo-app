@@ -78,7 +78,9 @@ export function AdminThemeProvider({
           bg-background + min-h-svh keep the themed surface behind the whole
           subtree, so a viewport-height sidebar never lets the light <body> bleed
           through below the fold in dark mode. */}
-      <div className={cn("min-h-svh bg-background", resolved === "dark" && "dark")}>
+      <div
+        className={cn("min-h-svh bg-background", resolved === "dark" && "dark")}
+      >
         {children}
       </div>
     </Ctx.Provider>

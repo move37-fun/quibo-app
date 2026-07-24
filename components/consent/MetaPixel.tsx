@@ -39,6 +39,7 @@ export function MetaPixel() {
   // so we don't double-count it.
   const primed = React.useRef(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pathname` is an intentional dependency — the effect re-runs on client navigation to re-fire PageView, even though it isn't read in the body.
   React.useEffect(() => {
     if (!analyticsGranted || !PIXEL_ID) return;
     if (!primed.current) {
@@ -61,7 +62,7 @@ document,'script','https://connect.facebook.net/en_US/fbevents.js');
 fbq('init','${PIXEL_ID}');fbq('track','${CONSENT.PIXEL_EVENT}');`}
       </Script>
       <noscript>
-        {/* eslint-disable-next-line @next/next/no-img-element -- required 1x1 Meta Pixel fallback; next/image cannot emit the tracking beacon */}
+        {/* biome-ignore lint/performance/noImgElement: required 1x1 Meta Pixel fallback; next/image cannot emit the tracking beacon */}
         <img
           height="1"
           width="1"

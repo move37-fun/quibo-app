@@ -29,7 +29,9 @@
       "!hmrc-sandbox-test",
       "!.claude",
       "!.cursor",
-      "!config/material-theme.json"
+      "!config/material-theme.json",
+      "!app/globals.css",
+      "!**/*.svg"
     ]
   },
   "formatter": {
@@ -55,5 +57,26 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["components/ui/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "off",
+            "noDocumentCookie": "off"
+          },
+          "correctness": {
+            "useExhaustiveDependencies": "off"
+          },
+          "a11y": {
+            "useFocusableInteractive": "off",
+            "useSemanticElements": "off",
+            "noLabelWithoutControl": "off"
+          }
+        }
+      }
+    }
+  ]
 }

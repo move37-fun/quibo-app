@@ -44,6 +44,7 @@ export function writeConsent(analyticsAds: boolean): ConsentValue {
   if (typeof document === "undefined") return value;
   const maxAge = CONSENT.COOKIE_MAX_AGE_DAYS * 24 * 60 * 60;
   const secure = location.protocol === "https:" ? "; Secure" : "";
+  // biome-ignore lint/suspicious/noDocumentCookie: intentional first-party consent cookie write; document.cookie is the correct client-side API here
   document.cookie =
     `${CONSENT.COOKIE_NAME}=${encodeURIComponent(JSON.stringify(value))}` +
     `; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`;
@@ -53,5 +54,6 @@ export function writeConsent(analyticsAds: boolean): ConsentValue {
 /** Delete the cookie (used when clearing a prior choice). */
 export function clearConsent(): void {
   if (typeof document === "undefined") return;
+  // biome-ignore lint/suspicious/noDocumentCookie: intentional first-party consent cookie deletion; document.cookie is the correct client-side API here
   document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
 }
