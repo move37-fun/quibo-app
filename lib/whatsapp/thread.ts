@@ -1,0 +1,93 @@
+/**
+ * Pure WhatsApp thread/conversation logic — no DB, no "server-only", so it's
+ * unit-testable and safe to import from client components. The server data layer
+ * (lib/whatsapp/conversations.ts) re-exports these.
+ *
+ * "Contact" = the customer's number on a message: sender for inbound, recipient
+ * for outbound. On quibo-test most rows are lead-unmatched, so we group by contact.
+ */
+
+export interface WaMessage {
+  id: string;
+  lead_id: string | null;
+  direction: "inbound" | "outbound";
+  channel: string;
+  from_number: string | null;
+  to_number: string | null;
+  body: string | null;
+  status: string | null;
+  sent_at: string | null;
+}
+
+export interface Conversation {
+  contact: string;
+  leadId: string | null;
+  lastBody: string | null;
+  lastAt: string | null;
+  lastDirection: "inbound" | "outbound";
+  count: number;
+  /** True when the last inbound message is within Twilio's 24h free-form window. */
+  windowOpen: boolean;
+}
+
+/** The customer's number on a message. */
+export function contactOf(m: WaMessage): string | null {
+  return m.direction === "inbound" ? m.from_number : m.to_number;
+}
+
+/** Whether the newest inbound message in a thread is within `hours` of `now`. */
+export function isWindowOpen(
+  messages: WaMessage[],
+  now: number,
+  hours = 24,
+): boolean {
+  const lastInbound = messages
+    .filter((m) => m.direction === "inbound" && m.sent_at)
+    .reduce<number>(
+      (max, m) => Math.max(max, Date.parse(m.sent_at as string)),
+      0,
+    );
+  if (!lastInbound) return false;
+  return now - lastInbound <= hours * 60 * 60 * 1000;
+}
+
+/** Messages for one contact, oldest-first. */
+export function threadFor(messages: WaMessage[], contact: string): WaMessage[] {
+  return messages
+    .filter((m) => contactOf(m) === contact)
+    .sort((a, b) => Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? ""));
+}
+
+/** Build the conversation list from all messages, newest-activity first. */
+export function buildConversations(
+  messages: WaMessage[],
+  now: number,
+): Conversation[] {
+  const byContact = new Map<string, WaMessage[]>();
+  for (const m of messages) {
+    const contact = contactOf(m);
+    if (!contact) continue;
+    const list = byContact.get(contact);
+    if (list) list.push(m);
+    else byContact.set(contact, [m]);
+  }
+  const convos: Conversation[] = [];
+  for (const [contact, msgs] of byContact) {
+    const sorted = [...msgs].sort(
+      (a, b) => Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? ""),
+    );
+    const last = sorted[sorted.length - 1];
+    convos.push({
+      contact,
+      leadId: msgs.find((m) => m.lead_id)?.lead_id ?? null,
+      lastBody: last.body,
+      lastAt: last.sent_at,
+      lastDirection: last.direction,
+      count: msgs.length,
+      windowOpen: isWindowOpen(sorted, now),
+    });
+  }
+  return convos.sort(
+    (a, b) => Date.parse(b.lastAt ?? "") - Date.parse(a.lastAt ?? ""),
+  );
+}

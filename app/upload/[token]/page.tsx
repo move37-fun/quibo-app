@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Navbar } from "@/components/site/Navbar";
-import { Footer } from "@/components/site/Footer";
-import { Badge } from "@/components/ui/badge";
 import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { Badge } from "@/components/ui/badge";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Upload your CIS documents — Quibo",
-  description: "Securely send Quibo your UTR, National Insurance number and CIS statements.",
+  description:
+    "Securely send Quibo your UTR, National Insurance number and CIS statements.",
   // No public/shared link should be indexed.
   robots: { index: false, follow: false },
 };
@@ -25,7 +26,9 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
         ✓
       </span>
       <h2 className="mt-4 text-xl font-bold">{title}</h2>
-      <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">{body}</p>
+      <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
+        {body}
+      </p>
     </div>
   );
 }
@@ -63,8 +66,8 @@ export default async function UploadPage({
             Send us your CIS documents
           </h1>
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            This is a private, one-time link. Add your details and statements below and
-            we&apos;ll check your CIS refund.
+            This is a private, one-time link. Add your details and statements
+            below and we&apos;ll check your CIS refund.
           </p>
         </div>
       </section>
@@ -86,8 +89,8 @@ export default async function UploadPage({
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
-          Your details are encrypted and only used to check your CIS refund. Never share
-          this link with anyone else.
+          Your details are encrypted and only used to check your CIS refund.
+          Never share this link with anyone else.
         </p>
       </section>
 

@@ -42,7 +42,8 @@ export const DECLARATION_STATEMENTS = [
   },
 ] as const;
 
-export type DeclarationStatementId = (typeof DECLARATION_STATEMENTS)[number]["id"];
+export type DeclarationStatementId =
+  (typeof DECLARATION_STATEMENTS)[number]["id"];
 
 /** The statement ids, for iterating/validating without re-listing them. */
 export const DECLARATION_STATEMENT_IDS: readonly DeclarationStatementId[] =

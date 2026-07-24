@@ -10,14 +10,11 @@
  * person follows up; no automated email yet.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { TRADES } from "@/config/trades";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -27,6 +24,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -34,6 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { TRADES } from "@/config/trades";
 
 // Same shape as the server validates in app/api/contact/route.ts — kept friendly
 // and plain for a non-technical tradesperson. name/email/message required;
@@ -45,7 +45,9 @@ const contactSchema = z.object({
     .trim()
     .min(1, { message: "Please add your email." })
     // Matches the server's looksLikeEmail check.
-    .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: "That email doesn't look right." }),
+    .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
+      message: "That email doesn't look right.",
+    }),
   phone: z.string().trim().optional(),
   trade: z.string().optional(),
   message: z.string().trim().min(1, { message: "Please add a short message." }),
@@ -64,7 +66,14 @@ const NAMED_TRADES = TRADES.filter((t) => t.id !== "other");
 export function ContactForm() {
   const form = useForm<ContactValues>({
     resolver: zodResolver(contactSchema),
-    defaultValues: { name: "", email: "", phone: "", trade: "", message: "", consent: false },
+    defaultValues: {
+      name: "",
+      email: "",
+      phone: "",
+      trade: "",
+      message: "",
+      consent: false,
+    },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
@@ -171,7 +180,10 @@ export function ContactForm() {
             render={({ field }) => (
               <FormItem>
                 <FormLabel>
-                  Phone <span className="text-muted-foreground font-normal">(optional)</span>
+                  Phone{" "}
+                  <span className="text-muted-foreground font-normal">
+                    (optional)
+                  </span>
                 </FormLabel>
                 <FormControl>
                   <Input
@@ -193,7 +205,10 @@ export function ContactForm() {
             render={({ field }) => (
               <FormItem>
                 <FormLabel>
-                  Your trade <span className="text-muted-foreground font-normal">(optional)</span>
+                  Your trade{" "}
+                  <span className="text-muted-foreground font-normal">
+                    (optional)
+                  </span>
                 </FormLabel>
                 <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
@@ -203,7 +218,11 @@ export function ContactForm() {
                   </FormControl>
                   <SelectContent>
                     {NAMED_TRADES.map((t) => (
-                      <SelectItem key={t.id} value={t.id} className="capitalize">
+                      <SelectItem
+                        key={t.id}
+                        value={t.id}
+                        className="capitalize"
+                      >
                         {t.name}
                       </SelectItem>
                     ))}
@@ -257,7 +276,9 @@ export function ContactForm() {
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
         <Button

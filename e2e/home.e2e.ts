@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Smoke test (a): the home page renders and lists the trade calculators.
 // Trade cards come straight from config/trades.ts (app/page.tsx), so this needs
@@ -19,7 +19,9 @@ test("home page renders and lists trade calculators", async ({ page }) => {
   // Each trade is a card linking to its `<trade>-tax-calculator` slug. Scope to the
   // trade-picker section (id="trades") — the footer also links trades page-wide.
   const trades = page.locator("#trades");
-  expect(await trades.locator('a[href$="-tax-calculator"]').count()).toBeGreaterThan(0);
+  expect(
+    await trades.locator('a[href$="-tax-calculator"]').count(),
+  ).toBeGreaterThan(0);
   await expect(
     trades.locator('a[href="/electrician-tax-calculator"]'),
   ).toBeVisible();

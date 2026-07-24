@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Navbar } from "@/components/site/Navbar";
-import { Footer } from "@/components/site/Footer";
-import { Badge } from "@/components/ui/badge";
 import { ContactForm } from "@/components/contact/ContactForm";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { Badge } from "@/components/ui/badge";
 
 // Static route: a fixed `contact` segment, which takes precedence over the
 // dynamic `[slug]` trade pages, so there's no publish/notFound gate here.
@@ -53,9 +53,9 @@ export default function Contact() {
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
           {/* TODO(aaron): confirm regulated claim — keep this to "we'll reply",
               never a promise of a refund or tax outcome. */}
-          We&apos;ll only use your details to reply to your enquiry. Checking your
-          refund estimate is always free — you don&apos;t need to contact us to
-          try it.
+          We&apos;ll only use your details to reply to your enquiry. Checking
+          your refund estimate is always free — you don&apos;t need to contact
+          us to try it.
         </p>
       </section>
 

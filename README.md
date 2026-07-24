@@ -76,14 +76,19 @@ optional lead-capture step ("want the exact figure?").
 One shared, pure calculation engine powers every trade; each trade is a thin "skin"
 (headline, copy). The product is a marketing landing + calculator + lead capture, plus
 optional **document-intake** steps — a bank-statement upload inside the calculator and a
-CIS-document upload behind a tokenised link. There are **no** automated bank feeds, auth,
-or payments: intake is manual file upload, and the calculator stays a single-pass estimate
-(nothing recomputes from the uploaded files).
+CIS-document upload behind a tokenised link. There are **no** automated bank feeds and no
+auth: intake is manual file upload, and the calculator stays a single-pass estimate
+(nothing recomputes from the uploaded files). A flat one-off Stripe fee is **built but
+gated off and not mounted** in the live flow (see [How It Works](#how-it-works)), so
+nothing is charged today.
 
-> [!WARNING]
-> **All tax figures are placeholders pending Aaron's (accountant) sign-off.**
-> Search `TODO(aaron)` in [`config/tax-rates.ts`](config/tax-rates.ts). Nothing here is tax
-> advice or a guarantee — every output is an estimate and the UI says so.
+> [!NOTE]
+> **The engine's tax rates are accountant-signed-off for the 2025/26 tax year.**
+> [`config/tax-rates.ts`](config/tax-rates.ts) holds the confirmed HMRC 2025/26 income-tax
+> bands, Class 4 NIC, personal allowance (£12,570) and accountant-endorsed per-trade
+> expense averages — no placeholders. Output is still an **estimate**, not tax advice and
+> not a guarantee: the UI says "Estimate — confirm before you file", and filing free
+> directly with HMRC is always an option.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -162,9 +167,17 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
   taxDue = incomeTax(profit − personalAllowance) + class4NIC(profit)
   refund = cisDeducted − taxDue
   ```
-- **Rates** — every number (income-tax bands, Class 4 NIC, personal allowance, default CIS
-  rate, per-trade expense averages, range spread) lives only in
-  [`config/tax-rates.ts`](config/tax-rates.ts).
+- **Engine rates** — every number the calculator uses (income-tax bands, Class 4 NIC,
+  personal allowance, default CIS rate, per-trade expense averages, range spread) lives only
+  in [`config/tax-rates.ts`](config/tax-rates.ts). These are **signed off for 2025/26 and
+  ungated** — the engine reads them directly, no flag in front.
+- **pSEO trade rates** — the trade-average expense % shown on the programmatic-SEO
+  trade/town pages is a **separate** file, [`config/trade-rates.ts`](config/trade-rates.ts),
+  behind its own `RATES_SIGNED_OFF` gate (currently **`true`**). It's on a **labour-only
+  basis** (materials handled separately) and is **never stored or read from Supabase** — the
+  regulated number stays in code. Going live is the one-line `RATES_SIGNED_OFF` flip; while
+  it's `false` the pSEO calculator renders an inert "estimate available soon" state and never
+  a £ figure.
 - **Calculator steps**, in [`components/Calculator.tsx`](components/Calculator.tsx): landing
   widget → inputs + result range (fires `calc_done`) → lead capture (fires `lead_captured`,
   reads `?ref=`) → an **optional bank-statement upload** step the user can skip.
@@ -180,11 +193,35 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
   (private Supabase Storage buckets; nothing parses or recomputes from them): the in-calculator
   **bank-statement upload** (`app/api/bank-statements/submit`) and a **CIS-document upload** on a
   tokenised page at [`app/upload/[token]/page.tsx`](app/upload/%5Btoken%5D/page.tsx) (single-use
-  link minted by ops, PII encrypted at rest). A **return-declaration gate**
-  ([`components/declaration/DeclarationGate.tsx`](components/declaration/DeclarationGate.tsx)) and
-  its `app/api/return-declaration` endpoint are **merged but not yet mounted** — nothing imports
-  the component, so it records nothing until wired into a flow. There is **no** compute engine
-  (parse/categorise/recompute) and no accountant handoff.
+  link minted by ops, PII encrypted at rest). The **return-declaration gate**
+  ([`components/declaration/DeclarationGate.tsx`](components/declaration/DeclarationGate.tsx)) is
+  now **wired into the CIS-document upload flow** (`CisUploadForm`): it's a flat
+  **four-statement** pre-submit confirmation (all four required, no risk-scoring), versioned via
+  `DECLARATION_VERSION = "2026-07-01"` in [`config/declaration.ts`](config/declaration.ts), and it
+  POSTs `app/api/return-declaration` to persist a `return_declarations` row **as evidence before
+  any document is submitted**. There is **no** compute engine (parse/categorise/recompute) and no
+  accountant handoff.
+- **HMRC box-by-box assist** — [`config/hmrc-boxes.ts`](config/hmrc-boxes.ts) drives a
+  **read-only SA103S** (Self-employment short, the simplified <£90k route) assist reached from the
+  calculator's terminal step, telling the subbie which engine figure goes in which numbered box:
+  **9** turnover, **20** total allowable expenses, **21** net profit, **38** CIS. Quibo **never
+  submits and collects no new PII** — every value comes from the estimate the engine already
+  produced. The mapping is behind `HMRC_BOXES_SIGNED_OFF` (currently **`true`**) and
+  `SA103S_FORM_VERSION = "2025-26"`: Aaron has signed off the box numbers, so the guide now
+  presents them as confirmed (while `false` each row shows a "box number to be confirmed" state).
+  Values stay framed as estimates ("confirm before you file", free gov.uk route linked). Aaron's
+  overriding rule: the **trade-average expense % must never feed a filing figure** — box 20 must be
+  real expenses, so it (and the box-21 net profit that depends on it) degrades to "you enter this
+  yourself" whenever the estimate defaulted expenses to a trade average. A companion paper-return
+  generator, [`lib/filing/sa103s-return.ts`](lib/filing/sa103s-return.ts) (SA100 + SA103S,
+  print-ready HTML), exists but is engine-only and not customer-facing.
+- **Billing** — [`config/billing.ts`](config/billing.ts) defines a **flat one-off Stripe fee**
+  taken via a one-shot PaymentIntent confirmed in-session — **not** a saved-card mandate, **not** a
+  % of the refund, **not** a subscription — for the paid **`test-2`** cohort. It is **built but
+  double-gated and not mounted** in the live flow: `BILLING_ENABLED = false`, and
+  `isBillingEligible` refuses every cohort except `PAID_COHORT = "test-2"`, so the free First-20
+  can **never** be charged. `QUIBO_FEE_AMOUNT = 9900` (£99) is **placeholder pricing, not final**,
+  and the refund-guarantee / money-back mechanic is deliberately **not built**.
 - **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
   themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
 
@@ -221,7 +258,8 @@ domains, secrets, schema migrations, deploy steps — is in
 <!-- ROADMAP -->
 ## Roadmap
 
-- [ ] Aaron signs off the figures in `config/tax-rates.ts` (search `TODO(aaron)`)
+- [x] Aaron signs off the engine figures in `config/tax-rates.ts` (done for 2025/26); `RATES_SIGNED_OFF` in `config/trade-rates.ts` and `HMRC_BOXES_SIGNED_OFF` in `config/hmrc-boxes.ts` are both flipped `true`
+- [ ] Flip `BILLING_ENABLED` in [`config/billing.ts`](config/billing.ts) with real Stripe keys wired, and mount the payment kit (`CardPaymentForm`) into a cohort-aware flow
 - [ ] Real `Tracker` implementation wired in
 - [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
 

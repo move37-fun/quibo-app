@@ -22,12 +22,12 @@
  * advance, so no case can reach /api/cis-documents/submit without a declaration first.
  */
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -37,17 +37,49 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
-import { NINO_RE, UTR_RE, normaliseNino, validateStatementFiles } from "@/lib/cis-documents/validation";
-import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import {
+  isNonEmptyText,
+  isValidDob,
+  isValidEmployerRef,
+  isValidPostcode,
+  isValidUkPhone,
+  NINO_RE,
+  normaliseNino,
+  UTR_RE,
+  validateStatementFiles,
+} from "@/lib/cis-documents/validation";
 
 // Same rules the server enforces (lib/cis-documents/validation.ts), kept friendly for a
-// non-technical tradesperson.
+// non-technical tradesperson. The SA100 page TR 1 identity fields reuse the shared
+// validators so the client guard can't drift from the server.
 const uploadSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .refine(isNonEmptyText, { message: "Please enter your full name." }),
+  dateOfBirth: z.string().refine(isValidDob, {
+    message: "Enter your date of birth (you must be 16 or over).",
+  }),
+  address: z
+    .string()
+    .trim()
+    .refine(isNonEmptyText, { message: "Please enter your address." }),
+  postcode: z
+    .string()
+    .trim()
+    .refine(isValidPostcode, { message: "That postcode doesn't look right." }),
+  phone: z
+    .string()
+    .trim()
+    .refine(isValidUkPhone, {
+      message: "That phone number doesn't look right.",
+    }),
   utr: z
     .string()
     .trim()
@@ -56,8 +88,13 @@ const uploadSchema = z.object({
     .string()
     .trim()
     .refine((v) => NINO_RE.test(normaliseNino(v)), {
-      message: "That National Insurance number doesn't look right (e.g. QQ123456C).",
+      message:
+        "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
+  // Optional — blank is valid ("if you have one").
+  employerRef: z.string().trim().refine(isValidEmployerRef, {
+    message: "That employer reference doesn't look right.",
+  }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
   }),
@@ -80,7 +117,17 @@ type Step = "form" | "declaration" | "finalizing";
 export function CisUploadForm({ token }: { token: string }) {
   const form = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
-    defaultValues: { utr: "", ni: "", consent: false },
+    defaultValues: {
+      fullName: "",
+      dateOfBirth: "",
+      address: "",
+      postcode: "",
+      phone: "",
+      utr: "",
+      ni: "",
+      employerRef: "",
+      consent: false,
+    },
   });
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -130,13 +177,23 @@ export function CisUploadForm({ token }: { token: string }) {
     body.set("token", token);
     body.set("utr", values.utr);
     body.set("ni", values.ni);
+    // SA100 page TR 1 identity fields (snake_case keys the route reads).
+    body.set("full_name", values.fullName);
+    body.set("date_of_birth", values.dateOfBirth);
+    body.set("address", values.address);
+    body.set("postcode", values.postcode);
+    body.set("phone", values.phone);
+    body.set("employer_ref", values.employerRef);
     body.set("consent", values.consent ? "true" : "false");
     for (const file of files) body.append("files", file);
 
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch("/api/cis-documents/submit", { method: "POST", body });
+      const res = await fetch("/api/cis-documents/submit", {
+        method: "POST",
+        body,
+      });
       result = await res.json();
     } catch {
       result = { ok: false, error: "Network error. Please try again." };
@@ -157,8 +214,8 @@ export function CisUploadForm({ token }: { token: string }) {
         </span>
         <h2 className="mt-4 text-xl font-bold">Got it — thank you</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Your documents are with us securely. We&apos;ll check your CIS refund and a real
-          person will be in touch.
+          Your documents are with us securely. We&apos;ll check your CIS refund
+          and a real person will be in touch.
         </p>
       </div>
     );
@@ -189,7 +246,9 @@ export function CisUploadForm({ token }: { token: string }) {
       <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
         {serverError ? (
           <>
-            <h2 className="text-xl font-bold">We couldn&apos;t send your documents</h2>
+            <h2 className="text-xl font-bold">
+              We couldn&apos;t send your documents
+            </h2>
             <p className="text-destructive mx-auto mt-2 max-w-sm text-sm font-medium">
               {serverError}
             </p>
@@ -202,7 +261,9 @@ export function CisUploadForm({ token }: { token: string }) {
             </Button>
           </>
         ) : (
-          <p className="text-muted-foreground text-sm">Sending your documents…</p>
+          <p className="text-muted-foreground text-sm">
+            Sending your documents…
+          </p>
         )}
       </div>
     );
@@ -215,6 +276,104 @@ export function CisUploadForm({ token }: { token: string }) {
         className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
       >
         <div className="grid gap-4">
+          <FormField
+            control={form.control}
+            name="fullName"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Full name</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="As on your tax records"
+                    autoComplete="name"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="dateOfBirth"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Date of birth</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    autoComplete="bday"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="address"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Address</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="House and street"
+                    autoComplete="street-address"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="postcode"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Postcode</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="e.g. SW1A 1AA"
+                    autoComplete="postal-code"
+                    autoCapitalize="characters"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="phone"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Phone number</FormLabel>
+                <FormControl>
+                  <Input
+                    type="tel"
+                    placeholder="Mobile or landline"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
           <FormField
             control={form.control}
             name="utr"
@@ -255,11 +414,36 @@ export function CisUploadForm({ token }: { token: string }) {
             )}
           />
 
+          <FormField
+            control={form.control}
+            name="employerRef"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  Employer reference{" "}
+                  <span className="text-muted-foreground font-normal">
+                    (if you have one)
+                  </span>
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Optional"
+                    autoComplete="off"
+                    className="h-11"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
           <FormItem>
             <FormLabel>
               CIS statements{" "}
               <span className="text-muted-foreground font-normal">
-                (PDF or photo — up to {MAX_STATEMENT_FILES} files, {MAX_STATEMENT_FILE_MB}MB each)
+                (PDF or photo — up to {MAX_STATEMENT_FILES} files,{" "}
+                {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
             <FormControl>
@@ -273,11 +457,14 @@ export function CisUploadForm({ token }: { token: string }) {
             </FormControl>
             {files.length > 0 && !fileError && (
               <p className="text-muted-foreground mt-1 text-xs">
-                {files.length} file{files.length === 1 ? "" : "s"} ready to send.
+                {files.length} file{files.length === 1 ? "" : "s"} ready to
+                send.
               </p>
             )}
             {fileError && (
-              <p className="text-destructive mt-1 text-sm font-medium">{fileError}</p>
+              <p className="text-destructive mt-1 text-sm font-medium">
+                {fileError}
+              </p>
             )}
           </FormItem>
         </div>
@@ -296,7 +483,8 @@ export function CisUploadForm({ token }: { token: string }) {
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  I agree to Quibo securely storing these documents to check my CIS refund.
+                  I agree to Quibo securely storing these documents to check my
+                  CIS refund.
                 </FormLabel>
               </div>
               <FormMessage />
@@ -305,7 +493,9 @@ export function CisUploadForm({ token }: { token: string }) {
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">{serverError}</p>
+          <p className="text-destructive mt-3 text-sm font-medium">
+            {serverError}
+          </p>
         )}
 
         <Button

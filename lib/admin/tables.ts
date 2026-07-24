@@ -1,0 +1,173 @@
+/**
+ * Per-table view config for the read-only admin lists.
+ *
+ * Each entry names the ordering column (NB: bank_statement_uploads has no
+ * created_at — it orders by uploaded_at), the explicit column projection to fetch
+ * (deliberately never "*", so the cis_documents bytea PII columns are never
+ * selected), and the columns to render. `id`/`lead_id` are always projected so
+ * rows can link to the lead-detail view even when not displayed.
+ */
+
+import {
+  CreditCard,
+  FileCheck2,
+  FileText,
+  Landmark,
+  type LucideIcon,
+  Mail,
+  Users,
+} from "lucide-react";
+
+export type ColumnKind =
+  | "text"
+  | "date"
+  | "datetime"
+  | "bool"
+  | "money-pence"
+  | "number"
+  | "id"
+  | "token"
+  | "lead-ref"
+  | "status";
+
+export interface ViewColumn {
+  key: string;
+  label: string;
+  kind?: ColumnKind; // default "text"
+}
+
+export interface TableView {
+  title: string;
+  table: string;
+  /** One-line description shown under the title in the page header. */
+  description?: string;
+  /** Icon for the page header (lucide). */
+  icon?: LucideIcon;
+  /** Ordering column — must exist on the table. */
+  orderBy: string;
+  /** Explicit PostgREST select (never "*"). */
+  select: string;
+  columns: ViewColumn[];
+  /** If set, each row links to `${rowHrefBase}/${row.id}`. */
+  rowHrefBase?: string;
+}
+
+export const TABLE_VIEWS: Record<string, TableView> = {
+  leads: {
+    title: "Leads",
+    table: "leads",
+    description:
+      "Everyone who completed a calculation and left contact details.",
+    icon: Users,
+    orderBy: "created_at",
+    select:
+      "id, created_at, name, email, mobile, product, source, cis_status, income_band, consent",
+    rowHrefBase: "/admin/leads",
+    columns: [
+      { key: "created_at", label: "Captured", kind: "datetime" },
+      { key: "name", label: "Name" },
+      { key: "email", label: "Email" },
+      { key: "mobile", label: "Mobile" },
+      { key: "product", label: "Trade" },
+      { key: "cis_status", label: "CIS?" },
+      { key: "income_band", label: "Income band" },
+      { key: "consent", label: "Consent", kind: "bool" },
+    ],
+  },
+  cis_documents: {
+    title: "CIS documents",
+    table: "cis_documents",
+    description: "Tokenised CIS document uploads and their claim status.",
+    icon: FileText,
+    orderBy: "created_at",
+    // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.
+    select:
+      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, consent_at",
+    columns: [
+      { key: "created_at", label: "Created", kind: "datetime" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
+      { key: "upload_token", label: "Token", kind: "token" },
+      { key: "token_expires_at", label: "Expires", kind: "datetime" },
+      { key: "submitted_at", label: "Submitted", kind: "datetime" },
+    ],
+  },
+  bank_statement_uploads: {
+    title: "Bank statements",
+    table: "bank_statement_uploads",
+    description: "Bank-statement batches uploaded during the calculator flow.",
+    icon: Landmark,
+    orderBy: "uploaded_at",
+    select:
+      "id, uploaded_at, lead_id, account_label, period_start, period_end, file_count, consent",
+    columns: [
+      { key: "uploaded_at", label: "Uploaded", kind: "datetime" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
+      { key: "account_label", label: "Account" },
+      { key: "period_start", label: "From", kind: "date" },
+      { key: "period_end", label: "To", kind: "date" },
+      { key: "file_count", label: "Files", kind: "number" },
+    ],
+  },
+  payments: {
+    title: "Payments",
+    table: "payments",
+    description: "Stripe filing-fee mandates and charges (test mode).",
+    icon: CreditCard,
+    orderBy: "created_at",
+    select:
+      "id, created_at, lead_id, cohort, status, amount_pence, currency, stripe_payment_intent_id, last_error",
+    columns: [
+      { key: "created_at", label: "Created", kind: "datetime" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
+      { key: "cohort", label: "Cohort" },
+      { key: "status", label: "Status", kind: "status" },
+      { key: "amount_pence", label: "Amount", kind: "money-pence" },
+      { key: "stripe_payment_intent_id", label: "PaymentIntent", kind: "id" },
+      { key: "last_error", label: "Error" },
+    ],
+  },
+  return_declarations: {
+    title: "Declarations",
+    table: "return_declarations",
+    description: "Self-assessment declarations captured before filing.",
+    icon: FileCheck2,
+    orderBy: "created_at",
+    select:
+      "id, created_at, declared_at, lead_id, product, declaration_version, confirm_accurate, confirm_personally_responsible, confirm_checked_income_expenses, confirm_nothing_omitted",
+    columns: [
+      { key: "declared_at", label: "Declared", kind: "datetime" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
+      { key: "product", label: "Trade" },
+      { key: "declaration_version", label: "Version" },
+      { key: "confirm_accurate", label: "Accurate", kind: "bool" },
+      {
+        key: "confirm_personally_responsible",
+        label: "Responsible",
+        kind: "bool",
+      },
+      {
+        key: "confirm_checked_income_expenses",
+        label: "Checked",
+        kind: "bool",
+      },
+      { key: "confirm_nothing_omitted", label: "Complete", kind: "bool" },
+    ],
+  },
+  contact_enquiries: {
+    title: "Contact enquiries",
+    table: "contact_enquiries",
+    description: "Messages from the marketing-site contact form.",
+    icon: Mail,
+    orderBy: "created_at",
+    select: "id, created_at, name, email, phone, trade, message, consent",
+    columns: [
+      { key: "created_at", label: "Received", kind: "datetime" },
+      { key: "name", label: "Name" },
+      { key: "email", label: "Email" },
+      { key: "phone", label: "Phone" },
+      { key: "trade", label: "Trade" },
+      { key: "message", label: "Message" },
+      { key: "consent", label: "Consent", kind: "bool" },
+    ],
+  },
+};

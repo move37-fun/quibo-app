@@ -14,26 +14,30 @@
  * calculator subtree (and the FAQ accordion) cross into client land.
  */
 
-import type { TownContent, TradeContent } from "@/lib/content/types";
+import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { Hero } from "./Hero";
-import { TrustStripFixed } from "./TrustStripFixed";
+import type { TownContent, TradeContent } from "@/lib/content/types";
 import { CalculatorSection } from "./CalculatorSection";
-import { WhatYouCanClaim } from "./WhatYouCanClaim";
-import { WorkedExample } from "./WorkedExample";
-import { LocalBlock } from "./LocalBlock";
-import { HowItWorks } from "./HowItWorks";
 import { FaqSection } from "./FaqSection";
 import { FinalCta } from "./FinalCta";
-import { Footer } from "@/components/site/Footer";
+import { Hero } from "./Hero";
+import { HowItWorks } from "./HowItWorks";
+import { LocalBlock } from "./LocalBlock";
+import { TrustStripFixed } from "./TrustStripFixed";
+import { WhatYouCanClaim } from "./WhatYouCanClaim";
+import { WorkedExample } from "./WorkedExample";
 
 export function TradeCalculatorPage({
   content,
   town,
+  paperPostEnabled,
 }: {
   content: TradeContent;
   /** Present on the town variant; omit for the canonical trade page. */
   town?: TownContent;
+  /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
+   *  to the calculator (never read from client env). Absent ⇒ off. */
+  paperPostEnabled?: boolean;
 }) {
   const { trade } = content;
   const townName = town?.displayName;
@@ -62,7 +66,11 @@ export function TradeCalculatorPage({
       <TrustStripFixed />
 
       {/* 4 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED) */}
-      <CalculatorSection trade={trade} town={town?.id} />
+      <CalculatorSection
+        trade={trade}
+        town={town?.id}
+        paperPostEnabled={paperPostEnabled}
+      />
 
       {/* 5 · What you can claim — TRADE */}
       <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />

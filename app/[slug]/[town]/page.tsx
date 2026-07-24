@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTownContent, getTradeContent } from "@/lib/content/store";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
+import { getTownContent, getTradeContent } from "@/lib/content/store";
+import { readEnv } from "@/lib/env";
 
 // Town variant: /{trade}-tax-calculator/{town}. Same dynamic-SSR + ISR model as
 // the canonical page; nests under the same `[slug]` segment (the full trade slug)
@@ -47,5 +48,15 @@ export default async function TownTradePage({
   if (!content || !content.isPublished) notFound();
   if (!townContent || !townContent.isPublished) notFound();
 
-  return <TradeCalculatorPage content={content} town={townContent} />;
+  // Paper-post PII flow — staging-only gate, evaluated SERVER-SIDE here and prop-drilled to
+  // the client calculator (same as the canonical page). Unset ⇒ false, production stays dark.
+  const paperPostEnabled = readEnv("PAPER_POST_FLOW_ENABLED") === "true";
+
+  return (
+    <TradeCalculatorPage
+      content={content}
+      town={townContent}
+      paperPostEnabled={paperPostEnabled}
+    />
+  );
 }

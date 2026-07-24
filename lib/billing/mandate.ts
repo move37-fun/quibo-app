@@ -11,14 +11,14 @@
  */
 
 import "server-only";
-import { getStripe } from "@/lib/stripe/server";
-import { getPaymentStore } from "@/lib/billing/store";
-import { readEnv } from "@/lib/env";
 import {
   isBillingEligible,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
+import { getPaymentStore } from "@/lib/billing/store";
+import { readEnv } from "@/lib/env";
+import { getStripe } from "@/lib/stripe/server";
 
 export interface CreateMandateInput {
   /** Captured lead this mandate belongs to. */
@@ -97,7 +97,10 @@ export async function createMandate(
       currency: QUIBO_FEE_CURRENCY,
     });
     if (!saved.ok || !saved.id) {
-      return { ok: false, error: saved.error ?? "Could not save payment setup." };
+      return {
+        ok: false,
+        error: saved.error ?? "Could not save payment setup.",
+      };
     }
 
     return {
@@ -113,6 +116,9 @@ export async function createMandate(
       "[billing] createMandate failed",
       err instanceof Error ? err.message : String(err),
     );
-    return { ok: false, error: "Could not start payment setup. Please try again." };
+    return {
+      ok: false,
+      error: "Could not start payment setup. Please try again.",
+    };
   }
 }

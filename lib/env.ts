@@ -16,6 +16,14 @@ export interface AppEnv {
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */
   SUPABASE_SERVICE_ROLE_KEY?: string;
   /**
+   * Supabase ANON / publishable key. NON-secret, user-scoped (RLS applies) — safe to hand
+   * to the browser. Used ONLY by the @supabase/ssr auth clients (login + session cookies)
+   * for the admin dashboard; it never reads the RLS-locked data tables. Threaded to the
+   * browser via a server component prop (this app reads env at runtime on the Worker, so a
+   * NEXT_PUBLIC_ build-time var wouldn't fit — same reasoning as STRIPE_PUBLISHABLE_KEY).
+   */
+  SUPABASE_ANON_KEY?: string;
+  /**
    * Absolute site origin (no trailing slash), e.g. https://quibo.co.uk. Used to build
    * the tokenised upload link sent over WhatsApp. Non-secret; set per environment.
    */
@@ -50,6 +58,40 @@ export interface AppEnv {
    * NEXT_PUBLIC_ build-time var wouldn't fit). Set per environment.
    */
   STRIPE_PUBLISHABLE_KEY?: string;
+  /**
+   * Staging-only gate for the no-PII sample prepared-return preview
+   * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
+   * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only.
+   */
+  FILE_HELP_PREVIEW_ENABLED?: string;
+  /**
+   * Staging-only gate for the customer-facing paper-post PII flow (the "prepare my return"
+   * calculator step + POST /api/prepared-return). Unset/absent ⇒ off (production stays dark).
+   * NON-secret. Set to "true" on the staging environment only.
+   */
+  PAPER_POST_FLOW_ENABLED?: string;
+  /**
+   * Twilio account SID (AC…) — SERVER-ONLY. Used by the one-off WhatsApp/SMS backfill
+   * script (scripts/backfill-whatsapp.mjs) to read message history via the Twilio API,
+   * and (Phase 2) by the send path. Absent ⇒ the backfill refuses to run.
+   */
+  TWILIO_ACCOUNT_SID?: string;
+  /** Twilio auth token — SERVER-ONLY secret. Never logged. Pairs with TWILIO_ACCOUNT_SID. */
+  TWILIO_AUTH_TOKEN?: string;
+  /**
+   * The Quibo WhatsApp sender, in Twilio's `whatsapp:+E164` form
+   * (e.g. `whatsapp:+447728327316`). Used as the `From` when replying from the
+   * admin WhatsApp inbox. Absent ⇒ sending is disabled (the composer says so).
+   */
+  TWILIO_WHATSAPP_FROM?: string;
+  /**
+   * The Quibo SMS sender, a bare `+E164` number (e.g. `+447728327316`). Used as
+   * the `From` when the admin composer sends an SMS instead of a WhatsApp message.
+   * Absent ⇒ the SMS option is disabled (default-closed, like TWILIO_WHATSAPP_FROM).
+   * NB: SMS to UK numbers also requires UK geo-permission on the Twilio account
+   * (see PHASE2.md) before messages will actually deliver.
+   */
+  TWILIO_SMS_FROM?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

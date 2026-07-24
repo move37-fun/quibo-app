@@ -1,0 +1,45 @@
+/**
+ * ============================================================================
+ *  PAPER-POST FLOW ("prepare my SA100 + SA103S to print & post") — GO-LIVE GATE
+ * ============================================================================
+ *
+ *  Single source of truth for whether the CUSTOMER-FACING "prepare my return"
+ *  step is offered. Mirrors the sign-off-gate pattern used by
+ *  config/hmrc-boxes.ts (HMRC_BOXES_SIGNED_OFF) and config/billing.ts
+ *  (BILLING_ENABLED): a code-only flag flipped in ONE deliberate line to go
+ *  live, never stored or read from Supabase.
+ *
+ *  The flow collects the SA100 personal details (name / UTR / NI / address /
+ *  tax year), feeds them plus the figures already in state to the pure
+ *  generator (lib/filing/sa103s-return.ts), and returns a print-ready HTML the
+ *  subbie checks, signs and posts themselves. Software-not-agent: Quibo prepares
+ *  the figures, the subbie files. The flow is STATELESS — no PII is persisted.
+ *
+ *  ----------------------------------------------------------------------------
+ *  WHY IT STAYS OFF: real tax-identity PII flows through this step, so it ships
+ *  dark until it's deliberately turned on for staging/dev. While `false`:
+ *   - the "prepare my return" CTA never renders,
+ *   - the `prepare_return` calculator step is unreachable, and
+ *   - POST /api/prepared-return responds 404 (the endpoint effectively doesn't
+ *     exist), so nothing customer-facing can reach the generator.
+ *  Going live is the one-line flip below — do NOT flip it in production config.
+ *  ----------------------------------------------------------------------------
+ */
+
+import { readEnv } from "@/lib/env";
+
+/**
+ * Global gate for the customer-facing paper-post flow. Now ENV-DRIVEN (read from the
+ * Worker runtime via readEnv): unset/absent ⇒ `false`, so PRODUCTION stays dark by
+ * default and "on for staging" vs "on for production" are separate decisions — set the
+ * non-secret var `PAPER_POST_FLOW_ENABLED="true"` on the STAGING environment only. This
+ * gates the CUSTOMER-FACING step ONLY — the generator (lib/filing/sa103s-return.ts) stays
+ * independently importable so its unit tests run regardless of this flag.
+ *
+ * SERVER-SIDE ONLY: readEnv reads the Cloudflare Worker context (empty in the browser), so
+ * this const is consumed only by the server route app/api/prepared-return/route.ts. The
+ * client calculator receives the same flag server-evaluated in page.tsx and prop-drilled in
+ * as `paperPostEnabled` — it never imports this module or reads env in the browser.
+ */
+export const PAPER_POST_FLOW_ENABLED =
+  readEnv("PAPER_POST_FLOW_ENABLED") === "true";

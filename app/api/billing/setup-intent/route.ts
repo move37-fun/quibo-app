@@ -22,7 +22,10 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   // Cohort is required — createMandate refuses anything but the paid cohort, but
@@ -42,7 +45,10 @@ export async function POST(request: Request) {
 
   if (!result.ok) {
     // 403 for the eligibility/config refusal; the message is client-safe.
-    return NextResponse.json({ ok: false, error: result.error }, { status: 403 });
+    return NextResponse.json(
+      { ok: false, error: result.error },
+      { status: 403 },
+    );
   }
 
   return NextResponse.json(

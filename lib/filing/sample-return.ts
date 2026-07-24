@@ -1,0 +1,31 @@
+/**
+ * Fabricated SAMPLE input for the staging-only prepared-return preview.
+ *
+ * These are made-up figures + made-up personal details (Aaron's worked example), NOT real
+ * taxpayer data. Their sole purpose is to let Aaron review the RENDERED SA100 + SA103S output
+ * on staging without enabling the customer-facing PII flow. The real-case data path (which
+ * collects a subbie's actual UTR / NI / address) is a SEPARATE, currently-unbuilt flow gated
+ * on a PII encryption/retention design — nothing here touches real data or persists anything.
+ */
+
+import type { Sa103sReturnInput } from "@/lib/filing/sa103s-return";
+
+/** Aaron's worked example — fabricated, staging-review-only. Never real PII. */
+export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
+  figures: {
+    turnover: 48_000,
+    totalAllowableExpenses: 12_000,
+    cisDeducted: 9_600,
+  },
+  personal: {
+    fullName: "Sample Subbie",
+    utr: "1234567890",
+    nino: "QQ123456C",
+    address: {
+      line1: "1 Example Street",
+      town: "Newcastle",
+      postcode: "NE1 1AA",
+    },
+    taxYear: "2025-26",
+  },
+};

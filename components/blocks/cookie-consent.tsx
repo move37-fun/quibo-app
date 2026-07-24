@@ -18,13 +18,9 @@
  * components/consent/MetaPixel.tsx off the same consent state.
  */
 
-import * as React from "react";
-import Link from "next/link";
 import { Cookie, Lock } from "lucide-react";
-
-import { CONSENT } from "@/config/consent";
-import { useConsent } from "@/lib/consent/context";
-import { cn } from "@/lib/utils";
+import Link from "next/link";
+import * as React from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -36,10 +32,18 @@ import {
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { CONSENT } from "@/config/consent";
+import { useConsent } from "@/lib/consent/context";
+import { cn } from "@/lib/utils";
 
 export function CookieConsent() {
-  const { bannerOpen, analyticsGranted, acceptAll, rejectAll, savePreferences } =
-    useConsent();
+  const {
+    bannerOpen,
+    analyticsGranted,
+    acceptAll,
+    rejectAll,
+    savePreferences,
+  } = useConsent();
   // Local visual open state drives the slide/opacity transition (the reference's
   // approach); it trails `bannerOpen` by a frame so the entry animation runs.
   const [isOpen, setIsOpen] = React.useState(false);
@@ -104,7 +108,10 @@ export function CookieConsent() {
               {/* Analytics & advertising — opt-in, gates the Meta Pixel */}
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-0.5">
-                  <Label htmlFor="consent-analytics-ads" className="font-medium">
+                  <Label
+                    htmlFor="consent-analytics-ads"
+                    className="font-medium"
+                  >
                     {CONSENT.COPY.ANALYTICS_ADS_LABEL}
                   </Label>
                   <p className="text-muted-foreground text-xs leading-relaxed">

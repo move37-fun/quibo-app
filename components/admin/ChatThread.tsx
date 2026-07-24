@@ -1,0 +1,289 @@
+"use client";
+
+/**
+ * WhatsApp/SMS thread + reply composer. Sends a real message via
+ * POST /api/admin/whatsapp/send (Twilio) after an inline confirm. The composer is
+ * disabled outside the 24h window (server enforces this too) or when there's no
+ * contact to reply to. New messages append optimistically.
+ */
+
+import * as React from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export interface ChatMessage {
+  id: string;
+  direction: "inbound" | "outbound";
+  channel: string | null;
+  body: string | null;
+  status: string | null;
+  sent_at: string | null;
+}
+
+// Pin the timezone so server (UTC) and client (local) render the same time —
+// otherwise message timestamps hydrate mismatched. UK product → London.
+const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+type Channel = "whatsapp" | "sms";
+
+export function ChatThread({
+  contact,
+  leadId,
+  initialMessages,
+  windowOpen,
+  smsConfigured = false,
+  canReply = true,
+}: {
+  contact: string | null;
+  leadId?: string | null;
+  initialMessages: ChatMessage[];
+  windowOpen: boolean;
+  /** Whether TWILIO_SMS_FROM is set — enables the SMS channel option. */
+  smsConfigured?: boolean;
+  canReply?: boolean;
+}) {
+  const [messages, setMessages] =
+    React.useState<ChatMessage[]>(initialMessages);
+  const [text, setText] = React.useState("");
+  const [confirming, setConfirming] = React.useState(false);
+  const [sending, setSending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  // Default to the channel that can actually send now: WhatsApp inside its 24h
+  // window, else SMS when configured (SMS has no window).
+  const [channel, setChannel] = React.useState<Channel>(
+    windowOpen ? "whatsapp" : smsConfigured ? "sms" : "whatsapp",
+  );
+  const endRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    setMessages(initialMessages);
+  }, [initialMessages]);
+  // Auto-scroll to the newest message. messages.length is an intentional trigger
+  // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: length is the intended scroll trigger
+  React.useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
+
+  async function send() {
+    const value = text.trim();
+    if (!value || !contact) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/whatsapp/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          to: contact,
+          body: value,
+          leadId: leadId ?? undefined,
+          channel,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: ChatMessage;
+        error?: string;
+      } | null;
+      if (res.ok && data?.ok) {
+        const appended: ChatMessage = data.message ?? {
+          id: `local-${messages.length}`,
+          direction: "outbound",
+          channel,
+          body: value,
+          status: "sent",
+          sent_at: new Date().toISOString(),
+        };
+        setMessages((m) => [...m, appended]);
+        setText("");
+        setConfirming(false);
+      } else {
+        setError(data?.error ?? "Could not send.");
+        setConfirming(false);
+      }
+    } catch {
+      setError("Could not send.");
+      setConfirming(false);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const channelLabel = channel === "sms" ? "SMS" : "WhatsApp";
+  // WhatsApp can only send inside its 24h window; SMS has no such window.
+  const canSendOnChannel = channel === "sms" ? smsConfigured : windowOpen;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1">
+        {messages.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No messages.</p>
+        ) : (
+          messages.map((m) => {
+            const outbound = m.direction === "outbound";
+            const at = m.sent_at ? new Date(m.sent_at) : null;
+            return (
+              <div
+                key={m.id}
+                className={cn(
+                  "flex flex-col gap-1",
+                  outbound ? "items-end" : "items-start",
+                )}
+              >
+                <div
+                  className={cn(
+                    "max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
+                    outbound
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-foreground",
+                  )}
+                >
+                  {m.body}
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Badge
+                    variant="secondary"
+                    className="px-1.5 py-0 text-[10px]"
+                  >
+                    {m.channel ?? "whatsapp"}
+                  </Badge>
+                  <span>{at ? timeFmt.format(at) : "—"}</span>
+                  {m.status ? <span>· {m.status}</span> : null}
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {/* Composer */}
+      {canReply && contact ? (
+        <div className="mt-2 space-y-2 border-t border-border pt-3">
+          {/* Channel toggle — WhatsApp vs SMS. SMS is disabled until a sender
+              number is configured; switching channel resets the confirm step. */}
+          <ChannelToggle
+            channel={channel}
+            smsConfigured={smsConfigured}
+            disabled={sending}
+            onChange={(next) => {
+              setChannel(next);
+              setConfirming(false);
+              setError(null);
+            }}
+          />
+          {canSendOnChannel ? (
+            <>
+              <textarea
+                rows={2}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                disabled={sending}
+                placeholder={`Reply to ${contact} by ${channelLabel}…`}
+                className="w-full resize-none rounded-md border border-input bg-background p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+              {error ? (
+                <p className="mt-1 text-sm text-destructive" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <div className="mt-2 flex items-center justify-end gap-2">
+                {confirming ? (
+                  <>
+                    <span className="mr-auto text-xs text-muted-foreground">
+                      Send this {channelLabel} message?
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setConfirming(false)}
+                      disabled={sending}
+                    >
+                      Cancel
+                    </Button>
+                    <Button size="sm" onClick={send} disabled={sending}>
+                      {sending ? "Sending…" : "Confirm send"}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={() => setConfirming(true)}
+                    disabled={text.trim().length === 0}
+                  >
+                    Send
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : (
+            // Only reachable on WhatsApp outside the 24h window (SMS has none).
+            <p className="text-sm text-muted-foreground">
+              Outside the 24-hour WhatsApp window. A free-form WhatsApp message
+              can&apos;t be delivered; an approved template is required (not
+              built yet)
+              {smsConfigured ? " — or switch to SMS above." : "."}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Segmented WhatsApp/SMS channel picker for the composer. */
+function ChannelToggle({
+  channel,
+  smsConfigured,
+  disabled,
+  onChange,
+}: {
+  channel: Channel;
+  smsConfigured: boolean;
+  disabled: boolean;
+  onChange: (next: Channel) => void;
+}) {
+  const options: { value: Channel; label: string; enabled: boolean }[] = [
+    { value: "whatsapp", label: "WhatsApp", enabled: true },
+    { value: "sms", label: "SMS", enabled: smsConfigured },
+  ];
+  return (
+    <fieldset
+      aria-label="Message channel"
+      className="m-0 inline-flex min-w-0 rounded-md border border-input p-0.5"
+    >
+      {options.map((opt) => {
+        const active = channel === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={disabled || !opt.enabled}
+            aria-pressed={active}
+            title={
+              opt.enabled ? undefined : "SMS sending isn't configured yet."
+            }
+            onClick={() => onChange(opt.value)}
+            className={cn(
+              "rounded-[5px] px-2.5 py-1 text-xs font-medium transition-colors",
+              active
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+              (disabled || !opt.enabled) && "cursor-not-allowed opacity-50",
+            )}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </fieldset>
+  );
+}

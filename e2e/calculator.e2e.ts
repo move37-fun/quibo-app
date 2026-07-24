@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Smoke test (b): the calculator flow. Enter a total, get a low/central/high
 // refund range with the "Estimate — confirm before you file." disclaimer.

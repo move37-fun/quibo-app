@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Smoke test (c): a bogus CIS upload token must resolve to the not-found state,
 // not a crash. app/upload/[token]/page.tsx calls notFound() for an unknown token

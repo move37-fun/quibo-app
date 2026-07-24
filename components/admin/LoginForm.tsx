@@ -1,0 +1,89 @@
+"use client";
+
+/**
+ * Magic-link login form. No passwords — the user enters an email and Supabase
+ * emails a one-time link back to /auth/callback. `shouldCreateUser: false` means
+ * only users who already exist (admins invited via the service-role admin API, or
+ * future seeded users) can sign in; a random email gets no link. url + anonKey are
+ * passed as props from the server (the app reads env at runtime, not build time).
+ */
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
+
+type Status = "idle" | "sending" | "sent" | "error";
+
+export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState<Status>("idle");
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("sending");
+    setMessage(null);
+
+    const supabase = createAuthBrowserClient(url, anonKey);
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        // Land on the callback route, which exchanges the code and role-routes.
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        // Internal tool: don't auto-provision accounts for unknown emails.
+        shouldCreateUser: false,
+      },
+    });
+
+    if (error) {
+      setStatus("error");
+      setMessage("Could not send the link. Check the address and try again.");
+      return;
+    }
+    setStatus("sent");
+  }
+
+  if (status === "sent") {
+    return (
+      <div className="space-y-2 text-sm text-muted-foreground" role="status">
+        <p className="font-medium text-foreground">Check your email</p>
+        <p>
+          If <span className="font-medium text-foreground">{email}</span> has
+          access, a sign-in link is on its way. Open it on this device.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="email">Work email</Label>
+        <Input
+          id="email"
+          type="email"
+          autoComplete="email"
+          required
+          placeholder="you@company.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          disabled={status === "sending"}
+        />
+      </div>
+      {message ? (
+        <p className="text-sm text-destructive" role="alert">
+          {message}
+        </p>
+      ) : null}
+      <Button
+        type="submit"
+        className="w-full"
+        disabled={status === "sending" || email.trim().length === 0}
+      >
+        {status === "sending" ? "Sending link…" : "Email me a sign-in link"}
+      </Button>
+    </form>
+  );
+}

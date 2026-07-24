@@ -2,16 +2,20 @@
  * POST /api/cis-documents/submit — accept a completed CIS document submission.
  *
  * Public endpoint behind a tokenised link (app/upload/[token]). Receives multipart
- * form-data (token + UTR + NI + consent + statement files), re-validates everything
- * server-side (never trusting the client guard), then hands off to the store, which
- * uploads files to the private bucket and encrypts UTR/NI + claims the token in
- * Postgres. consent_at / submitted_at are server-stamped, never read from the client.
+ * form-data (token + UTR + NI + the SA100 page TR 1 identity fields + consent +
+ * statement files), re-validates everything server-side (never trusting the client
+ * guard), then hands off to the store, which uploads files to the private bucket and
+ * encrypts UTR/NI + identity + claims the token in Postgres. consent_at / submitted_at
+ * are server-stamped, never read from the client.
  *
- * IMPORTANT: never log UTR, NI, the encryption key, or file contents.
+ * IMPORTANT: never log UTR, NI, the identity fields, the encryption key, or file contents.
  */
 
 import { NextResponse } from "next/server";
-import { getCisDocumentStore, type UploadFile } from "@/lib/cis-documents/store";
+import {
+  getCisDocumentStore,
+  type UploadFile,
+} from "@/lib/cis-documents/store";
 import { validateStatementFiles } from "@/lib/cis-documents/validation";
 
 // Never prerender / cache — this mutates.
@@ -25,19 +29,34 @@ export async function POST(request: Request) {
   try {
     form = await request.formData();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
   }
 
   const token = asString(form.get("token")).trim();
   if (token.length === 0) {
-    return NextResponse.json({ ok: false, error: "Missing upload link." }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Missing upload link." },
+      { status: 400 },
+    );
   }
 
   const utr = asString(form.get("utr"));
   const ni = asString(form.get("ni"));
+  // SA100 page TR 1 identity fields (snake_case FormData keys → camelCase SubmitInput).
+  const fullName = asString(form.get("full_name"));
+  const dateOfBirth = asString(form.get("date_of_birth"));
+  const address = asString(form.get("address"));
+  const postcode = asString(form.get("postcode"));
+  const phone = asString(form.get("phone"));
+  const employerRef = asString(form.get("employer_ref"));
   const consent = asString(form.get("consent")) === "true";
 
-  const fileEntries = form.getAll("files").filter((f): f is File => f instanceof File);
+  const fileEntries = form
+    .getAll("files")
+    .filter((f): f is File => f instanceof File);
 
   // Cheap shape check before reading bytes into memory (the store re-validates UTR/NI
   // and the files again; this avoids buffering oversized payloads needlessly).
@@ -63,6 +82,12 @@ export async function POST(request: Request) {
     token,
     utr,
     ni,
+    fullName,
+    dateOfBirth,
+    address,
+    postcode,
+    phone,
+    employerRef,
     consent,
     files,
   });

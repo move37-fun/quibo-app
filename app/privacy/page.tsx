@@ -9,8 +9,8 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Navbar } from "@/components/site/Navbar";
 import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Quibo",
@@ -50,11 +50,11 @@ export default function Privacy() {
           </p>
 
           <p className="text-muted-foreground mt-5 max-w-xl text-lg">
-            This explains, in plain English, what data Quibo collects, why we use
-            it, who we share it with and the control you have over it. Quibo is
-            software that helps you prepare and file your own CIS tax refund — you
-            stay in control the whole way, and the refund is paid straight into
-            your own account.
+            This explains, in plain English, what data Quibo collects, why we
+            use it, who we share it with and the control you have over it. Quibo
+            is software that helps you prepare and file your own CIS tax refund
+            — you stay in control the whole way, and the refund is paid straight
+            into your own account.
           </p>
         </div>
       </section>
@@ -89,8 +89,8 @@ export default function Privacy() {
           <p className="text-muted-foreground mt-3 max-w-xl">
             When you use the calculator and ask us to follow up, we collect the
             lead details you give us: your name, email address, mobile number,
-            your trade, the consent you give us, and any referral code you arrived
-            with.
+            your trade, the consent you give us, and any referral code you
+            arrived with.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             If you go on to become a customer and ask us to prepare a refund
@@ -117,23 +117,26 @@ export default function Privacy() {
           Bank data and Open Banking
         </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          When you choose to connect your bank, we read your transactions through
-          an <strong>FCA-regulated Open Banking provider</strong>, and only with
-          your explicit consent. You give that consent through your own bank, and
-          you can withdraw it at any time.
+          When you choose to connect your bank, we read your transactions
+          through an <strong>FCA-regulated Open Banking provider</strong>, and
+          only with your explicit consent. You give that consent through your
+          own bank, and you can withdraw it at any time.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          Under Open Banking rules your consent is re-confirmed every 90 days, so
-          access doesn&apos;t continue indefinitely without you renewing it. Your
-          bank data is encrypted at rest and we keep it to the minimum needed to
-          prepare your claim — we don&apos;t pull in more than the work requires.
+          Under Open Banking rules your consent is re-confirmed every 90 days,
+          so access doesn&apos;t continue indefinitely without you renewing it.
+          Your bank data is encrypted at rest and we keep it to the minimum
+          needed to prepare your claim — we don&apos;t pull in more than the
+          work requires.
         </p>
       </section>
 
       {/* ── 4. Why we use your data ─────────────────────────────── */}
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">Why we use your data</h2>
+          <h2 className="text-2xl font-bold sm:text-3xl">
+            Why we use your data
+          </h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
             We rely on your <strong>consent</strong> to send you marketing — the
             follow-up about your estimate and what you could be owed. You can
@@ -164,20 +167,22 @@ export default function Privacy() {
           <li>our email and messaging tools.</li>
         </ul>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          We <strong>never sell your data</strong>. And your refund is always paid
-          into your own bank account — it is never nominated to us.
+          We <strong>never sell your data</strong>. And your refund is always
+          paid into your own bank account — it is never nominated to us.
         </p>
       </section>
 
       {/* ── 6. How long we keep it ──────────────────────────────── */}
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">How long we keep it</h2>
+          <h2 className="text-2xl font-bold sm:text-3xl">
+            How long we keep it
+          </h2>
           {/* TODO: insert the specific retention period (months/years) once settled and confirmed by the legal review. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We keep your data only as long as necessary to provide the service and
-            to cover any HMRC enquiry window that could apply to your claim. After
-            that, it&apos;s deleted.
+            We keep your data only as long as necessary to provide the service
+            and to cover any HMRC enquiry window that could apply to your claim.
+            After that, it&apos;s deleted.
           </p>
         </div>
       </section>
@@ -202,8 +207,8 @@ export default function Privacy() {
           >
             hello@quibo.co.uk
           </a>
-          . If you&apos;re not happy with how we&apos;ve handled your data, you can
-          complain to the ICO at{" "}
+          . If you&apos;re not happy with how we&apos;ve handled your data, you
+          can complain to the ICO at{" "}
           <a
             href="https://ico.org.uk"
             className="underline underline-offset-4"

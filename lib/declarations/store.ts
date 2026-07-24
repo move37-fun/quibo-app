@@ -13,11 +13,11 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   DECLARATION_STATEMENT_IDS,
   type DeclarationStatementId,
 } from "@/config/declaration";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** Which statements the user confirmed, keyed by statement id. All must be true. */
 export type DeclarationConfirmations = Record<DeclarationStatementId, boolean>;
@@ -72,7 +72,10 @@ class MemoryDeclarationStore implements DeclarationStore {
     this.declarations.push({ ...declaration, id });
     // Visible in dev so we can confirm the flow without a DB.
     // eslint-disable-next-line no-console
-    console.info("[declarations] saved (stub, not persisted)", { id, ...declaration });
+    console.info("[declarations] saved (stub, not persisted)", {
+      id,
+      ...declaration,
+    });
     return { ok: true, id };
   }
 
@@ -82,7 +85,8 @@ class MemoryDeclarationStore implements DeclarationStore {
   }
 }
 
-export const memoryDeclarationStore: DeclarationStore = new MemoryDeclarationStore();
+export const memoryDeclarationStore: DeclarationStore =
+  new MemoryDeclarationStore();
 
 /**
  * Supabase-backed store. Inserts into the `return_declarations` table using the
@@ -115,7 +119,10 @@ export class SupabaseDeclarationStore implements DeclarationStore {
 
     if (error) {
       console.error("[declarations] supabase insert failed", error.message);
-      return { ok: false, error: "Could not save your confirmation. Please try again." };
+      return {
+        ok: false,
+        error: "Could not save your confirmation. Please try again.",
+      };
     }
 
     return { ok: true, id: String(data.id) };

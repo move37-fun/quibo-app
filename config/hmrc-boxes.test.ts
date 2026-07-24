@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+  deriveSa103sValues,
+  HMRC_BOXES_SIGNED_OFF,
+  SA103S_BOX_MAP,
+  SA103S_FORM_VERSION,
+  type Sa103sBoxKey,
+} from "@/config/hmrc-boxes";
+import type { RefundBreakdown, RefundEstimate } from "@/lib/engine/types";
+
+/**
+ * Build a RefundEstimate around a specific breakdown. deriveSa103sValues only reads
+ * `totalPaidBeforeDeductions`, `profit`, `cisDeducted` and `expensesWereDefaulted`; the
+ * remaining fields are filled consistently so the fixture is a valid RefundEstimate.
+ */
+function estimateWith(
+  breakdown: Partial<RefundBreakdown>,
+  opts: { expensesWereDefaulted?: boolean } = {},
+): RefundEstimate {
+  const full: RefundBreakdown = {
+    totalPaidBeforeDeductions: 30_000,
+    materials: 0,
+    expenses: 6_600,
+    profit: 23_400,
+    incomeTax: 0,
+    class4Nic: 0,
+    taxDue: 0,
+    cisDeducted: 6_000,
+    refund: 6_000,
+    ...breakdown,
+  };
+  return {
+    low: 0,
+    central: full.refund,
+    high: full.refund,
+    breakdown: full,
+    noRefundDue: full.refund <= 0,
+    expensesWereDefaulted: opts.expensesWereDefaulted ?? false,
+    cisWasDefaulted: false,
+    disclaimer: "Estimate — confirm before you file.",
+  };
+}
+
+describe("SA103S_BOX_MAP", () => {
+  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 38 in reading order", () => {
+    expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual(["9", "20", "21", "38"]);
+    expect(SA103S_BOX_MAP.map((b) => b.key)).toEqual([
+      "turnover",
+      "totalAllowableExpenses",
+      "netProfit",
+      "cisDeducted",
+    ] satisfies Sa103sBoxKey[]);
+  });
+
+  it("does NOT populate boxes 11 (materials) or 19 (other expenses) as filing rows", () => {
+    const boxes = SA103S_BOX_MAP.map((b) => b.box);
+    expect(boxes).not.toContain("11");
+    expect(boxes).not.toContain("19");
+  });
+
+  it("frames box 20 as the subbie's own real expenses, never a trade average", () => {
+    const box20 = SA103S_BOX_MAP.find((b) => b.box === "20");
+    // The old hint said "estimated from a trade average" — that framing must be gone.
+    expect(box20?.hint.toLowerCase()).not.toContain("average");
+    expect(box20?.hint.toLowerCase()).toContain("real");
+  });
+
+  it("pins the confirmed form version", () => {
+    expect(SA103S_FORM_VERSION).toBe("2025-26");
+  });
+});
+
+describe("deriveSa103sValues", () => {
+  it("reads turnover (box 9) and CIS (box 38) straight from the breakdown", () => {
+    const v = deriveSa103sValues(
+      estimateWith({ totalPaidBeforeDeductions: 30_000, cisDeducted: 6_000 }),
+    );
+    expect(v.turnover.value).toBe(30_000);
+    expect(v.cisDeducted.value).toBe(6_000);
+  });
+
+  it("box 20 = turnover − net profit (folds materials + expenses into one figure)", () => {
+    // total 30,000; materials 2,000; labour-side expenses 6,600 → profit 21,400.
+    // box 20 must be 30,000 − 21,400 = 8,600 = 6,600 + 2,000 (expenses + materials).
+    const v = deriveSa103sValues(
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000,
+        materials: 2_000,
+        expenses: 6_600,
+        profit: 21_400,
+      }),
+    );
+    expect(v.totalAllowableExpenses.value).toBe(8_600);
+  });
+
+  it("box 21 (net profit) is computed as box 9 − box 20 exactly", () => {
+    const v = deriveSa103sValues(
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000,
+        materials: 2_000,
+        expenses: 6_600,
+        profit: 21_400,
+      }),
+    );
+    expect(v.netProfit.value).toBe(
+      (v.turnover.value as number) - (v.totalAllowableExpenses.value as number),
+    );
+    expect(v.netProfit.value).toBe(21_400);
+  });
+
+  it("rounds each figure to whole pounds", () => {
+    const v = deriveSa103sValues(
+      estimateWith({
+        totalPaidBeforeDeductions: 30_000.4,
+        profit: 21_400.6,
+        cisDeducted: 5_999.5,
+      }),
+    );
+    expect(v.turnover.value).toBe(30_000);
+    // box 20 = round(30000.4) is not how it's built; box20 = round(total − profit) = round(8599.8) = 8600
+    expect(v.totalAllowableExpenses.value).toBe(8_600);
+    expect(v.cisDeducted.value).toBe(6_000);
+    // identity still holds against the rounded turnover
+    expect(v.netProfit.value).toBe(
+      (v.turnover.value as number) - (v.totalAllowableExpenses.value as number),
+    );
+  });
+
+  describe("when the estimate used a trade-average default (Aaron: never feed the filing return)", () => {
+    const v = deriveSa103sValues(
+      estimateWith(
+        {
+          totalPaidBeforeDeductions: 30_000,
+          profit: 23_400,
+          cisDeducted: 6_000,
+        },
+        { expensesWereDefaulted: true },
+      ),
+    );
+
+    it("withholds box 20 and box 21 (subbie enters their own real figure)", () => {
+      expect(v.totalAllowableExpenses.value).toBeNull();
+      expect(v.totalAllowableExpenses.unavailableReason).toBe(
+        "needsRealExpenses",
+      );
+      expect(v.netProfit.value).toBeNull();
+      expect(v.netProfit.unavailableReason).toBe("needsRealExpenses");
+    });
+
+    it("still supplies the always-real boxes 9 and 38", () => {
+      expect(v.turnover.value).toBe(30_000);
+      expect(v.cisDeducted.value).toBe(6_000);
+    });
+  });
+});
+
+describe("sign-off gate", () => {
+  it("is live once the box mapping is signed off", () => {
+    expect(HMRC_BOXES_SIGNED_OFF).toBe(true);
+  });
+});

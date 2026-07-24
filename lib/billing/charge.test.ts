@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
 import Stripe from "stripe";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Hoisted mocks so the vi.mock factories below can reference them safely.
 const h = vi.hoisted(() => ({
@@ -52,7 +52,10 @@ beforeEach(() => {
 describe("chargeFilingFee", () => {
   it("skips (never charges) when the cohort is ineligible — First-20 safety", async () => {
     h.state.eligible = false;
-    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "first-20" });
+    const result = await chargeFilingFee({
+      paymentId: "pay_1",
+      cohort: "first-20",
+    });
     expect(result).toEqual({ status: "skipped" });
     expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
   });
@@ -62,10 +65,16 @@ describe("chargeFilingFee", () => {
       id: "pi_ok",
       status: "succeeded",
     });
-    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    const result = await chargeFilingFee({
+      paymentId: "pay_1",
+      cohort: "test-2",
+    });
     expect(result).toEqual({ status: "succeeded", paymentIntentId: "pi_ok" });
     expect(h.store.recordChargeAttempt).toHaveBeenCalledWith("pay_1", "pi_ok");
-    expect(h.store.updateChargeStatus).toHaveBeenCalledWith("pi_ok", "succeeded");
+    expect(h.store.updateChargeStatus).toHaveBeenCalledWith(
+      "pi_ok",
+      "succeeded",
+    );
   });
 
   it("passes a stable idempotency key so a retry can't double-charge", async () => {
@@ -87,8 +96,14 @@ describe("chargeFilingFee", () => {
     } as unknown as Stripe.StripeRawError);
     h.stripeMock.paymentIntents.create.mockRejectedValue(declined);
 
-    const result = await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
-    expect(result).toEqual({ status: "failed", paymentIntentId: "pi_declined" });
+    const result = await chargeFilingFee({
+      paymentId: "pay_1",
+      cohort: "test-2",
+    });
+    expect(result).toEqual({
+      status: "failed",
+      paymentIntentId: "pi_declined",
+    });
     expect(h.store.updateChargeStatus).toHaveBeenCalledWith(
       "pi_declined",
       "failed",

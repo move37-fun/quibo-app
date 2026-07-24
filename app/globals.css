@@ -1,70 +1,126 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
 /*
- * Quibo design system on shadcn/ui (Tailwind v4, CSS-first).
+ * Quibo design system on shadcn **base-nova** (Base UI + Tailwind v4, CSS-first).
  *
- * Single brand hue: amber #F7B135 drives shadcn's `primary` and every
- * component built on it. The secondary / muted / accent roles stay neutral
- * (warm stone) per shadcn convention. The amber→pink logo gradient is the one
- * irreducibly custom brand element (the wordmark mark + hero glow) and lives
- * in the brand utilities at the bottom.
- *
- * Tokens trace back to the Quibo logo via Material Theme Builder; the typed
- * mirror used by JS/TSX is config/theme.ts. Change colours in both places.
+ * Structure (imports, @theme inline token map, extended radius scale, sidebar +
+ * chart tokens, --font-heading) is taken from the base-nova preset; the COLOURS
+ * are Quibo's own — single brand hue amber #F7B135 drives shadcn's `primary`,
+ * with warm-stone neutrals. The amber→pink logo gradient is the one custom brand
+ * element (.tb-mark / .tb-glow at the bottom). Typed mirror: config/theme.ts.
+ * Change colours in both places.
  */
 
 @custom-variant dark (&:is(.dark *));
 
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Extended radius scale (base-nova preset). */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
 :root {
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 
   /* Surfaces & text — Material light scheme (warm cream canvas, white cards). */
-  --background: #fff8f3; /* warm cream page background */
-  --foreground: #201b13; /* primary text (Material onBackground) */
+  --background: #fff8f3;
+  --foreground: #201b13;
   --card: #ffffff;
   --card-foreground: #201b13;
   --popover: #ffffff;
   --popover-foreground: #201b13;
 
-  /* Primary = the amber brand hue; dark ink sits on the amber fill. */
+  /* Primary = the amber brand hue; dark ink on the amber fill. */
   --primary: #f7b135;
   --primary-foreground: #2b1d00;
 
-  /* Secondary / muted / accent stay neutral (warm stone) per shadcn. */
+  /* Secondary / muted / accent stay neutral (warm stone). */
   --secondary: #f1e7d7;
   --secondary-foreground: #201b13;
   --muted: #f3eadd;
-  --muted-foreground: #6c757d; /* slate body/secondary text */
+  --muted-foreground: #6c757d;
   --accent: #f1e7d7;
   --accent-foreground: #201b13;
 
   --destructive: #c0322f;
   --destructive-foreground: #ffffff;
 
-  --border: #e8dccb; /* hairline borders on light */
+  --border: #e8dccb;
   --input: #e8dccb;
-  --ring: #f7b135; /* amber focus ring */
+  --ring: #f7b135;
 
-  /* Charts (future app dashboards) — amber-led, neutral support. */
+  /* Charts — amber-led, neutral support. */
   --chart-1: #f7b135;
   --chart-2: #6c757d;
   --chart-3: #201b13;
   --chart-4: #e8dccb;
   --chart-5: #5b6470;
 
-  /* Brand gradient stops (logo only — not used as UI accents). */
+  /* Sidebar (admin) — warm light surface, amber primary. */
+  --sidebar: #fffdf9;
+  --sidebar-foreground: #201b13;
+  --sidebar-primary: #f7b135;
+  --sidebar-primary-foreground: #2b1d00;
+  --sidebar-accent: #f3eadd;
+  --sidebar-accent-foreground: #201b13;
+  --sidebar-border: #e8dccb;
+  --sidebar-ring: #f7b135;
+
+  /* Brand gradient stops (logo only — not UI accents). */
   --brand-amber: #f7b135;
   --brand-pink: #d40d55;
   --brand-gradient: linear-gradient(120deg, var(--brand-amber), var(--brand-pink));
 
-  /* Chunky fintech-card + pill radii (brand). */
+  /* Brand radii. */
   --radius-card: 1.5rem;
   --radius-pill: 999px;
 }
 
-/* Dark scheme — not used by the marketing site (light-only), but kept so the
-   `dark` class works out-of-the-box for the future app. Amber stays primary. */
+/* Dark scheme — used by the ADMIN dashboard only (scoped via a `.dark` wrapper);
+   the marketing site stays light. Amber stays primary. */
 .dark {
   --background: #1a160f;
   --foreground: #f5ede1;
@@ -90,42 +146,14 @@
   --chart-3: #f5ede1;
   --chart-4: #38301f;
   --chart-5: #8a8170;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-
-  /* Fonts (wired via next/font in layout.tsx) — Nunito everywhere. */
-  --font-display: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
-  --font-body: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --sidebar: #221d15;
+  --sidebar-foreground: #f5ede1;
+  --sidebar-primary: #f7b135;
+  --sidebar-primary-foreground: #2b1d00;
+  --sidebar-accent: #2e281d;
+  --sidebar-accent-foreground: #f5ede1;
+  --sidebar-border: #38301f;
+  --sidebar-ring: #f7b135;
 }
 
 @layer base {
@@ -134,17 +162,17 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    @apply font-sans;
   }
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
+    font-family: var(--font-heading);
     letter-spacing: -0.02em;
     line-height: 1.04;
   }
@@ -152,16 +180,12 @@
 
 /*
  * Brand utilities — the amber→pink logo gradient, the app's one custom flourish.
- * Everything else is shadcn tokens + Tailwind utilities.
  */
 @layer components {
-  /* Gradient brandmark chip (e.g. numbered "how it works" steps). */
   .tb-mark {
     background: var(--brand-gradient);
     color: #ffffff;
   }
-
-  /* Signature soft gradient glow behind hero elements. */
   .tb-glow {
     background: radial-gradient(
       60% 60% at 50% 0%,

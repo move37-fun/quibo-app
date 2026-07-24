@@ -1,25 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useState } from "react";
+import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
-import {
-  calculateRefund,
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
-import type { RefundEstimate } from "@/lib/engine/types";
-import { track } from "@/lib/analytics/track";
-import { useConsent } from "@/lib/consent/context";
-import { CONSENT } from "@/config/consent";
-import { getOrCreateSessionId } from "@/lib/session";
-import { formatGBP, parseMoney } from "@/lib/format";
-import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
-import type { Trade } from "@/config/trades";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
+import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -29,6 +20,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -36,13 +28,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
-import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
+import { CONSENT } from "@/config/consent";
+import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import type { Trade } from "@/config/trades";
+import { track } from "@/lib/analytics/track";
+import { useConsent } from "@/lib/consent/context";
+import {
+  calculateRefund,
+  multiYearBandFor,
+  shouldShowLowFigureNudge,
+} from "@/lib/engine/calculator";
+import type { RefundEstimate } from "@/lib/engine/types";
+import { formatGBP, parseMoney } from "@/lib/format";
+import { getOrCreateSessionId } from "@/lib/session";
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
 // "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
-// the (future) guided HMRC self-assessment help; the flow already ended before it.
+// the HMRC self-assessment help; the flow already ended before it.
+// "box_guide" is the box-by-box SA103S assist reached FROM "file_help": which figure
+// from the estimate goes in which HMRC box. No PII, no submission — see HmrcBoxGuide.
+// "prepare_return" is the PII-collection step also reached FROM "file_help": it collects the
+// SA100 details and hands back a print-ready return. Gated behind the `paperPostEnabled` prop
+// (server-derived from the PAPER_POST_FLOW_ENABLED env var in page.tsx; dark by default) and
+// only offered when we hold real, non-defaulted expenses.
+// "declaration" sits BETWEEN "file_help" and "prepare_return": the subbie must confirm the
+// four fixed declaration statements (DeclarationGate) before we prepare the return. Same
+// gating as "prepare_return"; the /api/prepared-return route re-checks the confirmation.
 type Step =
   | "input"
   | "result"
@@ -50,7 +62,10 @@ type Step =
   | "capture"
   | "upload"
   | "done"
-  | "file_help";
+  | "file_help"
+  | "box_guide"
+  | "declaration"
+  | "prepare_return";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
@@ -98,7 +113,9 @@ const inputSchema = z
     // assets have no single tax treatment, so the engine must not touch them
     // (see onCalculate). No superRefine constraint — assets are unrelated to the
     // labour/materials maths and can legitimately exceed the total paid.
-    assetPurchases: optionalMoney("Assets bought must be a number (e.g. 12,000)."),
+    assetPurchases: optionalMoney(
+      "Assets bought must be a number (e.g. 12,000).",
+    ),
     assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
   })
   .superRefine((vals, ctx) => {
@@ -125,7 +142,7 @@ const captureSchema = z.object({
     // Allow digits + the usual separators, but require at least 7 actual digits.
     .refine(
       (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number — digits only." }
+      { message: "Please enter a valid mobile number — digits only." },
     ),
   email: z
     .string()
@@ -152,6 +169,7 @@ export function Calculator({
   trade,
   expenseRate,
   town,
+  paperPostEnabled,
 }: {
   trade: Trade;
   /**
@@ -164,6 +182,12 @@ export function Calculator({
   /** Town slug, when this calculator sits on a town variant page — for analytics
    *  attribution only (added to calc_done / lead_captured). */
   town?: string;
+  /**
+   * Staging-only gate for the paper-post PII flow. Evaluated SERVER-SIDE in page.tsx
+   * (readEnv of PAPER_POST_FLOW_ENABLED) and prop-drilled here — never read from client
+   * env. Absent/false ⇒ the "prepare my return" CTA and step are not rendered at all.
+   */
+  paperPostEnabled?: boolean;
 }) {
   const [step, setStep] = useState<Step>("input");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -290,7 +314,9 @@ export function Calculator({
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
-          assetsEntered={assetPurchases !== undefined || assetDisposals !== undefined}
+          assetsEntered={
+            assetPurchases !== undefined || assetDisposals !== undefined
+          }
           onEdit={() => setStep("input")}
           onWantExact={() => setStep("capture")}
         />
@@ -355,6 +381,101 @@ export function Calculator({
           leadId={leadId ?? ""}
           sessionId={sessionId}
           onDone={() => setStep("done")}
+          onShowBoxGuide={() => {
+            // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
+            // monetary/tax figure (that's why it's fired here, not in the child).
+            track(
+              "hmrc_box_guide_opened",
+              { product: trade.id, source: trade.slug, town },
+              { sessionId, leadId: leadId ?? undefined },
+            );
+            setStep("box_guide");
+          }}
+          // The prepare-and-post CTA is offered ONLY when the flow is enabled AND we hold real
+          // expenses: the generator needs the subbie's actual total expenses, and Aaron's rule
+          // forbids the trade-average default feeding a filing return (see config/hmrc-boxes.ts /
+          // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
+          onPrepareReturn={
+            paperPostEnabled && estimate && !estimate.expensesWereDefaulted
+              ? () => {
+                  // Bare internal event — trade/town only, NEVER a monetary/tax/personal figure.
+                  track(
+                    "prepared_return_opened",
+                    { product: trade.id, source: trade.slug, town },
+                    { sessionId, leadId: leadId ?? undefined },
+                  );
+                  // Route via the declaration gate FIRST — the return can't be prepared until
+                  // the four statements are confirmed (DeclarationGate → then "prepare_return").
+                  setStep("declaration");
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {/* Declaration gate — shown BEFORE the prepare-return PII step. The subbie must confirm
+          the four fixed statements (config/declaration.ts) before we prepare anything. Reuses
+          DeclarationGate unmodified: it records the confirmation via /api/return-declaration,
+          then onConfirmed advances to "prepare_return". Same triple-guard as that step so it's
+          unreachable in production. Copy is overridden to "prepare" (not "submit") framing —
+          Quibo prepares, the subbie files. */}
+      {step === "declaration" &&
+        paperPostEnabled &&
+        estimate &&
+        !estimate.expensesWereDefaulted && (
+          <>
+            <DeclarationGate
+              framed={false}
+              heading="Before we prepare your return"
+              intro="Please confirm each of these. All four are required before we prepare your return to print and post."
+              ctaLabel="Confirm and continue"
+              leadId={leadId ?? undefined}
+              product={trade.id}
+              source={trade.slug}
+              onConfirmed={() => setStep("prepare_return")}
+            />
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => setStep("file_help")}
+              className="mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
+            >
+              Back
+            </Button>
+          </>
+        )}
+
+      {/* Prepare-and-post PII step. Triple-guarded (gate prop + non-null estimate + real expenses)
+          so it is unreachable in production even if the step were forced: the CTA that sets it
+          is dark, and this block renders nothing when paperPostEnabled is off. Figures are derived
+          from the estimate the SAME way the box guide does — total allowable expenses folded into
+          one figure as turnover − net profit (valid only because expenses weren't defaulted). */}
+      {step === "prepare_return" &&
+        paperPostEnabled &&
+        estimate &&
+        !estimate.expensesWereDefaulted && (
+          <PrepareReturnForm
+            figures={{
+              turnover: estimate.breakdown.totalPaidBeforeDeductions,
+              totalAllowableExpenses:
+                estimate.breakdown.totalPaidBeforeDeductions -
+                estimate.breakdown.profit,
+              cisDeducted: estimate.breakdown.cisDeducted,
+            }}
+            taxYear={taxYear}
+            onBack={() => setStep("file_help")}
+          />
+        )}
+
+      {/* Guard on non-null estimate (same as "result"). The only way in is the
+          box-guide CTA on "file_help", reachable only after "result" set the estimate,
+          so a null here can't normally occur; the guard just means we render nothing
+          rather than crash if it somehow does. */}
+      {step === "box_guide" && estimate && (
+        <HmrcBoxGuide
+          estimate={estimate}
+          taxYear={taxYear}
+          onBack={() => setStep("file_help")}
         />
       )}
     </Card>
@@ -408,13 +529,13 @@ function InputForm({
             calculateRefund, which always use the signed-off current-year rates). Kept
             out of react-hook-form / inputSchema, which are money-string specific. */}
         <div className="mt-4 grid gap-1.5">
-          <label
-            htmlFor="tax-year"
-            className="text-sm font-semibold"
-          >
+          <label htmlFor="tax-year" className="text-sm font-semibold">
             Which tax year are you claiming for?
           </label>
-          <Select value={taxYear} onValueChange={onTaxYearChange}>
+          <Select
+            value={taxYear}
+            onValueChange={(value) => onTaxYearChange(value ?? "")}
+          >
             <SelectTrigger id="tax-year" className="h-11 w-full">
               <SelectValue />
             </SelectTrigger>
@@ -551,8 +672,7 @@ function ResultView({
             You could be owed around
           </h2>
           <p className="mt-1 text-4xl font-bold tracking-tight sm:text-5xl">
-            {formatGBP(low)}{" "}
-            <span className="text-muted-foreground">–</span>{" "}
+            {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
             {formatGBP(high)}
           </p>
           {band && (
@@ -575,20 +695,29 @@ function ResultView({
       )}
 
       <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row label="Income used" value={formatGBP(breakdown.totalPaidBeforeDeductions)} />
+        <Row
+          label="Income used"
+          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
+        />
         {breakdown.materials > 0 && (
-          <Row label="Materials (no CIS)" value={formatGBP(breakdown.materials)} />
+          <Row
+            label="Materials (no CIS)"
+            value={formatGBP(breakdown.materials)}
+          />
         )}
         <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
         <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row label="Est. refund" value={formatGBP(Math.max(0, breakdown.refund))} />
+        <Row
+          label="Est. refund"
+          value={formatGBP(Math.max(0, breakdown.refund))}
+        />
       </dl>
 
       <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided — not a
-        filed tax return.
+        These figures are an estimate based on the information you provided —
+        not a filed tax return.
       </p>
 
       {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
@@ -603,9 +732,10 @@ function ResultView({
       <p className="text-muted-foreground mt-3 text-xs">
         This estimate is based only on the figures you&rsquo;ve entered and
         assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the final
-        figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve not told
-        us about them. If any apply to you, your actual refund may differ.
+        Allowance, other income, a pension or a student loan can change the
+        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
+        not told us about them. If any apply to you, your actual refund may
+        differ.
       </p>
 
       {/* The engine only holds the signed-off current-year (2025/26) rates, so an
@@ -621,9 +751,9 @@ function ResultView({
 
       {assetsEntered && (
         <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your accountant.
-          They&rsquo;re not reflected in this estimate — capital items (e.g. the
-          Annual Investment Allowance) are handled case by case.
+          We&rsquo;ve recorded your asset purchases/disposals for your
+          accountant. They&rsquo;re not reflected in this estimate — capital
+          items (e.g. the Annual Investment Allowance) are handled case by case.
         </p>
       )}
 
@@ -703,7 +833,13 @@ function CaptureForm({
 }) {
   const form = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
-    defaultValues: { name: "", mobile: "", email: "", consent: false, selfDescribedTrade: "" },
+    defaultValues: {
+      name: "",
+      mobile: "",
+      email: "",
+      consent: false,
+      selfDescribedTrade: "",
+    },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
@@ -787,8 +923,8 @@ function CaptureForm({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Want the exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Leave your details and we&apos;ll confirm exactly what you&apos;re owed
-          — flat fee from £99.
+          Leave your details and we&apos;ll confirm exactly what you&apos;re
+          owed — flat fee from £99.
         </p>
 
         <div className="mt-4 grid gap-3">
@@ -890,10 +1026,10 @@ function CaptureForm({
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
                   {/* TODO(consent-copy): interim wording — get legal sign-off and
                       link the Privacy Policy before launch. See notes. */}
-                  I agree that Quibo can use the details I&apos;ve provided (name,
-                  email and mobile number) to calculate and confirm my CIS tax
-                  refund, and to contact me about it by phone, text or email. I can
-                  withdraw consent at any time.
+                  I agree that Quibo can use the details I&apos;ve provided
+                  (name, email and mobile number) to calculate and confirm my
+                  CIS tax refund, and to contact me about it by phone, text or
+                  email. I can withdraw consent at any time.
                 </FormLabel>
               </div>
               <FormMessage />

@@ -6,25 +6,33 @@
  *  config/trade-rates.ts as the blank-field default. */
 
 import { Calculator } from "@/components/Calculator";
-import { RATES_SIGNED_OFF, avgExpensePctFor } from "@/config/trade-rates";
+import { avgExpensePctFor, RATES_SIGNED_OFF } from "@/config/trade-rates";
 import type { Trade } from "@/config/trades";
 import { CalculatorPlaceholder } from "./CalculatorPlaceholder";
 
 export function CalculatorSection({
   trade,
   town,
+  paperPostEnabled,
 }: {
   trade: Trade;
   /** Town slug for analytics attribution on town pages. */
   town?: string;
+  /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
+   *  through to the client Calculator (never read from client env). Absent ⇒ off. */
+  paperPostEnabled?: boolean;
 }) {
   return (
-    <section id="calculator" className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pt-8">
+    <section
+      id="calculator"
+      className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pt-8"
+    >
       {RATES_SIGNED_OFF ? (
         <Calculator
           trade={trade}
           expenseRate={avgExpensePctFor(trade.id)}
           town={town}
+          paperPostEnabled={paperPostEnabled}
         />
       ) : (
         <CalculatorPlaceholder />

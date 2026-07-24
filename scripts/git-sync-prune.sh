@@ -2,19 +2,33 @@
 #
 # git-sync-prune.sh — keep the local checkout tidy after PR merges.
 #
-# Merges land on develop/main via GitHub PRs (--no-ff merge commits); the local
-# repo only sees them when you pull. This script, run after such a pull (by the
-# .githooks/post-merge hook) or on demand (npm run git:prune / git-janitor
-# subagent):
+# PRs are SQUASH-merged into develop/main via GitHub, which lands one new commit
+# on the target and (with delete_branch_on_merge=true) deletes the remote branch.
+# The squashed commit is NOT the branch's tip, so a merged branch is never an
+# ancestor of develop/main — git ancestry checks (`git branch --merged`,
+# `git branch -d`) can no longer recognise it as merged. This script therefore
+# detects "done" branches by REMOTE STATE, not ancestry. Run after a pull that
+# lands on develop/main (via .githooks/post-merge) or on demand (npm run
+# git:prune / git-janitor subagent), it:
 #
 #   1. fetches all remotes and prunes deleted remote-tracking refs;
 #   2. fast-forwards every local branch that cleanly tracks its upstream;
-#   3. removes clean worktrees whose branch is fully merged into develop/main;
-#   4. deletes local branches fully merged into develop/main.
+#   3. removes clean worktrees whose branch is "done" (see below);
+#   4. deletes local branches that are "done".
 #
-# Safe & idempotent by design: only `git branch -d` (never -D/force), only
-# clean+merged worktrees, and it never touches develop, main, the current
-# branch, the current worktree, or any unmerged / dirty / locked work.
+# A branch is "done" when either:
+#   • its upstream is GONE — it had a remote counterpart that `fetch --prune`
+#     removed, i.e. GitHub deleted it on squash-merge (the reliable signal); or
+#   • it has NO upstream (never pushed) AND `gh` reports a MERGED PR from it.
+# Anything else — a live upstream (in sync / ahead / behind) or a local-only
+# branch with no merged PR — is treated as in-flight work and kept.
+#
+# Deletion uses `git branch -D` (force): under squash-merge `-d` would always
+# refuse, since the branch is never in develop/main's ancestry. The "done" check
+# above is the ONLY safety gate — `-D` runs strictly after it passes, so an
+# unmerged / unpushed branch is never force-deleted. The script still never
+# touches develop, main, the current branch, the active/main worktree, or any
+# branch checked out, dirty, or locked in a worktree.
 #
 set -euo pipefail
 
@@ -32,6 +46,14 @@ cd "$REPO_ROOT"
 
 BASES=(develop main)
 
+# gh is needed only to confirm merged PRs for branches with no upstream. Detect
+# it once (installed AND authenticated); when absent we never delete such a
+# branch — we keep it and report why.
+HAVE_GH=0
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  HAVE_GH=1
+fi
+
 # Report accumulators.
 FF_DONE=()
 BRANCHES_DELETED=()
@@ -48,17 +70,37 @@ is_base() {
   return 1
 }
 
-# merged_into_base <ref> — true if <ref> is an ancestor of develop or main
-# (i.e. already merged). Uses local base refs; those were just fast-forwarded.
-merged_into_base() {
-  local ref="$1"
-  for base in "${BASES[@]}"; do
-    git show-ref --verify --quiet "refs/heads/$base" || continue
-    if git merge-base --is-ancestor "$ref" "$base" 2>/dev/null; then
-      return 0
-    fi
-  done
-  return 1
+# branch_has_merged_pr <short> — true if gh reports a merged PR from this head.
+branch_has_merged_pr() {
+  local b="$1" out
+  out="$(gh pr list --state merged --head "$b" --json number --limit 1 2>/dev/null || echo "[]")"
+  [ -n "$out" ] && [ "$out" != "[]" ]
+}
+
+# branch_is_done <short> — is this local branch safe to remove? Returns 0 (yes)
+# / 1 (no). Squash-safe: uses remote state, never ancestry. On a "no" that is
+# worth surfacing (gh unavailable), sets DONE_SKIP to a human reason; otherwise
+# leaves it empty (ordinary in-flight branch, reported silently).
+DONE_SKIP=""
+branch_is_done() {
+  local b="$1" upstream track
+  DONE_SKIP=""
+  upstream="$(git for-each-ref --format='%(upstream)' "refs/heads/$b")"
+  if [ -n "$upstream" ]; then
+    # Branch tracks a remote. `git fetch --prune` (step 1) removed its
+    # remote-tracking ref iff GitHub deleted the branch — which, with
+    # delete_branch_on_merge=true, happens on squash-merge.
+    track="$(git for-each-ref --format='%(upstream:track)' "refs/heads/$b")"
+    [ "$track" = "[gone]" ] && return 0   # merged + auto-deleted → done
+    return 1                              # live upstream → in-flight, keep
+  fi
+  # No upstream: never pushed. Only a merged PR proves it's done.
+  if [ "$HAVE_GH" != "1" ]; then
+    DONE_SKIP="no upstream and gh unavailable — cannot confirm merged; kept"
+    return 1
+  fi
+  branch_has_merged_pr "$b" && return 0
+  return 1                                # local-only, no merged PR → keep
 }
 
 # Branches currently checked out in *any* worktree (can't be deleted or
@@ -68,6 +110,7 @@ checked_out_branches() {
 }
 
 echo "▶ git-sync-prune (root: $REPO_ROOT)"
+[ "$HAVE_GH" = "1" ] || echo "  (gh unavailable — local-only branches can't be confirmed merged; they'll be kept)"
 
 # --- 1. Fetch + prune --------------------------------------------------------
 git fetch --all --prune --quiet
@@ -75,6 +118,9 @@ git fetch --all --prune --quiet
 CHECKED_OUT="$(checked_out_branches)"
 
 # --- 2. Fast-forward local branches to their upstream ------------------------
+# Branches whose upstream is gone (squash-merged + deleted) have no
+# remote-tracking ref and fall through the guard below — they're handled in
+# step 4, not here.
 while IFS= read -r b; do
   upstream="$(git rev-parse --abbrev-ref --symbolic-full-name "${b}@{upstream}" 2>/dev/null || echo "")"
   [ -z "$upstream" ] && continue                       # no tracking branch
@@ -125,11 +171,13 @@ process_worktree() {
   if [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then
     SKIPPED+=("worktree $path: uncommitted changes"); return
   fi
-  if merged_into_base "$branch"; then
+  if branch_is_done "$short"; then
     git worktree remove "$path"
     WORKTREES_REMOVED+=("$path ($short)")
+  elif [ -n "$DONE_SKIP" ]; then
+    SKIPPED+=("worktree $path: $short — $DONE_SKIP")
   else
-    SKIPPED+=("worktree $path: $short not merged into develop/main")
+    SKIPPED+=("worktree $path: $short still active (not merged)")
   fi
 }
 
@@ -148,19 +196,26 @@ process_worktree "$wt_path" "$wt_branch" "$wt_locked"   # flush last record
 # Refresh the checked-out set: removing worktrees frees their branches.
 CHECKED_OUT="$(checked_out_branches)"
 
-# --- 4. Delete merged branches -----------------------------------------------
+# --- 4. Delete done branches -------------------------------------------------
+# `git branch -D` (force) is REQUIRED here: a squash-merged branch is never an
+# ancestor of develop/main, so `-d` would always refuse. branch_is_done()
+# (upstream-gone, or merged-PR for a never-pushed branch) IS the safety gate —
+# force-delete runs only after it returns true, so unmerged/unpushed work is
+# never removed.
 while IFS= read -r b; do
   is_base "$b" && continue
   [ "$b" = "$current_branch" ] && continue
   if printf '%s\n' "$CHECKED_OUT" | grep -qxF "refs/heads/$b"; then
     continue                                            # still checked out
   fi
-  if merged_into_base "$b"; then
-    if git branch -d "$b" >/dev/null 2>&1; then
+  if branch_is_done "$b"; then
+    if git branch -D "$b" >/dev/null 2>&1; then
       BRANCHES_DELETED+=("$b")
     else
-      SKIPPED+=("branch $b: git refused safe delete (unmerged tip)")
+      SKIPPED+=("branch $b: git branch -D failed unexpectedly")
     fi
+  elif [ -n "$DONE_SKIP" ]; then
+    SKIPPED+=("branch $b: $DONE_SKIP")
   fi
 done < <(git for-each-ref --format='%(refname:short)' refs/heads/)
 

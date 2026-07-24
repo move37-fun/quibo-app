@@ -1,0 +1,261 @@
+"use client";
+
+/**
+ * Admin sidebar (base-nova, collapses to icons). Header = brandmark + "Quibo".
+ * Primary links + a collapsible "Records" group of the read-only tables, then
+ * Admins. Footer = account menu (current user → theme switch + log out).
+ */
+
+import {
+  Check,
+  ChevronRight,
+  EllipsisVertical,
+  Laptop,
+  LogOut,
+  Moon,
+  Sun,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import * as React from "react";
+import {
+  type ThemePref,
+  useAdminTheme,
+} from "@/components/admin/AdminThemeProvider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+} from "@/components/ui/sidebar";
+import type { AppRole } from "@/config/admin";
+import {
+  ADMIN_NAV_MAIN,
+  ADMIN_NAV_RECORDS,
+  ADMIN_NAV_SECONDARY,
+  navIsActive,
+} from "@/lib/admin/nav";
+import { cn } from "@/lib/utils";
+
+// Amber left-accent bar shown on the active item — the one brand cue in the nav.
+const ACTIVE_ACCENT =
+  "relative data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-primary";
+
+export function AppSidebar({
+  userEmail,
+  userRole,
+}: {
+  userEmail: string;
+  userRole?: AppRole;
+}) {
+  const pathname = usePathname();
+  const recordsActive = ADMIN_NAV_RECORDS.items.some((i) =>
+    navIsActive(pathname, i.href),
+  );
+  const [recordsOpen, setRecordsOpen] = React.useState(recordsActive);
+
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              size="lg"
+              tooltip="Quibo"
+              render={<Link href="/admin" />}
+            >
+              {/* Bare brandmark (matches the marketing site) — the SVG already
+                  carries the amber→pink glyph, so no gradient chip behind it. */}
+              {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
+              <img src="/brandmark.svg" alt="" className="size-7 shrink-0" />
+              <span className="grid flex-1 leading-tight">
+                <span className="text-base font-bold tracking-tight">
+                  Quibo
+                </span>
+                <span className="text-xs text-muted-foreground">Admin</span>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        {/* Platform — primary destinations + the Records submenu. */}
+        <SidebarGroup>
+          <SidebarGroupLabel>Platform</SidebarGroupLabel>
+          <SidebarMenu>
+            {ADMIN_NAV_MAIN.map((item) => (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
+                  tooltip={item.label}
+                  isActive={navIsActive(pathname, item.href)}
+                  render={<Link href={item.href} />}
+                >
+                  <item.icon />
+                  <span>{item.label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+
+            {/* Records — expandable submenu. */}
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                className={ACTIVE_ACCENT}
+                tooltip={ADMIN_NAV_RECORDS.label}
+                isActive={recordsActive}
+                onClick={() => setRecordsOpen((o) => !o)}
+              >
+                <ADMIN_NAV_RECORDS.icon />
+                <span>{ADMIN_NAV_RECORDS.label}</span>
+                <ChevronRight
+                  className={cn(
+                    "ml-auto transition-transform",
+                    recordsOpen && "rotate-90",
+                  )}
+                />
+              </SidebarMenuButton>
+              {recordsOpen && (
+                <SidebarMenuSub>
+                  {ADMIN_NAV_RECORDS.items.map((sub) => (
+                    <SidebarMenuSubItem key={sub.href}>
+                      <SidebarMenuSubButton
+                        isActive={navIsActive(pathname, sub.href)}
+                        render={<Link href={sub.href} />}
+                      >
+                        <sub.icon />
+                        <span>{sub.label}</span>
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
+                  ))}
+                </SidebarMenuSub>
+              )}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+
+        {/* Access — administrative destinations. */}
+        <SidebarGroup>
+          <SidebarGroupLabel>Access</SidebarGroupLabel>
+          <SidebarMenu>
+            {ADMIN_NAV_SECONDARY.map((item) => (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
+                  tooltip={item.label}
+                  isActive={navIsActive(pathname, item.href)}
+                  render={<Link href={item.href} />}
+                >
+                  <item.icon />
+                  <span>{item.label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <AccountMenu userEmail={userEmail} userRole={userRole} />
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}
+
+const THEME_OPTIONS: { value: ThemePref; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Laptop },
+];
+
+function AccountMenu({
+  userEmail,
+  userRole,
+}: {
+  userEmail: string;
+  userRole?: AppRole;
+}) {
+  const { theme, setTheme } = useAdminTheme();
+  const initial = userEmail.trim().charAt(0).toUpperCase() || "?";
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
+        <span className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
+          {initial}
+        </span>
+        <span className="grid flex-1 text-left leading-tight">
+          <span className="truncate text-sm font-medium">{userEmail}</span>
+          {userRole ? (
+            <span className="truncate text-xs text-muted-foreground capitalize">
+              {userRole}
+            </span>
+          ) : null}
+        </span>
+        <EllipsisVertical className="ml-auto" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="w-56">
+        {/* Base UI: GroupLabel must live inside a Group. */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
+            {userEmail}
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Theme
+          </DropdownMenuLabel>
+          {THEME_OPTIONS.map((opt) => (
+            <DropdownMenuItem
+              key={opt.value}
+              onClick={() => setTheme(opt.value)}
+              closeOnClick={false}
+            >
+              <opt.icon />
+              {opt.label}
+              {theme === opt.value ? (
+                <Check className="ml-auto size-4" />
+              ) : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        {/* Log out clears the Supabase session server-side, then redirects to /login. */}
+        <form action="/auth/signout" method="post">
+          <DropdownMenuItem
+            variant="destructive"
+            nativeButton
+            render={<button type="submit" className="w-full" />}
+          >
+            <LogOut />
+            Log out
+          </DropdownMenuItem>
+        </form>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
