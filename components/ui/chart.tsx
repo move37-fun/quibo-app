@@ -6,12 +6,20 @@
  * Standard component — only depends on recharts + cn(). Series colours are driven
  * by a per-chart `config` mapping keys → { label, color }; colours are injected as
  * CSS vars (`--color-<key>`) so charts theme off our `--chart-*` tokens.
+ *
+ * Tooltip/legend props are typed to match shadcn's recharts-v3-compatible wrapper:
+ * v3 dropped `payload`/`label`/`verticalAlign` from the raw Tooltip/Legend props, so
+ * we re-add them via `DefaultTooltipContentProps` / `DefaultLegendContentProps`.
  */
 
 import * as React from "react";
 import * as RechartsPrimitive from "recharts";
 
 import { cn } from "@/lib/utils";
+
+// recharts v3 exports the tooltip value type but not a name type; mirror shadcn's
+// local alias so DefaultTooltipContentProps' generics resolve.
+type TooltipNameType = number | string;
 
 export type ChartConfig = {
   [k in string]: {
@@ -104,7 +112,13 @@ function ChartTooltipContent({
     indicator?: "line" | "dot" | "dashed";
     nameKey?: string;
     labelKey?: string;
-  }) {
+  } & Omit<
+    RechartsPrimitive.DefaultTooltipContentProps<
+      RechartsPrimitive.TooltipValueType,
+      TooltipNameType
+    >,
+    "accessibilityLayer"
+  >) {
   const { config } = useChart();
 
   const tooltipLabel = React.useMemo(() => {
@@ -164,8 +178,10 @@ function ChartTooltipContent({
           const indicatorColor = color || item.payload.fill || item.color;
 
           return (
+            // v3 types dataKey as possibly a function (not a valid React key); use
+            // the array index, matching shadcn's v3 chart wrapper.
             <div
-              key={item.dataKey}
+              key={index}
               className={cn(
                 "[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5",
                 indicator === "dot" && "items-center",
@@ -235,14 +251,10 @@ function ChartLegendContent({
   payload,
   verticalAlign = "bottom",
   nameKey,
-}: React.ComponentProps<"div"> &
-  Pick<
-    React.ComponentProps<typeof RechartsPrimitive.Legend>,
-    "payload" | "verticalAlign"
-  > & {
-    hideIcon?: boolean;
-    nameKey?: string;
-  }) {
+}: React.ComponentProps<"div"> & {
+  hideIcon?: boolean;
+  nameKey?: string;
+} & RechartsPrimitive.DefaultLegendContentProps) {
   const { config } = useChart();
 
   if (!payload?.length) {
