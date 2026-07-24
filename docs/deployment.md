@@ -146,3 +146,28 @@ confirm the row landed in the **test** Supabase project), then promote to produc
 1. Open the environment URL, run a calculation, submit the capture form.
 2. Confirm a 201 from `POST /api/leads` (network tab).
 3. Confirm a new row in the correct Supabase project's `leads` table.
+
+## Auth email templates (branded)
+
+The admin dashboard's auth emails (magic link, invite, email change,
+reauthentication) are branded HTML authored with react-email in [emails/](../emails/). They live in **Supabase config**, not the app
+runtime — updating them touches no Worker code. The rendered HTML is committed under
+[supabase/email-templates/](../supabase/email-templates/) and pushed via the Management
+API. Requires `SUPABASE_ACCESS_TOKEN` (a Supabase PAT) in `.dev.vars` or the environment.
+
+To update an email:
+
+```bash
+# 1. Edit the templates in emails/ (preview live with: npx react-email dev)
+# 2. Re-render to committed HTML
+npm run render:emails
+# 3. Push to TEST, send yourself a magic link, check it renders in real clients
+npm run push:email-templates -- --test
+# 4. When happy, push to LIVE
+npm run push:email-templates -- --live
+```
+
+> The logo is a hosted PNG at `https://quibo.co.uk/brandmark-email.png`
+> ([public/brandmark-email.png](../public/brandmark-email.png), regenerate with
+> `npm run export:brandmark`). It **must be deployed to production before** the
+> templates reference it, or the logo will break in sent emails.
