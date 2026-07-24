@@ -171,3 +171,35 @@ npm run push:email-templates -- --live
 > ([public/brandmark-email.png](../public/brandmark-email.png), regenerate with
 > `npm run export:brandmark`). It **must be deployed to production before** the
 > templates reference it, or the logo will break in sent emails.
+
+## WhatsApp / SMS inbox (Twilio)
+
+The admin WhatsApp inbox (`/admin/whatsapp`) reads the `whatsapp_messages` table.
+Rows arrive three ways:
+
+1. **Inbound webhook (real time)** — `POST /api/twilio/incoming` records each
+   incoming customer WhatsApp/SMS as Twilio delivers it. The route is public but
+   verifies the `X-Twilio-Signature` (so only genuine Twilio calls are accepted);
+   it needs `TWILIO_AUTH_TOKEN` set (Worker secret) and `BASE_URL` correct for the
+   environment (it rebuilds the signed URL from `BASE_URL`). **One-time Twilio
+   console step:** in the Messaging settings for the Quibo sender, set **"A message
+   comes in"** (webhook, `HTTP POST`) to:
+   - Production → `https://quibo.co.uk/api/twilio/incoming`
+   - Staging → `https://staging.quibo.co.uk/api/twilio/incoming`
+   Until this is set, incoming messages stay in Twilio and never reach the app.
+2. **Outbound sends** — replies sent from the dashboard (`POST /api/admin/whatsapp/send`)
+   write their own row.
+3. **History backfill (one-off / catch-up)** — `npm run backfill:whatsapp` pulls the
+   full Twilio message log into `whatsapp_messages` (idempotent upsert on
+   `twilio_sid`). Point env at the target project and provide the Twilio creds, e.g.:
+   ```bash
+   SUPABASE_URL=<project url> SUPABASE_SERVICE_ROLE_KEY=<service-role key> \
+   TWILIO_ACCOUNT_SID=<AC…> TWILIO_AUTH_TOKEN=<token> \
+   npm run backfill:whatsapp            # add DRY_RUN=1 to preview without writing
+   ```
+   Use this to seed a project before the webhook is live, or to reconcile after any
+   gap (a later backfill also corrects `sent_at` to Twilio's real timestamp).
+
+Twilio is a single shared account for both environments; `TWILIO_ACCOUNT_SID` /
+`TWILIO_AUTH_TOKEN` are Worker secrets (`wrangler secret put … --env preview|production`),
+and `TWILIO_WHATSAPP_FROM` is set per env in `wrangler.jsonc`.
