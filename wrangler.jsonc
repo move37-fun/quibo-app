@@ -52,10 +52,15 @@
       "vars": {
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
-        "BASE_URL": "https://quibo.co.uk"
-        // SUPABASE_ANON_KEY (non-secret, admin-dashboard login) + TWILIO_WHATSAPP_FROM
-        // (non-secret sender) are intentionally NOT set here yet — add them when
-        // enabling the dashboard (config/admin.ts ADMIN_DASHBOARD_ENABLED). Dark until then.
+        "BASE_URL": "https://quibo.co.uk",
+        // Admin dashboard ON for production. Requires (out-of-band): the admin_profiles
+        // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
+        // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
+        "ADMIN_DASHBOARD_ENABLED": "true",
+        // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
+        "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC"
+        // TWILIO_WHATSAPP_FROM (non-secret sender) is still NOT set — WhatsApp replies
+        // stay disabled on production until the real whatsapp:+E164 sender is added.
         // TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN are secrets — `wrangler secret put`.
         // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
         // live STRIPE_PUBLISHABLE_KEY (var) + STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET
@@ -72,9 +77,10 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
-        // Admin-dashboard login (non-secret TEST anon key). Replace with the real
-        // sb_publishable_… before enabling the dashboard on staging.
-        "SUPABASE_ANON_KEY": "sb_publishable_REPLACE_ME",
+        // Admin dashboard ON for staging (quibo-test already has admins seeded).
+        "ADMIN_DASHBOARD_ENABLED": "true",
+        // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.
+        "SUPABASE_ANON_KEY": "sb_publishable_C6wX74TmqaH6821Lb83cfw_aEiP-EWA",
         // Quibo WhatsApp sender for admin replies (non-secret). Replace before enabling.
         "TWILIO_WHATSAPP_FROM": "whatsapp:+441234567890",
         // Quibo SMS sender for admin replies (non-secret, bare +E164). Enables the
