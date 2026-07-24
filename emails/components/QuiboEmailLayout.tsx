@@ -51,6 +51,26 @@ export const primaryButtonStyle = {
   textDecoration: "none",
 } as const;
 
+// For OTP-code emails (reauthentication): a large, letter-spaced code on the muted
+// panel fill (#F3EADD). Monospace so the digits are unambiguous. No button here —
+// the user types the code, they don't click a link.
+export const codeBlockStyle = {
+  display: "block",
+  textAlign: "center",
+  fontFamily: "'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace",
+  fontSize: "32px",
+  fontWeight: 700,
+  letterSpacing: "0.2em",
+  color: "#201B13",
+  backgroundColor: "#F3EADD",
+  // Amber border keeps the OTP email on-brand (the single #F7B135 hue) without
+  // tinting the code text, which stays ink for legibility.
+  border: "2px solid #F7B135",
+  borderRadius: "12px",
+  padding: "16px 24px",
+  margin: "24px 0",
+} as const;
+
 /**
  * Shared branded shell for Quibo auth emails: cream canvas, centered logo, a white
  * card holding the heading + body, and a muted footer. Light-only (the marketing/auth

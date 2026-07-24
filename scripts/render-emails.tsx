@@ -10,14 +10,18 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { render } from "@react-email/render";
+import EmailChange from "../emails/email-change";
 import Invite from "../emails/invite";
 import MagicLink from "../emails/magic-link";
+import Reauthentication from "../emails/reauthentication";
 
 const OUT_DIR = "supabase/email-templates";
 
 const templates = [
   { name: "magic-link", element: <MagicLink /> },
   { name: "invite", element: <Invite /> },
+  { name: "email-change", element: <EmailChange /> },
+  { name: "reauthentication", element: <Reauthentication /> },
 ];
 
 async function main() {
