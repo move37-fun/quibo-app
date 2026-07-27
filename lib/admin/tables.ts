@@ -50,6 +50,13 @@ export interface TableView {
   columns: ViewColumn[];
   /** If set, each row links to `${rowHrefBase}/${row.id}`. */
   rowHrefBase?: string;
+  /**
+   * Resolve a profile-FK column to a human label under a synthetic row key, so an
+   * owner column shows a name instead of a uuid. AdminTablePage does the lookup
+   * once per page load (profiles is a handful of rows); the label lands as a plain
+   * string, which is what the client table needs to sort/filter/search it.
+   */
+  profileLabels?: { column: string; as: string };
 }
 
 export const TABLE_VIEWS: Record<string, TableView> = {
@@ -61,11 +68,15 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     icon: Users,
     orderBy: "created_at",
     select:
-      "id, created_at, name, email, mobile, product, source, cis_status, income_band, consent",
+      "id, created_at, name, email, mobile, product, source, cis_status, income_band, consent, status, assigned_to",
     rowHrefBase: "/admin/leads",
+    profileLabels: { column: "assigned_to", as: "assigned_to_label" },
     columns: [
       { key: "created_at", label: "Captured", kind: "datetime" },
       { key: "name", label: "Name" },
+      // Workflow columns sit up front — this is the work queue, not an archive.
+      { key: "status", label: "Status", kind: "status" },
+      { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
       { key: "product", label: "Trade" },

@@ -1,6 +1,9 @@
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
- * payments, declarations, WhatsApp/SMS thread, and analytics events. Read-only.
+ * payments, declarations, WhatsApp/SMS thread, and analytics events.
+ *
+ * Mostly read-only: the Workflow card (status, owner, notes) is the one section
+ * that writes, via /api/admin/leads/[id]*. Everything else observes.
  *
  * PII: CIS UTR/NI are shown only as "Provided / Not provided" badges (see
  * lib/admin/lead-detail.ts). Files open via short-lived signed URLs (FileLink).
@@ -20,10 +23,13 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
+import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
 
 export const dynamic = "force-dynamic";
@@ -103,7 +109,12 @@ export default async function LeadDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const detail = await getLeadDetail(id);
+  // The admin list feeds the owner picker; it isn't lead-specific, so it stays out
+  // of the lead aggregator and is fetched alongside it.
+  const [detail, admins] = await Promise.all([
+    getLeadDetail(id),
+    listAdminProfiles(),
+  ]);
   if (!detail) notFound();
 
   const {
@@ -114,9 +125,13 @@ export default async function LeadDetailPage({
     declarations,
     messages,
     events,
+    notes,
     waContact,
     waWindowOpen,
   } = detail;
+
+  // Resolve owner ids to display names once, server-side.
+  const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
 
   return (
     <div className="space-y-6">
@@ -128,6 +143,8 @@ export default async function LeadDetailPage({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {/* Pipeline stage first — it's the thing you scan for. */}
+            <StatusBadge value={lead.status} />
             <Badge variant="outline">{fmt(lead.product)}</Badge>
             <Badge variant={lead.consent ? "default" : "secondary"}>
               {lead.consent ? "Consented" : "No consent"}
@@ -137,6 +154,17 @@ export default async function LeadDetailPage({
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
+        {/* Workflow — status, owner, notes. The only writable section; first
+            because it's what you came to change. */}
+        <LeadWorkflowCard
+          leadId={String(lead.id)}
+          status={(lead.status as string) ?? null}
+          assignedTo={(lead.assigned_to as string) ?? null}
+          owners={owners}
+          notes={notes}
+          noteMaxLength={MAX_NOTE_LENGTH}
+        />
+
         {/* Contact & capture — full width, the primary summary. */}
         <Card className="lg:col-span-2">
           <CardHeader>

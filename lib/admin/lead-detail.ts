@@ -11,6 +11,7 @@
 import "server-only";
 import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
+import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
@@ -41,6 +42,8 @@ export interface LeadDetail {
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
   messages: Record<string, unknown>[];
+  /** Workflow timeline: human notes + status-change entries, newest first. */
+  notes: LeadNote[];
   /** WhatsApp reply target (customer number on the latest message) + 24h window. */
   waContact: string | null;
   waWindowOpen: boolean;
@@ -75,7 +78,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     })),
   );
 
-  const [bankStatements, payments, declarations, events, messages] =
+  const [bankStatements, payments, declarations, events, messages, notes] =
     await Promise.all([
       fetchWhere("bank_statement_uploads", "lead_id", id, {
         orderBy: "uploaded_at",
@@ -87,6 +90,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
         orderBy: "sent_at",
         ascending: true,
       }),
+      listLeadNotes(id),
     ]);
 
   // WhatsApp reply target + window, derived here (not in the page render).
@@ -102,6 +106,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     declarations,
     events,
     messages,
+    notes,
     waContact,
     waWindowOpen,
   };
