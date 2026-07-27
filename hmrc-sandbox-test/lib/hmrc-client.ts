@@ -77,6 +77,20 @@ export function step(n: number, message: string): void {
   console.log(`[${n}] ${scrub(message)}`);
 }
 
+/**
+ * Prints WITHOUT scrubbing. The single sanctioned exception to the redaction rule.
+ *
+ * It exists for exactly one case: the sandbox test user's password at step [4]. That
+ * password is registered as a secret (it is written to the session cache, and we do not
+ * want it echoed inside an error body), but the operator physically cannot complete the
+ * browser sign-in without reading it. Scrubbing it would make steps [4]-[10] impossible.
+ *
+ * Grep for `printDeliberately` to audit every unscrubbed line. There should be one.
+ */
+export function printDeliberately(n: number, message: string): void {
+  console.log(`[${n}] ${message}`);
+}
+
 /** Prints a response body, truncated and scrubbed. */
 export function printBody(n: number, bodyText: string, maxChars = 1200): void {
   const shown = bodyText.length > maxChars ? `${bodyText.slice(0, maxChars)}\n… (truncated)` : bodyText;
@@ -262,7 +276,7 @@ export function classify(res: HmrcResponse): Classification {
         outcome: "FAIL_ROUTE",
         code,
         explain:
-          "No X-CorrelationId, so this came from the API gateway: the path or the Accept version is wrong. We never reached the service.",
+          "No X-CorrelationId, so this came from the API gateway — we never reached the service. Most likely the app is NOT SUBSCRIBED to this API (the gateway has no route for it); failing that, the path or the Accept version is wrong.",
       };
 
     case 406:

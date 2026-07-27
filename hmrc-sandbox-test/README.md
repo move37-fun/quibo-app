@@ -11,9 +11,15 @@ and, crucially, to tell apart the two failure modes that look alike:
 | --- | --- |
 | `403 RESOURCE_FORBIDDEN` | The application is **not subscribed** to the API in the Developer Hub |
 | `404 MATCHING_RESOURCE_NOT_FOUND` *with* `X-CorrelationId` | The MTD service answered "**no data** for this taxpayer" — access is **proven** |
-| `404 MATCHING_RESOURCE_NOT_FOUND` *without* `X-CorrelationId` | The **gateway** rejected the path or `Accept` version — we never reached the service |
+| `404 MATCHING_RESOURCE_NOT_FOUND` *without* `X-CorrelationId` | The **gateway**: most likely *also* not subscribed (no route exists for it); failing that, a wrong path or `Accept` version |
 
 Mistaking the first for the second is how you lose a week.
+
+Note the first and third rows can both mean "not subscribed" — HMRC's reference guide
+documents 403 `RESOURCE_FORBIDDEN` as "the OAuth token's application is not subscribed to
+the API", but an unsubscribed API can also simply have no gateway route. The verdict prints
+the subscription remediation for **both**, so a subscription problem never gets reported as
+a URL problem. Which one you actually get here is unconfirmed until a real run.
 
 ## Status
 
@@ -90,17 +96,23 @@ the transcript.
 | 2 | `POST /oauth/token` (client_credentials) | **Application**-restricted token |
 | 3 | `POST /create-test-user/individuals` | A test user with NINO, SA UTR and MTD-IT ID |
 | 4 | `/oauth/authorize` → code → token | **User**-restricted token — what MTD ITSA requires |
-| 5 | Build 16 `Gov-*` headers | Format compliance (**not** authenticity — see below) |
+| 5 | Build the `Gov-*` header set (15 by default, 16 with `HMRC_FPH_FAKE_MFA=1`) | Format compliance (**not** authenticity — see below) |
 | 6 | `GET /test/fraud-prevention-headers/validate` | HMRC's own verdict on the header set |
 | 7 | `GET /individuals/business/details/{nino}/list` | Business Details subscribed, user token accepted |
 | 8 | `GET /individuals/deductions/cis/{nino}/current-position/{taxYear}/all` | **The target.** The default sandbox scenario returns canned success data |
-| 9 | Same, with `Gov-Test-Scenario: NOT_FOUND` | The empty-data branch; control for the 404 discriminator |
+| 9a | Same, with `Gov-Test-Scenario: NOT_FOUND` | A *service* 404 **does** carry `X-CorrelationId` |
+| 9b | A deliberately bogus path | A *gateway* 404 does **not** carry it |
 | 10 | `…/cis-deductions-mtd/validation-feedback` | Per-header feedback on the calls actually made |
 | 11 | Verdict | `ACCESS: PROVEN` / `NOT PROVEN` + the specific remediation |
 
-Step [9] is not redundant. It forces a *known* service-generated 404 so its headers can be
-compared against a gateway 404 — which is what validates the `X-CorrelationId` rule that
-`classify()` depends on.
+**Why both halves of step [9].** `classify()` reads "404 **with** `X-CorrelationId`" as
+"no data, access proven". 9a alone only shows the header is *present* on a service 404 — it
+says nothing about whether the gateway also sends it, which is the half that makes the rule
+discriminating. 9b supplies it. The verdict only demands the discriminator when a result
+actually leans on it: if steps [7] and [8] both return 200, access is proven regardless.
+
+The two [9] controls are **diagnostics, not access tests** — an unsupported sandbox scenario
+reports as inconclusive and cannot turn a genuine 200 into `NOT PROVEN`.
 
 ## Fraud-prevention headers — honesty notice
 
@@ -141,8 +153,11 @@ refresh failure forces another sign-in.
 
 ## Known unknowns
 
-- The `X-CorrelationId`-absence rule for gateway 404s is **inferred**, not documented. Point
-  step [8] at a deliberately bogus path once and compare it with step [9] to settle it.
+- The `X-CorrelationId`-absence rule for gateway 404s is **inferred**, not documented — which
+  is why step [9b] measures it every run rather than trusting it. If 9b reports
+  `INCONCLUSIVE`, any `PASS_NO_DATA` result is untrustworthy and the verdict says so.
+- Whether an unsubscribed API returns 403 `RESOURCE_FORBIDDEN` or a gateway 404 is
+  unconfirmed; the verdict offers the subscription fix for both.
 - Whether the portal accepts a `/callback` path on the redirect URI. `HMRC_REDIRECT_PATH`
   makes it a one-line fix if not.
 - Whether sandbox MTD IT endpoints reject calls with missing fraud-prevention headers.

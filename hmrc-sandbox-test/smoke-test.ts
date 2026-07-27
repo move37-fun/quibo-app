@@ -67,6 +67,8 @@ type Results = {
   businessDetails?: Classification;
   cisDefault?: Classification;
   cisNotFound?: Classification;
+  /** Bogus-path call: proves the GATEWAY omits X-CorrelationId, which classify() relies on. */
+  gatewayControl?: Classification;
   fph?: FphVerdict | null;
   syntheticCount?: number;
   headerCount?: number;
@@ -120,7 +122,8 @@ async function ensureSession(appToken: Secret | undefined): Promise<CachedSessio
     step(4, `reusing cached user token (scope="${session.tokens.scope}"); no browser needed.`);
   } else if (session.tokens) {
     step(4, "cached user token expired — refreshing…");
-    const refreshed = await refreshUserToken(session.tokens.refreshToken);
+    // A network blip must degrade to the browser sign-in, not abort the whole run.
+    const refreshed = await refreshUserToken(session.tokens.refreshToken).catch(() => null);
     if (refreshed) {
       session.tokens = { ...refreshed, obtainedAt: new Date().toISOString() };
       await saveSession(session);
@@ -210,21 +213,45 @@ function printVerdict(): void {
   for (const [label, c] of [
     ["Business Details [7]", results.businessDetails],
     ["CIS default      [8]", results.cisDefault],
-    ["CIS no-data ctrl [9]", results.cisNotFound],
   ] as const) {
     line(label, c ? `${c.outcome}  ${isPass(c.outcome) ? "PASS" : "FAIL"}` : "not run  FAIL");
   }
 
+  // The two [9] controls are diagnostics ABOUT the discriminator, not access tests.
+  // A sandbox that doesn't support the NOT_FOUND scenario must not invalidate a real 200.
+  const noDataControl = results.cisNotFound;
+  line(
+    "CIS no-data ctrl [9]",
+    noDataControl
+      ? `${noDataControl.outcome}  ${
+          noDataControl.outcome === "PASS_NO_DATA"
+            ? "confirms service 404s carry X-CorrelationId"
+            : "INCONCLUSIVE (scenario unsupported?)"
+        }`
+      : "not run  INCONCLUSIVE",
+  );
+  const discriminatorConfirmed = results.gatewayControl?.outcome === "FAIL_ROUTE";
+  line(
+    "Gateway ctrl     [9]",
+    results.gatewayControl
+      ? `${results.gatewayControl.outcome}  ${discriminatorConfirmed ? "confirms gateway 404s omit it" : "INCONCLUSIVE"}`
+      : "not run  INCONCLUSIVE",
+  );
+
   const scopeOk = (results.userScope ?? "").includes("read:self-assessment");
-  const proven =
-    scopeOk &&
-    !!results.businessDetails &&
-    isPass(results.businessDetails.outcome) &&
-    !!results.cisDefault &&
-    isPass(results.cisDefault.outcome) &&
-    results.cisNotFound?.outcome === "PASS_NO_DATA";
+  const accessCalls = [results.businessDetails, results.cisDefault];
+  const allAccessPass = accessCalls.every((c) => !!c && isPass(c.outcome));
+  // If any pass rests on PASS_NO_DATA, it rests on the X-CorrelationId inference — so the
+  // gateway control must have confirmed that inference before we call anything "proven".
+  const reliesOnDiscriminator = accessCalls.some((c) => c?.outcome === "PASS_NO_DATA");
+  const proven = scopeOk && allAccessPass && (!reliesOnDiscriminator || discriminatorConfirmed);
 
   console.log("[11]");
+  if (OVERRIDE_NINO) {
+    console.log(`[11] ► NEGATIVE CONTROL RUN (HMRC_OVERRIDE_NINO=${OVERRIDE_NINO}).`);
+    console.log("[11]   FAIL_NOT_AUTHORISED_FOR_NINO is the EXPECTED result here, and it still");
+    console.log("[11]   proves subscription + token are good. 'NOT PROVEN' below is correct.");
+  }
   if (proven) {
     console.log("[11] ► MTD ITSA SANDBOX ACCESS: PROVEN");
   } else {
@@ -234,20 +261,22 @@ function printVerdict(): void {
       ? undefined
       : {
           outcome: "FAIL_SCOPE",
-          explain: `Token scope was "${results.userScope ?? "none"}" — expected ${USER_SCOPES}.`,
+          explain: `Token scope was "${results.userScope ?? "none"}" — expected "${USER_SCOPES}".`,
         };
     const firstFailure =
-      scopeFailure ??
-      [results.businessDetails, results.cisDefault, results.cisNotFound].find(
-        (c): c is Classification => !!c && !isPass(c.outcome),
-      );
+      scopeFailure ?? accessCalls.find((c): c is Classification => !!c && !isPass(c.outcome));
     if (firstFailure) {
       console.log(`[11] ► CAUSE: ${firstFailure.outcome}${firstFailure.code ? ` (${firstFailure.code})` : ""}`);
       console.log(`[11]   ${firstFailure.explain}`);
-      if (firstFailure.outcome === "FAIL_NOT_SUBSCRIBED") {
+      // Both of these can mean "not subscribed" — the gateway may 403, or it may 404 because
+      // it has no route for an API this application never subscribed to.
+      if (firstFailure.outcome === "FAIL_NOT_SUBSCRIBED" || firstFailure.outcome === "FAIL_ROUTE") {
         console.log("[11]   Fix: Developer Hub → your application → API subscriptions →");
         console.log("[11]        tick CIS Deductions (MTD) 3.0 and Business Details (MTD) 2.0.");
       }
+    } else if (reliesOnDiscriminator && !discriminatorConfirmed) {
+      console.log("[11] ► CAUSE: every call 404'd and the gateway control did not confirm the");
+      console.log("[11]   X-CorrelationId discriminator, so those 404s cannot be read as 'no data'.");
     }
   }
 
@@ -349,6 +378,26 @@ async function main(): Promise<void> {
       });
     } catch (err) {
       console.error("[9] CIS no-data control ERROR:", err instanceof Error ? err.message : err);
+    }
+
+    // Control for the OTHER half of the 404 discriminator. Step [9] shows a service 404
+    // DOES carry X-CorrelationId; this shows a gateway 404 does NOT. Without both halves,
+    // treating "404 + correlation id" as PASS_NO_DATA is an assumption, not a measurement.
+    try {
+      results.gatewayControl = await mtdCall(9, `GET (deliberately bogus path) — gateway control`, {
+        path: `/individuals/deductions/cis/${nino}/no-such-endpoint/${TAX_YEAR}/all`,
+        version: API_VERSIONS.cisDeductions,
+        token: userToken,
+        fph,
+      });
+      step(
+        9,
+        results.gatewayControl.outcome === "FAIL_ROUTE"
+          ? "discriminator CONFIRMED: gateway 404s omit X-CorrelationId, service 404s carry it."
+          : "discriminator NOT confirmed — a 404 alone cannot be read as 'no data'. Treat PASS_NO_DATA with suspicion.",
+      );
+    } catch (err) {
+      console.error("[9] Gateway control ERROR:", err instanceof Error ? err.message : err);
     }
 
     if (appToken && fphHeaders.length > 0) {
