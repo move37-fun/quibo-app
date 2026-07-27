@@ -12,6 +12,7 @@
  */
 
 import { customerNumber, normalizeE164 } from "@/lib/admin/phone";
+import { isDeliveryStatus } from "@/lib/whatsapp/status";
 
 /** The shape inserted into public.whatsapp_messages (lead_id/sent_at added by the caller). */
 export interface InboundRow {
@@ -79,13 +80,23 @@ export async function validateTwilioSignature(
 /**
  * Map Twilio's inbound-message form params to a whatsapp_messages row (without
  * lead_id/sent_at). Returns null when there's no message SID — i.e. not a
- * message webhook we can record.
+ * message webhook we can record — or when the payload is an outbound delivery
+ * receipt rather than an incoming message.
  */
 export function mapInboundMessage(
   params: Record<string, string>,
 ): InboundRow | null {
   const sid = params.MessageSid || params.SmsSid || params.SmsMessageSid || "";
   if (!sid) return null;
+  const rawStatus = params.SmsStatus || params.MessageStatus || "";
+  // Defence in depth. Delivery receipts have their own route
+  // (app/api/twilio/status) and should never arrive here, but if one did, this
+  // function would hand back direction:"inbound" and the caller would upsert on
+  // twilio_sid — rewriting that outbound message's own row as inbound, swapping
+  // its numbers, and (because isWindowOpen measures the newest inbound sent_at)
+  // falsely holding the 24h WhatsApp window open, so the composer would attempt
+  // free-form sends Twilio rejects. Drop them instead.
+  if (isDeliveryStatus(rawStatus)) return null;
   const from = params.From ?? "";
   const to = params.To ?? "";
   const body = params.Body ?? "";

@@ -8,6 +8,7 @@
 
 import "server-only";
 import { readEnv } from "@/lib/env";
+import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
 
 export interface SendResult {
   ok: boolean;
@@ -33,6 +34,19 @@ async function postTwilioMessage(
   }
 
   const form = new URLSearchParams({ From: from, To: to, Body: body });
+
+  // Ask Twilio to report this message's delivery progress back to
+  // app/api/twilio/status, so the stored row moves past the "queued" this call
+  // returns. Set per-message rather than in the Twilio console, so it needs no
+  // manual configuration and only covers messages this app sent. The route
+  // rebuilds the same URL from BASE_URL to verify the signature, so both sides
+  // must come from twilioWebhookUrl. Absent BASE_URL ⇒ omit it (sending still
+  // works; the status just stays as-is).
+  const statusCallback = twilioWebhookUrl(
+    readEnv("BASE_URL"),
+    "/api/twilio/status",
+  );
+  if (statusCallback) form.set("StatusCallback", statusCallback);
   const res = await fetch(
     `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
     {
