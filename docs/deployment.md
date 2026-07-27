@@ -216,9 +216,27 @@ Rows arrive three ways:
    Use this to seed a project before the webhook is live, or to reconcile after any
    gap (a later backfill also corrects `sent_at` to Twilio's real timestamp).
 
-Twilio is a single shared account for both environments; `TWILIO_ACCOUNT_SID` /
-`TWILIO_AUTH_TOKEN` are Worker secrets (`wrangler secret put … --env preview|production`),
-and `TWILIO_WHATSAPP_FROM` is set per env in `wrangler.jsonc`.
+One shared Twilio account holds **two numbers, one per environment**:
+
+| Environment | Number | Inbound webhook target |
+| ----------- | ------ | ---------------------- |
+| Production (`quibo-live`) | `+447728327316` | `https://quibo.co.uk/api/twilio/incoming` |
+| Staging (`quibo-test`)    | `+447414145403` | `https://staging.quibo.co.uk/api/twilio/incoming` |
+
+Because it's one account, `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` (Worker secrets,
+`wrangler secret put … --env preview|production`) are the **same** for both — only the
+`TWILIO_WHATSAPP_FROM` / `TWILIO_SMS_FROM` vars differ per env in `wrangler.jsonc`.
+
+**Adding/rotating a per-env number** (what was done for the staging number):
+1. **SMS webhook** — set the number's `sms_url` to that env's `/api/twilio/incoming`
+   (already done for both numbers; see the CLI/console steps below).
+2. **WhatsApp Sender** — register the number as a WhatsApp Sender (Console → Messaging
+   → Senders → WhatsApp senders: needs a WABA, display-name approval, and verifying the
+   number, which must not already be on the consumer WhatsApp app). WhatsApp inbound is
+   routed by the **Sender's** `callback_url`, *not* the number's `sms_url` — point it at
+   that env's `/api/twilio/incoming`. **A number can't send WhatsApp until its Sender is
+   ONLINE**, so only flip that env's `TWILIO_WHATSAPP_FROM` in `wrangler.jsonc` afterwards.
+3. **UK SMS geo-permission** on the account for SMS to actually deliver (see PHASE2.md).
 
 ### Pointing the webhook (console or CLI)
 
