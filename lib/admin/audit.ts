@@ -1,0 +1,114 @@
+/**
+ * Admin action audit trail (server-only): the single writer for admin_audit_log.
+ *
+ * Every staff action that mutates state, sends something to a customer, or discloses a
+ * private file goes through logAdminAction(). Reads are not logged — the record views
+ * are the whole product, so logging them would drown the trail in noise.
+ *
+ * ---------------------------------------------------------------------------
+ * CONTRACT: this function NEVER throws, and NEVER rejects.
+ * ---------------------------------------------------------------------------
+ * It returns true when the row was written and false otherwise, and each caller decides
+ * what false means. Only POST /api/admin/file-url treats it as fatal (it withholds the
+ * signed URL rather than disclose a customer's document untraced); everywhere else the
+ * underlying action is the admin's intent and a logging blip must not undo it.
+ *
+ * That is also why this uses the NULLABLE getServiceSupabase() rather than the throwing
+ * getAdminSupabase() from lib/admin/data.ts: an unconfigured environment must degrade to
+ * "not logged", not turn a working mutation into a 500. It matters concretely for
+ * /auth/signout, which serves non-admins and has no dashboard-flag check at all.
+ */
+
+import "server-only";
+import type { Profile } from "@/lib/admin/session";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+/**
+ * What was done. Mirrored by the `action` column comment in
+ * supabase/migrations/20260728120000_admin_audit_log.sql — deliberately NOT a CHECK
+ * constraint there, because a vocabulary drift would take fail-closed file access down.
+ * Keep the two in step when adding an action.
+ */
+export type AuditAction =
+  | "file_opened"
+  | "message_sent"
+  | "admin_invited"
+  | "admin_role_changed"
+  | "lead_status_changed"
+  | "lead_owner_changed"
+  | "lead_note_added"
+  | "signed_in"
+  | "signed_out";
+
+/** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
+export type AuditSubjectType =
+  | "lead"
+  | "file"
+  | "message"
+  | "profile"
+  | "session";
+
+/**
+ * success = it happened; denied = a guard refused it (24h WhatsApp window,
+ * self-demotion, last-admin lockout); failed = attempted but errored.
+ */
+export type AuditOutcome = "success" | "denied" | "failed";
+
+export interface AuditEntry {
+  action: AuditAction;
+  /** The acting admin. Null only when identity couldn't be resolved. */
+  actor: Profile | null;
+  subjectType?: AuditSubjectType;
+  subjectId?: string | null;
+  /** The lead concerned, when there is one. Must be a uuid — guard with isUuid first. */
+  leadId?: string | null;
+  /** Defaults to "success". */
+  outcome?: AuditOutcome;
+  /**
+   * Small action-specific detail. PII rule: never a message body or note text — both
+   * already live in their own table, and copying them here doubles the PII surface.
+   * See sendAuditMetadata in lib/admin/audit-fields.ts.
+   */
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Append one row to the trail. Returns whether it was recorded.
+ *
+ * The actor's email is denormalised alongside the id so the trail stays attributable
+ * after the profile is deleted (profiles cascades from auth.users, and the column has
+ * no FK precisely so history can't be nulled out from under us).
+ */
+export async function logAdminAction(entry: AuditEntry): Promise<boolean> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) {
+      console.error("[audit] Supabase not configured; action not recorded", {
+        action: entry.action,
+      });
+      return false;
+    }
+
+    const { error } = await svc.from("admin_audit_log").insert({
+      actor_id: entry.actor?.id ?? null,
+      actor_email: entry.actor?.email ?? null,
+      action: entry.action,
+      subject_type: entry.subjectType ?? null,
+      subject_id: entry.subjectId ?? null,
+      lead_id: entry.leadId ?? null,
+      outcome: entry.outcome ?? "success",
+      metadata: entry.metadata ?? null,
+    });
+
+    if (error) {
+      console.error("[audit] insert failed", entry.action, error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    // Belt and braces: the contract is "never throws", so an unexpected failure
+    // (network, malformed metadata) must still come back as a plain false.
+    console.error("[audit] unexpected failure", entry.action, err);
+    return false;
+  }
+}

@@ -12,13 +12,10 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import {
-  ADMIN_DASHBOARD_ENABLED,
-  ADMIN_ROLE,
-  type AppRole,
-} from "@/config/admin";
+import { ADMIN_ROLE, type AppRole } from "@/config/admin";
 import { setProfileRole } from "@/lib/admin/admins";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
 
 // Mutates — never prerender or cache.
 export const dynamic = "force-dynamic";
@@ -30,14 +27,9 @@ function isAppRole(value: unknown): value is AppRole {
 }
 
 export async function POST(request: NextRequest) {
-  if (!ADMIN_DASHBOARD_ENABLED) {
-    return new NextResponse("Not found", { status: 404 });
-  }
-
-  const profile = await getCurrentProfile();
-  if (!profile || profile.role !== ADMIN_ROLE) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
 
   const body = (await request.json().catch(() => null)) as {
     id?: unknown;
@@ -50,6 +42,19 @@ export async function POST(request: NextRequest) {
 
   const result = await setProfileRole(id, body.role, profile.id);
   if (!result.ok) {
+    // A refused role change is the most audit-worthy event on this route — "someone
+    // tried to demote the last admin" is exactly what a trail is for. Only log the
+    // lockout guards (which carry a `reason`), not a plain bad target id.
+    if (result.reason) {
+      await logAdminAction({
+        action: "admin_role_changed",
+        actor: profile,
+        subjectType: "profile",
+        subjectId: id,
+        outcome: "denied",
+        metadata: { attemptedRole: body.role, reason: result.reason },
+      });
+    }
     // 409: the request was well-formed but would lock someone out.
     const status = result.reason ? 409 : 400;
     return NextResponse.json(
@@ -57,5 +62,14 @@ export async function POST(request: NextRequest) {
       { status },
     );
   }
+
+  await logAdminAction({
+    action: "admin_role_changed",
+    actor: profile,
+    subjectType: "profile",
+    subjectId: id,
+    metadata: { from: result.previousRole, to: result.role },
+  });
+
   return NextResponse.json({ ok: true, role: result.role });
 }

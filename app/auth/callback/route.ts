@@ -7,6 +7,7 @@
 
 import { type NextRequest, NextResponse } from "next/server";
 import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
+import { logAdminAction } from "@/lib/admin/audit";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
@@ -34,6 +35,20 @@ export async function GET(request: NextRequest) {
 
   // Role-route: admins to /admin, everyone else to /dashboard.
   const profile = await getCurrentProfile();
+
+  // Log every role, not just admins. LoginForm sets shouldCreateUser: false, so the only
+  // accounts that exist are invited staff and people whose admin access was revoked —
+  // which makes a non-admin sign-in the more interesting of the two events, not the less.
+  if (profile) {
+    await logAdminAction({
+      action: "signed_in",
+      actor: profile,
+      subjectType: "session",
+      subjectId: profile.id,
+      metadata: { role: profile.role },
+    });
+  }
+
   const dest = profile ? roleHomePath(profile.role) : "/dashboard";
   return NextResponse.redirect(`${origin}${dest}`);
 }

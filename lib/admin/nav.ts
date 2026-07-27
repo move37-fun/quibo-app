@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  ScrollText,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -59,6 +60,7 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
       href: "/admin/contact-enquiries",
       icon: Mail,
     },
+    { label: "Audit log", href: "/admin/audit", icon: ScrollText },
   ],
 };
 

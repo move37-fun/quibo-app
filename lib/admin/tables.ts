@@ -15,6 +15,7 @@ import {
   Landmark,
   type LucideIcon,
   Mail,
+  ScrollText,
   Users,
 } from "lucide-react";
 
@@ -179,6 +180,33 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "trade", label: "Trade" },
       { key: "message", label: "Message" },
       { key: "consent", label: "Consent", kind: "bool" },
+    ],
+  },
+  admin_audit_log: {
+    title: "Audit log",
+    table: "admin_audit_log",
+    description:
+      "Who did what: file opens, message sends, invites, role and lead changes, sign in/out.",
+    icon: ScrollText,
+    orderBy: "created_at",
+    // No profileLabels: actor_email is denormalised onto the row at write time, so it is
+    // already the flat sortable string the client table needs — and it keeps working
+    // after the actor's profile is deleted, which a join would not.
+    //
+    // `metadata` is deliberately NOT projected or displayed. DataTableClient's global
+    // filter stringifies the RAW cell value, so a jsonb column would render
+    // "[object Object]", match the search term "object" on every single row, and sort
+    // meaninglessly. Metadata is for SQL; the columns below are the readable view.
+    select:
+      "id, created_at, actor_email, action, outcome, subject_type, subject_id, lead_id",
+    columns: [
+      { key: "created_at", label: "When", kind: "datetime" },
+      { key: "actor_email", label: "Actor" },
+      { key: "action", label: "Action" },
+      { key: "outcome", label: "Outcome", kind: "status" },
+      { key: "subject_type", label: "Subject" },
+      { key: "subject_id", label: "Subject id", kind: "id" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
     ],
   },
 };

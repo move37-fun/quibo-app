@@ -54,6 +54,9 @@ const NEGATIVE = new Set([
   "rejected",
   "undelivered",
   "expired",
+  // admin_audit_log.outcome: an action a guard refused. Destructive rather than neutral
+  // on purpose — a denial is the one value in that column worth catching the eye.
+  "denied",
 ]);
 const NEUTRAL_INFLIGHT = new Set([
   "pending",

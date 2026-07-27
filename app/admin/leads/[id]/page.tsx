@@ -16,6 +16,7 @@ import {
   Landmark,
   type LucideIcon,
   MessageCircle,
+  ScrollText,
   User,
   Waypoints,
 } from "lucide-react";
@@ -82,6 +83,15 @@ function StatusBadge({ value }: { value: unknown }) {
   );
 }
 
+/**
+ * "file_opened" → "File opened". Sentence case rather than the Title Case that
+ * statusStyle applies: these are actions in a sentence-like line, not status badges.
+ */
+function actionLabel(action: string): string {
+  const words = action.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Card title with a leading icon and an optional count suffix. */
 function SectionTitle({
   icon: Icon,
@@ -126,6 +136,7 @@ export default async function LeadDetailPage({
     messages,
     events,
     notes,
+    auditTrail,
     waContact,
     waWindowOpen,
   } = detail;
@@ -418,6 +429,44 @@ export default async function LeadDetailPage({
                 }))}
               />
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Audit trail — staff actions on this lead. This is where "who opened this
+            subbie's bank statement" and "who reassigned this to me" get answered; the
+            owner change in particular appears nowhere else (the notes timeline records
+            only status moves). */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <SectionTitle icon={ScrollText} count={auditTrail.length}>
+              Audit trail
+            </SectionTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {auditTrail.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No admin actions recorded.
+              </p>
+            ) : (
+              auditTrail.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1 text-sm last:border-0"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="font-medium">{actionLabel(a.action)}</span>
+                    {/* Only flag the exceptions — a badge on every successful row
+                        would be noise on the common case. */}
+                    {a.outcome !== "success" ? (
+                      <StatusBadge value={a.outcome} />
+                    ) : null}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {fmt(a.actorName)} · {fmtDate(a.createdAt)}
+                  </span>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
 
