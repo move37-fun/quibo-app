@@ -55,7 +55,7 @@
             "async": false,
             "timeout": 60,
             "statusMessage": "Biome + typecheck…",
-            "command": "f=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty')\nprintf '%s' \"$f\" | grep -qE '\\.(ts|tsx|js|jsx|mjs|cjs)$' || exit 0\ncd \"$CLAUDE_PROJECT_DIR\" || exit 0\nif ! out=\"$(npx biome check --write \"$f\" 2>&1)\"; then printf 'Biome found issues in %s:\\n%s\\n' \"$f\" \"$out\" >&2; exit 2; fi\nif ! out=\"$(npm run typecheck 2>&1)\"; then printf 'Type check failed:\\n%s\\n' \"$out\" >&2; exit 2; fi"
+            "command": "f=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty')\nprintf '%s' \"$f\" | grep -qE '\\.(ts|tsx|js|jsx|mjs|cjs)$' || exit 0\n# Run the gate in the worktree/repo that OWNS the file: background jobs live in .claude/worktrees/*, which the main checkout's biome.json ignores, so cd-ing to $CLAUDE_PROJECT_DIR there matches 0 files and exit-2 blocks. Fall back to the project dir off a work tree.\nroot=$(git -C \"$(dirname \"$f\")\" rev-parse --show-toplevel 2>/dev/null) || root=\"$CLAUDE_PROJECT_DIR\"\ncd \"$root\" || exit 0\n# Skip an unprovisioned worktree (no deps) instead of false-blocking; commit-time checks still cover it. Use the pinned local Biome, not npx (which can fetch a newer Biome with different rules).\n[ -x node_modules/.bin/biome ] || exit 0\nif ! out=\"$(node_modules/.bin/biome check --write \"$f\" 2>&1)\"; then printf 'Biome found issues in %s:\\n%s\\n' \"$f\" \"$out\" >&2; exit 2; fi\nif ! out=\"$(npm run typecheck 2>&1)\"; then printf 'Type check failed:\\n%s\\n' \"$out\" >&2; exit 2; fi"
           }
         ]
       }
