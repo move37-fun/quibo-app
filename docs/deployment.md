@@ -30,12 +30,29 @@ back to an in-memory stub (handy for local dev/tests).
 | `BASE_URL`                    | `vars` per env in `wrangler.jsonc`              | no      |
 | `SUPABASE_PII_ENCRYPTION_KEY` | Cloudflare secret (`wrangler secret put`)       | **yes** |
 | `CIS_OPS_TOKEN`               | Cloudflare secret (`wrangler secret put`)       | **yes** |
+| `PAPER_POST_FLOW_ENABLED`     | `vars` per env in `wrangler.jsonc`              | no      |
+| `FILE_HELP_PREVIEW_ENABLED`   | `vars` per env in `wrangler.jsonc`              | no      |
 
 `BASE_URL` is the absolute site origin (no trailing slash) used to build CIS upload
 links. `SUPABASE_PII_ENCRYPTION_KEY` is the pgcrypto symmetric key that encrypts UTR /
 NI at rest — **rotating it makes existing ciphertext undecryptable** (keep the old key
 or re-encrypt). `CIS_OPS_TOKEN` gates the ops-only "mint an upload link" endpoint
 (`POST /api/cis-documents/link`, `Authorization: Bearer <token>`).
+
+### Filing-flow gates
+
+Both are **non-secret, default-closed** (unset ⇒ the surface 404s) and set per
+environment in `wrangler.jsonc`:
+
+- **`PAPER_POST_FLOW_ENABLED`** — the customer-facing "prepare my return" step and
+  `POST /api/prepared-return`. Real tax-identity PII flows through it. On for **staging
+  and production** as of Aaron's sign-off, 24 Jul 2026.
+- **`FILE_HELP_PREVIEW_ENABLED`** — `GET /api/file-help/preview`, a no-PII sample of the
+  filled SA100 + SA103S built from fabricated figures. **Staging only.** It is the surface
+  Aaron reviews to sign off the SA103S comb coordinates
+  (`SA103S_PDF_LAYOUT_SIGNED_OFF` in `config/hmrc-pdf-layout.ts`, still `false`) — while
+  that flag is `false` the customer-facing route serves a *blank* SA103S, so leaving this
+  var unset means the sign-off has nowhere to happen.
 
 For local dev, copy [.dev.vars.example](../.dev.vars.example) → `.dev.vars`
 (gitignored) and point it at the **test** project.
