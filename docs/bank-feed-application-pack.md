@@ -4,20 +4,21 @@
 > call. The **why** behind the provider choice is in
 > [bank-feed-aggregator.md](bank-feed-aggregator.md).
 >
-> **Gabriel submits these** — applications are binding and need your identity. Fields marked
-> **`‹TO SUPPLY›`** are not in the repo and must be filled before anything is sent.
+> **Gabriel submits these** — applications are binding and need your identity. Entity, director and
+> infrastructure details below are **confirmed**. One field remains outstanding, marked
+> **`‹AWAITING RICH›`**.
 
 ## Before you start
 
-Three blockers, all needing a human:
+One blocker left:
 
-1. **`‹TO SUPPLY›` Registered office address** — not recorded anywhere in the repo; every KYB form asks.
-2. **`‹TO SUPPLY›` Expected volumes** — bank connections per month for year one. Drives the pricing
-   tier and the quote. A defensible starting answer: the First-20 cohort plus early `test-2`
-   customers, so low tens per month initially.
-3. **`‹TO SUPPLY›` Director details** — full name, DOB, nationality, home address for each director.
-   Not required for the data-recipient model's own KYC, but onboarding forms ask as part of KYB.
-4. **`‹CONFIRM›` Supabase data region** — state the exact region. Do not guess on a compliance form.
+1. **`‹AWAITING RICH›` Expected volumes** — bank connections per month for year one. Drives the
+   pricing tier and the quote. A defensible starting answer: the First-20 cohort plus early
+   `test-2` customers, so low tens per month initially — but give a real number, since it sets the
+   tier you're quoted on.
+
+Everything else — registered office, trading address, director and beneficial-ownership details, and
+the Supabase data region — is confirmed below.
 
 ## Step 1 — Free sandbox (do this first, no commitment)
 
@@ -41,14 +42,47 @@ Sandbox and live credentials are different, so nothing built against sandbox lea
 | Trading name / product | **Quibo** |
 | Jurisdiction | England & Wales |
 | Companies House number | **14787139** |
-| ICO registration | **ZC177345** |
+| Date of incorporation | **8 April 2023** |
+| Registered office | **C/O Ablm Associates Ltd, Regus Stuart House, St Johns Street, Peterborough, Cambridgeshire, PE1 5DD** |
+| Trading address | **Smallburn House, Smallburn, Ponteland, NE20 0AD** |
+| ICO registration | **ZC177345** — registered 18 Jun 2026, expires **17 Jun 2027** |
 | Website | `https://quibo.co.uk` |
 | Primary contact | `hello@quibo.co.uk` |
-| Registered office | **`‹TO SUPPLY›`** |
-| Directors | **`‹TO SUPPLY›`** |
 
-> Source of truth for the first six rows: [app/privacy/page.tsx](../app/privacy/page.tsx) and
-> [app/terms/page.tsx](../app/terms/page.tsx). If any of these change, change them there too.
+> The registered office is a formation-agent / accountant address; the **trading address** is where
+> the business actually operates. Give both — KYB forms that ask only for "business address"
+> generally want the trading one, and a mismatch against Companies House is a common review flag.
+
+### Directors and beneficial ownership
+
+| Field | Value |
+| --- | --- |
+| Director | **Richard Allen** |
+| Date of birth | 6 December 1972 |
+| Nationality | British |
+| Residential address | Smallburn House, Smallburn, Ponteland, NE20 0AD |
+| Role | Director; ultimate beneficial owner (UBO) |
+
+**Share capital:**
+
+| Shareholder | Holding | Share class | % |
+| --- | --- | --- | --- |
+| Richard Allen | 99 shares | Ordinary A | **99%** |
+| Benjamin Allen | 1 share | Ordinary B | **1%** |
+
+Richard Allen is the **only** person with significant control — director and 99% owner. Benjamin
+Allen's 1% is well below the 25% beneficial-owner threshold, so he is **not** a UBO and should not
+need to be verified. Disclose the holding anyway: forms ask for the full ownership split, and
+volunteering it is cheaper than having it queried later.
+
+> If Allen Living has any director beyond Richard Allen, add them here — KYB is checked against
+> Companies House and an incomplete director list is a review flag.
+
+> Source of truth for the entity name, company number, ICO number and contact:
+> [app/privacy/page.tsx](../app/privacy/page.tsx) and [app/terms/page.tsx](../app/terms/page.tsx).
+> If any change, change them there too.
+>
+> **Diary the ICO expiry — 17 June 2027.** A lapsed ICO registration will fail a periodic KYB review.
 
 ## Step 3 — Regulatory model (the important one)
 
@@ -107,7 +141,8 @@ All of the following is **true today** and verifiable in the repo — safe to st
 | Control | Implementation |
 | --- | --- |
 | Hosting | Cloudflare Workers via OpenNext ([wrangler.jsonc](../wrangler.jsonc)) |
-| Database & storage | Supabase (Postgres + Storage), region **`‹CONFIRM›`** |
+| Database & storage | Supabase (Postgres + Storage), **AWS `eu-west-1` (Ireland)** |
+| Data residency | **EU / Ireland.** All customer data is stored and processed in the EEA — no transfer outside it |
 | Table access | RLS enabled with **no policies** on every data table — reachable only via the server-side service-role client ([lib/supabase/server.ts](../lib/supabase/server.ts)) |
 | File storage | **Private** buckets (`cis-statements`, `bank-statements`); no public access |
 | File retrieval | Short-lived **60-second** signed URLs minted server-side ([lib/admin/files.ts](../lib/admin/files.ts)) |
