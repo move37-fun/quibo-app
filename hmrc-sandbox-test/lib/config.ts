@@ -42,7 +42,16 @@ export function clientSecretValue(): string {
  * error with no hint about the cause, so both halves are env-overridable to make fixing it
  * a one-line change rather than a code edit.
  */
-export const REDIRECT_PORT = Number(optionalEnv("HMRC_REDIRECT_PORT", "8610"));
+export const REDIRECT_PORT = requirePort(optionalEnv("HMRC_REDIRECT_PORT", "8610"));
+
+/** A bad port must fail loudly: NaN would bind a random port and build a nonsense redirect URI. */
+function requirePort(raw: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    throw new Error(`HMRC_REDIRECT_PORT must be an integer 1-65535, got "${raw}".`);
+  }
+  return n;
+}
 export const REDIRECT_PATH = optionalEnv("HMRC_REDIRECT_PATH", "/callback");
 export const REDIRECT_URI = `http://localhost:${REDIRECT_PORT}${REDIRECT_PATH}`;
 

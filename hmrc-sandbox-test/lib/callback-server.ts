@@ -105,18 +105,30 @@ export function captureAuthorizationCode(opts: {
       );
     }, opts.timeoutMs);
 
-    function finish(capture?: AuthorizeCapture, err?: Error): void {
+    /**
+     * `res` — when finishing in response to a request, pass it so the diagnostic body
+     * flushes to the browser BEFORE the sockets are destroyed. Without this the user
+     * sees a connection reset instead of "State mismatch" or the HMRC error text.
+     */
+    function finish(capture?: AuthorizeCapture, err?: Error, res?: ServerResponse): void {
       if (settled) return;
       settled = true;
       clearTimeout(overallTimer);
       if (telemetryTimer) clearTimeout(telemetryTimer);
-      // closeAllConnections is required: keep-alive sockets from the browser would
-      // otherwise hold the event loop open and the process would never exit.
-      server.closeAllConnections();
-      server.close(() => {
-        if (err) reject(err);
-        else if (capture) resolve(capture);
-      });
+
+      const shutdown = (): void => {
+        // closeAllConnections is required: keep-alive sockets from the browser would
+        // otherwise hold the event loop open and the process would never exit.
+        server.closeAllConnections();
+        server.close(() => {
+          if (err) reject(err);
+          else if (capture) resolve(capture);
+        });
+      };
+
+      if (res && !res.writableEnded) res.on("finish", shutdown);
+      else if (res) shutdown();
+      else shutdown();
     }
 
     function handle(req: IncomingMessage, res: ServerResponse): void {
@@ -148,21 +160,21 @@ export function captureAuthorizationCode(opts: {
       if (error) {
         const description = url.searchParams.get("error_description") ?? "(no description)";
         res.writeHead(400, { "Content-Type": "text/plain" }).end(`Authorisation failed: ${error}`);
-        finish(undefined, new Error(`HMRC returned "${error}" — ${description}`));
+        finish(undefined, new Error(`HMRC returned "${error}" — ${description}`), res);
         return;
       }
 
       const returnedState = url.searchParams.get("state") ?? "";
       if (!safeEqual(returnedState, opts.expectedState)) {
         res.writeHead(400, { "Content-Type": "text/plain" }).end("State mismatch");
-        finish(undefined, new Error("OAuth state mismatch — possible CSRF, or a stale browser tab."));
+        finish(undefined, new Error("OAuth state mismatch — possible CSRF, or a stale browser tab."), res);
         return;
       }
 
       const returnedCode = url.searchParams.get("code");
       if (!returnedCode) {
         res.writeHead(400, { "Content-Type": "text/plain" }).end("No code");
-        finish(undefined, new Error("Redirect carried neither an error nor a code."));
+        finish(undefined, new Error("Redirect carried neither an error nor a code."), res);
         return;
       }
 

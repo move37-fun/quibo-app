@@ -25,7 +25,7 @@ import {
   USER_SCOPES,
   clientSecretValue,
 } from "./config";
-import { Secret, step } from "./hmrc-client";
+import { printDeliberately, registerSecret, Secret, step } from "./hmrc-client";
 import { captureAuthorizationCode, type BrowserTelemetry } from "./callback-server";
 
 export type UserTokens = {
@@ -46,8 +46,12 @@ type TokenResponse = {
 
 /** Shared form-POST to /oauth/token. The one place the client secret is revealed. */
 async function postToken(form: URLSearchParams): Promise<TokenResponse & { ok: boolean; status: number }> {
+  const secret = clientSecretValue();
+  // Register at point of use, so the secret is masked even if it ever lands in an
+  // echoed request body or an error message.
+  registerSecret(secret, "client_secret");
   form.set("client_id", CLIENT_ID);
-  form.set("client_secret", clientSecretValue());
+  form.set("client_secret", secret);
 
   const res = await fetch(`${BASE_URL}/oauth/token`, {
     method: "POST",
@@ -59,7 +63,22 @@ async function postToken(form: URLSearchParams): Promise<TokenResponse & { ok: b
     body: form,
   });
 
-  const data = (await res.json()) as TokenResponse;
+  // Read as text and parse defensively: a gateway 502/maintenance page is HTML, and
+  // res.json() would throw a bare SyntaxError. During the authorization_code exchange
+  // that would happen AFTER the one-time code was spent, forcing a whole new sign-in
+  // for what is really just a transient upstream error.
+  const raw = await res.text();
+  let data: TokenResponse;
+  try {
+    data = JSON.parse(raw) as TokenResponse;
+  } catch {
+    data = { error: "non_json_response", error_description: raw.slice(0, 200) };
+  }
+
+  // Register both tokens the moment they exist, not at some distant call site.
+  if (data.access_token) registerSecret(data.access_token, "user_token");
+  if (data.refresh_token) registerSecret(data.refresh_token, "refresh_token");
+
   return { ...data, ok: res.ok, status: res.status };
 }
 
@@ -144,7 +163,10 @@ export async function authorizeUser(
 
   step(stepNo, "Sign in as the SANDBOX TEST USER when the browser opens.");
   step(stepNo, `  user ID:  ${testUser.userId}`);
-  step(stepNo, `  password: ${testUser.password}`);
+  // The one sanctioned unscrubbed line: the password IS a registered secret (it is cached
+  // on disk and must never leak through an echoed error body), but you cannot complete the
+  // sign-in without reading it here. See printDeliberately() in hmrc-client.ts.
+  printDeliberately(stepNo, `  password: ${testUser.password}`);
   step(stepNo, "If no browser opens, paste this URL yourself:");
   step(stepNo, `  ${authorizeUrl}`);
   openBrowser(authorizeUrl);
