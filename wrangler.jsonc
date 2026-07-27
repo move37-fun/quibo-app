@@ -63,12 +63,13 @@
         "PAPER_POST_FLOW_ENABLED": "true",
         // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
         "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
-        // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). Same
-        // Twilio number as staging (one Quibo Twilio account, in whatsapp:+E164 form).
+        // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). The
+        // LIVE number (staging uses a separate one — see env.preview; one Quibo Twilio
+        // account holds both, in whatsapp:+E164 form).
         "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316",
         // Quibo SMS sender for admin replies from the LIVE inbox (non-secret, bare +E164).
         // Enables the composer's SMS channel (isSmsConfigured / no 24h window) as the
-        // out-of-window fallback when WhatsApp's window has closed. Same Twilio number as
+        // out-of-window fallback when WhatsApp's window has closed. Same LIVE number as
         // TWILIO_WHATSAPP_FROM above. NB: UK SMS delivery ALSO needs UK geo-permission enabled
         // on the Twilio account (ops, outside the repo) — until then the toggle appears and
         // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
@@ -96,12 +97,16 @@
         "SUPABASE_ANON_KEY": "sb_publishable_C6wX74TmqaH6821Lb83cfw_aEiP-EWA",
         // Quibo WhatsApp sender for admin replies (non-secret, whatsapp:+E164). Enables the
         // composer's WhatsApp channel (still guarded by the 24h customer-service window).
-        // Same Twilio number as TWILIO_SMS_FROM below, in WhatsApp form.
-        "TWILIO_WHATSAPP_FROM": "whatsapp:+447728327316",
+        // STAGING-only Twilio number (+447414145403), distinct from production's
+        // +447728327316 — same Quibo Twilio account. Same number as TWILIO_SMS_FROM below.
+        // ⚠️ Requires this number to be a registered/ONLINE WhatsApp Sender first, else
+        // sends fail — do NOT deploy this until that's done (see docs/deployment.md).
+        "TWILIO_WHATSAPP_FROM": "whatsapp:+447414145403",
         // Quibo SMS sender for admin replies (non-secret, bare +E164). Enables the
-        // composer's SMS channel (isSmsConfigured / no 24h window). NB: UK SMS delivery
-        // also needs UK geo-permission on the Twilio account (see PHASE2.md).
-        "TWILIO_SMS_FROM": "+447728327316",
+        // composer's SMS channel (isSmsConfigured / no 24h window). STAGING-only number
+        // (+447414145403); its SMS inbound webhook already points at the staging URL. NB:
+        // UK SMS delivery also needs UK geo-permission on the Twilio account (see PHASE2.md).
+        "TWILIO_SMS_FROM": "+447414145403",
         // Stripe TEST-mode publishable key (non-secret). Replace with the real pk_test_…
         // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
         // secrets — set via `wrangler secret put … --env preview`, not here.
