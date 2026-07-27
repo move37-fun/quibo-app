@@ -88,7 +88,8 @@ export async function inviteAdminByEmail(
 }
 
 export type SetRoleResult =
-  | { ok: true; role: AppRole }
+  /** `previousRole` is the target's role before the change, for the audit trail. */
+  | { ok: true; role: AppRole; previousRole: AppRole }
   | { ok: false; error: string; reason?: RoleChangeRefusal };
 
 /**
@@ -120,6 +121,10 @@ export async function setProfileRole(
   if (targetErr) return { ok: false, error: targetErr.message };
   if (!target) return { ok: false, error: "No matching profile." };
 
+  // Kept for the audit row: the route only knows the role it asked for, and re-reading
+  // the row there would duplicate this query and open a time-of-check window.
+  const previousRole = (target as { role: AppRole }).role;
+
   // Count admins so the last-admin guard has something to compare against.
   const { count, error: countErr } = await svc
     .from("profiles")
@@ -130,7 +135,7 @@ export async function setProfileRole(
   const verdict = checkRoleChange({
     actorId,
     targetId,
-    targetCurrentRole: (target as { role: AppRole }).role,
+    targetCurrentRole: previousRole,
     nextRole,
     adminCount: count ?? 0,
   });
@@ -148,5 +153,5 @@ export async function setProfileRole(
     .eq("id", targetId);
   if (updErr) return { ok: false, error: updErr.message };
 
-  return { ok: true, role: nextRole };
+  return { ok: true, role: nextRole, previousRole };
 }
