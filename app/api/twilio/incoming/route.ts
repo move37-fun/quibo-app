@@ -24,6 +24,7 @@ import {
   mapInboundMessage,
   validateTwilioSignature,
 } from "@/lib/whatsapp/incoming";
+import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -61,10 +62,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   // Rebuild the exact URL Twilio signed from BASE_URL (not the proxied request
   // URL, which a CDN hop could alter). Falls back to request.url in local dev
   // when BASE_URL is unset.
-  const baseUrl = readEnv("BASE_URL");
-  const signedUrl = baseUrl
-    ? `${baseUrl.replace(/\/$/, "")}/api/twilio/incoming`
-    : request.url;
+  const signedUrl =
+    twilioWebhookUrl(readEnv("BASE_URL"), "/api/twilio/incoming") ??
+    request.url;
 
   const signature = request.headers.get("x-twilio-signature");
   if (

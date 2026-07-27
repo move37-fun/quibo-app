@@ -188,7 +188,23 @@ Rows arrive three ways:
    - Staging → `https://staging.quibo.co.uk/api/twilio/incoming`
    Until this is set, incoming messages stay in Twilio and never reach the app.
 2. **Outbound sends** — replies sent from the dashboard (`POST /api/admin/whatsapp/send`)
-   write their own row.
+   write their own row, with whatever status the Twilio API returned synchronously
+   (`queued`). Each send additionally sets a per-message **`StatusCallback`** pointing at
+   `POST /api/twilio/status`, so Twilio reports that message's delivery progress back and
+   the row moves on to `sent` → `delivered`, or `undelivered`/`failed`. **No Twilio console
+   configuration is needed** for this — the callback URL travels with each message (built
+   from `BASE_URL`, so that var must be right for the environment). It's the only way a UK
+   SMS geo-permission block is visible in the inbox rather than silently swallowed. The
+   route verifies the signature exactly like the inbound one, and only ever **updates
+   `status`** on an existing row — it never inserts, and never touches `direction`,
+   `sent_at` or `lead_id`.
+
+   > Keep delivery receipts off `/api/twilio/incoming`. That route maps every payload to
+   > `direction: "inbound"` and upserts on `twilio_sid`, so a receipt arriving there would
+   > rewrite the outbound message's own row as inbound and — because the 24h window is
+   > measured from the newest *inbound* message — falsely reopen the WhatsApp window.
+   > Separate URLs prevent it; `lib/whatsapp/incoming.ts` also drops delivery statuses as
+   > defence in depth.
 3. **History backfill (one-off / catch-up)** — `npm run backfill:whatsapp` pulls the
    full Twilio message log into `whatsapp_messages` (idempotent upsert on
    `twilio_sid`). Point env at the target project and provide the Twilio creds, e.g.:
