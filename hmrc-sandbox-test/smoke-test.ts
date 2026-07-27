@@ -1,212 +1,369 @@
 /**
- * HMRC Sandbox API smoke test — throwaway de-risking script.
+ * HMRC Sandbox smoke test — de-risking script for MTD ITSA access.
  * -----------------------------------------------------------------------------
- * Confirms basic connectivity and the OAuth2 client-credentials → create-test-user
- * flow against the HMRC *sandbox* (test-api). NOT production code, NOT wired into
- * quibo-app. Run it, read the labelled output, throw it away.
+ * Answers one question: CAN WE READ A SUBCONTRACTOR'S DATA OUT OF MTD ITSA?
  *
- * Endpoints exercised (all relative to HMRC_BASE_URL):
- *   1. GET  /hello/world                       — no auth; connectivity check.
- *   2. POST /oauth/token                        — OAuth2 client_credentials grant;
- *                                                 yields an *application-restricted* token.
- *   3. POST /create-test-user/individuals       — app-restricted; mints a sandbox
- *                                                 test user with the requested enrolments.
+ * The reason this needs more than a curl is that the two ways of failing look alike. A
+ * missing Developer Hub subscription and a taxpayer with no CIS data both come back as a
+ * 4xx with a terse body, and mistaking the first for the second wastes days. Step [11]
+ * therefore reports an explicit verdict with the remediation, and sets the exit code.
  *
- * Versioned-API header pattern — every HMRC API call carries:
- *     Accept: application/vnd.hmrc.VERSION+json
- * where VERSION is the API version (bump `API_VERSION` below). The OAuth token
- * endpoint is the one exception: it is a standard form-encoded OAuth2 call and
- * takes no vnd.hmrc Accept header.
+ * NOT production code and NOT wired into quibo-app. See README.md — in particular the
+ * portal prerequisites, without which steps [7]-[9] cannot pass, and the honesty notice
+ * about the fraud-prevention header values.
  *
- * Docs: https://developer.service.hmrc.gov.uk/api-documentation
- *
- * Run:  npm install && npm start      (see package.json / README.md)
+ * Run:  npm install && npm start        (npm run fresh to discard the cached session)
  * -----------------------------------------------------------------------------
  */
 
-import "dotenv/config";
+import { createHash } from "node:crypto";
+import {
+  API_VERSIONS,
+  BASE_URL,
+  CLIENT_ID,
+  OVERRIDE_NINO,
+  SEND_FPH,
+  TAX_YEAR,
+  USER_SCOPES,
+} from "./lib/config";
+import {
+  classify,
+  hmrcFetch,
+  isPass,
+  printBody,
+  Secret,
+  step,
+  type Classification,
+} from "./lib/hmrc-client";
+import { authorizeUser, getAppToken, refreshUserToken } from "./lib/oauth";
+import {
+  createTestUser,
+  loadSession,
+  newDeviceId,
+  saveSession,
+  tokensAreStale,
+  type CachedSession,
+  type TestUser,
+} from "./lib/session";
+import {
+  buildFraudPreventionHeaders,
+  countSynthetic,
+  fetchValidationFeedback,
+  lookupPublicIp,
+  printProvenanceTable,
+  toHeaderRecord,
+  validateFraudPreventionHeaders,
+  type FphHeader,
+  type FphVerdict,
+} from "./lib/fraud-headers";
 
-// ── Config ────────────────────────────────────────────────────────────────
+/** Everything step [11] needs to render the verdict. */
+type Results = {
+  helloWorld?: boolean;
+  appToken?: boolean;
+  testUser?: TestUser;
+  testUserReused?: boolean;
+  userScope?: string;
+  businessDetails?: Classification;
+  cisDefault?: Classification;
+  cisNotFound?: Classification;
+  fph?: FphVerdict | null;
+  syntheticCount?: number;
+  headerCount?: number;
+};
 
-/** HMRC API version baked into the `Accept: application/vnd.hmrc.<VERSION>+json` header. Bump as needed. */
-const API_VERSION = "1.0";
-
-/**
- * CONFIRMED against HMRC's OpenAPI spec: the create-test-user endpoints use the
- * OAuth2 client_credentials flow with NO scopes (`scopes: {}`). So no scope is
- * requested — leave this empty and getAppToken() omits the `scope` param entirely.
- * (Kept configurable because other HMRC APIs *do* require named scopes.)
- * Source: resources/public/api/conf/1.0/application.yaml — github.com/hmrc/api-platform-test-user
- */
-const OAUTH_SCOPE = ""; // empty = send no scope (correct for create-test-user)
-
-/**
- * CONFIRMED against HMRC's schema (create-individual-request.json): the body is
- *   { "serviceNames": [ ... ] }   (serviceNames is required).
- * Valid values: national-insurance, self-assessment, mtd-income-tax, customs-services,
- *   goods-vehicle-movements, import-control-system, mtd-vat,
- *   common-transit-convention-traders, common-transit-convention-traders-legacy.
- * For a CIS tax-refund flow we want the Self Assessment / NINO / MTD-IT identifiers,
- * so we enrol those three. Tweak freely.
- * Source: resources/public/api/conf/1.0/schemas/create-individual-request.json — hmrc/api-platform-test-user
- */
-const TEST_USER_SERVICE_NAMES: string[] = [
-  "national-insurance",
-  "self-assessment",
-  "mtd-income-tax",
-];
-
-/** Builds the create-test-user request body: { serviceNames: [...] } (confirmed against the HMRC schema). */
-function buildCreateTestUserBody(): Record<string, unknown> {
-  return {
-    serviceNames: TEST_USER_SERVICE_NAMES,
-  };
-}
-
-// ── Env ─────────────────────────────────────────────────────────────────────
-
-// CLIENT_ID and BASE_URL are needed up front (BASE_URL drives even the no-auth
-// step 1). CLIENT_SECRET is resolved lazily inside getAppToken() so that step 1
-// still runs as a connectivity check before the secret has been filled in.
-const CLIENT_ID = requireEnv("HMRC_CLIENT_ID");
-const BASE_URL = requireEnv("HMRC_BASE_URL").replace(/\/$/, "");
-
-function requireEnv(name: string): string {
-  const v = process.env[name];
-  if (!v) {
-    throw new Error(`Missing required env var ${name}. Copy .env.example to .env and fill it in.`);
-  }
-  return v;
-}
-
-/** Standard HMRC versioned Accept header. */
-const hmrcAccept = `application/vnd.hmrc.${API_VERSION}+json`;
+const results: Results = {};
 
 // ── Step 1 — Hello World (no auth) ────────────────────────────────────────────
 
 async function helloWorld(): Promise<void> {
-  const url = `${BASE_URL}/hello/world`;
-  const res = await fetch(url, {
-    method: "GET",
-    headers: { Accept: hmrcAccept },
-  });
-  const body = await res.text();
-  console.log(`[1] GET /hello/world → status ${res.status} ${res.statusText}`);
-  console.log(`[1] body: ${body}`);
-  if (!res.ok) {
-    throw new Error(`Hello World failed with status ${res.status}`);
-  }
+  const res = await hmrcFetch({ path: "/hello/world", version: API_VERSIONS.helloWorld });
+  step(1, `GET /hello/world → status ${res.status} ${res.statusText}`);
+  step(1, `body: ${res.bodyText}`);
+  if (res.status < 200 || res.status >= 300) throw new Error(`Hello World failed with status ${res.status}`);
+  results.helloWorld = true;
 }
 
-// ── Step 2 — Application-restricted token (client_credentials) ─────────────────
+// ── Steps 3/4 — test user and user-restricted token ───────────────────────────
 
-/** Returns the access token. The caller passes it onward; we never log it. */
-async function getAppToken(): Promise<string> {
-  const clientSecret = requireEnv("HMRC_CLIENT_SECRET");
-  const url = `${BASE_URL}/oauth/token`;
-  const form = new URLSearchParams({
-    grant_type: "client_credentials",
-    client_id: CLIENT_ID,
-    client_secret: clientSecret,
-  });
-  // create-test-user requires no scope; only send one if configured (other APIs may need it).
-  if (OAUTH_SCOPE) form.set("scope", OAUTH_SCOPE);
+/**
+ * Returns a usable session, reusing the cached test user and tokens where possible.
+ *
+ * A cached test user survives an expired access token — the token refreshes in the
+ * background, and only a hard refresh failure forces another browser sign-in.
+ */
+async function ensureSession(appToken: Secret | undefined): Promise<CachedSession> {
+  const cached = await loadSession(3);
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json", // OAuth token endpoint: plain JSON, not vnd.hmrc.
-    },
-    body: form,
-  });
-
-  const data = (await res.json()) as { access_token?: string; scope?: string; expires_in?: number; error?: string; error_description?: string };
-
-  if (!res.ok || !data.access_token) {
-    // Surface the OAuth error WITHOUT echoing any secret.
-    console.log(`[2] POST /oauth/token → status ${res.status} ${res.statusText}`);
-    console.log(`[2] error: ${data.error ?? "unknown"} — ${data.error_description ?? "(no description)"}`);
-    throw new Error("Failed to obtain application-restricted token.");
+  let session: CachedSession;
+  if (cached) {
+    step(3, `reusing cached test user (nino=${cached.testUser.nino}); no create-test-user call.`);
+    results.testUserReused = true;
+    session = cached;
+  } else {
+    if (!appToken) throw new Error("Cannot create a test user without an application token.");
+    const testUser = await createTestUser(3, appToken);
+    session = {
+      version: 1,
+      baseUrl: BASE_URL,
+      clientIdFingerprint: createHash("sha256").update(CLIENT_ID).digest("hex").slice(0, 12),
+      createdAt: new Date().toISOString(),
+      deviceId: newDeviceId(),
+      testUser,
+    };
+    await saveSession(session);
   }
+  results.testUser = session.testUser;
 
-  console.log(`[2] POST /oauth/token → status ${res.status}`);
-  console.log(`[2] token received: YES (scope="${data.scope ?? OAUTH_SCOPE}", expires_in=${data.expires_in ?? "?"}s)`);
-  return data.access_token;
-}
-
-// ── Step 3 — Create Test User ─────────────────────────────────────────────────
-
-async function createTestUser(accessToken: string): Promise<void> {
-  const url = `${BASE_URL}/create-test-user/individuals`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: hmrcAccept,
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(buildCreateTestUserBody()),
-  });
-
-  const body = await res.text();
-  console.log(`[3] POST /create-test-user/individuals → status ${res.status} ${res.statusText}`);
-
-  if (!res.ok) {
-    console.log(`[3] body: ${body}`);
-    throw new Error(`Create Test User failed with status ${res.status}`);
-  }
-
-  // Print the credentials clearly — these are needed for later user-restricted calls.
-  // (These are sandbox-only test credentials, safe to print.)
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(body) as Record<string, unknown>;
-  } catch {
-    console.log(`[3] body (unparseable JSON): ${body}`);
-    return;
-  }
-
-  console.log("[3] === Test user created — save these for user-restricted calls ===");
-  for (const key of ["userId", "password", "userFullName", "emailAddress", "nino", "mtdItId", "saUtr"]) {
-    if (key in parsed) {
-      console.log(`[3]   ${key}: ${String(parsed[key])}`);
+  // Step [4] — user-restricted token.
+  if (session.tokens && !tokensAreStale(session.tokens)) {
+    step(4, `reusing cached user token (scope="${session.tokens.scope}"); no browser needed.`);
+  } else if (session.tokens) {
+    step(4, "cached user token expired — refreshing…");
+    const refreshed = await refreshUserToken(session.tokens.refreshToken);
+    if (refreshed) {
+      session.tokens = { ...refreshed, obtainedAt: new Date().toISOString() };
+      await saveSession(session);
+      step(4, `refreshed (scope="${refreshed.scope}").`);
+    } else {
+      step(4, "refresh rejected — falling back to a fresh browser authorisation.");
+      session.tokens = undefined;
     }
   }
-  // Dump the full payload too, in case the field names differ from the above.
-  console.log("[3] full response:");
-  console.log(JSON.stringify(parsed, null, 2));
+
+  if (!session.tokens) {
+    const { tokens, browser, remotePort } = await authorizeUser(4, session.testUser);
+    session.tokens = { ...tokens, obtainedAt: new Date().toISOString() };
+    session.browser = browser ?? session.browser;
+    session.remotePort = remotePort;
+    await saveSession(session);
+    if (!browser) step(4, "browser JS was blocked — four fraud-prevention headers fall back to synthetic.");
+  }
+
+  results.userScope = session.tokens.scope;
+  return session;
+}
+
+// ── Step 5 — fraud-prevention headers ─────────────────────────────────────────
+
+async function buildHeaders(session: CachedSession): Promise<FphHeader[]> {
+  const { ip, real } = await lookupPublicIp();
+  const headers = buildFraudPreventionHeaders({
+    deviceId: session.deviceId,
+    browser: session.browser,
+    publicIp: ip,
+    publicIpIsReal: real,
+    clientPublicPort: session.remotePort ?? 0,
+    userId: session.testUser.userId,
+  });
+  printProvenanceTable(5, headers);
+  results.syntheticCount = countSynthetic(headers);
+  results.headerCount = headers.length;
+  return headers;
+}
+
+// ── Steps 7-9 — the MTD ITSA calls ────────────────────────────────────────────
+
+/** Runs one MTD call, prints the classified outcome, and returns it for the verdict. */
+async function mtdCall(
+  stepNo: number,
+  label: string,
+  opts: { path: string; version: string; token: Secret; scenario?: string; fph: Record<string, string> },
+): Promise<Classification> {
+  const res = await hmrcFetch({
+    path: opts.path,
+    version: opts.version,
+    token: opts.token,
+    govTestScenario: opts.scenario,
+    extraHeaders: opts.fph,
+  });
+
+  const verdict = classify(res);
+  step(
+    stepNo,
+    `${label} → ${res.status} ${res.statusText}${opts.scenario ? ` [Gov-Test-Scenario: ${opts.scenario}]` : ""}`,
+  );
+  // Printed on every response: it is the discriminator between a service 404 and a gateway 404.
+  step(stepNo, `X-CorrelationId: ${res.correlationId ? "present" : "absent"}`);
+  step(stepNo, `${verdict.outcome}${verdict.code ? ` (${verdict.code})` : ""} — ${verdict.explain}`);
+  if (res.bodyText.trim()) printBody(stepNo, res.bodyText, 800);
+  return verdict;
+}
+
+// ── Step 11 — verdict ─────────────────────────────────────────────────────────
+
+function line(label: string, value: string): void {
+  console.log(`[11] ${label.padEnd(26)} ${value}`);
+}
+
+function printVerdict(): void {
+  console.log("[11] ══ VERDICT ═══════════════════════════════════════════════════════");
+  line("Connectivity  [1]", results.helloWorld ? "PASS" : "FAIL");
+  line("App token     [2]", results.appToken ? "PASS" : "FAIL");
+  line(
+    "Test user     [3]",
+    results.testUser
+      ? `${results.testUserReused ? "reused" : "created"} (nino=${results.testUser.nino})  PASS`
+      : "FAIL",
+  );
+  line("User token    [4]", results.userScope ? `scope="${results.userScope}"  PASS` : "FAIL");
+  for (const [label, c] of [
+    ["Business Details [7]", results.businessDetails],
+    ["CIS default      [8]", results.cisDefault],
+    ["CIS no-data ctrl [9]", results.cisNotFound],
+  ] as const) {
+    line(label, c ? `${c.outcome}  ${isPass(c.outcome) ? "PASS" : "FAIL"}` : "not run  FAIL");
+  }
+
+  const scopeOk = (results.userScope ?? "").includes("read:self-assessment");
+  const proven =
+    scopeOk &&
+    !!results.businessDetails &&
+    isPass(results.businessDetails.outcome) &&
+    !!results.cisDefault &&
+    isPass(results.cisDefault.outcome) &&
+    results.cisNotFound?.outcome === "PASS_NO_DATA";
+
+  console.log("[11]");
+  if (proven) {
+    console.log("[11] ► MTD ITSA SANDBOX ACCESS: PROVEN");
+  } else {
+    console.log("[11] ► MTD ITSA SANDBOX ACCESS: NOT PROVEN");
+    // Name the FIRST thing that broke; the rest is usually downstream noise.
+    const scopeFailure: Classification | undefined = scopeOk
+      ? undefined
+      : {
+          outcome: "FAIL_SCOPE",
+          explain: `Token scope was "${results.userScope ?? "none"}" — expected ${USER_SCOPES}.`,
+        };
+    const firstFailure =
+      scopeFailure ??
+      [results.businessDetails, results.cisDefault, results.cisNotFound].find(
+        (c): c is Classification => !!c && !isPass(c.outcome),
+      );
+    if (firstFailure) {
+      console.log(`[11] ► CAUSE: ${firstFailure.outcome}${firstFailure.code ? ` (${firstFailure.code})` : ""}`);
+      console.log(`[11]   ${firstFailure.explain}`);
+      if (firstFailure.outcome === "FAIL_NOT_SUBSCRIBED") {
+        console.log("[11]   Fix: Developer Hub → your application → API subscriptions →");
+        console.log("[11]        tick CIS Deductions (MTD) 3.0 and Business Details (MTD) 2.0.");
+      }
+    }
+  }
+
+  if (results.fph) {
+    console.log(
+      `[11] ► FRAUD-PREVENTION HEADER FORMAT: ${results.fph.code}  (${results.syntheticCount}/${results.headerCount} synthetic — NOT production-grade)`,
+    );
+  }
+  console.log("[11] ══════════════════════════════════════════════════════════════════");
+
+  process.exitCode = proven ? 0 : 1;
 }
 
 // ── Orchestration ─────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  console.log(`HMRC sandbox smoke test — base=${BASE_URL}, API_VERSION=${API_VERSION}\n`);
+  console.log(`HMRC sandbox smoke test — base=${BASE_URL}, taxYear=${TAX_YEAR}\n`);
 
   try {
     await helloWorld();
   } catch (err) {
-    console.error(`[1] Hello World ERROR:`, err instanceof Error ? err.message : err);
+    console.error("[1] Hello World ERROR:", err instanceof Error ? err.message : err);
   }
 
-  let token: string | undefined;
+  let appToken: Secret | undefined;
   try {
-    token = await getAppToken();
+    appToken = await getAppToken(2);
+    results.appToken = true;
   } catch (err) {
-    console.error(`[2] App token ERROR:`, err instanceof Error ? err.message : err);
+    console.error("[2] App token ERROR:", err instanceof Error ? err.message : err);
   }
 
+  let session: CachedSession | undefined;
   try {
-    if (!token) {
-      console.log("[3] Skipped — no application-restricted token available.");
-    } else {
-      await createTestUser(token);
+    session = await ensureSession(appToken);
+  } catch (err) {
+    console.error("[3/4] Session ERROR:", err instanceof Error ? err.message : err);
+  }
+
+  // Everything below needs a user-restricted token.
+  if (session?.tokens) {
+    const userToken = new Secret(session.tokens.accessToken, "user_token");
+
+    let fphHeaders: FphHeader[] = [];
+    try {
+      if (SEND_FPH) {
+        fphHeaders = await buildHeaders(session);
+      } else {
+        step(5, "--no-fph: sending NO fraud-prevention headers (comparison run).");
+      }
+    } catch (err) {
+      console.error("[5] Fraud-prevention header ERROR:", err instanceof Error ? err.message : err);
     }
-  } catch (err) {
-    console.error(`[3] Create Test User ERROR:`, err instanceof Error ? err.message : err);
+
+    if (appToken && fphHeaders.length > 0) {
+      try {
+        results.fph = await validateFraudPreventionHeaders(6, appToken, fphHeaders);
+      } catch (err) {
+        console.error("[6] Validator ERROR:", err instanceof Error ? err.message : err);
+      }
+    }
+
+    const fph = toHeaderRecord(fphHeaders);
+    const nino = OVERRIDE_NINO ?? session.testUser.nino;
+    if (OVERRIDE_NINO) step(7, `HMRC_OVERRIDE_NINO set — using ${OVERRIDE_NINO} instead of the test user's.`);
+
+    try {
+      results.businessDetails = await mtdCall(7, `GET /individuals/business/details/${nino}/list`, {
+        path: `/individuals/business/details/${nino}/list`,
+        version: API_VERSIONS.businessDetails,
+        token: userToken,
+        fph,
+      });
+    } catch (err) {
+      console.error("[7] Business Details ERROR:", err instanceof Error ? err.message : err);
+    }
+
+    const cisPath = `/individuals/deductions/cis/${nino}/current-position/${TAX_YEAR}/all`;
+    try {
+      results.cisDefault = await mtdCall(8, `GET ${cisPath}`, {
+        path: cisPath,
+        version: API_VERSIONS.cisDeductions,
+        token: userToken,
+        fph,
+      });
+    } catch (err) {
+      console.error("[8] CIS Deductions ERROR:", err instanceof Error ? err.message : err);
+    }
+
+    // Control: forces a KNOWN service-generated 404, so its headers can be compared with a
+    // gateway 404. This is what validates the X-CorrelationId discriminator in classify().
+    try {
+      results.cisNotFound = await mtdCall(9, `GET ${cisPath}`, {
+        path: cisPath,
+        version: API_VERSIONS.cisDeductions,
+        token: userToken,
+        scenario: "NOT_FOUND",
+        fph,
+      });
+    } catch (err) {
+      console.error("[9] CIS no-data control ERROR:", err instanceof Error ? err.message : err);
+    }
+
+    if (appToken && fphHeaders.length > 0) {
+      try {
+        await fetchValidationFeedback(10, appToken, "cis-deductions-mtd");
+      } catch (err) {
+        console.error("[10] Validation feedback ERROR:", err instanceof Error ? err.message : err);
+      }
+    }
+  } else {
+    console.error("[7-10] Skipped — no user-restricted token.");
   }
 
-  console.log("\nDone.");
+  console.log();
+  printVerdict();
 }
 
 void main();

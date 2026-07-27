@@ -1,2 +1,4 @@
 .env
 node_modules/
+# Cached sandbox test user + OAuth tokens. Contains a password and live tokens — never commit.
+.hmrc-session.json

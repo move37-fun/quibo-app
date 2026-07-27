@@ -5,7 +5,8 @@
   "description": "Throwaway smoke test for the HMRC sandbox APIs. Not part of quibo-app.",
   "type": "module",
   "scripts": {
-    "start": "tsx smoke-test.ts"
+    "start": "tsx smoke-test.ts",
+    "fresh": "tsx smoke-test.ts --fresh"
   },
   "devDependencies": {
     "dotenv": "^16.4.7",
