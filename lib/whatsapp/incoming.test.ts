@@ -130,6 +130,41 @@ describe("mapInboundMessage", () => {
     });
     expect(row?.from_number).toBe("garbage");
   });
+
+  // Delivery receipts belong to app/api/twilio/status. If one ever reached the
+  // inbound route, recording it would rewrite that OUTBOUND message's row as
+  // inbound (same twilio_sid, upserted) and falsely reopen the 24h WhatsApp
+  // window. These guard that.
+  it.each(["queued", "sent", "delivered", "undelivered", "failed", "read"])(
+    "refuses to record a %s delivery receipt as an inbound message",
+    (status) => {
+      expect(
+        mapInboundMessage({
+          MessageSid: "SM0123456789abcdef",
+          MessageStatus: status,
+          From: "whatsapp:+447728327316",
+          To: "whatsapp:+447911123456",
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it("still records a genuine inbound message (status 'received')", () => {
+    expect(mapInboundMessage(PARAMS)?.direction).toBe("inbound");
+  });
+
+  it("still records an inbound message with an unrecognised status", () => {
+    // The guard is a reject-list, so anything unknown is kept rather than lost.
+    const row = mapInboundMessage({
+      MessageSid: "SM6",
+      SmsStatus: "something-new",
+      From: "+447911123456",
+      To: "+447728327316",
+      Body: "x",
+    });
+    expect(row?.direction).toBe("inbound");
+    expect(row?.status).toBe("something-new");
+  });
 });
 
 describe("inboundCustomerNumber", () => {
