@@ -179,6 +179,16 @@ Two upload paths — an optional bank-statement step inside [components/Calculat
 
 > Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 
+## HMRC MTD ITSA — sandbox de-risking only (NOT an integration)
+
+[hmrc-sandbox-test/](hmrc-sandbox-test/) is a **standalone** project (its own `package.json`, run with `tsx`) that probes the HMRC **sandbox** at `test-api.service.hmrc.gov.uk`. It is **not** wired into the app and adds no HMRC dependency to `quibo-app` — the app's HMRC surface stays entirely offline/paper (fill the official SA100/SA103S PDFs; the subbie files). Nothing here submits anything to HMRC.
+
+- **What it answers:** can we read a subcontractor's data out of MTD ITSA — and is a failure "not subscribed" or "no data"? Those look alike, so `classify()` separates them: `403 RESOURCE_FORBIDDEN` = the app isn't subscribed in the Developer Hub; `404 MATCHING_RESOURCE_NOT_FOUND` **with** `X-CorrelationId` = the MTD service said "no data", which is a **pass**; the same 404 **without** it = the gateway rejected the path/`Accept` version.
+- **Two OAuth flows, not interchangeable.** `client_credentials` gives an *application*-restricted token (Hello World, Create Test User, the fraud-prevention validator). Every **MTD ITSA endpoint is user-restricted** and needs the *authorization-code* grant — browser redirect, test-user sign-in, registered redirect URI. Using the first where the second is required returns `401 INCORRECT_ACCESS_TOKEN_TYPE`.
+- **Fraud-prevention headers are a legal requirement** on every MTD IT call, and HMRC audits their **authenticity** for production approval. A CLI cannot honestly produce most of them, so each header carries a typed `provenance` (`browser`/`server`/`synthetic`) and every fabricated value is marked `// SYNTHETIC:` — `grep -rn SYNTHETIC hmrc-sandbox-test/lib/fraud-headers.ts`. **A `VALID_HEADERS` verdict means the format is right, not that the values are true.** Never lift that module into production unchanged.
+- **Blocked on manual portal steps** (subscribe to Business Details **v2.0** + CIS Deductions **v3.0**; register the redirect URI). Steps [1]–[3] are proven; [4]–[10] cannot pass until those are done. See the README for the checklist and a no-browser way to verify it.
+- **Most relevant API:** [CIS Deductions (MTD) v3.0](https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/cis-deductions-api/3.0) returns the deductions contractors already reported for a subcontractor — the input Quibo currently collects by manual statement upload.
+
 ## Billing (Stripe) — paid "test 2" cohort only
 
 A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **First-20 stays free** — the charge path can never fire for it. Everything is **TEST MODE only** until live keys are wired by hand; the live account/entity/bank setup happens outside the repo.
@@ -292,6 +302,7 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | WhatsApp inbound webhook (real-time) | [app/api/twilio/incoming/route.ts](app/api/twilio/incoming/route.ts), [lib/whatsapp/incoming.ts](lib/whatsapp/incoming.ts) |
 | Twilio delivery-status callbacks | [app/api/twilio/status/route.ts](app/api/twilio/status/route.ts), [lib/whatsapp/status.ts](lib/whatsapp/status.ts), [lib/whatsapp/webhook-url.ts](lib/whatsapp/webhook-url.ts) |
 | WhatsApp backfill + phone match  | [scripts/backfill-whatsapp.mjs](scripts/backfill-whatsapp.mjs), [lib/admin/phone.ts](lib/admin/phone.ts), [PHASE2.md](PHASE2.md) |
+| HMRC MTD ITSA sandbox probe (standalone, unwired) | [hmrc-sandbox-test/](hmrc-sandbox-test/), [hmrc-sandbox-test/README.md](hmrc-sandbox-test/README.md), [hmrc-sandbox-test/lib/fraud-headers.ts](hmrc-sandbox-test/lib/fraud-headers.ts) |
 | Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
 | Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
 | Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
