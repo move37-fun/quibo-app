@@ -13,8 +13,8 @@ const STEPS = [
     body: "Like your number? Leave your details and we'll set you up. No card, no commitment — you only ever pay a flat fee if a refund lands.",
   },
   {
-    title: "Connect your bank or upload statements",
-    body: "One secure UK Open Banking connection, or upload your statements. Our software reads every transaction and finds the expenses you can claim.",
+    title: "Upload your statements",
+    body: "Send us your bank statements and our software reads every transaction to find the expenses you can claim. A one-tap UK Open Banking connection is coming soon.",
   },
   {
     title: "Refund to your account",
