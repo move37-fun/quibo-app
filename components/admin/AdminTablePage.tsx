@@ -7,7 +7,9 @@
 import { notFound } from "next/navigation";
 import { DataTableClient } from "@/components/admin/DataTableClient";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { listProfiles } from "@/lib/admin/admins";
 import { DEFAULT_ROW_CAP, fetchAllRows } from "@/lib/admin/data";
+import { attachProfileLabels, profileNameMap } from "@/lib/admin/display-name";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
 
 export async function AdminTablePage({ viewKey }: { viewKey: string }) {
@@ -19,6 +21,17 @@ export async function AdminTablePage({ viewKey }: { viewKey: string }) {
     select: view.select,
     cap: DEFAULT_ROW_CAP,
   });
+
+  // Views with a profile FK (e.g. leads.assigned_to) get a resolved name column.
+  // One extra query for the whole page — profiles is a handful of rows.
+  const displayRows = view.profileLabels
+    ? attachProfileLabels(
+        rows,
+        view.profileLabels.column,
+        view.profileLabels.as,
+        profileNameMap(await listProfiles()),
+      )
+    : rows;
 
   return (
     <div className="space-y-6">
@@ -35,7 +48,7 @@ export async function AdminTablePage({ viewKey }: { viewKey: string }) {
           columns: view.columns,
           rowHrefBase: view.rowHrefBase,
         }}
-        rows={rows}
+        rows={displayRows}
         capped={capped}
         cap={DEFAULT_ROW_CAP}
       />
