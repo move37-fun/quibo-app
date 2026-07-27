@@ -63,12 +63,31 @@ export const USER_SCOPES = "read:self-assessment write:self-assessment";
 /**
  * Enrolments that mint the CIS-relevant identifiers (NINO, SA UTR, MTD-IT ID).
  * Confirmed against hmrc/api-platform-test-user's create-individual-request.json.
+ *
+ * Overridable via `HMRC_TEST_USER_SERVICES` (comma-separated) so a test user can be minted
+ * WITHOUT `mtd-income-tax`. That is the whole point of the CIS Deductions spike: HMRC
+ * documents `CLIENT_OR_AGENT_NOT_AUTHORISED` as meaning "the client is not subscribed to
+ * MTD", so a non-enrolled user is how we measure whether the API can serve a subcontractor
+ * who is below the MTD mandation threshold.
  */
-export const TEST_USER_SERVICE_NAMES: string[] = [
-  "national-insurance",
-  "self-assessment",
-  "mtd-income-tax",
-];
+export const TEST_USER_SERVICE_NAMES: string[] = parseServiceNames(
+  process.env.HMRC_TEST_USER_SERVICES,
+);
+
+/** Splits the comma-separated override, or returns the CIS-relevant default set. */
+function parseServiceNames(raw: string | undefined): string[] {
+  if (!raw) return ["national-insurance", "self-assessment", "mtd-income-tax"];
+  const names = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  // An override that parses to nothing would silently mint a user with no enrolments at all,
+  // and the resulting failures would look like a subscription problem. Fail loudly instead.
+  if (names.length === 0) {
+    throw new Error("HMRC_TEST_USER_SERVICES was set but contained no service names.");
+  }
+  return names;
+}
 
 /**
  * How long a cached test user is trusted before we mint a fresh one.
@@ -117,6 +136,30 @@ export const TAX_YEAR = optionalEnv("HMRC_TAX_YEAR", previousUkTaxYear());
 
 /** Lets a negative-control run target a NINO the test user is not authorised for. */
 export const OVERRIDE_NINO = process.env.HMRC_OVERRIDE_NINO;
+
+// ── CIS deductions source ─────────────────────────────────────────────────────
+
+/**
+ * Which deductions the CIS retrieve endpoint should return. This is the LAST PATH SEGMENT
+ * of the URL, not a query parameter:
+ *
+ *   /individuals/deductions/cis/{nino}/current-position/{taxYear}/{source}
+ *
+ *   contractor → what contractors reported via CIS300  ← the figure Quibo wants
+ *   customer   → what the subcontractor (or their software) submitted
+ *   all        → both, blended
+ *
+ * `contractor` is the interesting one for the spike: it is the authoritative substitute for
+ * the CIS statements we currently collect by manual upload.
+ */
+export const CIS_SOURCE = requireCisSource(optionalEnv("HMRC_CIS_SOURCE", "all"));
+
+function requireCisSource(raw: string): "all" | "contractor" | "customer" {
+  if (raw === "all" || raw === "contractor" || raw === "customer") return raw;
+  // A typo here would 404 at the gateway and read as "not subscribed" — the exact confusion
+  // classify() exists to prevent. Reject it before it reaches the wire.
+  throw new Error(`HMRC_CIS_SOURCE must be all|contractor|customer, got "${raw}".`);
+}
 
 // ── Run flags ─────────────────────────────────────────────────────────────────
 

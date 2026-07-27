@@ -23,49 +23,23 @@ a URL problem. Which one you actually get here is unconfirmed until a real run.
 
 ## Status
 
-| | |
-| --- | --- |
-| Steps [1]–[3] — connectivity, application token, create test user | **Proven** against the live sandbox (29 Jun 2026; re-verified 27 Jul 2026 after the refactor) |
-| Steps [4]–[10] — user-restricted OAuth, fraud-prevention headers, MTD ITSA calls | **Written, not yet proven** — blocked on the portal prerequisites below |
+**All steps [1]–[11] proven against the live sandbox** (27 Jul 2026): `ACCESS: PROVEN`,
+exit code 0. The portal prerequisites — Business Details (MTD) **v2.0**, CIS Deductions (MTD)
+**v3.0**, Test Fraud Prevention Headers **v1.0**, plus the registered redirect URI
+`http://localhost:8610/callback` — are all in place on the sandbox application whose
+`client_id` is in `.env`.
 
-As of 27 Jul 2026 the sandbox application is subscribed to **Test Fraud Prevention Headers**
-(the validator returns 200), but the **redirect URI is not registered** — `/oauth/authorize`
-answers `{"error":"invalid_request","error_description":"redirect_uri is invalid"}`.
+Findings from that run live in
+**[docs/hmrc-cis-deductions-api.md](../docs/hmrc-cis-deductions-api.md)** — most importantly
+that every MTD ITSA endpoint requires the taxpayer to be **enrolled in MTD for Income Tax**
+(a non-enrolled user completes OAuth with full scope and is then refused
+`403 CLIENT_OR_AGENT_NOT_AUTHORISED` at the data call).
 
-## Portal prerequisites — do these first
-
-Steps [4]–[10] **cannot** pass until these are done. Open
-<https://developer.service.hmrc.gov.uk/developer/applications> → the **sandbox application
-whose client_id is in `.env`**.
-
-**1. Subscribe to these APIs** (sandbox subscriptions are self-service and immediate — only
-production ones need approval):
-
-- **Business Details (MTD) v2.0** — note **v2.0**; v1.0 and v3.0 both 404
-- **CIS Deductions (MTD) v3.0** — the actual target
-- **Test Fraud Prevention Headers v1.0** — ✅ already on
-
-**2. Register the redirect URI**, exactly: `http://localhost:8610/callback`
-
-If the portal rejects the path component, register `http://localhost:8610` instead and set
-`HMRC_REDIRECT_PATH=/` in `.env`. The URI must match **byte for byte** in three places —
-the portal, `/oauth/authorize`, and the token exchange — and a mismatch surfaces only as an
-opaque OAuth error.
-
-**3. Confirm** the `HMRC_CLIENT_SECRET` in `.env` belongs to *that same* application. A
-secret from a different app returns `403 RESOURCE_FORBIDDEN`, which is indistinguishable
-from "not subscribed".
-
-### Verifying step 2 without a browser
-
-```bash
-curl -s "https://test-api.service.hmrc.gov.uk/oauth/authorize?response_type=code\
-&client_id=$HMRC_CLIENT_ID&scope=read:self-assessment&state=probe\
-&redirect_uri=http://localhost:8610/callback" -L
-```
-
-`{"error":"invalid_request","error_description":"redirect_uri is invalid"}` means it is still
-unregistered. Once registered you get the HMRC sign-in page instead.
+If a run ever fails on subscription or redirect-URI grounds again, re-check those settings at
+<https://developer.service.hmrc.gov.uk/developer/applications>. The redirect URI must match
+**byte for byte** in three places — the portal, `/oauth/authorize`, and the token exchange —
+and a mismatch surfaces only as an opaque OAuth error; `HMRC_REDIRECT_PATH` makes it a
+one-line fix if the portal rejects the path component.
 
 ## Setup
 
@@ -83,6 +57,10 @@ cp .env.example .env    # then fill in HMRC_CLIENT_ID and HMRC_CLIENT_SECRET
 npm start              # full run; opens a browser on the first run of a session
 npm run fresh          # discard the cached test user and tokens first
 npm start -- --no-fph  # send NO fraud-prevention headers, to see whether sandbox cares
+
+# CIS Deductions spike (see docs/hmrc-cis-deductions-api.md):
+HMRC_TEST_USER_SERVICES=national-insurance,self-assessment npm run fresh  # non-MTD user
+HMRC_CIS_SOURCE=contractor npm start                                      # contractor-reported only
 ```
 
 Exit code is `0` only when MTD ITSA access is proven, so it works as a check without reading
@@ -146,6 +124,8 @@ tokens and a stable device id, so run 1 is interactive and later runs are not. D
 - `--fresh` / `HMRC_FRESH=1`
 - the file is unreadable or has an old `version`
 - `HMRC_BASE_URL` or the client-id fingerprint changed (different application)
+- **`HMRC_TEST_USER_SERVICES` changed** — a user minted with different enrolments answers a
+  different question, so reusing it would silently invert the CIS spike's result
 - the test user is older than `HMRC_TEST_USER_MAX_AGE_DAYS` (default 7)
 
 An expired **access** token does not discard the test user — it refreshes, and only a hard
