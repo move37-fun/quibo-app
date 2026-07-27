@@ -4,21 +4,21 @@
 > call. The **why** behind the provider choice is in
 > [bank-feed-aggregator.md](bank-feed-aggregator.md).
 >
-> **Gabriel submits these** — applications are binding and need your identity. Entity, director and
-> infrastructure details below are **confirmed**. One field remains outstanding, marked
-> **`‹AWAITING RICH›`**.
+> **Gabriel submits these** — applications are binding and need your identity. **The pack is
+> complete**: entity, director, beneficial-ownership, infrastructure and volume details are all
+> confirmed. No placeholders remain.
 
 ## Before you start
 
-One blocker left:
+**Nothing outstanding.** Every field a provider asks for is answered below, so this is ready for a
+final read-through and then submission.
 
-1. **`‹AWAITING RICH›` Expected volumes** — bank connections per month for year one. Drives the
-   pricing tier and the quote. A defensible starting answer: the First-20 cohort plus early
-   `test-2` customers, so low tens per month initially — but give a real number, since it sets the
-   tier you're quoted on.
+Two things to have to hand when you start, neither of which lives in this document:
 
-Everything else — registered office, trading address, director and beneficial-ownership details, and
-the Supabase data region — is confirmed below.
+- A **shared team account** for the TrueLayer console — not a personal login (see Step 1 for why
+  that choice is permanent).
+- Companies House and ICO records open in a tab, to sanity-check the Step 2 entity details against
+  the register as you paste them.
 
 ## Step 1 — Free sandbox (do this first, no commitment)
 
@@ -130,9 +130,15 @@ Paste this as the justification:
 | Ongoing refresh | **None.** No unattended/background access, no 90-day consent renewal required |
 | Retention | Only what's needed to prepare and evidence the claim |
 | Account types | Personal current accounts and business accounts (sole traders often use personal) |
+| **Expected volume** | **Low double digits of connections per month initially**, starting conservative off the First-20 cohort and scaling as the funnel opens. Reviewable and adjustable over time. |
 
 Emphasise the access pattern in the pricing conversation — it is unusual and it should be cheaper
 than a continuous feed.
+
+On volume, say the number is a **conservative opening estimate that will be reviewed**, not a
+committed forecast. Providers size the entry tier off it, and you want room to scale without
+renegotiating — so pair it with question 2 in Step 7 (minimum commitment) and check what happens
+when you exceed the tier.
 
 ## Step 5 — Security and data handling
 
