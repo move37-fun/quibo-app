@@ -96,6 +96,9 @@ Two gotchas from TrueLayer's docs:
 
 Sandbox and live credentials are different, so nothing built against sandbox leaks into production.
 
+**Step-by-step runbook, including what to configure in Console and how to prove the connect flow
+end-to-end (`npm run probe:truelayer`):** [bank-feed-sandbox-proof.md](bank-feed-sandbox-proof.md).
+
 ## Step 2 — Entity details (KYB)
 
 | Field | Value |

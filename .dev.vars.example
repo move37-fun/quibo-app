@@ -40,6 +40,7 @@ TWILIO_WHATSAPP_FROM="whatsapp:+441234567890"
 TWILIO_SMS_FROM="+441234567890"
 
 # ── TrueLayer (UK Open Banking bank feed) ──
+# Getting these + proving the flow: docs/bank-feed-sandbox-proof.md (then `npm run probe:truelayer`).
 # From console.truelayer.com. The sandbox client_id/secret are DIFFERENT from live.
 # TRUELAYER_CLIENT_SECRET is a secret; the client id appears in the consent URL.
 # Both absent ⇒ the bank feed is unconfigured and getBankFeedProvider() returns null.

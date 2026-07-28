@@ -5,27 +5,23 @@
  * components — only into route handlers / server code (mirrors
  * lib/stripe/server.ts and lib/supabase/server.ts).
  *
- * fetch only, no SDK, so it runs on the Cloudflare Workers runtime — the same
- * constraint that shaped lib/whatsapp/send.ts and the Stripe client.
- *
- * Pure URL/mapping logic lives in ./truelayer-protocol so it stays testable
- * without a Cloudflare context.
+ * This file's job is narrow: read credentials from the environment and bind
+ * them to a BankFeedProvider. The HTTP calls live in ./truelayer-transport and
+ * the pure URL/mapping logic in ./truelayer-protocol, so both stay usable
+ * outside a Cloudflare context — by unit tests, and by the sandbox probe
+ * (scripts/truelayer-sandbox-probe.mts), which cannot import THIS module
+ * because of the `server-only` guard below.
  */
 
 import "server-only";
 import { isSandbox } from "@/config/bank-feed";
 import { readEnv } from "@/lib/env";
+import { buildAuthUrl } from "./truelayer-protocol";
 import {
-  accountsUrl,
-  buildAuthUrl,
-  mapAccounts,
-  mapTransactions,
-  type TrueLayerAccount,
-  type TrueLayerEnvelope,
-  type TrueLayerTransaction,
-  tokenUrl,
-  transactionsUrl,
-} from "./truelayer-protocol";
+  exchangeAuthorizationCode,
+  fetchAccounts,
+  fetchTransactions,
+} from "./truelayer-transport";
 import type {
   BankAccount,
   BankFeedProvider,
@@ -58,39 +54,15 @@ export function getTrueLayerCredentials(): TrueLayerCredentials | null {
 }
 
 /**
- * GET a Data API endpoint with a bearer token and return the parsed envelope.
- *
- * Never logs the token or the response body — both carry customer bank data.
- * The thrown message deliberately contains only the status and TrueLayer's own
- * error code.
- */
-async function getJson<T>(
-  url: string,
-  accessToken: string,
-): Promise<TrueLayerEnvelope<T> | null> {
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-
-  if (!res.ok) {
-    const detail = (await res.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(
-      `TrueLayer request failed (${res.status}${detail?.error ? `: ${detail.error}` : ""})`,
-    );
-  }
-
-  return (await res.json().catch(() => null)) as TrueLayerEnvelope<T> | null;
-}
-
-/**
  * The TrueLayer implementation of BankFeedProvider.
  *
  * Throws if credentials are missing rather than returning a half-working
  * object: every method needs them, so failing at construction gives a clearer
  * error than four identical failures later. Callers gate on
  * `isBankFeedEnabled(Boolean(getTrueLayerCredentials()))` first.
+ *
+ * Every method is a thin binding of the stored credentials onto the shared
+ * transport, so the probe and the app issue byte-identical requests.
  */
 export function createTrueLayerProvider(): BankFeedProvider {
   const creds = getTrueLayerCredentials();
@@ -111,45 +83,17 @@ export function createTrueLayerProvider(): BankFeedProvider {
     },
 
     async exchangeCode({ code, redirectUri }): Promise<TokenSet> {
-      const res = await fetch(tokenUrl(creds.sandbox), {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "authorization_code",
-          client_id: creds.clientId,
-          client_secret: creds.clientSecret,
-          redirect_uri: redirectUri,
-          code,
-        }),
+      return exchangeAuthorizationCode({
+        sandbox: creds.sandbox,
+        clientId: creds.clientId,
+        clientSecret: creds.clientSecret,
+        code,
+        redirectUri,
       });
-
-      const json = (await res.json().catch(() => null)) as {
-        access_token?: string;
-        expires_in?: number;
-        refresh_token?: string;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !json?.access_token) {
-        throw new Error(
-          `TrueLayer token exchange failed (${res.status}${json?.error ? `: ${json.error}` : ""})`,
-        );
-      }
-
-      return {
-        accessToken: json.access_token,
-        expiresInSeconds: json.expires_in ?? 0,
-        refreshToken: json.refresh_token,
-      };
     },
 
     async listAccounts(accessToken: string): Promise<BankAccount[]> {
-      return mapAccounts(
-        await getJson<TrueLayerAccount>(
-          accountsUrl(creds.sandbox),
-          accessToken,
-        ),
-      );
+      return fetchAccounts(creds.sandbox, accessToken);
     },
 
     async listTransactions(
@@ -157,11 +101,7 @@ export function createTrueLayerProvider(): BankFeedProvider {
       accountId: string,
       window: DateWindow,
     ): Promise<BankTransaction[]> {
-      const payload = await getJson<TrueLayerTransaction>(
-        transactionsUrl(creds.sandbox, accountId, window),
-        accessToken,
-      );
-      return mapTransactions(payload, accountId);
+      return fetchTransactions(creds.sandbox, accessToken, accountId, window);
     },
   };
 }
