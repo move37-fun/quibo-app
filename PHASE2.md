@@ -46,6 +46,10 @@ this note now tracks what's live vs. what's still pending.
   out-of-window WhatsApp replies.
 - **Inbound webhook** to append new inbound messages in real time (today they
   arrive via a backfill re-run).
-- **Per-agent identity** on outbound messages.
+- ~~**Per-agent identity** on outbound messages.~~ **Done** — every send now writes a
+  `message_sent` row to `admin_audit_log` naming the acting admin (`whatsapp_messages`
+  itself still has no author column; the audit trail is the attribution). The window
+  refusal and a Twilio rejection are recorded too, and the "sent but the message row
+  didn't persist" branch is recorded with the recipient, since nothing else records it.
 - **Delivery-status reconciliation** — the outbound row is stored with Twilio's
   initial `status`; a Twilio status webhook to reconcile final delivery isn't wired.

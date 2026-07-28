@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 const AI_STEPS = [
   {
     title: "Reads every transaction",
-    body: "Connect your bank through UK Open Banking or upload your statements, and the AI works through each line — no scrolling through a year of payments yourself.",
+    body: "Upload your statements and the AI works through each line — no scrolling through a year of payments yourself. A one-tap bank connection through UK Open Banking is on the way.",
   },
   {
     title: "Sorts the work costs from the rest",

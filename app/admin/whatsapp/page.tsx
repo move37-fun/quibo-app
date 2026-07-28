@@ -2,8 +2,14 @@
  * WhatsApp inbox. Left: searchable conversation list (grouped by contact number).
  * Right: the selected thread + live reply composer (ChatThread). `?c=<contact>`
  * selects a conversation; defaults to the most recent.
+ *
+ * The page refreshes itself (AutoRefresh) so an inbound message arriving via
+ * POST /api/twilio/incoming — or a delivery status from POST /api/twilio/status — shows up
+ * without a manual reload. Being force-dynamic is what makes that work: each tick re-runs
+ * getInbox() server-side through the service-role client.
  */
 
+import { AutoRefresh } from "@/components/admin/AutoRefresh";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
 import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
@@ -26,7 +32,10 @@ export default async function WhatsAppPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">WhatsApp</h1>
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-semibold">WhatsApp</h1>
+        <AutoRefresh />
+      </div>
       <div className="grid h-[calc(100svh-10rem)] gap-4 md:grid-cols-[320px_1fr]">
         <ConversationList
           conversations={conversations.map((c) => ({

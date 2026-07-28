@@ -1,25 +1,40 @@
 /**
  * Admin-only: mint a short-lived signed URL for a private-bucket object.
  *
- * Gated by the admin role (service-role read of profiles via getCurrentProfile).
- * The bucket must be on the hard allowlist (isAdminBucket) so this can't be
- * pointed at an arbitrary bucket. The URL expires in 60s — enough to open once.
+ * Gated by requireAdminApi (dashboard flag, then the admin role). The bucket must be on
+ * the hard allowlist (isAdminBucket) so this can't be pointed at an arbitrary bucket.
+ * The URL expires in 60s — enough to open once.
+ *
+ * ---------------------------------------------------------------------------
+ * One of the app's two fail-closed paths (the other is POST /api/admin/login-link).
+ * ---------------------------------------------------------------------------
+ * Every other route treats the audit trail as a side effect. In both of these it is a
+ * precondition, and for the same reason — they hand back a credential. Here specifically:
+ * a signed URL is a staff member reading a customer's bank statement or CIS document,
+ * and for a product holding UTR/NI, disclosing one with no record is the thing the trail
+ * exists to prevent. So if the audit row can't be written, the URL is not returned.
+ *
+ * Order is mint → log → disclose, and it matters. createSignedUrl is an HMAC computed
+ * in-process: nothing is granted, no quota is spent, and the string never leaves the
+ * Worker, so a URL we withhold cost nothing. Logging first would be worse — a failed
+ * mint would leave a row asserting a disclosure that never happened, and a trail
+ * containing events that didn't occur is less trustworthy than one missing an event that
+ * was blocked (the blocked case self-reports: the admin sees an error and retries).
+ *
+ * Fail-closed applies ONLY to the success branch: a missing object still 404s, and that
+ * attempt is logged best-effort as `failed`.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
+import { leadIdFromStoragePath } from "@/lib/admin/audit-fields";
 import { createSignedUrl, isAdminBucket } from "@/lib/admin/files";
-import { getCurrentProfile } from "@/lib/admin/session";
 
 export async function POST(request: NextRequest) {
-  if (!ADMIN_DASHBOARD_ENABLED) {
-    return new NextResponse("Not found", { status: 404 });
-  }
-
-  const profile = await getCurrentProfile();
-  if (!profile || profile.role !== ADMIN_ROLE) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
 
   const body = (await request.json().catch(() => null)) as {
     bucket?: unknown;
@@ -35,9 +50,47 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
+  // Both admin buckets prefix objects with the lead id, so the trail gets its lead
+  // reference from the path itself — no extra query, no new trust in client input.
+  const leadId = leadIdFromStoragePath(path);
+  const subjectId = `${bucket}/${path}`;
+
   const url = await createSignedUrl(bucket, path, 60);
   if (!url) {
+    // Nothing was disclosed, so this is best-effort: record the attempt and 404.
+    await logAdminAction({
+      action: "file_opened",
+      actor: profile,
+      subjectType: "file",
+      subjectId,
+      leadId,
+      outcome: "failed",
+      metadata: { bucket, reason: "not_available" },
+    });
     return NextResponse.json({ error: "not_available" }, { status: 404 });
   }
+
+  const recorded = await logAdminAction({
+    action: "file_opened",
+    actor: profile,
+    subjectType: "file",
+    subjectId,
+    leadId,
+    metadata: { bucket },
+  });
+
+  if (!recorded) {
+    // Withhold the URL — but say so loudly. Refusing the disclosure AND keeping no trace
+    // of the attempt would destroy the very record this policy exists to guarantee, and
+    // the Worker log is the only place left to put it.
+    console.error(
+      "[audit] file access withheld — audit row could not be written",
+      { actor: profile.email, bucket, path },
+    );
+    // Distinct from 404 on purpose: FileLink shows a different message, so an admin can
+    // tell "this file is missing" from "try again / escalate".
+    return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
+  }
+
   return NextResponse.json({ url });
 }

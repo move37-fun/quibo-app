@@ -5,12 +5,17 @@
  * POST /api/admin/whatsapp/send (Twilio) after an inline confirm. The composer is
  * disabled outside the 24h window (server enforces this too) or when there's no
  * contact to reply to. New messages append optimistically.
+ *
+ * `initialMessages` is re-synced whenever the parent re-renders, which is what lets the
+ * inbox update live (AutoRefresh re-renders the page on a timer). The re-sync goes through
+ * mergeThreadMessages so a sent-but-unpersisted message isn't erased by the next tick.
  */
 
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { LOCAL_ID_PREFIX, mergeThreadMessages } from "@/lib/whatsapp/thread";
 
 export interface ChatMessage {
   id: string;
@@ -62,8 +67,11 @@ export function ChatThread({
   );
   const endRef = React.useRef<HTMLDivElement>(null);
 
+  // Server props are truth, but carry forward any optimistic row the server will never
+  // have (see mergeThreadMessages). This runs on every re-render of the parent — including
+  // each AutoRefresh tick on the inbox — which is how new messages arrive without a reload.
   React.useEffect(() => {
-    setMessages(initialMessages);
+    setMessages((shown) => mergeThreadMessages(initialMessages, shown));
   }, [initialMessages]);
   // Auto-scroll to the newest message. messages.length is an intentional trigger
   // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
@@ -94,8 +102,12 @@ export function ChatThread({
         error?: string;
       } | null;
       if (res.ok && data?.ok) {
+        // No `message` means the send succeeded but the row didn't persist, so this
+        // bubble is the only record on screen — a local id keeps it through refreshes.
+        // Random, not index-based: these now outlive a re-render, so `local-<length>`
+        // could collide and duplicate a React key.
         const appended: ChatMessage = data.message ?? {
-          id: `local-${messages.length}`,
+          id: `${LOCAL_ID_PREFIX}${crypto.randomUUID()}`,
           direction: "outbound",
           channel,
           body: value,

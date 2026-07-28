@@ -111,10 +111,17 @@
         // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
         // secrets — set via `wrangler secret put … --env preview`, not here.
         "STRIPE_PUBLISHABLE_KEY": "pk_test_REPLACE_ME",
-        // Paper-post flow ON for STAGING ONLY so Aaron can review the SA100+SA103S
-        // prepare-and-post step. Non-secret gate (config/paper-post.ts). Deliberately
-        // NOT added to the production vars block above — production stays dark.
-        "PAPER_POST_FLOW_ENABLED": "true"
+        // Paper-post flow ON for staging so Aaron can review the SA100+SA103S
+        // prepare-and-post step. Non-secret gate (config/paper-post.ts). Production
+        // carries it too, as of Aaron's sign-off on 24 Jul 2026 (see the vars block above).
+        "PAPER_POST_FLOW_ENABLED": "true",
+        // No-PII sample prepared-return preview (app/api/file-help/preview) — STAGING ONLY.
+        // It renders fabricated sample figures, never real taxpayer PII, and is the surface
+        // Aaron reviews to sign off the SA103S comb coordinates
+        // (SA103S_PDF_LAYOUT_SIGNED_OFF in config/hmrc-pdf-layout.ts, still false). Without
+        // this var the endpoint 404s everywhere and that sign-off has nowhere to happen.
+        // Deliberately NOT in the production vars block — production has no need of it.
+        "FILE_HELP_PREVIEW_ENABLED": "true"
       }
     }
   }

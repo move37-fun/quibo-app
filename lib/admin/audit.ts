@@ -1,0 +1,138 @@
+/**
+ * Admin action audit trail (server-only): the single writer for admin_audit_log.
+ *
+ * Every staff action that mutates state, sends something to a customer, or discloses a
+ * private file goes through logAdminAction(). Ordinary reads are not logged — the record
+ * views are the whole product, so logging them would drown the trail in noise.
+ *
+ * Bulk extraction is the exception: `table_exported` records a CSV download, because
+ * taking every lead's contact details out of the system as a file is a disclosure event,
+ * not browsing. Its row count is client-reported and unverifiable by design — see
+ * lib/admin/export-audit.ts for why, and treat it as indicative rather than exact.
+ *
+ * ---------------------------------------------------------------------------
+ * CONTRACT: this function NEVER throws, and NEVER rejects.
+ * ---------------------------------------------------------------------------
+ * It returns true when the row was written and false otherwise, and each caller decides
+ * what false means. Two routes treat it as fatal, both because they hand back a
+ * credential: POST /api/admin/file-url withholds the signed URL rather than disclose a
+ * customer's document untraced, and POST /api/admin/login-link withholds the sign-in
+ * link rather than mint an untraced route into someone's account. Everywhere else the
+ * underlying action is the admin's intent and a logging blip must not undo it.
+ *
+ * That is also why this uses the NULLABLE getServiceSupabase() rather than the throwing
+ * getAdminSupabase() from lib/admin/data.ts: an unconfigured environment must degrade to
+ * "not logged", not turn a working mutation into a 500. It matters concretely for
+ * /auth/signout, which serves non-admins and has no dashboard-flag check at all.
+ */
+
+import "server-only";
+import type { Profile } from "@/lib/admin/session";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+/**
+ * What was done. Mirrored by the `action` column comment, most recently restated in
+ * supabase/migrations/20260730120000_audit_login_link_vocabulary.sql — deliberately NOT a
+ * CHECK constraint there, because a vocabulary drift would take fail-closed file access
+ * down. Keep the two in step when adding an action: extend the vocabulary by re-commenting
+ * the column from a NEW migration, since an applied one will not run again.
+ */
+export type AuditAction =
+  | "file_opened"
+  | "message_sent"
+  | "admin_invited"
+  | "admin_role_changed"
+  | "profile_updated"
+  | "lead_status_changed"
+  | "lead_owner_changed"
+  | "lead_note_added"
+  | "table_exported"
+  | "signed_in"
+  | "signed_out"
+  // An admin minted an out-of-band sign-in link for a staff profile. Recorded because it
+  // is a second way into someone's account that bypasses their inbox entirely.
+  | "login_link_generated"
+  // An admin minted a tokenised CIS upload link for a lead. Recorded because it is a
+  // 14-day capability to submit that subbie's UTR, NI number and identity documents —
+  // the same reason login_link_generated is here: a credential was created.
+  | "upload_link_generated";
+
+/** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
+export type AuditSubjectType =
+  | "lead"
+  | "file"
+  | "message"
+  | "profile"
+  | "session"
+  // A whole record view rather than one row — the subject of a CSV export, whose
+  // subject_id is the table name and whose lead_id is null (it spans many leads).
+  | "table";
+
+/**
+ * success = it happened; denied = a guard refused it (24h WhatsApp window,
+ * self-demotion, last-admin lockout); failed = attempted but errored.
+ */
+export type AuditOutcome = "success" | "denied" | "failed";
+
+export interface AuditEntry {
+  action: AuditAction;
+  /** The acting admin. Null only when identity couldn't be resolved. */
+  actor: Profile | null;
+  subjectType?: AuditSubjectType;
+  subjectId?: string | null;
+  /** The lead concerned, when there is one. Must be a uuid — guard with isUuid first. */
+  leadId?: string | null;
+  /** Defaults to "success". */
+  outcome?: AuditOutcome;
+  /**
+   * Small action-specific detail. PII rule: never a message body or note text — both
+   * already live in their own table, and copying them here doubles the PII surface.
+   * See sendAuditMetadata in lib/admin/audit-fields.ts.
+   *
+   * Credential rule, the same idea one step further: never a token, signed URL, or
+   * sign-in link. Those are bearer secrets, and a trail that stores them becomes a way in
+   * rather than a record of one. The subject is already identified by subject_id.
+   */
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Append one row to the trail. Returns whether it was recorded.
+ *
+ * The actor's email is denormalised alongside the id so the trail stays attributable
+ * after the profile is deleted (profiles cascades from auth.users, and the column has
+ * no FK precisely so history can't be nulled out from under us).
+ */
+export async function logAdminAction(entry: AuditEntry): Promise<boolean> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) {
+      console.error("[audit] Supabase not configured; action not recorded", {
+        action: entry.action,
+      });
+      return false;
+    }
+
+    const { error } = await svc.from("admin_audit_log").insert({
+      actor_id: entry.actor?.id ?? null,
+      actor_email: entry.actor?.email ?? null,
+      action: entry.action,
+      subject_type: entry.subjectType ?? null,
+      subject_id: entry.subjectId ?? null,
+      lead_id: entry.leadId ?? null,
+      outcome: entry.outcome ?? "success",
+      metadata: entry.metadata ?? null,
+    });
+
+    if (error) {
+      console.error("[audit] insert failed", entry.action, error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    // Belt and braces: the contract is "never throws", so an unexpected failure
+    // (network, malformed metadata) must still come back as a plain false.
+    console.error("[audit] unexpected failure", entry.action, err);
+    return false;
+  }
+}

@@ -68,13 +68,15 @@ export interface AppEnv {
   /**
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
-   * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only.
+   * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only;
+   * it is the review surface for signing off SA103S_PDF_LAYOUT_SIGNED_OFF, so leaving it
+   * unset anywhere makes that sign-off unreachable.
    */
   FILE_HELP_PREVIEW_ENABLED?: string;
   /**
-   * Staging-only gate for the customer-facing paper-post PII flow (the "prepare my return"
-   * calculator step + POST /api/prepared-return). Unset/absent ⇒ off (production stays dark).
-   * NON-secret. Set to "true" on the staging environment only.
+   * Per-environment gate for the customer-facing paper-post PII flow (the "prepare my return"
+   * calculator step + POST /api/prepared-return). Unset/absent ⇒ off. NON-secret.
+   * Currently "true" on BOTH staging and production (Aaron sign-off 24 Jul 2026).
    */
   PAPER_POST_FLOW_ENABLED?: string;
   /**
@@ -99,6 +101,38 @@ export interface AppEnv {
    * (see PHASE2.md) before messages will actually deliver.
    */
   TWILIO_SMS_FROM?: string;
+  /**
+   * TrueLayer application client id. NON-secret in the sense that it appears in the
+   * consent URL the customer's browser follows, but still set per environment — the
+   * sandbox and live credentials are different. Absent ⇒ the bank feed is
+   * unconfigured and the provider factory returns null (mirrors STRIPE_SECRET_KEY).
+   */
+  TRUELAYER_CLIENT_ID?: string;
+  /**
+   * TrueLayer client secret — SERVER-ONLY secret. Used only in the server-to-server
+   * token exchange; never sent to the browser, never logged. Set per environment via
+   * `wrangler secret put` (in a REAL terminal — see the CLAUDE.md gotcha about it
+   * silently uploading an empty string with no TTY).
+   */
+  TRUELAYER_CLIENT_SECRET?: string;
+  /**
+   * Which TrueLayer environment to target: "live" for production, anything else
+   * (or absent) for the sandbox. NON-secret. Defaults to SANDBOX on purpose —
+   * mis-set in that direction costs a failed request, whereas the other way points
+   * test code at real customer bank data. See config/bank-feed.ts (isSandbox).
+   */
+  TRUELAYER_ENVIRONMENT?: string;
+  /**
+   * Opens the bank-feed connect routes (/api/bank-feed/link, /start, /callback) for
+   * SANDBOX proving while the product gate BANK_FEED_ENABLED is still false. Unset or
+   * anything else ⇒ those routes 404 (same shape as FILE_HELP_PREVIEW_ENABLED). NON-secret.
+   *
+   * IGNORED when TRUELAYER_ENVIRONMENT="live" — see areBankFeedRoutesEnabled in
+   * config/bank-feed.ts. So this can never reach real customer bank data: going live
+   * still requires the deliberate code flip, and an override left set in production
+   * is inert.
+   */
+  BANK_FEED_SANDBOX_ROUTES_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

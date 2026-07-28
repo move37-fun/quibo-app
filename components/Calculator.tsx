@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CONSENT } from "@/config/consent";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
@@ -1024,12 +1025,11 @@ function CaptureForm({
                   />
                 </FormControl>
                 <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  {/* TODO(consent-copy): interim wording — get legal sign-off and
-                      link the Privacy Policy before launch. See notes. */}
-                  I agree that Quibo can use the details I&apos;ve provided
-                  (name, email and mobile number) to calculate and confirm my
-                  CIS tax refund, and to contact me about it by phone, text or
-                  email. I can withdraw consent at any time.
+                  {/* Rendered from config so the exact wording is versioned: the lead row
+                      records WEB_CONSENT_STATEMENT.version, so a future rewrite (the copy
+                      is still awaiting legal sign-off) can't retroactively change what
+                      past consents meant. */}
+                  {WEB_CONSENT_STATEMENT.text}
                 </FormLabel>
               </div>
               <FormMessage />
