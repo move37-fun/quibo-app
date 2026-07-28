@@ -142,11 +142,19 @@ export function DataTableClient({
   rows,
   capped,
   cap,
+  initialSearch,
 }: {
   view: ClientTableView;
   rows: AdminRow[];
   capped: boolean;
   cap: number;
+  /**
+   * Seeds the search box, so a link can point at a filtered view (`?q=…`). The command
+   * palette needs it for contact enquiries, which have no per-row detail page: a result
+   * has to land on this table with the row already picked out. It's only an initial
+   * value — typing in the box takes over from here.
+   */
+  initialSearch?: string;
 }) {
   const router = useRouter();
 
@@ -175,7 +183,7 @@ export function DataTableClient({
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [globalFilter, setGlobalFilter] = React.useState(initialSearch ?? "");
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>({});
   const [columnOrder, setColumnOrder] =
