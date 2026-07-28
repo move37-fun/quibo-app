@@ -14,8 +14,10 @@
  * CONTRACT: this function NEVER throws, and NEVER rejects.
  * ---------------------------------------------------------------------------
  * It returns true when the row was written and false otherwise, and each caller decides
- * what false means. Only POST /api/admin/file-url treats it as fatal (it withholds the
- * signed URL rather than disclose a customer's document untraced); everywhere else the
+ * what false means. Two routes treat it as fatal, both because they hand back a
+ * credential: POST /api/admin/file-url withholds the signed URL rather than disclose a
+ * customer's document untraced, and POST /api/admin/login-link withholds the sign-in
+ * link rather than mint an untraced route into someone's account. Everywhere else the
  * underlying action is the admin's intent and a logging blip must not undo it.
  *
  * That is also why this uses the NULLABLE getServiceSupabase() rather than the throwing
@@ -30,10 +32,10 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
  * What was done. Mirrored by the `action` column comment, most recently restated in
- * supabase/migrations/20260728160000_profile_display_name.sql — deliberately NOT a CHECK
- * constraint there, because a vocabulary drift would take fail-closed file access down.
- * Keep the two in step when adding an action: extend the vocabulary by re-commenting the
- * column from a NEW migration, since an applied one will not run again.
+ * supabase/migrations/20260730120000_audit_login_link_vocabulary.sql — deliberately NOT a
+ * CHECK constraint there, because a vocabulary drift would take fail-closed file access
+ * down. Keep the two in step when adding an action: extend the vocabulary by re-commenting
+ * the column from a NEW migration, since an applied one will not run again.
  */
 export type AuditAction =
   | "file_opened"
@@ -46,7 +48,10 @@ export type AuditAction =
   | "lead_note_added"
   | "table_exported"
   | "signed_in"
-  | "signed_out";
+  | "signed_out"
+  // An admin minted an out-of-band sign-in link for a staff profile. Recorded because it
+  // is a second way into someone's account that bypasses their inbox entirely.
+  | "login_link_generated";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =
@@ -79,6 +84,10 @@ export interface AuditEntry {
    * Small action-specific detail. PII rule: never a message body or note text — both
    * already live in their own table, and copying them here doubles the PII surface.
    * See sendAuditMetadata in lib/admin/audit-fields.ts.
+   *
+   * Credential rule, the same idea one step further: never a token, signed URL, or
+   * sign-in link. Those are bearer secrets, and a trail that stores them becomes a way in
+   * rather than a record of one. The subject is already identified by subject_id.
    */
   metadata?: Record<string, unknown>;
 }
