@@ -6,9 +6,10 @@
  * The URL expires in 60s — enough to open once.
  *
  * ---------------------------------------------------------------------------
- * This is the ONE fail-closed path in the app.
+ * One of the app's two fail-closed paths (the other is POST /api/admin/login-link).
  * ---------------------------------------------------------------------------
- * Every other route treats the audit trail as a side effect. Here it is a precondition:
+ * Every other route treats the audit trail as a side effect. In both of these it is a
+ * precondition, and for the same reason — they hand back a credential. Here specifically:
  * a signed URL is a staff member reading a customer's bank statement or CIS document,
  * and for a product holding UTR/NI, disclosing one with no record is the thing the trail
  * exists to prevent. So if the audit row can't be written, the URL is not returned.

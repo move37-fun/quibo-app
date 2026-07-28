@@ -1,6 +1,7 @@
 /**
- * Admin management (server-only): list profiles, invite/promote admins, and change
- * an existing profile's role (promote or revoke admin access).
+ * Admin management (server-only): list profiles, invite/promote admins, change an
+ * existing profile's role (promote or revoke admin access), and mint an out-of-band
+ * sign-in link for a profile whose login email never arrived.
  *
  * Inviting uses the service-role admin API (auth.admin.inviteUserByEmail), which
  * creates the auth user and emails an invite. The handle_new_user trigger creates
@@ -95,6 +96,87 @@ export async function inviteAdminByEmail(
     );
   if (upsertErr) return { ok: false, error: upsertErr.message };
   return { ok: true, status: "invited" };
+}
+
+export type LoginLinkResult =
+  | { ok: true; link: string; email: string; role: AppRole }
+  | { ok: false; error: string; reason?: "not_found" };
+
+/**
+ * Mint a single-use sign-in link for an EXISTING profile.
+ *
+ * Why this exists: every route to a session today depends on an email arriving —
+ * signInWithOtp from the login form, inviteUserByEmail from the invite. When that email
+ * doesn't land (new domain, spam filter, Supabase's SMTP rate limit) the person is locked
+ * out and the only recovery is running scripts/seed-admins.mjs by hand. This gives an
+ * admin an out-of-band path: generate the link, hand it over directly.
+ *
+ * ---------------------------------------------------------------------------
+ * The target is a profile ID, and the email is read from that row — NEVER passed in.
+ * ---------------------------------------------------------------------------
+ * generateLink CREATES the user when the address has no account (that is documented
+ * behaviour for the magiclink/invite/signup types). So a variant of this function taking
+ * an email would not be "mint a link for a colleague", it would be "provision an account
+ * for any address the caller names, then hand back a session for it" — an
+ * account-creation backdoor wearing a login-link costume. Deriving the address from an
+ * existing profiles row makes that unreachable by construction, which is the same
+ * reasoning as updateOwnProfile taking its id from the session rather than the body.
+ *
+ * Lifetime is NOT ours to set: generateLink takes no expiry argument, so the link lives
+ * as long as the Supabase project's email-OTP expiry (mailer_otp_exp, 1h by default).
+ * There is deliberately no TTL constant in config/ to look for. Single use is enforced by
+ * GoTrue — verifyOtp consumes the token — not by us.
+ */
+export async function createLoginLink(
+  profileId: string,
+): Promise<LoginLinkResult> {
+  const svc = getAdminSupabase();
+
+  // Absolute and pre-configured, with no localhost fallback — same rule as the CIS
+  // upload link (lib/cis-documents/store.ts): a link that gets pasted into WhatsApp must
+  // never be relative or point at a developer's machine.
+  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  if (!base) {
+    console.error(
+      "[admin] BASE_URL is not configured; cannot mint a login link",
+    );
+    return { ok: false, error: "Login links aren't configured." };
+  }
+
+  const { data: profile, error: lookupError } = await svc
+    .from("profiles")
+    .select("id, email, role")
+    .eq("id", profileId)
+    .maybeSingle();
+  if (lookupError) return { ok: false, error: lookupError.message };
+  if (!profile)
+    return { ok: false, error: "No matching profile.", reason: "not_found" };
+
+  const { email, role } = profile as { email: string | null; role: AppRole };
+  if (!email) {
+    // A profile with no address can't be a link target: generateLink is keyed by email,
+    // and inventing one here would create a second account rather than reach this one.
+    return { ok: false, error: "That profile has no email address." };
+  }
+
+  const { data, error } = await svc.auth.admin.generateLink({
+    type: "magiclink",
+    email,
+  });
+  if (error) return { ok: false, error: error.message };
+
+  const hashedToken = data.properties?.hashed_token;
+  if (!hashedToken)
+    return { ok: false, error: "Link generation returned no token." };
+
+  // Built from hashed_token, deliberately ignoring the returned `action_link`. That link
+  // points at Supabase's own /auth/v1/verify, which completes by redirecting with the
+  // tokens in a URL *fragment* — unreadable by a server route, so our callback would see
+  // nothing. Handing the token hash to our own route lets it call verifyOtp server-side
+  // and set the session cookies itself.
+  const link = `${base}/auth/callback?token_hash=${encodeURIComponent(hashedToken)}&type=magiclink`;
+
+  return { ok: true, link, email, role };
 }
 
 /** Fields a person may change about themselves. Absent key ⇒ leave unchanged. */

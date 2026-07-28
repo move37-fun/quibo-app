@@ -1,0 +1,174 @@
+import type { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Covers the route's dispatch between the two redemption mechanisms. The Supabase auth
+ * client is mocked at the module boundary so both branches can be driven without a real
+ * GoTrue, and the assertions are about which call was made (and which was NOT) rather than
+ * about session cookies, which are the ssr client's business.
+ */
+const state = vi.hoisted(() => ({
+  enabled: true,
+  configured: true,
+  exchangeError: null as { message: string } | null,
+  verifyError: null as { message: string } | null,
+  profile: { id: "u-1", email: "aaron@example.com", role: "admin" } as {
+    id: string;
+    email: string | null;
+    role: string;
+  } | null,
+}));
+
+vi.mock("@/config/admin", () => ({
+  get ADMIN_DASHBOARD_ENABLED() {
+    return state.enabled;
+  },
+  roleHomePath: (role: string) => (role === "admin" ? "/admin" : "/dashboard"),
+}));
+
+const exchangeCodeForSession = vi.fn(async (_code: string) => ({
+  error: state.exchangeError,
+}));
+const verifyOtp = vi.fn(async (_params: unknown) => ({
+  error: state.verifyError,
+}));
+
+vi.mock("@/lib/supabase/auth-server", () => ({
+  createAuthServerClient: async () =>
+    state.configured ? { auth: { exchangeCodeForSession, verifyOtp } } : null,
+}));
+
+const logAdminAction = vi.fn(async (_entry: unknown) => true);
+vi.mock("@/lib/admin/audit", () => ({
+  logAdminAction: (entry: unknown) => logAdminAction(entry),
+}));
+
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: async () => state.profile,
+}));
+
+import { GET } from "./route";
+
+function get(query: string): NextRequest {
+  return new Request(
+    `http://localhost/auth/callback${query}`,
+  ) as unknown as NextRequest;
+}
+
+/** Where a redirect response points, path + query only. */
+function location(res: Response): string {
+  const raw = res.headers.get("location") ?? "";
+  const url = new URL(raw);
+  return `${url.pathname}${url.search}`;
+}
+
+beforeEach(() => {
+  state.enabled = true;
+  state.configured = true;
+  state.exchangeError = null;
+  state.verifyError = null;
+  state.profile = { id: "u-1", email: "aaron@example.com", role: "admin" };
+  exchangeCodeForSession.mockClear();
+  verifyOtp.mockClear();
+  logAdminAction.mockClear();
+});
+
+describe("GET /auth/callback — admin-minted link (token_hash)", () => {
+  it("redeems a magiclink token hash and role-routes", async () => {
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(verifyOtp).toHaveBeenCalledWith({
+      token_hash: "abc123",
+      type: "magiclink",
+    });
+    // The PKCE path must stay untouched: this link has no code_verifier cookie behind it.
+    expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(location(res)).toBe("/admin");
+  });
+
+  it("logs the sign-in for the redeemed profile", async () => {
+    await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(logAdminAction).toHaveBeenCalledTimes(1);
+    expect(logAdminAction).toHaveBeenCalledWith({
+      action: "signed_in",
+      actor: state.profile,
+      subjectType: "session",
+      subjectId: "u-1",
+      metadata: { role: "admin" },
+    });
+  });
+
+  it("sends a non-admin to the user home", async () => {
+    state.profile = { id: "u-2", email: "ex@example.com", role: "user" };
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(location(res)).toBe("/dashboard");
+  });
+
+  it("refuses an unrecognised type without calling GoTrue", async () => {
+    // EmailOtpType is structurally `string`, so this is the guard that stops a hand-crafted
+    // link driving recovery/email_change down a path built for magiclink.
+    const res = await GET(get("?token_hash=abc123&type=recovery"));
+
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(location(res)).toBe("/login?error=invalid_type");
+  });
+
+  it("refuses a token hash with no type at all", async () => {
+    const res = await GET(get("?token_hash=abc123"));
+
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(location(res)).toBe("/login?error=invalid_type");
+  });
+
+  it("reports expired, used and forged tokens with one coarse tag", async () => {
+    state.verifyError = { message: "Token has expired or is invalid" };
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(location(res)).toBe("/login?error=exchange_failed");
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /auth/callback — PKCE code (unchanged)", () => {
+  it("still exchanges a code for a session", async () => {
+    const res = await GET(get("?code=pkce-code"));
+
+    expect(exchangeCodeForSession).toHaveBeenCalledWith("pkce-code");
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(location(res)).toBe("/admin");
+  });
+
+  it("routes a failed exchange back to login", async () => {
+    state.exchangeError = { message: "bad code" };
+    const res = await GET(get("?code=pkce-code"));
+
+    expect(location(res)).toBe("/login?error=exchange_failed");
+  });
+});
+
+describe("GET /auth/callback — no credential", () => {
+  it("redirects when neither a code nor a token hash is present", async () => {
+    const res = await GET(get(""));
+
+    expect(location(res)).toBe("/login?error=missing_code");
+    expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("404s when the dashboard flag is off", async () => {
+    state.enabled = false;
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(res.status).toBe(404);
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("routes to login when Supabase is unconfigured", async () => {
+    state.configured = false;
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(location(res)).toBe("/login?error=unconfigured");
+  });
+});

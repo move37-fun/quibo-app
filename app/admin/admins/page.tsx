@@ -1,12 +1,14 @@
 /**
- * Admins — list current profiles, invite/promote new admins (self-serve), and
- * promote or revoke an existing profile's admin access per row.
+ * Admins — list current profiles, invite/promote new admins (self-serve), promote or
+ * revoke an existing profile's admin access per row, and mint a sign-in link for a
+ * colleague whose login email never arrived.
  *
- * The two lockout guards are computed here only to disable the control and say why;
+ * The two lockout guards are computed here only to disable the role control and say why;
  * setProfileRole enforces them server-side regardless (see lib/admin/role-change.ts).
  */
 
 import { InviteAdminForm } from "@/components/admin/InviteAdminForm";
+import { LoginLinkButton } from "@/components/admin/LoginLinkButton";
 import { RoleActionButton } from "@/components/admin/RoleActionButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -110,16 +112,21 @@ export default async function AdminsPage() {
                     {p.created_at ? dtFmt.format(new Date(p.created_at)) : "—"}
                   </TableCell>
                   <TableCell className="text-right">
-                    <RoleActionButton
-                      profileId={p.id}
-                      currentRole={p.role as AppRole}
-                      disabledReason={disabledReasonFor(
-                        p.id,
-                        p.role as AppRole,
-                        session.profile.id,
-                        adminCount,
-                      )}
-                    />
+                    {/* Two controls in one cell: they wrap rather than widen, because the
+                        login-link control expands into a URL field once minted. */}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <LoginLinkButton profileId={p.id} />
+                      <RoleActionButton
+                        profileId={p.id}
+                        currentRole={p.role as AppRole}
+                        disabledReason={disabledReasonFor(
+                          p.id,
+                          p.role as AppRole,
+                          session.profile.id,
+                          adminCount,
+                        )}
+                      />
+                    </div>
                   </TableCell>
                 </TableRow>
               ))
