@@ -192,7 +192,26 @@ export function DataTableClient({
       const raw = window.localStorage.getItem(prefsKey(view.table));
       if (!raw) return;
       const p = JSON.parse(raw) as PersistedPrefs;
-      if (p.columnOrder?.length) setColumnOrder(p.columnOrder);
+      // Reconcile rather than apply verbatim. A stored order predates any column since
+      // added to the view, and TanStack renders unlisted columns AFTER the listed ones —
+      // so a new column would land at the far right for every admin who has opened this
+      // table before, instead of where the view puts it. Drop keys the view no longer
+      // has, keep the admin's arrangement for the rest, and splice new keys in at their
+      // configured index. `configured` is the mount-time default order (this effect runs
+      // once per table), which is why no extra dependency is needed here.
+      if (p.columnOrder?.length) {
+        const stored = p.columnOrder;
+        setColumnOrder((configured) => {
+          const known = new Set(configured);
+          const merged = stored.filter((key) => known.has(key));
+          const kept = new Set(merged);
+          configured.forEach((key, index) => {
+            if (!kept.has(key))
+              merged.splice(Math.min(index, merged.length), 0, key);
+          });
+          return merged;
+        });
+      }
       if (p.columnVisibility) setColumnVisibility(p.columnVisibility);
       if (p.columnSizing) setColumnSizing(p.columnSizing);
       if (p.pageSize)
