@@ -7,7 +7,12 @@
  */
 
 import "server-only";
-import { isBankFeedEnabled } from "@/config/bank-feed";
+import {
+  areBankFeedRoutesEnabled,
+  isBankFeedEnabled,
+  isSandbox,
+} from "@/config/bank-feed";
+import { readEnv } from "@/lib/env";
 import { createTrueLayerProvider, getTrueLayerCredentials } from "./truelayer";
 import type { BankFeedProvider } from "./types";
 
@@ -24,5 +29,28 @@ import type { BankFeedProvider } from "./types";
  */
 export function getBankFeedProvider(): BankFeedProvider | null {
   if (!isBankFeedEnabled(Boolean(getTrueLayerCredentials()))) return null;
+  return createTrueLayerProvider();
+}
+
+/**
+ * The provider for the connect ROUTES, or null when they may not serve.
+ *
+ * Distinct from getBankFeedProvider() on purpose. That one answers "may we
+ * offer bank connections to customers?" and must keep returning null while
+ * BANK_FEED_ENABLED is false — the routes are not a way around the product
+ * gate. This one answers the narrower "may the plumbing be exercised?", which
+ * is additionally satisfied by the sandbox-only proving override (see
+ * areBankFeedRoutesEnabled in config/bank-feed.ts).
+ *
+ * Use this in the /api/bank-feed/* handlers and getBankFeedProvider() anywhere
+ * a customer-facing surface decides whether to offer the feed at all.
+ */
+export function getBankFeedProviderForRoutes(): BankFeedProvider | null {
+  const enabled = areBankFeedRoutesEnabled({
+    hasCredentials: Boolean(getTrueLayerCredentials()),
+    sandbox: isSandbox(readEnv("TRUELAYER_ENVIRONMENT")),
+    provingOverride: readEnv("BANK_FEED_SANDBOX_ROUTES_ENABLED") === "true",
+  });
+  if (!enabled) return null;
   return createTrueLayerProvider();
 }

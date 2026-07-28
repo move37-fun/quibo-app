@@ -52,6 +52,10 @@ TRUELAYER_CLIENT_SECRET="your-truelayer-client-secret"
 # "live" for production; anything else (or absent) means SANDBOX. Defaults to
 # sandbox on purpose — the wrong value here would point test code at real bank data.
 TRUELAYER_ENVIRONMENT="sandbox"
+# Opens /api/bank-feed/link, /start and /callback for SANDBOX proving while BANK_FEED_ENABLED
+# is still false in code. Unset ⇒ all three 404. IGNORED when TRUELAYER_ENVIRONMENT="live",
+# so it can never reach real customer bank data.
+BANK_FEED_SANDBOX_ROUTES_ENABLED="true"
 
 # ── Supabase Management API (branded auth email templates) ──
 # A Supabase personal access token (starts with sbp_). Used ONLY by

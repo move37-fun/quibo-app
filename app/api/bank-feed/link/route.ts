@@ -12,12 +12,13 @@
  *     -H "Content-Type: application/json" \
  *     -d '{"lead_id":"<uuid>"}'
  *
- * 404s entirely while the bank feed is gated off (BANK_FEED_ENABLED / no credentials), so
+ * 404s entirely while the connect routes are gated off (no credentials, or neither the
+ * product flag nor the sandbox proving override — see getBankFeedProviderForRoutes), so
  * the surface is invisible rather than merely inert.
  */
 
 import { NextResponse } from "next/server";
-import { getBankFeedProvider } from "@/lib/bank-feed/provider";
+import { getBankFeedProviderForRoutes } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
 import { readEnv } from "@/lib/env";
 
@@ -45,7 +46,7 @@ function isAuthorised(request: Request): boolean {
 
 export async function POST(request: Request) {
   // Gate first: while the feed is off this endpoint should not exist at all.
-  if (!getBankFeedProvider()) {
+  if (!getBankFeedProviderForRoutes()) {
     return new NextResponse(null, { status: 404 });
   }
 

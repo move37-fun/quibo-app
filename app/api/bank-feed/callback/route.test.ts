@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/bank-feed/provider", () => ({
-  getBankFeedProvider: () => state.provider,
+  getBankFeedProviderForRoutes: () => state.provider,
 }));
 
 vi.mock("@/lib/env", () => ({

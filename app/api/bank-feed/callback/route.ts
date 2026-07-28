@@ -24,11 +24,12 @@
  *  - Failures redirect to a generic result page with a short machine code; no provider
  *    message or stack trace reaches the customer.
  *
- * 404s while the bank feed is gated off.
+ * 404s while the connect routes are gated off — see getBankFeedProviderForRoutes(): the
+ * product flag, or a sandbox environment with the proving override set.
  */
 
 import { NextResponse } from "next/server";
-import { getBankFeedProvider } from "@/lib/bank-feed/provider";
+import { getBankFeedProviderForRoutes } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
 import { lookbackWindow } from "@/lib/bank-feed/truelayer-protocol";
 import type { BankTransaction } from "@/lib/bank-feed/types";
@@ -49,7 +50,7 @@ function resultRedirect(
 }
 
 export async function GET(request: Request) {
-  const provider = getBankFeedProvider();
+  const provider = getBankFeedProviderForRoutes();
   if (!provider) return new NextResponse(null, { status: 404 });
 
   const baseUrl = readEnv("BASE_URL");
