@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  areBankFeedRoutesEnabled,
   BANK_FEED_ENABLED,
   CONNECT_LINK_TTL_HOURS,
   isBankFeedEnabled,
@@ -23,6 +24,42 @@ describe("isBankFeedEnabled", () => {
 
   it("is closed when credentials are missing", () => {
     expect(isBankFeedEnabled(false)).toBe(false);
+  });
+});
+
+describe("areBankFeedRoutesEnabled", () => {
+  const base = { hasCredentials: true, sandbox: true, provingOverride: true };
+
+  it("opens the routes for sandbox proving while the product gate is still off", () => {
+    // Without this the whole flow is unprovable: every /api/bank-feed/* route
+    // gates on BANK_FEED_ENABLED, which stays false pending TrueLayer sign-off.
+    expect(areBankFeedRoutesEnabled(base)).toBe(true);
+  });
+
+  it("stays closed without credentials, whatever else is set", () => {
+    expect(areBankFeedRoutesEnabled({ ...base, hasCredentials: false })).toBe(
+      false,
+    );
+  });
+
+  it("stays closed when the override is not set", () => {
+    expect(areBankFeedRoutesEnabled({ ...base, provingOverride: false })).toBe(
+      false,
+    );
+  });
+
+  it("IGNORES the override against live TrueLayer — it must never reach real bank data", () => {
+    expect(areBankFeedRoutesEnabled({ ...base, sandbox: false })).toBe(false);
+  });
+
+  it("is closed on a live environment with no override, i.e. production today", () => {
+    expect(
+      areBankFeedRoutesEnabled({
+        hasCredentials: true,
+        sandbox: false,
+        provingOverride: false,
+      }),
+    ).toBe(false);
   });
 });
 

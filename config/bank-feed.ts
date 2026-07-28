@@ -104,3 +104,38 @@ export function isSandbox(environment: string | undefined | null): boolean {
 export function isBankFeedEnabled(hasCredentials: boolean): boolean {
   return BANK_FEED_ENABLED && hasCredentials;
 }
+
+/**
+ * Whether the connect ROUTES (/api/bank-feed/link, /start, /callback) may serve.
+ *
+ * Separate from isBankFeedEnabled because the two answer different questions.
+ * `isBankFeedEnabled` is the PRODUCT gate: may we offer bank connections to
+ * customers? This one is narrower: may the plumbing be exercised at all?
+ *
+ * Without this the flow is unprovable. Every route gates on the product flag,
+ * which must stay false until TrueLayer confirms the data-recipient model in
+ * writing — so the routes 404 in every environment, including the sandbox they
+ * were built against, and nobody can tell working code from broken code.
+ *
+ * Two independent ways in, both default-closed:
+ *   1. the product gate is on (the deliberate one-line code flip), or
+ *   2. this is a SANDBOX environment AND the proving override is set.
+ *
+ * The `sandbox &&` term is the safety property, not a convenience: the override
+ * can never reach real customer bank data, because pointing the app at live
+ * TrueLayer still requires the code flip. An override left switched on in
+ * production is inert.
+ *
+ * Pure, like everything else here — callers pass the environment in.
+ */
+export function areBankFeedRoutesEnabled(params: {
+  hasCredentials: boolean;
+  sandbox: boolean;
+  provingOverride: boolean;
+}): boolean {
+  if (!params.hasCredentials) return false;
+  return (
+    isBankFeedEnabled(params.hasCredentials) ||
+    (params.sandbox && params.provingOverride)
+  );
+}

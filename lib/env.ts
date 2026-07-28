@@ -122,6 +122,17 @@ export interface AppEnv {
    * test code at real customer bank data. See config/bank-feed.ts (isSandbox).
    */
   TRUELAYER_ENVIRONMENT?: string;
+  /**
+   * Opens the bank-feed connect routes (/api/bank-feed/link, /start, /callback) for
+   * SANDBOX proving while the product gate BANK_FEED_ENABLED is still false. Unset or
+   * anything else ⇒ those routes 404 (same shape as FILE_HELP_PREVIEW_ENABLED). NON-secret.
+   *
+   * IGNORED when TRUELAYER_ENVIRONMENT="live" — see areBankFeedRoutesEnabled in
+   * config/bank-feed.ts. So this can never reach real customer bank data: going live
+   * still requires the deliberate code flip, and an override left set in production
+   * is inert.
+   */
+  BANK_FEED_SANDBOX_ROUTES_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

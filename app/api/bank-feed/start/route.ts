@@ -9,11 +9,12 @@
  * one trip through the bank's consent screen (OAUTH_STATE_TTL_MINUTES). Reusing the
  * days-long link token as the OAuth state would leave a replayable callback open for days.
  *
- * 404s while the bank feed is gated off.
+ * 404s while the connect routes are gated off — see getBankFeedProviderForRoutes(): the
+ * product flag, or a sandbox environment with the proving override set.
  */
 
 import { NextResponse } from "next/server";
-import { getBankFeedProvider } from "@/lib/bank-feed/provider";
+import { getBankFeedProviderForRoutes } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
 import { readEnv } from "@/lib/env";
 
@@ -26,7 +27,7 @@ export function callbackUrl(baseUrl: string | undefined): string | null {
 }
 
 export async function GET(request: Request) {
-  const provider = getBankFeedProvider();
+  const provider = getBankFeedProviderForRoutes();
   if (!provider) return new NextResponse(null, { status: 404 });
 
   const token = new URL(request.url).searchParams.get("token") ?? "";
