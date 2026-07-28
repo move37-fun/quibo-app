@@ -7,9 +7,11 @@
  * fit its content), drag-to-reorder columns, a "reset width" control, page-size
  * choice (10/25/50/100) with numbered pagination, and clickable rows that open the
  * related lead detail when there is one. Column order / visibility / widths and the
- * page size persist per table in localStorage.
+ * page size persist per table in localStorage. A CSV export of the current view
+ * (filtered + sorted rows, visible columns) downloads client-side.
  *
- * Value formatting is shared with lib/admin/format-cell.tsx.
+ * Value formatting is shared with lib/admin/format-cell.tsx; the export has its
+ * own, deliberately different serialisation in lib/admin/csv.ts.
  */
 
 import {
@@ -54,6 +56,7 @@ import {
   ChevronsUpDown,
   ChevronUp,
   Columns3,
+  Download,
   GripVertical,
   Inbox,
   RotateCcw,
@@ -89,6 +92,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { usePagination } from "@/hooks/use-pagination";
+import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
 import type { ViewColumn } from "@/lib/admin/tables";
 import { cn } from "@/lib/utils";
@@ -281,6 +285,43 @@ export function DataTableClient({
     setColumnSizing((prev) => ({ ...prev, [columnId]: width }));
   }
 
+  /**
+   * Export what the admin is currently looking at — the filtered and sorted rows
+   * (all pages, not just the visible one) with the columns they've kept visible,
+   * in the order they've arranged them. Serialisation lives in lib/admin/csv.ts;
+   * only the Blob/anchor download is here, since it needs the DOM.
+   */
+  function exportCsv() {
+    const cols = table.getVisibleLeafColumns().map((column) => {
+      const source = view.columns.find((c) => c.key === column.id);
+      return {
+        key: column.id,
+        label: source?.label ?? column.id,
+        kind: source?.kind,
+      };
+    });
+    const csv = toCsv(
+      cols,
+      table.getSortedRowModel().rows.map((r) => r.original),
+    );
+    // Leading BOM: without it Excel reads the UTF-8 bytes as Latin-1 and mangles
+    // "£" and accented names.
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = csvFilename(view.table, new Date());
+    // Firefox only honours the download on an anchor that is in the document, and
+    // revoking synchronously can cancel the fetch mid-flight — so append, click,
+    // then clean up on the next tick.
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   function resetLayout() {
     setColumnSizing({});
     setColumnVisibility({});
@@ -322,6 +363,20 @@ export function DataTableClient({
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exportCsv}
+            disabled={totalRows === 0}
+            title={
+              capped
+                ? `Exports the ${cap.toLocaleString()} rows loaded here, not the whole table`
+                : "Exports the rows matching the current search, in the current column order"
+            }
+          >
+            <Download />
+            Export CSV
+          </Button>
           <Button
             variant="outline"
             size="sm"
