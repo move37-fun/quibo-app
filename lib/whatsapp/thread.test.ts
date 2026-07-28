@@ -3,6 +3,8 @@ import {
   buildConversations,
   contactOf,
   isWindowOpen,
+  LOCAL_ID_PREFIX,
+  mergeThreadMessages,
   threadFor,
   type WaMessage,
 } from "./thread";
@@ -97,5 +99,57 @@ describe("threadFor / buildConversations", () => {
     expect(recent.lastBody).toBe("reply");
     expect(recent.windowOpen).toBe(true); // inbound at 09:00 same day
     expect(stale.windowOpen).toBe(false); // inbound 3 days ago
+  });
+});
+
+describe("mergeThreadMessages", () => {
+  const server = [msg({ id: "a" }), msg({ id: "b" })];
+
+  it("returns the server rows when nothing is local-only", () => {
+    const merged = mergeThreadMessages(server, [msg({ id: "a" })]);
+    expect(merged.map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps a local-only row, appended after the server rows", () => {
+    // The send-route `persisted: false` case: Twilio delivered it, the INSERT
+    // failed, so no server row will ever exist for this message.
+    const local = msg({ id: `${LOCAL_ID_PREFIX}xyz`, direction: "outbound" });
+    const merged = mergeThreadMessages(server, [...server, local]);
+    expect(merged.map((m) => m.id)).toEqual([
+      "a",
+      "b",
+      `${LOCAL_ID_PREFIX}xyz`,
+    ]);
+  });
+
+  it("does not duplicate an optimistic row once the server returns it", () => {
+    // The normal path: the optimistic append used the real server id, so the
+    // next poll must not show it twice.
+    const merged = mergeThreadMessages(server, server);
+    expect(merged.map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
+  it("drops local-only rows that the server has since superseded by id", () => {
+    // Defensive: a row whose id stops being local-prefixed is server truth.
+    const merged = mergeThreadMessages([...server, msg({ id: "c" })], server);
+    expect(merged.map((m) => m.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("never emits an id twice, even if the server returns a local-looking id", () => {
+    // Ids become React keys, so a duplicate is a rendering bug rather than cosmetic.
+    const id = `${LOCAL_ID_PREFIX}dup`;
+    const local = msg({ id });
+    const merged = mergeThreadMessages([...server, local], [...server, local]);
+    expect(merged.map((m) => m.id)).toEqual(["a", "b", id]);
+    expect(new Set(merged.map((m) => m.id)).size).toBe(merged.length);
+  });
+
+  it("handles empty inputs", () => {
+    expect(mergeThreadMessages([], [])).toEqual([]);
+    expect(mergeThreadMessages(server, [])).toBe(server);
+    const local = msg({ id: `${LOCAL_ID_PREFIX}only` });
+    expect(mergeThreadMessages([], [local]).map((m) => m.id)).toEqual([
+      `${LOCAL_ID_PREFIX}only`,
+    ]);
   });
 });
