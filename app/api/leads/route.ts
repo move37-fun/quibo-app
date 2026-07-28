@@ -65,6 +65,10 @@ export async function POST(request: Request) {
   const lead: Lead = {
     product: body.product.trim(),
     source: body.source.trim(),
+    // `campaign` is deliberately NOT read from the body and NOT validated: this endpoint
+    // is the web capture path, which has no campaign. Only the cohort importer sets it.
+    // Threading it through from a request would let a caller fabricate attribution —
+    // the same reason consentMethod below is hardcoded.
     name: body.name.trim(),
     mobile: body.mobile.trim(),
     email: body.email.trim(),

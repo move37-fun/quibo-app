@@ -4,6 +4,7 @@ import {
   CohortImportError,
   cohortIdentityOf,
   type ExportRow,
+  IMPORTED_SOURCE,
   mapExport,
   mapExportRow,
   planImport,
@@ -72,14 +73,27 @@ describe("mapExportRow", () => {
       name: "A Subbie",
       email: "subbie@example.com",
       mobile: "+447700900123",
-      // The campaign name, not a calculator slug — these leads never saw a calculator.
-      source: "Quibo_UK_First20_Leads",
+      // The campaign name, on its OWN field — never folded into `source`.
+      campaign: "Quibo_UK_First20_Leads",
       product: "other",
       ref: "fb",
       cisStatus: "yes",
       incomeBand: "£20–35k",
       alreadyFiled: "no",
     });
+  });
+
+  // The regression this split exists to prevent. `leads.source` is documented as the
+  // originating calculator slug, and imports used to write the campaign name into it —
+  // so the column meant two different things depending on who wrote the row, and the
+  // adopt guard in scripts/import-lead-cohort.ts keyed off that overload. A mapped lead
+  // must carry the campaign on `campaign` and must not carry a `source` at all; the
+  // channel value is the script's to supply (IMPORTED_SOURCE), not the mapper's.
+  it("keeps the campaign name out of any source field", () => {
+    const mapped = mapExportRow(row({ campaign_name: "Quibo_UK_Test2_Leads" }));
+    expect(mapped.campaign).toBe("Quibo_UK_Test2_Leads");
+    expect(mapped).not.toHaveProperty("source");
+    expect(Object.values(mapped)).not.toContain(IMPORTED_SOURCE);
   });
 
   it("lower-cases the email so adoption matching is stable", () => {
