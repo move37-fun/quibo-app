@@ -45,6 +45,10 @@ npm run typecheck    # tsc --noEmit
 npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
 npm run lint         # biome check . (Biome lint + format; replaced ESLint in #105. `next lint` was removed in Next 16)
 
+# Bank feed (Open Banking)
+npm run probe:truelayer  # Prove the connect flow against the TrueLayer SANDBOX (needs credentials
+                         # in .dev.vars + port 3000 free). Does NOT enable the feature.
+
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally
 npm run deploy       # Build and deploy to Cloudflare Workers
@@ -200,6 +204,16 @@ A **flat one-off fee** charged when the subbie files, via a saved-card mandate. 
 - **Routes** — `POST /api/billing/setup-intent` (mandate), `POST /api/billing/charge` (hard-gated by `isBillingEligible`), `POST /api/stripe/webhook` (signature-verified with `constructEventAsync` + SubtleCrypto — required on Workers; handles `payment_intent.succeeded` / `.payment_failed`).
 - **Built but NOT mounted** — [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) (Stripe Elements card capture) and the charge route are imported by nothing (like `DeclarationGate`). Wiring them into a cohort-aware filing flow is a later task — deliberately not done so First-20 can't be charged.
 
+## Bank feed (UK Open Banking / TrueLayer) — seam only, default OFF
+
+A **single attended pull** of up to 24 months of transactions at connect time, then nothing — no background refresh, no 90-day consent renewal, no token-refresh scheduling. If you find yourself adding any of those, re-read the header block in [config/bank-feed.ts](config/bank-feed.ts). **Nothing is wired into the product**: no route, no UI, no table. The manual bank-statement upload remains the shipping intake path.
+
+- **Gate** — `BANK_FEED_ENABLED` in [config/bank-feed.ts](config/bank-feed.ts) defaults **false** (one-line flip, mirrors `BILLING_ENABLED`) and stays false until TrueLayer confirms the data-recipient model **in writing** ([docs/bank-feed-application-pack.md](docs/bank-feed-application-pack.md), Steps 3 and 6). `isBankFeedEnabled(hasCredentials)` is the authoritative default-closed gate; `getBankFeedProvider()` ([lib/bank-feed/provider.ts](lib/bank-feed/provider.ts)) returns **null** unless the flag is on AND credentials exist.
+- **Three-file split, deliberate.** [truelayer-protocol.ts](lib/bank-feed/truelayer-protocol.ts) = pure URLs/scopes/lookback/mapping; [truelayer-transport.ts](lib/bank-feed/truelayer-transport.ts) = the `fetch` calls, credentials passed as args; [truelayer.ts](lib/bank-feed/truelayer.ts) = `server-only`, reads env, binds creds to the transport. The first two are importable outside Next, which is what lets the sandbox probe exercise the **real** code path rather than a copy. `offline_access` is deliberately **not** requested.
+- **Proving it** — `npm run probe:truelayer` ([scripts/truelayer-sandbox-probe.mts](scripts/truelayer-sandbox-probe.mts)) runs the whole flow against the TrueLayer **sandbox** (consent link → local callback with `state` check → token exchange → accounts → transactions) and prints the history depth each account actually returned. It bypasses `getBankFeedProvider()` **on purpose** so a green run can never be mistaken for — or cause — a go-live, and it refuses to run when `TRUELAYER_ENVIRONMENT=live`. Runbook: [docs/bank-feed-sandbox-proof.md](docs/bank-feed-sandbox-proof.md).
+- **Redirect URI is one constant** — `BANK_FEED_CALLBACK_PATH` (`/api/bank-feed/callback`), so the URI registered in TrueLayer Console, the consent link and the token exchange match by construction (TrueLayer rejects a mismatch of even a trailing slash). Same reasoning as [lib/whatsapp/webhook-url.ts](lib/whatsapp/webhook-url.ts).
+- Env in [lib/env.ts](lib/env.ts): `TRUELAYER_CLIENT_SECRET` (secret) + `TRUELAYER_CLIENT_ID` / `TRUELAYER_ENVIRONMENT` (non-secret; absent ⇒ **sandbox**, the safe direction).
+
 ## Admin Dashboard (internal) — feature-flagged, default OFF
 
 An **internal, staff-only** dashboard (v1) behind Supabase magic-link auth. **Off by default** and it cannot affect the live customer app until enabled: the gate `ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false** (one-line flip, mirrors `BILLING_ENABLED`), and the `middleware.ts` matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only — customer routes are never touched. When off, those routes `notFound()`. (Edge-runtime `middleware.ts`, **not** Next 16's Node-only `proxy.ts` — OpenNext/Workers rejects Node.js middleware.)
@@ -295,6 +309,9 @@ Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are avai
 | Bank-statement upload (calc step)| [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx), [lib/bank-statements/store.ts](lib/bank-statements/store.ts) |
 | CIS-document upload (tokenised)  | [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx), [lib/cis-documents/store.ts](lib/cis-documents/store.ts) |
 | Return-declaration gate (unmounted) | [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx), [lib/declarations/store.ts](lib/declarations/store.ts) |
+| Bank-feed gate + provider seam (unwired) | [config/bank-feed.ts](config/bank-feed.ts), [lib/bank-feed/provider.ts](lib/bank-feed/provider.ts), [lib/bank-feed/types.ts](lib/bank-feed/types.ts) |
+| TrueLayer client (protocol / transport / env) | [lib/bank-feed/truelayer-protocol.ts](lib/bank-feed/truelayer-protocol.ts), [lib/bank-feed/truelayer-transport.ts](lib/bank-feed/truelayer-transport.ts), [lib/bank-feed/truelayer.ts](lib/bank-feed/truelayer.ts) |
+| Bank-feed sandbox proof (runbook + probe) | [docs/bank-feed-sandbox-proof.md](docs/bank-feed-sandbox-proof.md), [scripts/truelayer-sandbox-probe.mts](scripts/truelayer-sandbox-probe.mts) |
 | Billing config gate (fee + flag) | [config/billing.ts](config/billing.ts)                          |
 | Stripe billing (mandate + charge) | [lib/billing/mandate.ts](lib/billing/mandate.ts), [lib/billing/charge.ts](lib/billing/charge.ts), [lib/billing/store.ts](lib/billing/store.ts), [lib/stripe/server.ts](lib/stripe/server.ts) |
 | Billing routes + webhook         | [app/api/billing/setup-intent/route.ts](app/api/billing/setup-intent/route.ts), [app/api/billing/charge/route.ts](app/api/billing/charge/route.ts), [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) |
