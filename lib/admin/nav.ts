@@ -9,6 +9,7 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
+  Import,
   Landmark,
   LayoutDashboard,
   type LucideIcon,
@@ -61,6 +62,7 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
       href: "/admin/contact-enquiries",
       icon: Mail,
     },
+    { label: "Lead imports", href: "/admin/lead-imports", icon: Import },
     { label: "Audit log", href: "/admin/audit", icon: ScrollText },
   ],
 };

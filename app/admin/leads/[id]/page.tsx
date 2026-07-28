@@ -17,6 +17,7 @@ import {
   type LucideIcon,
   MessageCircle,
   ScrollText,
+  ShieldCheck,
   User,
   Waypoints,
 } from "lucide-react";
@@ -139,6 +140,7 @@ export default async function LeadDetailPage({
     auditTrail,
     waContact,
     waWindowOpen,
+    importBatch,
   } = detail;
 
   // Resolve owner ids to display names once, server-side.
@@ -196,11 +198,125 @@ export default async function LeadDetailPage({
               <Field label="Income band" value={fmt(lead.income_band)} />
               <Field label="Already filed" value={fmt(lead.already_filed)} />
               <Field label="Ref" value={fmt(lead.ref)} />
-              <Field label="Consent" value={<YesNo value={lead.consent} />} />
-              <Field label="Consent at" value={fmtDate(lead.consent_at)} />
               <Field label="Captured" value={fmtDate(lead.created_at)} />
               <Field label="Session" value={fmt(lead.session_id)} />
             </dl>
+          </CardContent>
+        </Card>
+
+        {/* Consent & provenance — the consent fields live HERE and not in the summary
+            above, so there is one place that answers "what are we relying on to hold
+            this person's data". */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <SectionTitle icon={ShieldCheck}>
+              Consent &amp; provenance
+            </SectionTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              <Field label="Consent" value={<YesNo value={lead.consent} />} />
+              <Field label="Obtained via" value={fmt(lead.consent_method)} />
+              <Field label="Given at" value={fmtDate(lead.consent_at)} />
+              <Field
+                label="Our wording version"
+                value={fmt(lead.consent_statement_version)}
+              />
+              <Field
+                label="Platform evidence id"
+                value={
+                  lead.consent_evidence_ref ? (
+                    <span className="font-mono text-xs break-all">
+                      {String(lead.consent_evidence_ref)}
+                    </span>
+                  ) : (
+                    "—"
+                  )
+                }
+              />
+            </dl>
+
+            {importBatch ? (
+              <div className="border-t pt-4">
+                <p className="text-muted-foreground mb-3 text-xs">
+                  Imported cohort — provenance below is recorded once for the
+                  whole batch.
+                </p>
+                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                  <Field label="Cohort" value={fmt(importBatch.cohort)} />
+                  <Field label="Platform" value={fmt(importBatch.platform)} />
+                  <Field label="Form" value={fmt(importBatch.form_name)} />
+                  <Field
+                    label="Form id"
+                    value={
+                      <span className="font-mono text-xs break-all">
+                        {fmt(importBatch.form_id)}
+                      </span>
+                    }
+                  />
+                  <Field
+                    label="Campaign id"
+                    value={
+                      <span className="font-mono text-xs break-all">
+                        {fmt(importBatch.campaign_id)}
+                      </span>
+                    }
+                  />
+                  <Field
+                    label="Imported by"
+                    value={fmt(importBatch.imported_by)}
+                  />
+                  <Field
+                    label="Imported at"
+                    value={fmtDate(importBatch.imported_at)}
+                  />
+                  <Field
+                    label="Leads in batch"
+                    value={fmt(importBatch.row_count)}
+                  />
+                  <Field
+                    label="Export file"
+                    value={fmt(importBatch.export_filename)}
+                  />
+                  <Field
+                    label="Export SHA-256"
+                    value={
+                      importBatch.export_sha256 ? (
+                        <span className="font-mono text-xs break-all">
+                          {String(importBatch.export_sha256)}
+                        </span>
+                      ) : (
+                        "—"
+                      )
+                    }
+                  />
+                </dl>
+
+                {/* The wording itself. When it was never captured, say so plainly
+                    rather than leaving a blank that reads as "nothing to see". */}
+                <div className="mt-4 space-y-1">
+                  <p className="text-muted-foreground text-xs">
+                    Wording shown ({fmt(importBatch.consent_statement_source)})
+                  </p>
+                  {importBatch.consent_statement ? (
+                    <blockquote className="bg-muted/50 rounded-md border p-3 text-sm">
+                      {String(importBatch.consent_statement)}
+                    </blockquote>
+                  ) : (
+                    <p className="text-sm">
+                      Not captured — the verbatim wording for this cohort was
+                      not recorded at import and cannot be reconstructed from
+                      the export.
+                    </p>
+                  )}
+                  {importBatch.notes ? (
+                    <p className="text-muted-foreground pt-1 text-xs">
+                      {String(importBatch.notes)}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 

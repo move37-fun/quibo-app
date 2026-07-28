@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import {
+  CohortImportError,
+  cohortIdentityOf,
+  type ExportRow,
+  mapExport,
+  mapExportRow,
+  planImport,
+  stripPhoneTag,
+  toUtcIso,
+} from "./cohort-import";
+
+/** A row shaped like the real connector export (values taken from its actual format). */
+function row(over: Partial<ExportRow> = {}): ExportRow {
+  return {
+    id: "l:1381169857194342",
+    created_time: "2026-07-10T11:04:15+02:00",
+    campaign_id: "c:52519109799940",
+    campaign_name: "Quibo_UK_First20_Leads",
+    form_id: "f:1729194535073016",
+    form_name: "Quibo_UK_First20_Leads-updated",
+    platform: "fb",
+    email: "Subbie@Example.com",
+    full_name: "A Subbie",
+    phone_number: "p:+447700900123",
+    "did_you_work_under_cis_last_tax_year?": "yes",
+    "roughly_what_did_you_earn_under_cis?": "£20–35k",
+    "have_you_already_filed_that_year's_return?": "no",
+    ...over,
+  };
+}
+
+describe("stripPhoneTag", () => {
+  // The tag has to go: leads.mobile must stay bare E.164 or the WhatsApp phone
+  // matching in lib/admin/phone.ts can never match the row.
+  it("removes the connector's p: tag", () => {
+    expect(stripPhoneTag("p:+447700900123")).toBe("+447700900123");
+  });
+
+  it("leaves an already-bare number alone", () => {
+    expect(stripPhoneTag("+447700900123")).toBe("+447700900123");
+  });
+});
+
+describe("toUtcIso", () => {
+  // One export legitimately mixes offsets, so this is correctness, not cosmetics.
+  it("normalises a positive offset to UTC", () => {
+    expect(toUtcIso("2026-07-10T11:04:15+02:00")).toBe(
+      "2026-07-10T09:04:15.000Z",
+    );
+  });
+
+  it("normalises a negative offset to UTC", () => {
+    expect(toUtcIso("2026-07-17T06:41:13-05:00")).toBe(
+      "2026-07-17T11:41:13.000Z",
+    );
+  });
+
+  it("rejects an unparseable timestamp", () => {
+    expect(() => toUtcIso("not a date", 4)).toThrow(CohortImportError);
+    expect(() => toUtcIso("not a date", 4)).toThrow(/row 4/);
+  });
+});
+
+describe("mapExportRow", () => {
+  it("maps the export's fields onto the established lead shape", () => {
+    expect(mapExportRow(row())).toEqual({
+      // Identifiers keep their type tag — the export is the evidence.
+      consentEvidenceRef: "l:1381169857194342",
+      consentAt: "2026-07-10T09:04:15.000Z",
+      name: "A Subbie",
+      email: "subbie@example.com",
+      mobile: "+447700900123",
+      // The campaign name, not a calculator slug — these leads never saw a calculator.
+      source: "Quibo_UK_First20_Leads",
+      product: "other",
+      ref: "fb",
+      cisStatus: "yes",
+      incomeBand: "£20–35k",
+      alreadyFiled: "no",
+    });
+  });
+
+  it("lower-cases the email so adoption matching is stable", () => {
+    expect(mapExportRow(row({ email: "MIXED@Case.CO.UK" })).email).toBe(
+      "mixed@case.co.uk",
+    );
+  });
+
+  it("passes the question answers through verbatim", () => {
+    // These strings are stored as-is (note the inconsistent underscore/en-dash forms
+    // the form itself produces); re-spelling them would fork the vocabulary.
+    const mapped = mapExportRow(
+      row({ "roughly_what_did_you_earn_under_cis?": "under_£20k" }),
+    );
+    expect(mapped.incomeBand).toBe("under_£20k");
+  });
+
+  it("turns blank answers into null rather than empty strings", () => {
+    const mapped = mapExportRow(
+      row({
+        "did_you_work_under_cis_last_tax_year?": "",
+        "roughly_what_did_you_earn_under_cis?": "   ",
+      }),
+    );
+    expect(mapped.cisStatus).toBeNull();
+    expect(mapped.incomeBand).toBeNull();
+  });
+
+  it("rejects a row missing a required field", () => {
+    expect(() => mapExportRow(row({ id: "" }), 7)).toThrow(/row 7.*"id"/);
+    expect(() => mapExportRow(row({ email: "" }))).toThrow(CohortImportError);
+  });
+});
+
+describe("cohortIdentityOf", () => {
+  it("reads the shared cohort facts", () => {
+    expect(cohortIdentityOf([row(), row({ platform: "ig" })])).toEqual({
+      formId: "f:1729194535073016",
+      formName: "Quibo_UK_First20_Leads-updated",
+      campaignId: "c:52519109799940",
+      campaignName: "Quibo_UK_First20_Leads",
+    });
+  });
+
+  // A batch row describes ONE form and one consent wording. Splitting silently would
+  // attach the wrong provenance to half the leads.
+  it("rejects a file mixing two forms", () => {
+    expect(() => cohortIdentityOf([row(), row({ form_id: "f:999" })])).toThrow(
+      /mixed cohort/,
+    );
+  });
+
+  it("rejects a file mixing two campaigns", () => {
+    expect(() =>
+      cohortIdentityOf([row(), row({ campaign_name: "Other_Campaign" })]),
+    ).toThrow(/mixed cohort/);
+  });
+
+  it("rejects an empty export", () => {
+    expect(() => cohortIdentityOf([])).toThrow(/no data rows/);
+  });
+});
+
+describe("mapExport", () => {
+  it("returns the identity and every mapped lead", () => {
+    const result = mapExport([row(), row({ id: "l:2", platform: "ig" })]);
+    expect(result.identity.formId).toBe("f:1729194535073016");
+    expect(result.leads).toHaveLength(2);
+    expect(result.leads[1].ref).toBe("ig");
+  });
+
+  // The partial unique index would reject this too, but failing here names the row.
+  it("rejects a duplicate lead id within the file", () => {
+    expect(() => mapExport([row(), row()])).toThrow(/duplicate lead id/);
+  });
+});
+
+describe("planImport", () => {
+  const lead = mapExportRow(row());
+
+  it("skips a lead whose platform id is already stored", () => {
+    const plans = planImport(
+      [lead],
+      new Set([lead.consentEvidenceRef]),
+      new Map(),
+    );
+    expect(plans[0].action).toBe("skip");
+  });
+
+  // The historical First-20 rows: they exist, but predate provenance.
+  it("adopts an existing row that has no evidence id", () => {
+    const plans = planImport(
+      [lead],
+      new Set(),
+      new Map([[lead.email, "lead-uuid-1"]]),
+    );
+    expect(plans[0]).toMatchObject({ action: "adopt", id: "lead-uuid-1" });
+  });
+
+  it("inserts a lead that matches nothing", () => {
+    const plans = planImport([lead], new Set(), new Map());
+    expect(plans[0].action).toBe("insert");
+  });
+
+  // Idempotence: once adopted, the evidence id is present, so a re-run skips.
+  it("prefers skip over adopt when both could match", () => {
+    const plans = planImport(
+      [lead],
+      new Set([lead.consentEvidenceRef]),
+      new Map([[lead.email, "lead-uuid-1"]]),
+    );
+    expect(plans[0].action).toBe("skip");
+  });
+
+  it("plans each lead independently", () => {
+    const other = mapExportRow(row({ id: "l:2", email: "second@example.com" }));
+    const plans = planImport(
+      [lead, other],
+      new Set([lead.consentEvidenceRef]),
+      new Map(),
+    );
+    expect(plans.map((p) => p.action)).toEqual(["skip", "insert"]);
+  });
+});
