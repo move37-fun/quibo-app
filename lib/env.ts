@@ -101,6 +101,27 @@ export interface AppEnv {
    * (see PHASE2.md) before messages will actually deliver.
    */
   TWILIO_SMS_FROM?: string;
+  /**
+   * TrueLayer application client id. NON-secret in the sense that it appears in the
+   * consent URL the customer's browser follows, but still set per environment — the
+   * sandbox and live credentials are different. Absent ⇒ the bank feed is
+   * unconfigured and the provider factory returns null (mirrors STRIPE_SECRET_KEY).
+   */
+  TRUELAYER_CLIENT_ID?: string;
+  /**
+   * TrueLayer client secret — SERVER-ONLY secret. Used only in the server-to-server
+   * token exchange; never sent to the browser, never logged. Set per environment via
+   * `wrangler secret put` (in a REAL terminal — see the CLAUDE.md gotcha about it
+   * silently uploading an empty string with no TTY).
+   */
+  TRUELAYER_CLIENT_SECRET?: string;
+  /**
+   * Which TrueLayer environment to target: "live" for production, anything else
+   * (or absent) for the sandbox. NON-secret. Defaults to SANDBOX on purpose —
+   * mis-set in that direction costs a failed request, whereas the other way points
+   * test code at real customer bank data. See config/bank-feed.ts (isSandbox).
+   */
+  TRUELAYER_ENVIRONMENT?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

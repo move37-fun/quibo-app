@@ -39,6 +39,19 @@ TWILIO_WHATSAPP_FROM="whatsapp:+441234567890"
 # enabled on the Twilio account before it will deliver (see PHASE2.md).
 TWILIO_SMS_FROM="+441234567890"
 
+# ── TrueLayer (UK Open Banking bank feed) ──
+# From console.truelayer.com. The sandbox client_id/secret are DIFFERENT from live.
+# TRUELAYER_CLIENT_SECRET is a secret; the client id appears in the consent URL.
+# Both absent ⇒ the bank feed is unconfigured and getBankFeedProvider() returns null.
+# NB: the feed is ALSO gated by BANK_FEED_ENABLED in config/bank-feed.ts, which is
+# false until TrueLayer confirms the data-recipient model in writing — setting these
+# alone does not switch anything on.
+TRUELAYER_CLIENT_ID="sandbox-quibo-000000"
+TRUELAYER_CLIENT_SECRET="your-truelayer-client-secret"
+# "live" for production; anything else (or absent) means SANDBOX. Defaults to
+# sandbox on purpose — the wrong value here would point test code at real bank data.
+TRUELAYER_ENVIRONMENT="sandbox"
+
 # ── Supabase Management API (branded auth email templates) ──
 # A Supabase personal access token (starts with sbp_). Used ONLY by
 # scripts/push-email-templates.mjs to PATCH the auth email templates onto a project.
