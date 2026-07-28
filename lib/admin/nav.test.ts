@@ -1,22 +1,76 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_NAV_ACCOUNT,
   ADMIN_NAV_MAIN,
   ADMIN_NAV_RECORDS,
   ADMIN_NAV_SECONDARY,
   breadcrumbTrail,
+  navIsActive,
 } from "./nav";
 
-// Every section destination, flattened the same way breadcrumbTrail does it, minus
-// the /admin root. Driven off the exported arrays rather than a hand-copied list so
-// adding a nav entry without a working breadcrumb fails here.
+// Every section destination, flattened the same way ALL_NAV_LINKS is, minus the
+// /admin root. Must mirror that private list exactly — including ADMIN_NAV_ACCOUNT,
+// whose /admin/profile page is reachable only from the footer account menu and so is
+// easy to forget. If a group is added to ALL_NAV_LINKS and not here, these loops go
+// quiet rather than failing, so keep the two in lockstep.
 const SECTION_LINKS = [
   ...ADMIN_NAV_MAIN,
   ...ADMIN_NAV_RECORDS.items,
   ...ADMIN_NAV_SECONDARY,
+  ...ADMIN_NAV_ACCOUNT,
 ].filter((l) => l.href !== "/admin");
 
 const OVERVIEW_LINK = { label: "Overview", href: "/admin" };
 const LEAD_ID = "0f9c1e2a-4b5d-4c6e-8f70-1a2b3c4d5e6f";
+
+describe("navIsActive", () => {
+  it("matches the /admin root exactly, never as a prefix", () => {
+    // The root is special-cased for a reason: a prefix match would light Overview up
+    // on every single admin page, so two sidebar items would look active at once.
+    expect(navIsActive("/admin", "/admin")).toBe(true);
+    expect(navIsActive("/admin/leads", "/admin")).toBe(false);
+    expect(navIsActive("/admin/leads/abc", "/admin")).toBe(false);
+  });
+
+  it("still matches the root when the pathname has a trailing slash", () => {
+    expect(navIsActive("/admin/", "/admin")).toBe(true);
+    expect(navIsActive("/admin//", "/admin")).toBe(true);
+  });
+
+  it("matches a section on its own route and on anything below it", () => {
+    expect(navIsActive("/admin/leads", "/admin/leads")).toBe(true);
+    expect(navIsActive("/admin/leads/", "/admin/leads")).toBe(true);
+    expect(navIsActive(`/admin/leads/${LEAD_ID}`, "/admin/leads")).toBe(true);
+    expect(navIsActive(`/admin/leads/${LEAD_ID}/notes`, "/admin/leads")).toBe(
+      true,
+    );
+  });
+
+  it("matches whole segments, not bare string prefixes", () => {
+    // "/admin/leadsx" is a different section that merely shares a prefix.
+    expect(navIsActive("/admin/leadsx", "/admin/leads")).toBe(false);
+    expect(navIsActive("/admin", "/admin/leads")).toBe(false);
+    expect(navIsActive("/dashboard/leads", "/admin/leads")).toBe(false);
+  });
+
+  it("activates each nav destination on its own href", () => {
+    for (const link of SECTION_LINKS) {
+      expect(navIsActive(link.href, link.href)).toBe(true);
+      expect(navIsActive(`${link.href}/`, link.href)).toBe(true);
+    }
+  });
+
+  it("activates exactly one destination per route", () => {
+    // Guards against a nav entry whose href nests inside another's and would light
+    // two sidebar rows at once.
+    for (const link of SECTION_LINKS) {
+      const active = SECTION_LINKS.filter((l) =>
+        navIsActive(link.href, l.href),
+      );
+      expect(active).toEqual([link]);
+    }
+  });
+});
 
 describe("breadcrumbTrail", () => {
   it("returns a lone unlinked Overview crumb on /admin", () => {
