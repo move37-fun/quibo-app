@@ -197,8 +197,8 @@ An **internal, staff-only** dashboard behind Supabase magic-link auth, **off by 
 customer routes are never touched, and when off those routes `notFound()`. Edge-runtime `middleware.ts`,
 **not** Next 16's Node-only `proxy.ts` (OpenNext/Workers rejects Node.js middleware). Auth handles
 **identity only** — every PII/table read still goes through the service-role client. CIS
-`utr_encrypted`/`ni_encrypted` are shown as "provided/not" and **never decrypted**. Two routes are
-**fail-closed on audit** (`file-url`, `login-link`): no audit row ⇒ no credential.
+`utr_encrypted`/`ni_encrypted` are shown as "provided/not" and **never decrypted**. Three routes are
+**fail-closed on audit** (`file-url`, `login-link`, `cis-documents/link`): no audit row ⇒ no credential.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/admin-dashboard.md](.claude/rules/admin-dashboard.md) — loaded automatically when you work in these files.
 

@@ -27,6 +27,7 @@ import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { displayNameFor } from "@/lib/admin/display-name";
@@ -145,6 +146,17 @@ export default async function LeadDetailPage({
 
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
+
+  // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
+  // from the rows this page already loaded — no extra query. Computed on the server and
+  // passed as a number so the "now" comparison can't hydrate differently in the browser.
+  const now = Date.now();
+  const liveUploadLinks = cisDocuments.filter(
+    (d) =>
+      d.submittedAt === null &&
+      d.tokenExpiresAt !== null &&
+      new Date(d.tokenExpiresAt).getTime() > now,
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -367,12 +379,18 @@ export default async function LeadDetailPage({
           </CardContent>
         </Card>
 
-        {/* CIS documents */}
+        {/* CIS documents — plus the mint, since the row it creates lands in this card. */}
         <Card>
           <CardHeader>
-            <SectionTitle icon={FileText} count={cisDocuments.length}>
-              CIS documents
-            </SectionTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SectionTitle icon={FileText} count={cisDocuments.length}>
+                CIS documents
+              </SectionTitle>
+              <UploadLinkButton
+                leadId={String(lead.id)}
+                liveLinks={liveUploadLinks}
+              />
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             {cisDocuments.length === 0 ? (
