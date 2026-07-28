@@ -9,12 +9,14 @@ import type { ReactNode } from "react";
 import { AdminBreadcrumb } from "@/components/admin/AdminBreadcrumb";
 import { AdminThemeProvider } from "@/components/admin/AdminThemeProvider";
 import { AppSidebar } from "@/components/admin/AppSidebar";
+import { CommandPalette } from "@/components/admin/CommandPalette";
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { requireAdmin } from "@/lib/admin/session";
 
 // Admin views read live data per request — never statically cache.
@@ -32,15 +34,22 @@ export default async function AdminLayout({
     <AdminThemeProvider>
       <SidebarProvider>
         <AppSidebar
+          // Name and email are both passed: the footer shows the resolved name,
+          // the dropdown keeps the email so the account stays verifiable.
+          userName={displayNameFor(session.profile)}
           userEmail={session.profile.email ?? session.userId}
+          userAvatarUrl={session.profile.avatar_url}
           userRole={session.profile.role}
         />
         <SidebarInset>
           {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the
-              static "Admin" label). */}
+              static "Admin" label) + the ⌘K palette trigger, right-aligned. */}
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <SidebarTrigger className="-ml-1" />
             <AdminBreadcrumb />
+            {/* Client island: owns both the trigger button and the dialog, so the
+                shortcut works on every admin page without per-page wiring. */}
+            <CommandPalette />
           </header>
           <div className="min-w-0 flex-1 p-4 md:p-6">{children}</div>
         </SidebarInset>

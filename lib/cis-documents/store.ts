@@ -40,11 +40,32 @@ export type { UploadFile } from "@/lib/uploads/files";
 
 import type { UploadFile } from "@/lib/uploads/files";
 
+/**
+ * Why a mint failed, as a stable token rather than prose.
+ *
+ * `error` below is human copy and gets reworded; a caller that needs to branch (the admin
+ * route maps "lead doesn't exist" to 404 and "BASE_URL unset" to 503) must not do it by
+ * string-matching that copy, because the coupling breaks silently the next time the wording
+ * changes. Mirrors the `reason` discriminant createLoginLink() already returns in
+ * lib/admin/admins.ts.
+ */
+export type CreateLinkReason =
+  /** No lead id supplied. */
+  | "invalid"
+  /** BASE_URL isn't set, so no absolute link can be built. */
+  | "not_configured"
+  /** No lead with that id. */
+  | "not_found"
+  /** The lookup or the insert errored. */
+  | "failed";
+
 export interface CreateLinkResult {
   ok: boolean;
   /** Full absolute link to send over WhatsApp, e.g. https://quibo.co.uk/upload/<token>. */
   link?: string;
   error?: string;
+  /** Machine-readable failure cause. Set on every `ok: false` return. */
+  reason?: CreateLinkReason;
 }
 
 /** Outcome of resolving a token for the upload page. Never carries any PII. */
@@ -120,7 +141,7 @@ class MemoryCisDocumentStore implements CisDocumentStore {
 
   async createUploadLink(leadId: string): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
-      return { ok: false, error: "A lead id is required." };
+      return { ok: false, error: "A lead id is required.", reason: "invalid" };
     }
     const token = crypto.randomUUID();
     this.tokens.set(token, { used: false });
@@ -178,7 +199,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
   async createUploadLink(leadId: string): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
-      return { ok: false, error: "A lead id is required." };
+      return { ok: false, error: "A lead id is required.", reason: "invalid" };
     }
 
     const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
@@ -190,6 +211,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return {
         ok: false,
         error: "Upload links aren't configured. Please try again later.",
+        reason: "not_configured",
       };
     }
 
@@ -204,9 +226,11 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return {
         ok: false,
         error: "Could not create the link. Please try again.",
+        reason: "failed",
       };
     }
-    if (!lead) return { ok: false, error: "No matching lead." };
+    if (!lead)
+      return { ok: false, error: "No matching lead.", reason: "not_found" };
 
     const token = crypto.randomUUID();
     const expiresAt = new Date(
@@ -225,6 +249,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return {
         ok: false,
         error: "Could not create the link. Please try again.",
+        reason: "failed",
       };
     }
 

@@ -7,9 +7,11 @@
  * fit its content), drag-to-reorder columns, a "reset width" control, page-size
  * choice (10/25/50/100) with numbered pagination, and clickable rows that open the
  * related lead detail when there is one. Column order / visibility / widths and the
- * page size persist per table in localStorage.
+ * page size persist per table in localStorage. A CSV export of the current view
+ * (filtered + sorted rows, visible columns) downloads client-side.
  *
- * Value formatting is shared with lib/admin/format-cell.tsx.
+ * Value formatting is shared with lib/admin/format-cell.tsx; the export has its
+ * own, deliberately different serialisation in lib/admin/csv.ts.
  */
 
 import {
@@ -54,6 +56,7 @@ import {
   ChevronsUpDown,
   ChevronUp,
   Columns3,
+  Download,
   GripVertical,
   Inbox,
   RotateCcw,
@@ -89,6 +92,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { usePagination } from "@/hooks/use-pagination";
+import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
 import type { ViewColumn } from "@/lib/admin/tables";
 import { cn } from "@/lib/utils";
@@ -138,11 +142,19 @@ export function DataTableClient({
   rows,
   capped,
   cap,
+  initialSearch,
 }: {
   view: ClientTableView;
   rows: AdminRow[];
   capped: boolean;
   cap: number;
+  /**
+   * Seeds the search box, so a link can point at a filtered view (`?q=…`). The command
+   * palette needs it for contact enquiries, which have no per-row detail page: a result
+   * has to land on this table with the row already picked out. It's only an initial
+   * value — typing in the box takes over from here.
+   */
+  initialSearch?: string;
 }) {
   const router = useRouter();
 
@@ -171,7 +183,7 @@ export function DataTableClient({
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [globalFilter, setGlobalFilter] = React.useState(initialSearch ?? "");
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>({});
   const [columnOrder, setColumnOrder] =
@@ -188,7 +200,26 @@ export function DataTableClient({
       const raw = window.localStorage.getItem(prefsKey(view.table));
       if (!raw) return;
       const p = JSON.parse(raw) as PersistedPrefs;
-      if (p.columnOrder?.length) setColumnOrder(p.columnOrder);
+      // Reconcile rather than apply verbatim. A stored order predates any column since
+      // added to the view, and TanStack renders unlisted columns AFTER the listed ones —
+      // so a new column would land at the far right for every admin who has opened this
+      // table before, instead of where the view puts it. Drop keys the view no longer
+      // has, keep the admin's arrangement for the rest, and splice new keys in at their
+      // configured index. `configured` is the mount-time default order (this effect runs
+      // once per table), which is why no extra dependency is needed here.
+      if (p.columnOrder?.length) {
+        const stored = p.columnOrder;
+        setColumnOrder((configured) => {
+          const known = new Set(configured);
+          const merged = stored.filter((key) => known.has(key));
+          const kept = new Set(merged);
+          configured.forEach((key, index) => {
+            if (!kept.has(key))
+              merged.splice(Math.min(index, merged.length), 0, key);
+          });
+          return merged;
+        });
+      }
       if (p.columnVisibility) setColumnVisibility(p.columnVisibility);
       if (p.columnSizing) setColumnSizing(p.columnSizing);
       if (p.pageSize)
@@ -281,6 +312,70 @@ export function DataTableClient({
     setColumnSizing((prev) => ({ ...prev, [columnId]: width }));
   }
 
+  /**
+   * Export what the admin is currently looking at — the filtered and sorted rows
+   * (all pages, not just the visible one) with the columns they've kept visible,
+   * in the order they've arranged them. Serialisation lives in lib/admin/csv.ts;
+   * only the Blob/anchor download is here, since it needs the DOM.
+   *
+   * The export is then reported to the audit trail — taking every lead's contact
+   * details out as a file is a disclosure event, not browsing.
+   */
+  function exportCsv() {
+    const cols = table.getVisibleLeafColumns().map((column) => {
+      const source = view.columns.find((c) => c.key === column.id);
+      return {
+        key: column.id,
+        label: source?.label ?? column.id,
+        kind: source?.kind,
+      };
+    });
+    const exported = table.getSortedRowModel().rows;
+    const csv = toCsv(
+      cols,
+      exported.map((r) => r.original),
+    );
+    // Leading BOM: without it Excel reads the UTF-8 bytes as Latin-1 and mangles
+    // "£" and accented names.
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = csvFilename(view.table, new Date());
+    // Firefox only honours the download on an anchor that is in the document, and
+    // revoking synchronously can cancel the fetch mid-flight — so append, click,
+    // then clean up on the next tick.
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+
+    // Record the export in the admin audit trail. Fire-and-forget in the same shape as
+    // lib/analytics/track.ts: the file is already on disk, so a logging failure has
+    // nothing left to prevent and must not surface as an error. `keepalive` lets the
+    // request outlive the click-through if the admin navigates straight away.
+    //
+    // Only WHETHER a search was active is sent, never the term — an admin searching for
+    // a customer's email would otherwise copy that email into the audit metadata.
+    try {
+      void fetch("/api/admin/export-log", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({
+          table: view.table,
+          rowCount: exported.length,
+          columns: cols.map((c) => c.key),
+          filtered: globalFilter.trim() !== "",
+        }),
+      }).catch(() => {});
+    } catch {
+      // Never let audit logging throw into the export.
+    }
+  }
+
   function resetLayout() {
     setColumnSizing({});
     setColumnVisibility({});
@@ -322,6 +417,20 @@ export function DataTableClient({
           />
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exportCsv}
+            disabled={totalRows === 0}
+            title={
+              capped
+                ? `Exports the ${cap.toLocaleString()} rows loaded here, not the whole table`
+                : "Exports the rows matching the current search, in the current column order"
+            }
+          >
+            <Download />
+            Export CSV
+          </Button>
           <Button
             variant="outline"
             size="sm"

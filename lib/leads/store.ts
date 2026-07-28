@@ -8,13 +8,26 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ConsentMethod } from "@/lib/leads/consent-method";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface Lead {
   /** Trade product the lead came from, e.g. "plumber". */
   product: string;
-  /** Where the lead originated — the calculator slug / page. */
+  /**
+   * The originating JOURNEY: the calculator slug / page for a web capture, or
+   * `IMPORTED_SOURCE` ('meta_lead_ads') for an imported cohort, which never saw a
+   * calculator. Deliberately NOT the campaign — that is `campaign` below.
+   */
   source: string;
+  /**
+   * Campaign name for an imported cohort (e.g. 'Quibo_UK_First20_Leads'). Set ONLY by
+   * scripts/import-lead-cohort.ts; a web capture has no campaign and leaves it absent.
+   * Never read from a request body — /api/leads is the web path by definition, and a
+   * caller that could name its own campaign could fabricate attribution it never earned
+   * (same reasoning as `consentMethod`).
+   */
+  campaign?: string;
   name: string;
   mobile: string;
   email: string;
@@ -22,6 +35,34 @@ export interface Lead {
   consent: boolean;
   /** ISO-8601 timestamp of the moment consent was given (form submission time). */
   consentAt: string;
+  /**
+   * HOW that consent was obtained. REQUIRED, deliberately: `consent: true` on its own
+   * cannot be defended (UK GDPR Art. 7(1) — the controller must show who, when, what
+   * they were shown and how), and making this optional is how a new call site ends up
+   * writing an unattributable consent. Server-determined — never taken from a request
+   * body, or a client could claim its consent came from somewhere it didn't.
+   */
+  consentMethod: ConsentMethod;
+  /**
+   * The platform's own identifier for the consent event — for an imported Meta lead-ads
+   * cohort, the leadgen id. Uniquely indexed where present, which is what makes
+   * re-importing a cohort idempotent. Absent for web captures, where this row is itself
+   * the record.
+   */
+  consentEvidenceRef?: string;
+  /**
+   * Which version of OUR wording the user agreed to
+   * (config/consent-statements.ts → `WEB_CONSENT_STATEMENT.version`). A version key
+   * rather than a byte snapshot because our copy lives in git. Absent for imports, which
+   * snapshot the platform's verbatim wording on their batch instead.
+   */
+  consentStatementVersion?: string;
+  /**
+   * The `lead_import_batches` row carrying this lead's cohort-level provenance (form,
+   * campaign, consent wording, export file, who imported it). Absent for organic web
+   * captures.
+   */
+  importBatchId?: string;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
   /**
@@ -114,11 +155,21 @@ export class SupabaseLeadStore implements LeadStore {
       .insert({
         product: lead.product,
         source: lead.source,
+        // Null for every web capture (this store's only caller) — the importer writes its
+        // own rows directly. Listed explicitly because this insert names its columns.
+        campaign: lead.campaign ?? null,
         name: lead.name,
         mobile: lead.mobile,
         email: lead.email,
         consent: lead.consent,
         consent_at: lead.consentAt,
+        // Consent provenance — see the Lead interface. consent_method is NOT NULL in the
+        // DB with a 'web_form' default, but it is written explicitly here so the row
+        // never depends on a default to say how consent was obtained.
+        consent_method: lead.consentMethod,
+        consent_evidence_ref: lead.consentEvidenceRef ?? null,
+        consent_statement_version: lead.consentStatementVersion ?? null,
+        import_batch_id: lead.importBatchId ?? null,
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
         self_described_trade: lead.selfDescribedTrade ?? null,

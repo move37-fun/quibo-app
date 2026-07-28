@@ -12,6 +12,9 @@ A running list of mistakes to not repeat. **Append whenever a correction is give
 - **Running `next lint`** — it was removed in Next 16, so it no longer runs the linter. Use `npm run lint` (Biome — `biome check .`; ESLint was replaced by Biome in #105) instead.
 - **Assuming `[slug]` / `[town]` pages are statically prerendered** — they're dynamic SSR + 5-min ISR that read content and publish state from Supabase, with no `generateStaticParams`, so static assumptions break caching and publish-timing expectations. Treat them as dynamic (publishing goes live within minutes, no rebuild).
 - **Using Next 16's `proxy.ts` for middleware** — `proxy` always runs on the **Node.js** runtime (it can't be set to edge; exporting `runtime` throws), and `@opennextjs/cloudflare` rejects Node.js middleware at build time (`Node.js middleware is not currently supported`), so the deploy fails *after* a green typecheck/test/build. Keep the edge-runtime **`middleware.ts`** (export `middleware`) instead — it's still supported in Next 16 and is the runtime the Supabase SSR cookie-refresh pattern expects.
+- **Running `wrangler secret put` without an interactive terminal** — with no TTY it reads the value from **stdin**, so through a non-interactive shell (a coding agent's bash tool, a `!`-prefixed command, CI without a pipe) it happily uploads an **empty string** and still prints `✨ Success! Uploaded secret`. `wrangler secret list` then shows the name, and `wrangler versions view` shows the binding — so everything *looks* configured while the value is `""`. Code that treats empty as unset (`readEnv`, which requires `length > 0`) takes its unconfigured branch, and you debug a phantom "secret not visible to the Worker" (this is how staging's `/api/twilio/incoming` sat on 503 while production returned 403 on the same commit). Run it in a **real terminal**, or pipe the value (`wrangler secret put NAME --env preview < value.txt`). Distinguishing symptom: an *empty* token yields the unconfigured response (503), a *wrong* one yields the auth failure (403) — so 503-after-setting means empty, not missing.
+- **Reading `leads.source` as the campaign (or as the calculator slug) without checking which writer made the row** — it used to be *both*: the web capture wrote the slug, the importer wrote the campaign name, so the column's own `COMMENT` was a false statement for every production row and a `group by source` mixed two vocabularies. Since [20260730120000](supabase/migrations/20260730120000_split_lead_campaign_from_source.sql) they're split — `source` = journey (slug \| `'meta_lead_ads'`), `campaign` = cohort name. Query `campaign` for cohort reporting, and never re-fold one into the other: the importer's adopt path scopes email matching on `campaign`, so collapsing them would let one Meta cohort's export adopt another's rows (and, on a live run against unstamped rows, insert duplicates instead).
+- **Reading a Worker's HTTP status seconds after `wrangler secret put`** — each put publishes a **new version**, and it takes ~a minute to propagate across colos, so probes flap between the old and new version (staging returned an alternating 403/503 across ten identical requests, which reads as a code bug and isn't one). `wrangler deployments list` showing one version at 100% does **not** mean the edge has caught up. Wait ~60–90s, then probe repeatedly and require a *consistent* result before concluding anything.
 
 ## Project Overview
 
@@ -43,6 +46,20 @@ npm run typecheck    # tsc --noEmit
 npm run build        # next build (Turbopack; pages render at request time, not prebuilt)
 npm run lint         # biome check . (Biome lint + format; replaced ESLint in #105. `next lint` was removed in Next 16)
 
+# Bank feed (Open Banking)
+npm run probe:truelayer  # Prove the connect flow against the TrueLayer SANDBOX (needs credentials
+                         # in .dev.vars + port 3000 free). Does NOT enable the feature.
+
+# Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
+# NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
+# New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
+npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --platform meta_lead_ads \
+  --imported-by you@example.com --consent-statement-file ./wording.txt \
+  --consent-statement-source meta_form_definition --yes
+# Backfill a cohort whose batch already exists (stamps evidence ids only, no new batch row,
+# no wording args — adopt/skip only, an insert aborts):
+npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --batch-id UUID --yes
+
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally
 npm run deploy       # Build and deploy to Cloudflare Workers
@@ -71,56 +88,12 @@ The local `.mcp.json` (git-ignored — it carries Supabase secrets; each develop
 | `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives. Reads the registries in [components.json](components.json): the stock `@shadcn` registry **plus Shadcn Studio Pro** (`@ss-components`, `@ss-blocks`, `@ss-themes` → premium components/blocks/themes). Studio adds need `EMAIL` + `LICENSE_KEY` in the git-ignored `.env` and `style: "new-york-v4"` (see the design-system rule). Reconnect the server after editing `.mcp.json`/registries so it picks them up. |
 | `supabase` | Supabase MCP bound to the **test** project (`jrfyfzmvrepjnlefimwm`) | Default target for schema exploration and SQL work |
 | `supabase-live` | Supabase MCP bound to the **LIVE production** project (`symmsokstcriudmhjdna`), started with `--read-only` | ⛔ **Production data — reads only, enforced.** The `--read-only` flag on the `supabase-live` server args (in the git-ignored `.mcp.json`) makes the server itself reject writes/migrations/DDL — this is a mechanism, not just the reads-only rule. When in doubt, work against `supabase` (test). Same mindset as the `RATES_SIGNED_OFF` gate: the dangerous path stays closed by default. |
-| `shadcn-studio-mcp` | Shadcn Studio's **own** MCP server (`npx -y shadcn-studio-mcp`) — conversational generation/refinement of Studio blocks, components, and full pages | Distinct from `shadcn`: that one adds registry items via the CLI; this one generates. Auth is the license passed as **trailing args** (`API_KEY=…`, `EMAIL=…`), not env vars. Installed at **project scope** (`.mcp.json`), not `--scope user` as the vendor's default suggests — per the global MCP policy (`~/.claude/MCP.md`) and Shadcn Studio's own per-project docs. Restart the session to load/approve it. Its workflow directives (`/cui` `/iui` `/rui` `/ftc`) are vendored in [.claude/rules/shadcn-studio.md](.claude/rules/shadcn-studio.md) — scoped so they don't override the repo's guardrails. |
+| `shadcn-studio-mcp` | Shadcn Studio's **own** MCP server (`npx -y shadcn-studio-mcp`) — conversational generation/refinement of Studio blocks, components, and full pages | Distinct from `shadcn`: that one adds registry items via the CLI; this one generates. Auth is the license passed as **trailing args** (`API_KEY=…`, `EMAIL=…`), not env vars. Installed at **project scope** (`.mcp.json`), not `--scope user` as the vendor's default suggests — per the global MCP policy (`~/.claude/MCP.md`) and Shadcn Studio's own per-project docs. Restart the session to load/approve it. Its workflow directives (`/cui` `/iui` `/rui` `/ftc`) are vendored in the [shadcn-studio skill](.claude/skills/shadcn-studio/SKILL.md) — loaded on invocation, and scoped so they don't override the repo's guardrails. |
 
 ## Project Structure
 
-```
-quibo-app/
-├── app/                  # Next.js App Router
-│   ├── layout.tsx        # Root layout: fonts, metadata, viewport themeColor
-│   ├── globals.css       # Tailwind v4 @theme + brand design system (CSS vars)
-│   ├── page.tsx          # Home: lists all trade calculators
-│   ├── [slug]/page.tsx   # Trade landing page — dynamic SSR + 5-min ISR (content from Supabase)
-│   ├── [slug]/[town]/page.tsx  # Town variant — same template + region "local block"
-│   ├── upload/[token]/page.tsx  # CIS-document upload — resolves a tokenised link, renders the upload form
-│   ├── about|contact|privacy|terms/  # Static marketing / legal pages
-│   └── api/              # Server routes
-│       ├── leads/route.ts            # Persists a captured lead via the LeadStore
-│       ├── events/route.ts           # Persists analytics events via the EventStore
-│       ├── contact/route.ts          # Persists a contact enquiry
-│       ├── cis-documents/link/route.ts    # Ops-only: mints a tokenised CIS upload link
-│       ├── cis-documents/submit/route.ts  # Accepts CIS files + encrypted PII, claims the token
-│       ├── bank-statements/submit/route.ts # Accepts bank-statement files + batch metadata
-│       └── return-declaration/route.ts     # Records a return declaration (endpoint exists; not yet called by the UI)
-├── components/           # Reusable UI (Calculator, TrustStrip) + shadcn primitives in ui/
-│   ├── bank-statements/  # StatementUploadForm — optional upload step inside the calculator
-│   ├── cis-documents/    # CisUploadForm — rendered by the /upload/[token] page
-│   └── declaration/      # DeclarationGate — built, NOT mounted anywhere yet
-├── config/               # Standalone config / single sources of truth
-│   ├── tax-rates.ts      # ALL tax figures & rules (placeholders pending sign-off)
-│   ├── trades.ts         # Trade list → drives routes + skins
-│   ├── uploads.ts        # Upload limits + CIS token TTL
-│   ├── declaration.ts    # Fixed declaration statements + version
-│   ├── theme.ts          # Brand colour tokens (derived from material-theme.json)
-│   └── material-theme.json  # Material Theme Builder export (provenance)
-├── lib/
-│   ├── engine/           # Pure calculation engine + types + tests
-│   ├── content/store.ts  # Reads published trade/town content from Supabase
-│   ├── analytics/track.ts   # Single track(event, payload) abstraction
-│   ├── leads/store.ts    # LeadStore interface + Supabase / in-memory implementations
-│   ├── cis-documents/store.ts    # Mints/resolves upload tokens; stores files + encrypted PII
-│   ├── bank-statements/store.ts  # Stores bank-statement files + batch metadata
-│   ├── declarations/store.ts     # DeclarationStore (writes return_declarations)
-│   ├── supabase/server.ts   # Service-role Supabase client (server-side only)
-│   ├── env.ts            # Typed env-var access
-│   └── format.ts         # GBP formatting / money parsing
-├── supabase/             # Supabase config + SQL migrations (leads, events, content, uploads…)
-├── public/               # Static assets (brandmark.svg)
-├── next.config.ts        # Next config (+ OpenNext dev bindings init)
-├── open-next.config.ts   # OpenNext Cloudflare config
-└── wrangler.jsonc        # Cloudflare Worker config
-```
+The layout is discoverable from the repo itself (`ls`, `find`) — what is **not** discoverable is where new
+code belongs, so only that table is kept here.
 
 **Where to put things:**
 
@@ -169,7 +142,15 @@ All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analyti
 
 ## Lead Capture
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`. The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()`. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — Supabase-backed when configured,
+otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`.**
+Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
+`leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
+through a script that **refuses to run without the provenance arguments**. **Not built:** consent
+**withdrawal** — the privacy page promises it and there is no mechanism (see
+[docs/consent-withdrawal.md](docs/consent-withdrawal.md)).
+
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/lead-capture.md](.claude/rules/lead-capture.md) — loaded automatically when you work in these files.
 
 ## Document Intake
 
@@ -177,27 +158,50 @@ Two upload paths — an optional bank-statement step inside [components/Calculat
 
 > Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 
+## HMRC MTD ITSA — sandbox de-risking only (NOT an integration)
+
+[hmrc-sandbox-test/](hmrc-sandbox-test/) is a **standalone** project probing the HMRC **sandbox**. It is
+**not** wired into the app and adds no HMRC dependency — the app's HMRC surface stays entirely offline/paper,
+and nothing here submits anything to HMRC. **Never lift `lib/fraud-headers.ts` into production unchanged**:
+fraud-prevention headers are a legal requirement whose authenticity HMRC audits, and a CLI cannot honestly
+produce most of them (every fabricated value is marked `// SYNTHETIC:`). Because MTD IT is mandated only
+above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
+
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/hmrc-sandbox.md](.claude/rules/hmrc-sandbox.md) — loaded automatically when you work in these files.
+
 ## Billing (Stripe) — paid "test 2" cohort only
 
-A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **First-20 stays free** — the charge path can never fire for it. Everything is **TEST MODE only** until live keys are wired by hand; the live account/entity/bank setup happens outside the repo.
+A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **TEST MODE only** until live
+keys are wired by hand. `BILLING_ENABLED` in [config/billing.ts](config/billing.ts) defaults **false**, and
+`isBillingEligible(cohort)` is the authoritative default-closed gate — **First-20 stays free and the charge
+path can never fire for it**. The fee lives in config, **never in Supabase**; only Stripe id references are
+persisted, never card data. The mandate form and charge route are built but **not mounted**.
 
-- **Config gate** — [config/billing.ts](config/billing.ts): `BILLING_ENABLED` (defaults **false**; one-line flip to go live, mirrors `RATES_SIGNED_OFF`), `QUIBO_FEE_AMOUNT` (pence, **placeholder** — pricing not final), `QUIBO_FEE_CURRENCY`, `PAID_COHORT = "test-2"`, and `isBillingEligible(cohort)` — the authoritative default-closed gate (`BILLING_ENABLED && cohort === PAID_COHORT`). **Never store the fee in Supabase.** The refund-guarantee / money-back promise is deliberately **not built** (pending Aaron's wording), only commented.
-- **Two-step flow.** Mandate: [lib/billing/mandate.ts](lib/billing/mandate.ts) `createMandate()` creates a Stripe Customer + SetupIntent (`usage: off_session`) and returns `{ clientSecret, customerId, paymentId, publishableKey }`. Charge: [lib/billing/charge.ts](lib/billing/charge.ts) `chargeFilingFee()` creates an off-session, `confirm: true` PaymentIntent with a **stable idempotency key** (`filing-fee-<paymentId>`), returns `{ status, paymentIntentId }`, and **never throws on a declined card** (returns `failed`). Both are double-gated by `isBillingEligible`.
-- **Persistence** — [lib/billing/store.ts](lib/billing/store.ts) `PaymentStore` (Supabase + in-memory stub, chosen by `getPaymentStore()`), writing the `payments` table via the service-role client (explicit column inserts; RLS on, no policies; anon/authenticated grants revoked). **Stores only Stripe id references — never card data.** Client: [lib/stripe/server.ts](lib/stripe/server.ts) `getStripe()` (fetch HTTP client for Workers; `null` when unconfigured). Keys in [lib/env.ts](lib/env.ts): `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (secrets) + `STRIPE_PUBLISHABLE_KEY` (non-secret).
-- **Routes** — `POST /api/billing/setup-intent` (mandate), `POST /api/billing/charge` (hard-gated by `isBillingEligible`), `POST /api/stripe/webhook` (signature-verified with `constructEventAsync` + SubtleCrypto — required on Workers; handles `payment_intent.succeeded` / `.payment_failed`).
-- **Built but NOT mounted** — [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) (Stripe Elements card capture) and the charge route are imported by nothing (like `DeclarationGate`). Wiring them into a cohort-aware filing flow is a later task — deliberately not done so First-20 can't be charged.
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
+
+## Bank feed (UK Open Banking / TrueLayer) — built, default OFF
+
+A **single attended pull** of up to 24 months of transactions at connect time, then nothing — no background
+refresh, no consent renewal, no token-refresh scheduling. Built end-to-end but **dark in every environment**:
+`BANK_FEED_ENABLED` in [config/bank-feed.ts](config/bank-feed.ts) defaults **false** and stays false until
+TrueLayer confirms the data-recipient model **in writing**; nothing in the customer journey links to it. The
+narrower routes gate is sandbox-only, so the override is **inert against live TrueLayer**. The manual
+bank-statement upload remains the shipping intake path.
+
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/bank-feed.md](.claude/rules/bank-feed.md) — loaded automatically when you work in these files.
 
 ## Admin Dashboard (internal) — feature-flagged, default OFF
 
-An **internal, staff-only** dashboard (v1) behind Supabase magic-link auth. **Off by default** and it cannot affect the live customer app until enabled: the gate `ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false** (one-line flip, mirrors `BILLING_ENABLED`), and the `middleware.ts` matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only — customer routes are never touched. When off, those routes `notFound()`. (Edge-runtime `middleware.ts`, **not** Next 16's Node-only `proxy.ts` — OpenNext/Workers rejects Node.js middleware.)
+An **internal, staff-only** dashboard behind Supabase magic-link auth, **off by default**: the gate
+`ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false**, and the
+[middleware.ts](middleware.ts) matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only —
+customer routes are never touched, and when off those routes `notFound()`. Edge-runtime `middleware.ts`,
+**not** Next 16's Node-only `proxy.ts` (OpenNext/Workers rejects Node.js middleware). Auth handles
+**identity only** — every PII/table read still goes through the service-role client. CIS
+`utr_encrypted`/`ni_encrypted` are shown as "provided/not" and **never decrypted**. Three routes are
+**fail-closed on audit** (`file-url`, `login-link`, `cis-documents/link`): no audit row ⇒ no credential.
 
-- **Auth** — magic-link / email OTP only (no passwords). New `@supabase/ssr` cookie clients ([lib/supabase/auth-server.ts](lib/supabase/auth-server.ts), [lib/supabase/auth-browser.ts](lib/supabase/auth-browser.ts)) handle **identity only**; **all PII/table reads still go through the service-role client** ([lib/supabase/server.ts](lib/supabase/server.ts)) on the server. Url + anon key are read at runtime (`SUPABASE_ANON_KEY`) and threaded to the browser via a server prop — no `NEXT_PUBLIC_` (same reason as `STRIPE_PUBLISHABLE_KEY`). Role/routing + the impersonation "acting-as" seam live in [lib/admin/session.ts](lib/admin/session.ts); `admin → /admin`, else `/dashboard` (placeholder for the future user dashboard).
-- **Auth emails (branded)** — the auth emails (magic link, invite, email change, reauthentication) are branded HTML built with react-email in [emails/](emails/), rendered to [supabase/email-templates/](supabase/email-templates/) and pushed to Supabase via [scripts/push-email-templates.mjs](scripts/push-email-templates.mjs) (`npm run render:emails`, then `npm run push:email-templates -- --test|--live`). They're **Supabase config, not app runtime**; the logo is a hosted PNG ([public/brandmark-email.png](public/brandmark-email.png), `npm run export:brandmark`). See [docs/deployment.md](docs/deployment.md).
-- **Role model** — `profiles` table (id FK `auth.users`, `role app_role` enum, `invited_by`), RLS on / **no policies** like every other table; role read via the service role, never a client claim. A `handle_new_user` trigger auto-creates a `user`-role profile on signup. Seed/promote admins with `npm run seed:admins -- <email> …` ([scripts/seed-admins.mjs](scripts/seed-admins.mjs)); admins self-serve invite others from `/admin/admins` (`POST /api/admin/invite`).
-- **Shell + theming** — base-nova sidebar that **collapses to icons** ([components/admin/AppSidebar.tsx](components/admin/AppSidebar.tsx)): brandmark + "Quibo", primary links + a collapsible **Records** submenu, and a footer **account menu** (current user → theme switch + **Log out**, via `POST /auth/signout`). Admin-only **light/dark** toggle ([components/admin/AdminThemeProvider.tsx](components/admin/AdminThemeProvider.tsx)) applies a `.dark` class to the admin wrapper only. Layout: [app/admin/layout.tsx](app/admin/layout.tsx) (`SidebarProvider` + `SidebarInset`).
-- **Read-only views** — paginated tables for leads, cis_documents, bank_statement_uploads, payments, return_declarations, contact_enquiries (config in [lib/admin/tables.ts](lib/admin/tables.ts), data layer [lib/admin/data.ts](lib/admin/data.ts)). Lead detail ([app/admin/leads/[id]/page.tsx](app/admin/leads/%5Bid%5D/page.tsx)) joins a lead to its docs/uploads/payments/declarations/events + WhatsApp thread. **CIS `utr_encrypted`/`ni_encrypted` are shown only as "provided/not" — never decrypted.** Files open via **short-lived (60s) signed URLs** minted server-side (`POST /api/admin/file-url`, buckets `cis-statements` / `bank-statements`).
-- **WhatsApp inbox + live reply** — `whatsapp_messages` table (RLS on, no policies), backfilled from the **Twilio API** (full history, not the Sheet) by [scripts/backfill-whatsapp.mjs](scripts/backfill-whatsapp.mjs) (`npm run backfill:whatsapp`; `DRY_RUN=1`). Idempotent (upsert on unique `twilio_sid`); matches to leads by E.164 phone ([lib/admin/phone.ts](lib/admin/phone.ts), unit-tested). Incoming messages also arrive **in real time** via the signature-verified webhook `POST /api/twilio/incoming` ([app/api/twilio/incoming/route.ts](app/api/twilio/incoming/route.ts), [lib/whatsapp/incoming.ts](lib/whatsapp/incoming.ts)) — same idempotent upsert + E.164 lead-match, `X-Twilio-Signature` checked via SubtleCrypto (Workers-safe, like the Stripe webhook); wire Twilio's **"A message comes in"** to it per [docs/deployment.md](docs/deployment.md). The inbox ([app/admin/whatsapp/page.tsx](app/admin/whatsapp/page.tsx)) groups messages by contact ([lib/whatsapp/thread.ts](lib/whatsapp/thread.ts), pure + tested) and **sends real replies** via `POST /api/admin/whatsapp/send` → Twilio REST (fetch, Workers-safe; [lib/whatsapp/send.ts](lib/whatsapp/send.ts)), **guarded by the 24h customer-service window** (outside it, a template is required — not built) + a send confirm. Each send also sets a per-message `StatusCallback` → `POST /api/twilio/status` ([app/api/twilio/status/route.ts](app/api/twilio/status/route.ts), [lib/whatsapp/status.ts](lib/whatsapp/status.ts)), which **updates that row's `status` only** so outbound messages progress past `queued` to `delivered`/`failed` (this is how a UK SMS geo-permission block becomes visible). Both webhook URLs come from one builder ([lib/whatsapp/webhook-url.ts](lib/whatsapp/webhook-url.ts)) so the URL Twilio signs is by construction the URL we hash. Env: `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` (secrets) + `TWILIO_WHATSAPP_FROM` (`whatsapp:+E164`) + `BASE_URL`. **One shared Twilio account, one number per environment** — production `+447728327316`, staging `+447414145403` — so the SID/token secrets match across envs and only the `TWILIO_WHATSAPP_FROM` / `TWILIO_SMS_FROM` vars differ (each env's number + WhatsApp Sender points its inbound webhook at that env's URL; see [docs/deployment.md](docs/deployment.md)).
-- **Not built beyond the 24h window** — approved WhatsApp templates + SMS fallback for out-of-window replies (see [PHASE2.md](PHASE2.md)); UK SMS geo-permission must be enabled on the Twilio account.
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/admin-dashboard.md](.claude/rules/admin-dashboard.md) — loaded automatically when you work in these files.
 
 ## Deployment (Cloudflare / OpenNext)
 
@@ -249,49 +253,8 @@ Repo-specific:
 
 Project-scoped subagents live in [.claude/agents/](.claude/agents/) and are available to delegate focused work. Each is defined by a Markdown file with frontmatter (`name`, `description`, and an optional `tools` allow-list — auditors and reviewers are scoped read-only so any change routes back through the main session for approval).
 
-| Agent | Purpose | Tools |
-| ----- | ------- | ----- |
-| [quality-auditor](.claude/agents/quality-auditor.md) | Audits code-quality metrics (coverage, type safety, duplication, complexity) and scores /100. | (inherits all) |
-| [security-auditor](.claude/agents/security-auditor.md) | Scans for vulnerabilities (injection, authz, crypto, data exposure, OWASP Top 10) with severity levels. | read-only (`Read, Grep, Glob, Bash`) |
-| [code-reviewer](.claude/agents/code-reviewer.md) | Reviews changes for correctness, conventions, clarity, and test coverage. | read-only (`Read, Grep, Glob, Bash`) |
-| [test-writer](.claude/agents/test-writer.md) | Writes and extends Vitest unit tests, prioritising the calculation engine. | read/write (`Read, Grep, Glob, Bash, Edit, Write`) |
-| [doc-writer](.claude/agents/doc-writer.md) | Generates and improves docs (README, API docs, architecture, guides, CHANGELOG). | (inherits all) |
-| [git-janitor](.claude/agents/git-janitor.md) | Tidies the local checkout: syncs `develop`/`main`, fast-forwards tracking branches, safe-deletes merged branches + worktrees. Runs [scripts/git-sync-prune.sh](scripts/git-sync-prune.sh). | `Bash, Read, Grep, Glob` |
+The live roster — each agent's name, purpose, and `tools` allow-list — is the frontmatter of the files in
+[.claude/agents/](.claude/agents/), which every session already lists. Read those rather than duplicating them here.
 
-## Key Files Reference
-
-| Purpose                          | Location                                                        |
-| -------------------------------- | --------------------------------------------------------------- |
-| Tax figures & rules (1 file)     | [config/tax-rates.ts](config/tax-rates.ts)                      |
-| Trades (routes + skins)          | [config/trades.ts](config/trades.ts)                            |
-| Brand theme tokens               | [config/theme.ts](config/theme.ts), [config/material-theme.json](config/material-theme.json) |
-| Design system (CSS)              | [app/globals.css](app/globals.css)                              |
-| Calculation engine               | [lib/engine/calculator.ts](lib/engine/calculator.ts), [lib/engine/types.ts](lib/engine/types.ts) |
-| Engine tests                     | [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts)  |
-| Calculator UI (3 steps)          | [components/Calculator.tsx](components/Calculator.tsx)          |
-| shadcn UI primitives             | [components/ui/](components/ui/), [components.json](components.json), [lib/utils.ts](lib/utils.ts) |
-| Analytics                        | [lib/analytics/track.ts](lib/analytics/track.ts)                |
-| Lead store (Supabase + stub)     | [lib/leads/store.ts](lib/leads/store.ts)                        |
-| Lead capture route               | [app/api/leads/route.ts](app/api/leads/route.ts)               |
-| Bank-statement upload (calc step)| [components/bank-statements/StatementUploadForm.tsx](components/bank-statements/StatementUploadForm.tsx), [lib/bank-statements/store.ts](lib/bank-statements/store.ts) |
-| CIS-document upload (tokenised)  | [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), [components/cis-documents/CisUploadForm.tsx](components/cis-documents/CisUploadForm.tsx), [lib/cis-documents/store.ts](lib/cis-documents/store.ts) |
-| Return-declaration gate (unmounted) | [components/declaration/DeclarationGate.tsx](components/declaration/DeclarationGate.tsx), [lib/declarations/store.ts](lib/declarations/store.ts) |
-| Billing config gate (fee + flag) | [config/billing.ts](config/billing.ts)                          |
-| Stripe billing (mandate + charge) | [lib/billing/mandate.ts](lib/billing/mandate.ts), [lib/billing/charge.ts](lib/billing/charge.ts), [lib/billing/store.ts](lib/billing/store.ts), [lib/stripe/server.ts](lib/stripe/server.ts) |
-| Billing routes + webhook         | [app/api/billing/setup-intent/route.ts](app/api/billing/setup-intent/route.ts), [app/api/billing/charge/route.ts](app/api/billing/charge/route.ts), [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) |
-| Card mandate form (unmounted)    | [components/billing/CardMandateForm.tsx](components/billing/CardMandateForm.tsx) |
-| Admin dashboard gate + role model | [config/admin.ts](config/admin.ts), [lib/admin/session.ts](lib/admin/session.ts), [middleware.ts](middleware.ts) |
-| Admin auth clients (ssr)         | [lib/supabase/auth-server.ts](lib/supabase/auth-server.ts), [lib/supabase/auth-browser.ts](lib/supabase/auth-browser.ts), [app/login/page.tsx](app/login/page.tsx), [app/auth/callback/route.ts](app/auth/callback/route.ts) |
-| Admin views + data layer         | [app/admin/](app/admin/), [lib/admin/data.ts](lib/admin/data.ts), [lib/admin/tables.ts](lib/admin/tables.ts), [lib/admin/lead-detail.ts](lib/admin/lead-detail.ts) |
-| Admin files (signed URLs)        | [lib/admin/files.ts](lib/admin/files.ts), [app/api/admin/file-url/route.ts](app/api/admin/file-url/route.ts) |
-| Admin seeding + invite           | [scripts/seed-admins.mjs](scripts/seed-admins.mjs), [lib/admin/admins.ts](lib/admin/admins.ts), [app/api/admin/invite/route.ts](app/api/admin/invite/route.ts) |
-| Admin shell + theming            | [app/admin/layout.tsx](app/admin/layout.tsx), [components/admin/AppSidebar.tsx](components/admin/AppSidebar.tsx), [components/admin/AdminThemeProvider.tsx](components/admin/AdminThemeProvider.tsx), [lib/admin/nav.ts](lib/admin/nav.ts), [app/auth/signout/route.ts](app/auth/signout/route.ts) |
-| WhatsApp inbox + live reply      | [app/admin/whatsapp/page.tsx](app/admin/whatsapp/page.tsx), [components/admin/ChatThread.tsx](components/admin/ChatThread.tsx), [lib/whatsapp/thread.ts](lib/whatsapp/thread.ts), [lib/whatsapp/send.ts](lib/whatsapp/send.ts), [app/api/admin/whatsapp/send/route.ts](app/api/admin/whatsapp/send/route.ts) |
-| WhatsApp inbound webhook (real-time) | [app/api/twilio/incoming/route.ts](app/api/twilio/incoming/route.ts), [lib/whatsapp/incoming.ts](lib/whatsapp/incoming.ts) |
-| Twilio delivery-status callbacks | [app/api/twilio/status/route.ts](app/api/twilio/status/route.ts), [lib/whatsapp/status.ts](lib/whatsapp/status.ts), [lib/whatsapp/webhook-url.ts](lib/whatsapp/webhook-url.ts) |
-| WhatsApp backfill + phone match  | [scripts/backfill-whatsapp.mjs](scripts/backfill-whatsapp.mjs), [lib/admin/phone.ts](lib/admin/phone.ts), [PHASE2.md](PHASE2.md) |
-| Trade page (dynamic SSR + ISR)   | [app/[slug]/page.tsx](app/%5Bslug%5D/page.tsx)                  |
-| Town variant page                | [app/[slug]/[town]/page.tsx](app/%5Bslug%5D/%5Btown%5D/page.tsx) |
-| Cloudflare / OpenNext config     | [open-next.config.ts](open-next.config.ts), [wrangler.jsonc](wrangler.jsonc) |
 
 When adding commands or changing structure/conventions, update this file (and keep README in sync rather than duplicating).

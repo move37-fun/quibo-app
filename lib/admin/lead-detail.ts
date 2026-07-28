@@ -9,8 +9,11 @@
  */
 
 import "server-only";
+import { listProfiles } from "@/lib/admin/admins";
 import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
+import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
+import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
@@ -33,6 +36,16 @@ export interface BankFile {
   path?: string;
 }
 
+/** One admin action concerning this lead, with the actor resolved to a label. */
+export interface LeadAuditEntry {
+  id: string;
+  action: string;
+  outcome: string;
+  createdAt: string | null;
+  /** Actor display name, falling back to the denormalised email, else null. */
+  actorName: string | null;
+}
+
 export interface LeadDetail {
   lead: Record<string, unknown>;
   cisDocuments: CisDocSummary[];
@@ -41,9 +54,19 @@ export interface LeadDetail {
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
   messages: Record<string, unknown>[];
+  /** Workflow timeline: human notes + status-change entries, newest first. */
+  notes: LeadNote[];
+  /** Admin actions on this lead (file opens, sends, owner changes), newest first. */
+  auditTrail: LeadAuditEntry[];
   /** WhatsApp reply target (customer number on the latest message) + 24h window. */
   waContact: string | null;
   waWindowOpen: boolean;
+  /**
+   * Cohort-level consent provenance, when this lead was imported rather than captured
+   * through the calculator. Null for web captures — their provenance is the lead row
+   * itself (consent_method, consent_at, consent_statement_version).
+   */
+  importBatch: Record<string, unknown> | null;
 }
 
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
@@ -75,26 +98,65 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     })),
   );
 
-  const [bankStatements, payments, declarations, events, messages] =
-    await Promise.all([
-      fetchWhere("bank_statement_uploads", "lead_id", id, {
-        orderBy: "uploaded_at",
-      }),
-      fetchWhere("payments", "lead_id", id),
-      fetchWhere("return_declarations", "lead_id", id),
-      fetchWhere("events", "lead_id", id),
-      fetchWhere("whatsapp_messages", "lead_id", id, {
-        orderBy: "sent_at",
-        ascending: true,
-      }),
-    ]);
+  const [
+    bankStatements,
+    payments,
+    declarations,
+    events,
+    messages,
+    notes,
+    auditRows,
+    profiles,
+  ] = await Promise.all([
+    fetchWhere("bank_statement_uploads", "lead_id", id, {
+      orderBy: "uploaded_at",
+    }),
+    fetchWhere("payments", "lead_id", id),
+    fetchWhere("return_declarations", "lead_id", id),
+    fetchWhere("events", "lead_id", id),
+    fetchWhere("whatsapp_messages", "lead_id", id, {
+      orderBy: "sent_at",
+      ascending: true,
+    }),
+    listLeadNotes(id),
+    fetchWhere("admin_audit_log", "lead_id", id, {
+      select: "id, created_at, actor_id, actor_email, action, outcome",
+    }),
+    listProfiles(),
+  ]);
+
+  // Prefer the live profile label (matching how owners and note authors render), then the
+  // email denormalised on the row — which is what keeps the trail readable once a profile
+  // is gone. Two queries rather than a PostgREST embed, per the convention in
+  // lib/admin/lead-workflow.ts.
+  const actorNames = profileNameMap(profiles);
+  const auditTrail = auditRows.map((r) => {
+    const actorId = (r.actor_id as string) ?? null;
+    return {
+      id: String(r.id),
+      action: String(r.action ?? ""),
+      outcome: String(r.outcome ?? ""),
+      createdAt: (r.created_at as string) ?? null,
+      actorName:
+        (actorId ? actorNames[actorId] : null) ??
+        ((r.actor_email as string) || null),
+    };
+  });
 
   // WhatsApp reply target + window, derived here (not in the page render).
   const wa = messages as unknown as WaMessage[];
   const waContact = wa.length ? contactOf(wa[wa.length - 1]) : null;
   const waWindowOpen = isWindowOpen(wa, Date.now());
 
+  // Consent provenance for an imported lead. Fetched only when the lead points at a
+  // batch, so web captures cost no extra query.
+  const batchId = (lead.import_batch_id as string) ?? null;
+  const importBatch = batchId
+    ? await fetchById("lead_import_batches", batchId)
+    : null;
+
   return {
+    importBatch,
     lead,
     cisDocuments,
     bankStatements,
@@ -102,6 +164,8 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     declarations,
     events,
     messages,
+    notes,
+    auditTrail,
     waContact,
     waWindowOpen,
   };

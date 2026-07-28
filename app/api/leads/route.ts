@@ -7,6 +7,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -64,6 +65,10 @@ export async function POST(request: Request) {
   const lead: Lead = {
     product: body.product.trim(),
     source: body.source.trim(),
+    // `campaign` is deliberately NOT read from the body and NOT validated: this endpoint
+    // is the web capture path, which has no campaign. Only the cohort importer sets it.
+    // Threading it through from a request would let a caller fabricate attribution —
+    // the same reason consentMethod below is hardcoded.
     name: body.name.trim(),
     mobile: body.mobile.trim(),
     email: body.email.trim(),
@@ -71,6 +76,15 @@ export async function POST(request: Request) {
     // Recorded server-side at request time — the moment we accept the consenting
     // submission (trustworthy, not dependent on the client clock).
     consentAt: new Date().toISOString(),
+    // Provenance, both server-determined. `consentMethod` is HARDCODED and the request
+    // body is never consulted for it: this endpoint is by definition the web capture
+    // path, and letting a caller name its own consent method would let it assert that
+    // consent came from a lead-ads form it never saw. Imported cohorts get
+    // 'meta_lead_form' from scripts/import-lead-cohort.mjs, which is the only other
+    // writer. The statement version comes from config for the same reason — the client
+    // renders that wording, but it doesn't get to say which version it rendered.
+    consentMethod: "web_form",
+    consentStatementVersion: WEB_CONSENT_STATEMENT.version,
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
     // Best-effort: links this lead to its anonymous calc_done events. Optional.
     sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,

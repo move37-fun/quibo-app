@@ -12,11 +12,14 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
+  Import,
   Landmark,
   type LucideIcon,
   Mail,
+  ScrollText,
   Users,
 } from "lucide-react";
+import type { ProfileLabelSpec } from "@/lib/admin/display-name";
 
 export type ColumnKind =
   | "text"
@@ -50,6 +53,16 @@ export interface TableView {
   columns: ViewColumn[];
   /** If set, each row links to `${rowHrefBase}/${row.id}`. */
   rowHrefBase?: string;
+  /**
+   * Resolve a profile-FK column to a human label under a synthetic row key, so an
+   * owner column shows a name instead of a uuid. AdminTablePage does the lookup
+   * once per page load (profiles is a handful of rows); the label lands as a plain
+   * string, which is what the client table needs to sort/filter/search it.
+   *
+   * `column` (and `fallback`, when set) MUST appear in `select` — otherwise every
+   * label silently resolves to "—". Pinned by lib/admin/tables.test.ts.
+   */
+  profileLabels?: ProfileLabelSpec;
 }
 
 export const TABLE_VIEWS: Record<string, TableView> = {
@@ -61,17 +74,48 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     icon: Users,
     orderBy: "created_at",
     select:
-      "id, created_at, name, email, mobile, product, source, cis_status, income_band, consent",
+      "id, created_at, name, email, mobile, product, source, campaign, cis_status, income_band, consent, consent_method, status, assigned_to",
     rowHrefBase: "/admin/leads",
+    profileLabels: { column: "assigned_to", as: "assigned_to_label" },
     columns: [
       { key: "created_at", label: "Captured", kind: "datetime" },
       { key: "name", label: "Name" },
+      // Workflow columns sit up front — this is the work queue, not an archive.
+      { key: "status", label: "Status", kind: "status" },
+      { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
       { key: "product", label: "Trade" },
+      // Which paid cohort a lead came from. `source` is fetched but not shown: for an
+      // import it is just the channel, and for a web capture it restates the trade.
+      { key: "campaign", label: "Campaign" },
       { key: "cis_status", label: "CIS?" },
       { key: "income_band", label: "Income band" },
       { key: "consent", label: "Consent", kind: "bool" },
+      // The boolean alone can't be defended — this says where it came from.
+      { key: "consent_method", label: "Consent via" },
+    ],
+  },
+  lead_import_batches: {
+    title: "Lead imports",
+    table: "lead_import_batches",
+    description:
+      "Imported cohorts and the consent provenance recorded for each: which form, what wording, which export file, and who ran it.",
+    icon: Import,
+    orderBy: "imported_at",
+    // No consent_statement: the verbatim wording can run long and belongs on the lead
+    // detail's Consent card, not squeezed into a table cell.
+    select:
+      "id, imported_at, cohort, platform, form_name, consent_statement_source, row_count, imported_by, export_filename",
+    columns: [
+      { key: "imported_at", label: "Imported", kind: "datetime" },
+      { key: "cohort", label: "Cohort" },
+      { key: "platform", label: "Platform" },
+      { key: "form_name", label: "Form" },
+      { key: "consent_statement_source", label: "Wording from" },
+      { key: "row_count", label: "Leads", kind: "number" },
+      { key: "imported_by", label: "Imported by" },
+      { key: "export_filename", label: "Export" },
     ],
   },
   cis_documents: {
@@ -168,6 +212,46 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "trade", label: "Trade" },
       { key: "message", label: "Message" },
       { key: "consent", label: "Consent", kind: "bool" },
+    ],
+  },
+  admin_audit_log: {
+    title: "Audit log",
+    table: "admin_audit_log",
+    description:
+      "Who did what: file opens, message sends, invites, role and lead changes, sign in/out.",
+    icon: ScrollText,
+    orderBy: "created_at",
+    // Actor resolves through the same precedence chain as every other staff surface
+    // (display_name → email local-part → short id), with actor_email as the FALLBACK
+    // rather than the value — the ordering that makes this safe. A plain FK lookup
+    // would render "—" for a since-deleted admin and quietly drop attribution the
+    // denormalised email still holds; see ProfileLabelSpec.fallback.
+    //
+    // Both columns stay. display_name is self-serve and NOT unique, so two admins can
+    // choose the same one; on an audit trail specifically, the email is the ground
+    // truth that keeps "who did this" unambiguous, and it is how /admin/admins
+    // identifies people. actor_id is projected only to resolve the label — never shown.
+    //
+    // `metadata` is deliberately NOT projected or displayed. DataTableClient's global
+    // filter stringifies the RAW cell value, so a jsonb column would render
+    // "[object Object]", match the search term "object" on every single row, and sort
+    // meaninglessly. Metadata is for SQL; the columns below are the readable view.
+    select:
+      "id, created_at, actor_id, actor_email, action, outcome, subject_type, subject_id, lead_id",
+    profileLabels: {
+      column: "actor_id",
+      as: "actor_label",
+      fallback: "actor_email",
+    },
+    columns: [
+      { key: "created_at", label: "When", kind: "datetime" },
+      { key: "actor_label", label: "Actor" },
+      { key: "actor_email", label: "Actor email" },
+      { key: "action", label: "Action" },
+      { key: "outcome", label: "Outcome", kind: "status" },
+      { key: "subject_type", label: "Subject" },
+      { key: "subject_id", label: "Subject id", kind: "id" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
     ],
   },
 };

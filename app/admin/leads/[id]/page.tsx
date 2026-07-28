@@ -1,6 +1,9 @@
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
- * payments, declarations, WhatsApp/SMS thread, and analytics events. Read-only.
+ * payments, declarations, WhatsApp/SMS thread, and analytics events.
+ *
+ * Mostly read-only: the Workflow card (status, owner, notes) is the one section
+ * that writes, via /api/admin/leads/[id]*. Everything else observes.
  *
  * PII: CIS UTR/NI are shown only as "Provided / Not provided" badges (see
  * lib/admin/lead-detail.ts). Files open via short-lived signed URLs (FileLink).
@@ -13,6 +16,8 @@ import {
   Landmark,
   type LucideIcon,
   MessageCircle,
+  ScrollText,
+  ShieldCheck,
   User,
   Waypoints,
 } from "lucide-react";
@@ -20,10 +25,14 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
+import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
+import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +85,15 @@ function StatusBadge({ value }: { value: unknown }) {
   );
 }
 
+/**
+ * "file_opened" → "File opened". Sentence case rather than the Title Case that
+ * statusStyle applies: these are actions in a sentence-like line, not status badges.
+ */
+function actionLabel(action: string): string {
+  const words = action.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Card title with a leading icon and an optional count suffix. */
 function SectionTitle({
   icon: Icon,
@@ -103,7 +121,12 @@ export default async function LeadDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const detail = await getLeadDetail(id);
+  // The admin list feeds the owner picker; it isn't lead-specific, so it stays out
+  // of the lead aggregator and is fetched alongside it.
+  const [detail, admins] = await Promise.all([
+    getLeadDetail(id),
+    listAdminProfiles(),
+  ]);
   if (!detail) notFound();
 
   const {
@@ -114,9 +137,26 @@ export default async function LeadDetailPage({
     declarations,
     messages,
     events,
+    notes,
+    auditTrail,
     waContact,
     waWindowOpen,
+    importBatch,
   } = detail;
+
+  // Resolve owner ids to display names once, server-side.
+  const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
+
+  // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
+  // from the rows this page already loaded — no extra query. Computed on the server and
+  // passed as a number so the "now" comparison can't hydrate differently in the browser.
+  const now = Date.now();
+  const liveUploadLinks = cisDocuments.filter(
+    (d) =>
+      d.submittedAt === null &&
+      d.tokenExpiresAt !== null &&
+      new Date(d.tokenExpiresAt).getTime() > now,
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -128,6 +168,8 @@ export default async function LeadDetailPage({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {/* Pipeline stage first — it's the thing you scan for. */}
+            <StatusBadge value={lead.status} />
             <Badge variant="outline">{fmt(lead.product)}</Badge>
             <Badge variant={lead.consent ? "default" : "secondary"}>
               {lead.consent ? "Consented" : "No consent"}
@@ -137,6 +179,17 @@ export default async function LeadDetailPage({
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
+        {/* Workflow — status, owner, notes. The only writable section; first
+            because it's what you came to change. */}
+        <LeadWorkflowCard
+          leadId={String(lead.id)}
+          status={(lead.status as string) ?? null}
+          assignedTo={(lead.assigned_to as string) ?? null}
+          owners={owners}
+          notes={notes}
+          noteMaxLength={MAX_NOTE_LENGTH}
+        />
+
         {/* Contact & capture — full width, the primary summary. */}
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -148,6 +201,8 @@ export default async function LeadDetailPage({
               <Field label="Mobile" value={fmt(lead.mobile)} />
               <Field label="Trade" value={fmt(lead.product)} />
               <Field label="Source" value={fmt(lead.source)} />
+              {/* Separate from Source: imports share one channel but differ by campaign. */}
+              <Field label="Campaign" value={fmt(lead.campaign)} />
               <Field
                 label="Self-described trade"
                 value={fmt(lead.self_described_trade)}
@@ -157,11 +212,125 @@ export default async function LeadDetailPage({
               <Field label="Income band" value={fmt(lead.income_band)} />
               <Field label="Already filed" value={fmt(lead.already_filed)} />
               <Field label="Ref" value={fmt(lead.ref)} />
-              <Field label="Consent" value={<YesNo value={lead.consent} />} />
-              <Field label="Consent at" value={fmtDate(lead.consent_at)} />
               <Field label="Captured" value={fmtDate(lead.created_at)} />
               <Field label="Session" value={fmt(lead.session_id)} />
             </dl>
+          </CardContent>
+        </Card>
+
+        {/* Consent & provenance — the consent fields live HERE and not in the summary
+            above, so there is one place that answers "what are we relying on to hold
+            this person's data". */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <SectionTitle icon={ShieldCheck}>
+              Consent &amp; provenance
+            </SectionTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              <Field label="Consent" value={<YesNo value={lead.consent} />} />
+              <Field label="Obtained via" value={fmt(lead.consent_method)} />
+              <Field label="Given at" value={fmtDate(lead.consent_at)} />
+              <Field
+                label="Our wording version"
+                value={fmt(lead.consent_statement_version)}
+              />
+              <Field
+                label="Platform evidence id"
+                value={
+                  lead.consent_evidence_ref ? (
+                    <span className="font-mono text-xs break-all">
+                      {String(lead.consent_evidence_ref)}
+                    </span>
+                  ) : (
+                    "—"
+                  )
+                }
+              />
+            </dl>
+
+            {importBatch ? (
+              <div className="border-t pt-4">
+                <p className="text-muted-foreground mb-3 text-xs">
+                  Imported cohort — provenance below is recorded once for the
+                  whole batch.
+                </p>
+                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                  <Field label="Cohort" value={fmt(importBatch.cohort)} />
+                  <Field label="Platform" value={fmt(importBatch.platform)} />
+                  <Field label="Form" value={fmt(importBatch.form_name)} />
+                  <Field
+                    label="Form id"
+                    value={
+                      <span className="font-mono text-xs break-all">
+                        {fmt(importBatch.form_id)}
+                      </span>
+                    }
+                  />
+                  <Field
+                    label="Campaign id"
+                    value={
+                      <span className="font-mono text-xs break-all">
+                        {fmt(importBatch.campaign_id)}
+                      </span>
+                    }
+                  />
+                  <Field
+                    label="Imported by"
+                    value={fmt(importBatch.imported_by)}
+                  />
+                  <Field
+                    label="Imported at"
+                    value={fmtDate(importBatch.imported_at)}
+                  />
+                  <Field
+                    label="Leads in batch"
+                    value={fmt(importBatch.row_count)}
+                  />
+                  <Field
+                    label="Export file"
+                    value={fmt(importBatch.export_filename)}
+                  />
+                  <Field
+                    label="Export SHA-256"
+                    value={
+                      importBatch.export_sha256 ? (
+                        <span className="font-mono text-xs break-all">
+                          {String(importBatch.export_sha256)}
+                        </span>
+                      ) : (
+                        "—"
+                      )
+                    }
+                  />
+                </dl>
+
+                {/* The wording itself. When it was never captured, say so plainly
+                    rather than leaving a blank that reads as "nothing to see". */}
+                <div className="mt-4 space-y-1">
+                  <p className="text-muted-foreground text-xs">
+                    Wording shown ({fmt(importBatch.consent_statement_source)})
+                  </p>
+                  {importBatch.consent_statement ? (
+                    <blockquote className="bg-muted/50 rounded-md border p-3 text-sm">
+                      {String(importBatch.consent_statement)}
+                    </blockquote>
+                  ) : (
+                    <p className="text-sm">
+                      Not captured — the verbatim wording for this cohort was
+                      not recorded at import and cannot be reconstructed from
+                      the export.
+                    </p>
+                  )}
+                  {importBatch.notes ? (
+                    <p className="text-muted-foreground pt-1 text-xs">
+                      {String(importBatch.notes)}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -212,12 +381,18 @@ export default async function LeadDetailPage({
           </CardContent>
         </Card>
 
-        {/* CIS documents */}
+        {/* CIS documents — plus the mint, since the row it creates lands in this card. */}
         <Card>
           <CardHeader>
-            <SectionTitle icon={FileText} count={cisDocuments.length}>
-              CIS documents
-            </SectionTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SectionTitle icon={FileText} count={cisDocuments.length}>
+                CIS documents
+              </SectionTitle>
+              <UploadLinkButton
+                leadId={String(lead.id)}
+                liveLinks={liveUploadLinks}
+              />
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             {cisDocuments.length === 0 ? (
@@ -390,6 +565,44 @@ export default async function LeadDetailPage({
                 }))}
               />
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Audit trail — staff actions on this lead. This is where "who opened this
+            subbie's bank statement" and "who reassigned this to me" get answered; the
+            owner change in particular appears nowhere else (the notes timeline records
+            only status moves). */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <SectionTitle icon={ScrollText} count={auditTrail.length}>
+              Audit trail
+            </SectionTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {auditTrail.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No admin actions recorded.
+              </p>
+            ) : (
+              auditTrail.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1 text-sm last:border-0"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="font-medium">{actionLabel(a.action)}</span>
+                    {/* Only flag the exceptions — a badge on every successful row
+                        would be noise on the common case. */}
+                    {a.outcome !== "success" ? (
+                      <StatusBadge value={a.outcome} />
+                    ) : null}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {fmt(a.actorName)} · {fmtDate(a.createdAt)}
+                  </span>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
 
