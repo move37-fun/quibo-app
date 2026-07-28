@@ -22,13 +22,13 @@ export async function AdminTablePage({ viewKey }: { viewKey: string }) {
     cap: DEFAULT_ROW_CAP,
   });
 
-  // Views with a profile FK (e.g. leads.assigned_to) get a resolved name column.
-  // One extra query for the whole page — profiles is a handful of rows.
+  // Views with a profile FK (e.g. leads.assigned_to, admin_audit_log.actor_id) get a
+  // resolved name column. One extra query for the whole page — profiles is a handful
+  // of rows — and only for the views that ask for it.
   const displayRows = view.profileLabels
     ? attachProfileLabels(
         rows,
-        view.profileLabels.column,
-        view.profileLabels.as,
+        view.profileLabels,
         profileNameMap(await listProfiles()),
       )
     : rows;

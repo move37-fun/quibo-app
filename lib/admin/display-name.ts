@@ -48,25 +48,56 @@ export function profileNameMap(
 }
 
 /**
- * Copy `rows`, resolving each row's `column` (a profile id) to a display label
- * stored under the synthetic key `as`. Keeps the admin tables FLAT — TanStack
+ * How a table view resolves one profile-FK column to a human label.
+ *
+ * Declared here rather than in lib/admin/tables.ts so this module keeps its
+ * no-imports promise — tables.ts pulls in lucide, and the dependency must not run
+ * that way round.
+ */
+export interface ProfileLabelSpec {
+  /** Row column holding the profile id. Must appear in the view's `select`. */
+  column: string;
+  /** Synthetic key the resolved label is written under. Never in `select`. */
+  as: string;
+  /**
+   * Row column to fall back to when `column` resolves to no live profile.
+   *
+   * Only meaningful for a table that denormalises identity at write time. On
+   * admin_audit_log that is actor_email, and the fallback is load-bearing: actor_id
+   * has no FK precisely so history survives an account deletion, so without this a
+   * deleted admin's rows would collapse from an attributable email to "—" — the audit
+   * trail losing exactly the durability it was designed for. Views with a live FK
+   * (leads.assigned_to) leave this unset and keep the plain "—".
+   */
+  fallback?: string;
+}
+
+/** Non-empty string from a row cell, else null. Empty is treated as absent. */
+function cellText(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+/**
+ * Copy `rows`, resolving each row's `spec.column` (a profile id) to a display label
+ * stored under the synthetic key `spec.as`. Keeps the admin tables FLAT — TanStack
  * sorts, filters, and globally searches string cells, so a nested PostgREST embed
  * would be dead weight in every one of those code paths.
  *
- * Unresolvable ids (a since-deleted profile) and nulls yield undefined, which the
- * table renders as the usual "—".
+ * Precedence matches the audit-trail card in lib/admin/lead-detail.ts exactly:
+ * live profile label → `spec.fallback` column → undefined (rendered as "—").
  */
 export function attachProfileLabels<T extends Record<string, unknown>>(
   rows: readonly T[],
-  column: string,
-  as: string,
+  spec: ProfileLabelSpec,
   names: Record<string, string>,
 ): Record<string, unknown>[] {
   return rows.map((row) => {
-    const id = row[column];
+    const id = cellText(row[spec.column]);
+    const live = id ? names[id] : undefined;
+    const fallback = spec.fallback ? cellText(row[spec.fallback]) : null;
     return {
       ...row,
-      [as]: typeof id === "string" ? names[id] : undefined,
+      [spec.as]: live ?? fallback ?? undefined,
     };
   });
 }

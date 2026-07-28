@@ -19,6 +19,7 @@ import {
   ScrollText,
   Users,
 } from "lucide-react";
+import type { ProfileLabelSpec } from "@/lib/admin/display-name";
 
 export type ColumnKind =
   | "text"
@@ -57,8 +58,11 @@ export interface TableView {
    * owner column shows a name instead of a uuid. AdminTablePage does the lookup
    * once per page load (profiles is a handful of rows); the label lands as a plain
    * string, which is what the client table needs to sort/filter/search it.
+   *
+   * `column` (and `fallback`, when set) MUST appear in `select` — otherwise every
+   * label silently resolves to "—". Pinned by lib/admin/tables.test.ts.
    */
-  profileLabels?: { column: string; as: string };
+  profileLabels?: ProfileLabelSpec;
 }
 
 export const TABLE_VIEWS: Record<string, TableView> = {
@@ -214,19 +218,32 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       "Who did what: file opens, message sends, invites, role and lead changes, sign in/out.",
     icon: ScrollText,
     orderBy: "created_at",
-    // No profileLabels: actor_email is denormalised onto the row at write time, so it is
-    // already the flat sortable string the client table needs — and it keeps working
-    // after the actor's profile is deleted, which a join would not.
+    // Actor resolves through the same precedence chain as every other staff surface
+    // (display_name → email local-part → short id), with actor_email as the FALLBACK
+    // rather than the value — the ordering that makes this safe. A plain FK lookup
+    // would render "—" for a since-deleted admin and quietly drop attribution the
+    // denormalised email still holds; see ProfileLabelSpec.fallback.
+    //
+    // Both columns stay. display_name is self-serve and NOT unique, so two admins can
+    // choose the same one; on an audit trail specifically, the email is the ground
+    // truth that keeps "who did this" unambiguous, and it is how /admin/admins
+    // identifies people. actor_id is projected only to resolve the label — never shown.
     //
     // `metadata` is deliberately NOT projected or displayed. DataTableClient's global
     // filter stringifies the RAW cell value, so a jsonb column would render
     // "[object Object]", match the search term "object" on every single row, and sort
     // meaninglessly. Metadata is for SQL; the columns below are the readable view.
     select:
-      "id, created_at, actor_email, action, outcome, subject_type, subject_id, lead_id",
+      "id, created_at, actor_id, actor_email, action, outcome, subject_type, subject_id, lead_id",
+    profileLabels: {
+      column: "actor_id",
+      as: "actor_label",
+      fallback: "actor_email",
+    },
     columns: [
       { key: "created_at", label: "When", kind: "datetime" },
-      { key: "actor_email", label: "Actor" },
+      { key: "actor_label", label: "Actor" },
+      { key: "actor_email", label: "Actor email" },
       { key: "action", label: "Action" },
       { key: "outcome", label: "Outcome", kind: "status" },
       { key: "subject_type", label: "Subject" },
