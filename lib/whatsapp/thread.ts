@@ -58,6 +58,41 @@ export function threadFor(messages: WaMessage[], contact: string): WaMessage[] {
     .sort((a, b) => Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? ""));
 }
 
+/**
+ * Marks a message that exists only in the browser — see mergeThreadMessages.
+ * Server ids are uuids, so this prefix can never collide with one.
+ */
+export const LOCAL_ID_PREFIX = "local-";
+
+/**
+ * Reconcile a freshly re-rendered server thread with what the browser is showing.
+ *
+ * Server rows are truth, with one exception that must survive: when Twilio accepts a
+ * message and the whatsapp_messages INSERT then fails (the `persisted: false` branch of
+ * POST /api/admin/whatsapp/send), the customer HAS been messaged and no server row will
+ * ever appear for it. Because the inbox now re-reads itself on a timer, replacing state
+ * wholesale would make that message vanish within seconds and invite staff to send it
+ * again — so local-only rows are carried forward instead.
+ *
+ * Generic over `{ id }` rather than typed to WaMessage: the client holds the narrower
+ * ChatMessage shape, and this only ever inspects ids.
+ */
+export function mergeThreadMessages<T extends { id: string }>(
+  server: T[],
+  shown: T[],
+): T[] {
+  // Excluding ids the server already has keeps the result's ids unique, which matters
+  // because they're React keys — a concat alone could render the same message twice.
+  const serverIds = new Set(server.map((m) => m.id));
+  const localOnly = shown.filter(
+    (m) => m.id.startsWith(LOCAL_ID_PREFIX) && !serverIds.has(m.id),
+  );
+  // Same array back when there's nothing to carry — lets React skip a re-render on the
+  // common poll where the thread hasn't changed.
+  if (localOnly.length === 0) return server;
+  return [...server, ...localOnly];
+}
+
 /** Build the conversation list from all messages, newest-activity first. */
 export function buildConversations(
   messages: WaMessage[],
