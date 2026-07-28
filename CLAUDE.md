@@ -50,10 +50,14 @@ npm run probe:truelayer  # Prove the connect flow against the TrueLayer SANDBOX 
                          # in .dev.vars + port 3000 free). Does NOT enable the feature.
 
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
-npm run import:lead-cohort -- --csv <export.csv> --cohort <name> --platform meta_lead_ads \
-  --imported-by you@example.com --consent-statement-file <file> \
-  --consent-statement-source meta_form_definition --yes   # DRY_RUN=1 to preview; refuses
-                         # to run without the provenance args. Idempotent (skip/adopt/insert).
+# NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
+# New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
+npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --platform meta_lead_ads \
+  --imported-by you@example.com --consent-statement-file ./wording.txt \
+  --consent-statement-source meta_form_definition --yes
+# Backfill a cohort whose batch already exists (stamps evidence ids only, no new batch row,
+# no wording args — adopt/skip only, an insert aborts):
+npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --batch-id UUID --yes
 
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally
@@ -189,7 +193,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `get
 
 - **`leads.consent_method`** — `web_form` | `meta_lead_form`, CHECK-constrained and mirrored by [lib/leads/consent-method.ts](lib/leads/consent-method.ts) (**change both**). **Server-determined and never read from a request body**: `/api/leads` hardcodes `web_form`, so a caller can't claim its consent came from a lead-ads form it never saw. Plus `consent_evidence_ref` (the platform's own per-lead id — **uniquely indexed where non-null, which is what makes re-importing idempotent**), `consent_statement_version`, and `import_batch_id`.
 - **`lead_import_batches`** — cohort-level provenance recorded **once per import**: form/campaign ids, the **verbatim** consent wording, export filename + SHA-256, `imported_by`, `row_count`. **Append-only (trigger-enforced)** and RLS-on/no-policies like every other table; a correction is a new row via `supersedes_batch_id`, never an edit. `consent_statement` is nullable *only* alongside `consent_statement_source = 'not_captured'` (CHECK-paired) — so an absence can never be dressed up as verbatim evidence.
-- **Imports go through [scripts/import-lead-cohort.ts](scripts/import-lead-cohort.ts)** (`npm run import:lead-cohort`, `tsx`), which **refuses to run without the provenance arguments** — that refusal is the fix-at-cause, since the First-20 cohort was imported by ad-hoc SQL and that's exactly how 28 rows ended up unattributable. It also requires `--yes` for a real write and prints the target host first. Idempotent: skip / **adopt** (stamp an existing pre-provenance row) / insert. Mapping is pure + tested in [lib/leads/cohort-import.ts](lib/leads/cohort-import.ts) (with [lib/csv/parse.ts](lib/csv/parse.ts) — the export has quoted fields with **embedded newlines**, so a naive split shears rows).
+- **Imports go through [scripts/import-lead-cohort.ts](scripts/import-lead-cohort.ts)** (`npm run import:lead-cohort`, `tsx`), which **refuses to run without the provenance arguments** — that refusal is the fix-at-cause, since the First-20 cohort was imported by ad-hoc SQL and that's exactly how 28 rows ended up unattributable. It also requires `--yes` for a real write and prints the target host first. Idempotent: skip / **adopt** (stamp an existing pre-provenance row) / insert. **`--batch-id` backfills into an existing batch** instead of minting one — that's the mode for the historical First-20 rows, which already have a batch and need only their evidence ids; it takes no wording args (the batch is append-only, so restating wording means a *superseding* row) and aborts on an insert, since the batch's `row_count` couldn't be corrected. Mapping is pure + tested in [lib/leads/cohort-import.ts](lib/leads/cohort-import.ts) (with [lib/csv/parse.ts](lib/csv/parse.ts) — the export has quoted fields with **embedded newlines**, so a naive split shears rows).
 - **Web wording is versioned** in [config/consent-statements.ts](config/consent-statements.ts) (distinct from [config/consent.ts](config/consent.ts), which is cookie/PECR). Our copy lives in git so a version key suffices; a third-party form can't be re-read historically, so imports snapshot bytes instead. The interim wording still awaits legal sign-off — **bump the version, don't edit the text in place**.
 - Read it at `/admin/lead-imports` and on the lead detail's **Consent & provenance** card.
 - **Known limit, deliberately recorded rather than papered over:** the First-20 batch is `not_captured`. The export has no consent column at all, and the form is already named `-updated` with no version history, so the wording those leads saw isn't recoverable.

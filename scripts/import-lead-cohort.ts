@@ -24,7 +24,7 @@
  * Env (from .dev.vars or the environment): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
  * Set DRY_RUN=1 to report the plan without writing.
  *
- * Usage:
+ * Usage — a new import (mints a batch row):
  *   npm run import:lead-cohort -- \
  *     --csv "Quibo_UK_First20_Leads - facebook_leads.csv" \
  *     --cohort Quibo_UK_First20_Leads \
@@ -33,6 +33,19 @@
  *     --consent-statement-file ./consent-wording.txt \
  *     --consent-statement-source meta_form_definition \
  *     [--privacy-notice-url https://…] [--notes "…"] [--yes]
+ *
+ * Usage — backfilling a cohort whose batch already exists (e.g. the historical First-20
+ * row written by 20260729120000_lead_consent_provenance.sql, which needs only the
+ * per-lead evidence ids):
+ *   npm run import:lead-cohort -- \
+ *     --csv "Quibo_UK_First20_Leads - facebook_leads.csv" \
+ *     --cohort Quibo_UK_First20_Leads \
+ *     --batch-id <uuid from /admin/lead-imports> [--yes]
+ *
+ * --batch-id takes NO wording arguments and writes no batch row: the existing batch
+ * already records what the cohort was shown, and the table is append-only. It can only
+ * stamp rows that already exist — an insert aborts the run, because the batch's row_count
+ * could never be corrected to include it.
  */
 
 import { createHash } from "node:crypto";
@@ -41,6 +54,7 @@ import { basename } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { parseCsvRecords } from "../lib/csv/parse";
 import {
+  assertAdoptOnly,
   CohortImportError,
   mapExport,
   planImport,
@@ -132,53 +146,96 @@ async function main(): Promise<void> {
   // ---- provenance arguments: all required, no defaults -------------------------------
   const csvPath = requiredArg(args, "csv", "Path to the lead-ads export.");
   const cohort = requiredArg(args, "cohort", "The campaign/cohort name.");
-  const platform = requiredArg(
-    args,
-    "platform",
-    "Where consent was collected, e.g. meta_lead_ads.",
-  );
-  const importedBy = requiredArg(
-    args,
-    "imported-by",
-    "Your email — provenance records who ran the import.",
-  );
-  const statementFile = requiredArg(
-    args,
-    "consent-statement-file",
-    "A file containing the VERBATIM consent wording the form showed. " +
-      "Establishing what people agreed to is not optional.",
-  );
-  const statementSource = requiredArg(
-    args,
-    "consent-statement-source",
-    `One of: ${STATEMENT_SOURCES.join(", ")}.`,
-  );
-  if (!(STATEMENT_SOURCES as readonly string[]).includes(statementSource)) {
-    fail(
-      `--consent-statement-source must be one of: ${STATEMENT_SOURCES.join(", ")} ` +
-        `(got "${statementSource}"). An attestation must not be recorded as ` +
-        `authoritative.`,
-    );
-  }
 
-  const privacyNoticeUrl =
-    typeof args["privacy-notice-url"] === "string"
-      ? args["privacy-notice-url"]
-      : null;
-  const notes = typeof args.notes === "string" ? args.notes : null;
+  /**
+   * Backfill mode. Stamps evidence ids onto rows that already belong to an EXISTING batch
+   * instead of minting a new one — which is what the historical cohort needs: the batch is
+   * already recorded (possibly as 'not_captured'), and the missing piece is only the
+   * per-lead ids. Minting a second batch here would orphan the first and quietly replace an
+   * honest "wording unknown" with whatever this run asserted.
+   *
+   * In this mode the wording arguments are not just optional but REJECTED: the batch
+   * already carries its own statement and source, the table is append-only, so there is no
+   * such thing as restating them. Correcting wording is a superseding batch row, not a
+   * backfill.
+   */
+  const batchIdArg =
+    typeof args["batch-id"] === "string" ? args["batch-id"].trim() : null;
+
+  let platform = "";
+  let importedBy = "";
+  let statement = "";
+  let statementSource = "";
+  let privacyNoticeUrl: string | null = null;
+  let notes: string | null = null;
+
+  if (batchIdArg) {
+    for (const rejected of [
+      "consent-statement-file",
+      "consent-statement-source",
+      "platform",
+      "imported-by",
+      "privacy-notice-url",
+      "notes",
+    ]) {
+      if (args[rejected] !== undefined) {
+        fail(
+          `--${rejected} cannot be combined with --batch-id. The existing batch already ` +
+            `records that, and lead_import_batches is append-only — to change what a ` +
+            `cohort was shown, append a superseding batch row instead.`,
+        );
+      }
+    }
+  } else {
+    platform = requiredArg(
+      args,
+      "platform",
+      "Where consent was collected, e.g. meta_lead_ads.",
+    );
+    importedBy = requiredArg(
+      args,
+      "imported-by",
+      "Your email — provenance records who ran the import.",
+    );
+    const statementFile = requiredArg(
+      args,
+      "consent-statement-file",
+      "A file containing the VERBATIM consent wording the form showed. " +
+        "Establishing what people agreed to is not optional. (Backfilling an " +
+        "already-recorded cohort? Use --batch-id instead.)",
+    );
+    statementSource = requiredArg(
+      args,
+      "consent-statement-source",
+      `One of: ${STATEMENT_SOURCES.join(", ")}.`,
+    );
+    if (!(STATEMENT_SOURCES as readonly string[]).includes(statementSource)) {
+      fail(
+        `--consent-statement-source must be one of: ${STATEMENT_SOURCES.join(", ")} ` +
+          `(got "${statementSource}"). An attestation must not be recorded as ` +
+          `authoritative.`,
+      );
+    }
+
+    privacyNoticeUrl =
+      typeof args["privacy-notice-url"] === "string"
+        ? args["privacy-notice-url"]
+        : null;
+    notes = typeof args.notes === "string" ? args.notes : null;
+
+    if (!existsSync(statementFile)) {
+      fail(`No such consent-statement file: ${statementFile}`);
+    }
+    statement = readFileSync(statementFile, "utf8").trim();
+    if (statement.length === 0) {
+      fail(
+        `${statementFile} is empty. It must contain the wording shown to the leads — ` +
+          `an empty file is not a record of consent.`,
+      );
+    }
+  }
 
   if (!existsSync(csvPath)) fail(`No such export file: ${csvPath}`);
-  if (!existsSync(statementFile)) {
-    fail(`No such consent-statement file: ${statementFile}`);
-  }
-
-  const statement = readFileSync(statementFile, "utf8").trim();
-  if (statement.length === 0) {
-    fail(
-      `${statementFile} is empty. It must contain the wording shown to the leads — ` +
-        `an empty file is not a record of consent.`,
-    );
-  }
 
   // ---- read and map the export -------------------------------------------------------
   const raw = readFileSync(csvPath);
@@ -207,6 +264,33 @@ async function main(): Promise<void> {
     fail("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (.dev.vars).");
   }
 
+  const supabase: SupabaseClient = createClient(url, key, {
+    auth: { persistSession: false },
+  });
+
+  // In backfill mode, resolve the existing batch first so its provenance is what gets
+  // echoed back — the operator needs to see which record they are attaching rows to.
+  let existingBatch: Record<string, unknown> | null = null;
+  if (batchIdArg) {
+    const { data, error } = await supabase
+      .from("lead_import_batches")
+      .select(
+        "id, cohort, platform, form_id, form_name, consent_statement_source, imported_by, imported_at, row_count",
+      )
+      .eq("id", batchIdArg)
+      .maybeSingle();
+    if (error) fail(`Could not read batch ${batchIdArg}: ${error.message}`);
+    if (!data) fail(`No such batch: ${batchIdArg}`);
+    existingBatch = data as Record<string, unknown>;
+    // Guard against stamping rows with a batch that describes a different cohort.
+    if (String(existingBatch.cohort) !== cohort) {
+      fail(
+        `Batch ${batchIdArg} is for cohort "${existingBatch.cohort}", not "${cohort}". ` +
+          `Refusing to attach these leads to another cohort's provenance.`,
+      );
+    }
+  }
+
   console.info("");
   console.info(`  cohort            ${cohort}`);
   console.info(`  form              ${identity.formName} (${identity.formId})`);
@@ -214,10 +298,21 @@ async function main(): Promise<void> {
   console.info(`  export            ${basename(csvPath)}`);
   console.info(`  sha256            ${sha256}`);
   console.info(`  rows              ${leads.length}`);
-  console.info(
-    `  consent wording   ${statement.length} chars (${statementSource})`,
-  );
-  console.info(`  imported by       ${importedBy}`);
+  if (existingBatch) {
+    console.info(`  BACKFILL into     ${String(existingBatch.id)}`);
+    console.info(
+      `    recorded        ${String(existingBatch.form_name)} · wording: ${String(existingBatch.consent_statement_source)}`,
+    );
+    console.info(
+      `    imported by     ${String(existingBatch.imported_by)} at ${String(existingBatch.imported_at)}`,
+    );
+    console.info("    no new batch row will be written");
+  } else {
+    console.info(
+      `  consent wording   ${statement.length} chars (${statementSource})`,
+    );
+    console.info(`  imported by       ${importedBy}`);
+  }
   // Printed loudly because the difference between the test and live project is one env
   // var, and this script writes customer records.
   console.info(`  TARGET            ${new URL(url).host}`);
@@ -232,10 +327,6 @@ async function main(): Promise<void> {
         "the project you meant, or set DRY_RUN=1 to preview.",
     );
   }
-
-  const supabase: SupabaseClient = createClient(url, key, {
-    auth: { persistSession: false },
-  });
 
   // ---- work out what needs doing -----------------------------------------------------
   const emails = leads.map((l) => l.email);
@@ -272,29 +363,21 @@ async function main(): Promise<void> {
     `  plan: ${counts.insert} insert, ${counts.adopt} adopt, ${counts.skip} skip`,
   );
 
+  // Backfill may only stamp existing rows — see assertAdoptOnly. Checked before the
+  // "nothing to do" exit so a mismatched export still reports the problem.
+  if (existingBatch) {
+    try {
+      assertAdoptOnly(plans);
+    } catch (error) {
+      if (error instanceof CohortImportError) fail(error.message);
+      throw error;
+    }
+  }
+
   if (counts.insert === 0 && counts.adopt === 0) {
     console.info("\n✓ Nothing to do — this cohort is already imported.\n");
     return;
   }
-
-  const batch: BatchRow = {
-    imported_by: importedBy,
-    cohort,
-    platform,
-    form_id: identity.formId,
-    form_name: identity.formName,
-    campaign_id: identity.campaignId,
-    campaign_name: identity.campaignName,
-    consent_statement: statement,
-    consent_statement_source: statementSource,
-    privacy_notice_url: privacyNoticeUrl,
-    export_filename: basename(csvPath),
-    export_sha256: sha256,
-    // What this batch actually accounts for, not the file's row count: the rows it skips
-    // already belong to an earlier batch.
-    row_count: counts.insert + counts.adopt,
-    notes,
-  };
 
   if (dryRun) {
     for (const plan of plans) {
@@ -302,20 +385,51 @@ async function main(): Promise<void> {
         console.info(`    ${plan.action}: ${plan.lead.consentEvidenceRef}`);
       }
     }
-    console.info("\n✓ Dry run complete — nothing written.\n");
+    console.info(
+      existingBatch
+        ? "\n✓ Dry run complete — nothing written (no new batch row in backfill mode).\n"
+        : "\n✓ Dry run complete — nothing written.\n",
+    );
     return;
   }
 
   // ---- write -------------------------------------------------------------------------
-  const { data: batchRow, error: batchError } = await supabase
-    .from("lead_import_batches")
-    .insert(batch)
-    .select("id")
-    .single();
-  if (batchError)
-    fail(`Could not record the import batch: ${batchError.message}`);
-  const batchId = String(batchRow.id);
-  console.info(`  batch recorded: ${batchId}`);
+  // Backfill attaches to the batch that already exists; a normal import mints one. The
+  // existing row is never touched — it is append-only, and its row_count already describes
+  // the import it recorded.
+  let batchId: string;
+  if (existingBatch) {
+    batchId = String(existingBatch.id);
+    console.info(`  batch reused: ${batchId} (not modified)`);
+  } else {
+    const batch: BatchRow = {
+      imported_by: importedBy,
+      cohort,
+      platform,
+      form_id: identity.formId,
+      form_name: identity.formName,
+      campaign_id: identity.campaignId,
+      campaign_name: identity.campaignName,
+      consent_statement: statement,
+      consent_statement_source: statementSource,
+      privacy_notice_url: privacyNoticeUrl,
+      export_filename: basename(csvPath),
+      export_sha256: sha256,
+      // What this batch actually accounts for, not the file's row count: the rows it
+      // skips already belong to an earlier batch.
+      row_count: counts.insert + counts.adopt,
+      notes,
+    };
+    const { data: batchRow, error: batchError } = await supabase
+      .from("lead_import_batches")
+      .insert(batch)
+      .select("id")
+      .single();
+    if (batchError)
+      fail(`Could not record the import batch: ${batchError.message}`);
+    batchId = String(batchRow.id);
+    console.info(`  batch recorded: ${batchId}`);
+  }
 
   let inserted = 0;
   let adopted = 0;
