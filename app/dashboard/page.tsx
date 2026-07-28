@@ -7,6 +7,7 @@
 import { notFound, redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { getCurrentProfile } from "@/lib/admin/session";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export default async function DashboardPage() {
           <p>
             Signed in as{" "}
             <span className="font-medium text-foreground">
-              {profile.email ?? profile.id}
+              {displayNameFor(profile)}
             </span>
             .
           </p>
