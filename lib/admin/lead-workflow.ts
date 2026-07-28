@@ -69,7 +69,11 @@ export async function listAdminProfiles(): Promise<NamedProfile[]> {
   const profiles = await listProfiles();
   return profiles
     .filter((p) => p.role === ADMIN_ROLE)
-    .map((p) => ({ id: p.id, email: p.email }));
+    .map((p) => ({
+      id: p.id,
+      email: p.email,
+      display_name: p.display_name,
+    }));
 }
 
 /**

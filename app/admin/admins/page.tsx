@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { ADMIN_ROLE, type AppRole } from "@/config/admin";
 import { listProfiles } from "@/lib/admin/admins";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { requireAdmin } from "@/lib/admin/session";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,10 @@ export default async function AdminsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              {/* Name and Email both: this is the page where invites and role
+                  changes are made by email address, so the account must stay
+                  identifiable even once everyone has a display name. */}
+              <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Joined</TableHead>
@@ -79,7 +84,7 @@ export default async function AdminsPage() {
             {profiles.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={4}
+                  colSpan={5}
                   className="text-center text-muted-foreground"
                 >
                   No profiles yet.
@@ -88,7 +93,12 @@ export default async function AdminsPage() {
             ) : (
               profiles.map((p) => (
                 <TableRow key={p.id}>
-                  <TableCell>{p.email ?? "—"}</TableCell>
+                  <TableCell className="font-medium">
+                    {displayNameFor(p)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {p.email ?? "—"}
+                  </TableCell>
                   <TableCell>
                     <Badge
                       variant={p.role === "admin" ? "default" : "secondary"}

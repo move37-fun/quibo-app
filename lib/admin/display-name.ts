@@ -2,10 +2,21 @@
  * Human labels for admin profiles, and the row-labelling helper the data tables
  * use to render them.
  *
- * There is no `profiles.display_name` column (backlog #8) — and until there is a
- * profile page to set one, a column nobody can fill adds no value. The email
- * local-part is already human: gabriel@move37.fun → "gabriel". When even that is
- * missing we fall back to a short id so a row never renders blank.
+ * One precedence chain, used by every staff-facing surface:
+ *
+ *   display_name  →  email local-part  →  shortened id  →  "—"
+ *
+ * `display_name` is what the person chose on /admin/profile. It is null until they
+ * set one, so the email local-part remains the everyday label for most rows —
+ * gabriel@move37.fun → "gabriel" — and the short id keeps a row from ever rendering
+ * blank when even the email is missing.
+ *
+ * Fields are snake_case ON PURPOSE. Every profile shape in the repo mirrors the DB
+ * row (ProfileRow in lib/admin/admins.ts, Profile in lib/admin/session.ts), and
+ * profileNameMap is handed listProfiles() output directly. A camelCase `displayName`
+ * would leave those rows structurally assignable but silently nameless — the property
+ * simply would not be there. `display_name` is optional for the same reason: a caller
+ * that does not select the column still compiles, and degrades to the email.
  *
  * Pure (no imports, no I/O) so it is unit-testable and safe in a client bundle.
  */
@@ -13,10 +24,14 @@
 export interface NamedProfile {
   id: string;
   email: string | null;
+  /** Optional: callers that don't select the column fall back to the email. */
+  display_name?: string | null;
 }
 
-/** Display label for a profile: email local-part, else a shortened id. */
+/** Display label: chosen name, else email local-part, else a shortened id. */
 export function displayNameFor(profile: NamedProfile): string {
+  const chosen = (profile.display_name ?? "").trim();
+  if (chosen) return chosen;
   const local = (profile.email ?? "").trim().split("@")[0]?.trim();
   if (local) return local;
   const id = (profile.id ?? "").trim();

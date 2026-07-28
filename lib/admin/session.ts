@@ -22,6 +22,13 @@ export interface Profile {
   id: string;
   email: string | null;
   role: AppRole;
+  /**
+   * Self-chosen name, null until set on /admin/profile. snake_case to match
+   * NamedProfile so this row can be passed straight to displayNameFor.
+   */
+  display_name: string | null;
+  /** Self-chosen https avatar URL, null until set. */
+  avatar_url: string | null;
 }
 
 export interface AdminSession {
@@ -56,15 +63,27 @@ export async function getCurrentProfile(): Promise<Profile | null> {
 
   const { data } = await svc
     .from("profiles")
-    .select("id, email, role")
+    .select("id, email, role, display_name, avatar_url")
     .eq("id", user.id)
     .single();
 
   if (!data) {
     // Safe default: authenticated but no profile row ⇒ least privilege.
-    return { id: user.id, email: user.email ?? null, role: "user" };
+    return {
+      id: user.id,
+      email: user.email ?? null,
+      role: "user",
+      display_name: null,
+      avatar_url: null,
+    };
   }
-  return { id: data.id, email: data.email, role: data.role as AppRole };
+  return {
+    id: data.id,
+    email: data.email,
+    role: data.role as AppRole,
+    display_name: data.display_name,
+    avatar_url: data.avatar_url,
+  };
 }
 
 /**

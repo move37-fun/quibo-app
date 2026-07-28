@@ -16,6 +16,7 @@ import {
   MessageCircle,
   ScrollText,
   ShieldCheck,
+  UserRound,
   Users,
 } from "lucide-react";
 
@@ -69,6 +70,16 @@ export const ADMIN_NAV_SECONDARY: NavLink[] = [
   { label: "Admins", href: "/admin/admins", icon: ShieldCheck },
 ];
 
+/**
+ * Account-scoped destinations. Reached from the sidebar footer account menu, NOT
+ * rendered in the nav body — "edit my own profile" is an account action, not a
+ * section of the dashboard. Listed here so breadcrumbTrail still resolves a proper
+ * crumb for it (ALL_NAV_LINKS below is what that match runs against).
+ */
+export const ADMIN_NAV_ACCOUNT: NavLink[] = [
+  { label: "Profile", href: "/admin/profile", icon: UserRound },
+];
+
 /** True when `pathname` is within `href` (exact for /admin, prefix otherwise). */
 export function navIsActive(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin";
@@ -81,11 +92,13 @@ export interface Crumb {
   href?: string;
 }
 
-// Every top-level destination, flattened, for prefix matching.
+// Every top-level destination, flattened, for prefix matching. Includes the account
+// links so a page reachable only from the footer menu still gets a breadcrumb.
 const ALL_NAV_LINKS: NavLink[] = [
   ...ADMIN_NAV_MAIN,
   ...ADMIN_NAV_RECORDS.items,
   ...ADMIN_NAV_SECONDARY,
+  ...ADMIN_NAV_ACCOUNT,
 ];
 
 /** Shorten a UUID-ish trailing segment for display (e.g. a lead id). */

@@ -24,13 +24,23 @@ export interface ProfileRow {
   role: string;
   created_at: string | null;
   invited_by: string | null;
+  /** Self-chosen name, null until set on /admin/profile. */
+  display_name: string | null;
+  /** Self-chosen https avatar URL, null until set. */
+  avatar_url: string | null;
 }
 
-/** All profiles, newest first. */
+/**
+ * All profiles, newest first.
+ *
+ * `display_name` must stay in this select: the row is handed straight to
+ * profileNameMap (lib/admin/display-name.ts) by the lead notes timeline and the
+ * data tables, so dropping the column silently reverts those surfaces to emails.
+ */
 export async function listProfiles(): Promise<ProfileRow[]> {
   const { data, error } = await getAdminSupabase()
     .from("profiles")
-    .select("id, email, role, created_at, invited_by")
+    .select("id, email, role, created_at, invited_by, display_name, avatar_url")
     .order("created_at", { ascending: false });
   if (error) throw new Error(`listProfiles failed: ${error.message}`);
   return (data ?? []) as unknown as ProfileRow[];
@@ -85,6 +95,47 @@ export async function inviteAdminByEmail(
     );
   if (upsertErr) return { ok: false, error: upsertErr.message };
   return { ok: true, status: "invited" };
+}
+
+/** Fields a person may change about themselves. Absent key ⇒ leave unchanged. */
+export interface OwnProfilePatch {
+  display_name?: string | null;
+  avatar_url?: string | null;
+}
+
+export type UpdateProfileResult =
+  | { ok: true; patch: OwnProfilePatch }
+  | { ok: false; error: string };
+
+/**
+ * Update the caller's OWN profile fields.
+ *
+ * `profileId` must be the signed-in user's id, taken from the session — never from a
+ * request body. That is the entire authorisation model here: there is no "edit another
+ * admin's profile" path to guard, because the target id is not an input the caller
+ * controls. Contrast setProfileRole, which DOES act on another profile and therefore
+ * needs the lockout guards.
+ *
+ * Role and email are deliberately not patchable: role goes through setProfileRole, and
+ * email is the login identity (changing it is an auth-level operation, not a profile edit).
+ *
+ * Values must already be normalised by lib/admin/profile-fields.ts.
+ */
+export async function updateOwnProfile(
+  profileId: string,
+  patch: OwnProfilePatch,
+): Promise<UpdateProfileResult> {
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: "Nothing to update." };
+  }
+
+  const { error } = await getAdminSupabase()
+    .from("profiles")
+    .update(patch)
+    .eq("id", profileId);
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, patch };
 }
 
 export type SetRoleResult =
