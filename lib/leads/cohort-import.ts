@@ -249,3 +249,27 @@ export function planImport(
     return { action: "insert", lead };
   });
 }
+
+/**
+ * Guard for backfilling into an EXISTING batch (the script's `--batch-id` mode).
+ *
+ * Attaching leads to a batch that is already written may only ever stamp rows that are
+ * already there. An insert would be a lead the batch does not account for — and
+ * `lead_import_batches` is append-only, so its `row_count` cannot be corrected afterwards.
+ * Rather than silently write a batch whose count is a lie, refuse and send the caller to a
+ * normal import (which mints its own batch with the right count).
+ */
+export function assertAdoptOnly(plans: readonly Plan[]): void {
+  const inserts = plans.filter((p) => p.action === "insert");
+  if (inserts.length === 0) return;
+  const sample = inserts
+    .slice(0, 5)
+    .map((p) => p.lead.consentEvidenceRef)
+    .join(", ");
+  throw new CohortImportError(
+    `--batch-id can only stamp leads that already exist, but ${inserts.length} row(s) ` +
+      `in this export are new (${sample}${inserts.length > 5 ? ", …" : ""}). ` +
+      `The batch is append-only, so its row_count cannot be updated to include them. ` +
+      `Run a normal import (without --batch-id) to record them under their own batch.`,
+  );
+}

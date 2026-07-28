@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertAdoptOnly,
   CohortImportError,
   cohortIdentityOf,
   type ExportRow,
@@ -201,5 +202,51 @@ describe("planImport", () => {
       new Map(),
     );
     expect(plans.map((p) => p.action)).toEqual(["skip", "insert"]);
+  });
+});
+
+describe("assertAdoptOnly", () => {
+  const lead = mapExportRow(row());
+
+  it("allows a plan of only adopts", () => {
+    const plans = planImport(
+      [lead],
+      new Set(),
+      new Map([[lead.email, "lead-uuid-1"]]),
+    );
+    expect(() => assertAdoptOnly(plans)).not.toThrow();
+  });
+
+  it("allows a plan of only skips", () => {
+    const plans = planImport(
+      [lead],
+      new Set([lead.consentEvidenceRef]),
+      new Map(),
+    );
+    expect(() => assertAdoptOnly(plans)).not.toThrow();
+  });
+
+  // An insert would be a lead the existing batch doesn't account for, and the batch is
+  // append-only — its row_count could never be corrected to include it.
+  it("rejects a plan containing an insert, and says how many", () => {
+    const other = mapExportRow(row({ id: "l:2", email: "second@example.com" }));
+    const plans = planImport(
+      [lead, other],
+      new Set(),
+      new Map([[lead.email, "lead-uuid-1"]]),
+    );
+    expect(() => assertAdoptOnly(plans)).toThrow(CohortImportError);
+    expect(() => assertAdoptOnly(plans)).toThrow(/1 row\(s\).*are new/);
+    // Names the offending lead so the operator can find it in the export.
+    expect(() => assertAdoptOnly(plans)).toThrow(/l:2/);
+  });
+
+  it("truncates the sample for a large mismatch but keeps the true count", () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      mapExportRow(row({ id: `l:${i}`, email: `n${i}@example.com` })),
+    );
+    const plans = planImport(many, new Set(), new Map());
+    expect(() => assertAdoptOnly(plans)).toThrow(/8 row\(s\)/);
+    expect(() => assertAdoptOnly(plans)).toThrow(/…/);
   });
 });
