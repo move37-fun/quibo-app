@@ -61,6 +61,12 @@ export interface LeadDetail {
   /** WhatsApp reply target (customer number on the latest message) + 24h window. */
   waContact: string | null;
   waWindowOpen: boolean;
+  /**
+   * Cohort-level consent provenance, when this lead was imported rather than captured
+   * through the calculator. Null for web captures — their provenance is the lead row
+   * itself (consent_method, consent_at, consent_statement_version).
+   */
+  importBatch: Record<string, unknown> | null;
 }
 
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
@@ -142,7 +148,15 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const waContact = wa.length ? contactOf(wa[wa.length - 1]) : null;
   const waWindowOpen = isWindowOpen(wa, Date.now());
 
+  // Consent provenance for an imported lead. Fetched only when the lead points at a
+  // batch, so web captures cost no extra query.
+  const batchId = (lead.import_batch_id as string) ?? null;
+  const importBatch = batchId
+    ? await fetchById("lead_import_batches", batchId)
+    : null;
+
   return {
+    importBatch,
     lead,
     cisDocuments,
     bankStatements,
