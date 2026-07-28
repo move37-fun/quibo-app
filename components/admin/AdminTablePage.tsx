@@ -12,7 +12,14 @@ import { DEFAULT_ROW_CAP, fetchAllRows } from "@/lib/admin/data";
 import { attachProfileLabels, profileNameMap } from "@/lib/admin/display-name";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
 
-export async function AdminTablePage({ viewKey }: { viewKey: string }) {
+export async function AdminTablePage({
+  viewKey,
+  search,
+}: {
+  viewKey: string;
+  /** Pre-fills the table's search box — see DataTableClient's `initialSearch`. */
+  search?: string;
+}) {
   const view = TABLE_VIEWS[viewKey];
   if (!view) notFound();
 
@@ -51,6 +58,7 @@ export async function AdminTablePage({ viewKey }: { viewKey: string }) {
         rows={displayRows}
         capped={capped}
         cap={DEFAULT_ROW_CAP}
+        initialSearch={search}
       />
     </div>
   );

@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { AdminBreadcrumb } from "@/components/admin/AdminBreadcrumb";
 import { AdminThemeProvider } from "@/components/admin/AdminThemeProvider";
 import { AppSidebar } from "@/components/admin/AppSidebar";
+import { CommandPalette } from "@/components/admin/CommandPalette";
 import {
   SidebarInset,
   SidebarProvider,
@@ -42,10 +43,13 @@ export default async function AdminLayout({
         />
         <SidebarInset>
           {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the
-              static "Admin" label). */}
+              static "Admin" label) + the ⌘K palette trigger, right-aligned. */}
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <SidebarTrigger className="-ml-1" />
             <AdminBreadcrumb />
+            {/* Client island: owns both the trigger button and the dialog, so the
+                shortcut works on every admin page without per-page wiring. */}
+            <CommandPalette />
           </header>
           <div className="min-w-0 flex-1 p-4 md:p-6">{children}</div>
         </SidebarInset>
