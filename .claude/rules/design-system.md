@@ -1,3 +1,13 @@
+---
+paths:
+  - "components/**"
+  - "app/globals.css"
+  - "app/**/*.css"
+  - "config/theme.ts"
+  - "config/material-theme.json"
+  - "components.json"
+---
+
 # Design System and Styling
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.

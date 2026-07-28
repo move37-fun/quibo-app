@@ -1,3 +1,9 @@
+---
+paths:
+  - "lib/analytics/**"
+  - "app/api/events/**"
+---
+
 # Analytics & Events
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.

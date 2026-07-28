@@ -1,3 +1,8 @@
+---
+name: shadcn-studio
+description: Vendored Shadcn Studio MCP workflow directives, plus this repo's scope and precedence limits on them. Use when running a Shadcn Studio workflow (/cui, /iui, /rui, /ftc) or adding premium @ss-components / @ss-blocks / @ss-themes registry items.
+---
+
 # Shadcn Studio — MCP workflow instructions
 
 > **Vendored, verbatim, below the divider.** Source:

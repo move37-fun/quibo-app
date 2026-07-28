@@ -1,3 +1,21 @@
+---
+paths:
+  - "components/bank-statements/**"
+  - "components/cis-documents/**"
+  - "components/declaration/**"
+  - "lib/bank-statements/**"
+  - "lib/cis-documents/**"
+  - "lib/declarations/**"
+  - "app/upload/**"
+  - "app/api/cis-documents/**"
+  # The admin-side mint of the same token — this file is the deep reference for its lifecycle.
+  - "app/api/admin/cis-documents/**"
+  - "app/api/bank-statements/**"
+  - "app/api/return-declaration/**"
+  - "config/uploads.ts"
+  - "config/declaration.ts"
+---
+
 # Document Intake
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
