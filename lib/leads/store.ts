@@ -14,8 +14,20 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 export interface Lead {
   /** Trade product the lead came from, e.g. "plumber". */
   product: string;
-  /** Where the lead originated — the calculator slug / page. */
+  /**
+   * The originating JOURNEY: the calculator slug / page for a web capture, or
+   * `IMPORTED_SOURCE` ('meta_lead_ads') for an imported cohort, which never saw a
+   * calculator. Deliberately NOT the campaign — that is `campaign` below.
+   */
   source: string;
+  /**
+   * Campaign name for an imported cohort (e.g. 'Quibo_UK_First20_Leads'). Set ONLY by
+   * scripts/import-lead-cohort.ts; a web capture has no campaign and leaves it absent.
+   * Never read from a request body — /api/leads is the web path by definition, and a
+   * caller that could name its own campaign could fabricate attribution it never earned
+   * (same reasoning as `consentMethod`).
+   */
+  campaign?: string;
   name: string;
   mobile: string;
   email: string;
@@ -143,6 +155,9 @@ export class SupabaseLeadStore implements LeadStore {
       .insert({
         product: lead.product,
         source: lead.source,
+        // Null for every web capture (this store's only caller) — the importer writes its
+        // own rows directly. Listed explicitly because this insert names its columns.
+        campaign: lead.campaign ?? null,
         name: lead.name,
         mobile: lead.mobile,
         email: lead.email,

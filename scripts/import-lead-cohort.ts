@@ -56,6 +56,7 @@ import { parseCsvRecords } from "../lib/csv/parse";
 import {
   assertAdoptOnly,
   CohortImportError,
+  IMPORTED_SOURCE,
   mapExport,
   planImport,
 } from "../lib/leads/cohort-import";
@@ -334,7 +335,7 @@ async function main(): Promise<void> {
 
   const { data: existingRows, error: readError } = await supabase
     .from("leads")
-    .select("id, email, consent_evidence_ref, source")
+    .select("id, email, consent_evidence_ref, campaign")
     .or(
       `consent_evidence_ref.in.(${refs.map((r) => `"${r}"`).join(",")}),` +
         `email.in.(${emails.map((e) => `"${e}"`).join(",")})`,
@@ -348,7 +349,12 @@ async function main(): Promise<void> {
     if (ref) byEvidenceRef.add(ref);
     // Only adopt rows that belong to this cohort and have no evidence id yet. Matching on
     // email alone across cohorts could hijack an unrelated lead who used the same address.
-    if (!ref && row.source === cohort) {
+    // Scoped on `campaign`, not `source`: source now holds the channel (IMPORTED_SOURCE),
+    // which is shared by EVERY Meta cohort and so would let one cohort's export adopt
+    // another's rows. campaign is the cohort-level discriminator, and it is on the row
+    // rather than joined through import_batch_id precisely because adopt targets are rows
+    // that have no batch yet.
+    if (!ref && row.campaign === cohort) {
       idByEmail.set(String(row.email).toLowerCase(), String(row.id));
     }
   }
@@ -459,7 +465,10 @@ async function main(): Promise<void> {
 
     const { error } = await supabase.from("leads").insert({
       product: lead.product,
-      source: lead.source,
+      // The channel, not the campaign — see IMPORTED_SOURCE. The campaign name goes to
+      // its own column below.
+      source: IMPORTED_SOURCE,
+      campaign: lead.campaign,
       name: lead.name,
       mobile: lead.mobile,
       email: lead.email,

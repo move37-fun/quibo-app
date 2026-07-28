@@ -74,7 +74,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     icon: Users,
     orderBy: "created_at",
     select:
-      "id, created_at, name, email, mobile, product, source, cis_status, income_band, consent, consent_method, status, assigned_to",
+      "id, created_at, name, email, mobile, product, source, campaign, cis_status, income_band, consent, consent_method, status, assigned_to",
     rowHrefBase: "/admin/leads",
     profileLabels: { column: "assigned_to", as: "assigned_to_label" },
     columns: [
@@ -86,6 +86,9 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
       { key: "product", label: "Trade" },
+      // Which paid cohort a lead came from. `source` is fetched but not shown: for an
+      // import it is just the channel, and for a web capture it restates the trade.
+      { key: "campaign", label: "Campaign" },
       { key: "cis_status", label: "CIS?" },
       { key: "income_band", label: "Income band" },
       { key: "consent", label: "Consent", kind: "bool" },

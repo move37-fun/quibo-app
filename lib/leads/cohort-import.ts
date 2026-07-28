@@ -63,11 +63,13 @@ export interface MappedLead {
   email: string;
   mobile: string;
   /**
-   * The campaign name. Matches the established convention for imported cohorts:
-   * `leads.source` holds the campaign name, NOT a calculator slug (there is no
-   * calculator in this journey — the subbie never saw one).
+   * The campaign name, written to `leads.campaign` — NOT to `leads.source`. Imports used
+   * to put this in `source`, which is documented as the originating calculator slug; the
+   * two meanings collided and neither could be trusted. `source` now records the journey
+   * (`IMPORTED_SOURCE` for these rows, since the subbie never saw a calculator) and the
+   * campaign lives in its own column. See the 20260730120000 migration header.
    */
-  source: string;
+  campaign: string;
   /**
    * 'other': these leads never picked a trade, so there is no trade id to record. Same
    * value the existing First-20 rows carry.
@@ -83,6 +85,17 @@ export interface MappedLead {
 
 /** Product value for imported cohorts — they never chose a trade. */
 export const IMPORTED_PRODUCT = "other";
+
+/**
+ * `leads.source` value for imported cohorts — the CHANNEL, not the campaign.
+ *
+ * These leads never saw a calculator, so there is no slug to record, but the channel is a
+ * true answer to "where did this come from" and it keeps `source` NOT NULL. Spelled to
+ * match `lead_import_batches.platform` rather than inventing a second name for one
+ * channel. The campaign name goes to `leads.campaign` — keeping the two apart is the
+ * whole point of the 20260730120000 migration.
+ */
+export const IMPORTED_SOURCE = "meta_lead_ads";
 
 /** Raised for any malformed export. The script turns this into a non-zero exit. */
 export class CohortImportError extends Error {}
@@ -176,7 +189,7 @@ export function mapExportRow(row: ExportRow, rowNumber = 1): MappedLead {
     name: required(row, COL.fullName, rowNumber),
     email: required(row, COL.email, rowNumber).toLowerCase(),
     mobile: stripPhoneTag(required(row, COL.phone, rowNumber)),
-    source: required(row, COL.campaignName, rowNumber),
+    campaign: required(row, COL.campaignName, rowNumber),
     product: IMPORTED_PRODUCT,
     ref: required(row, COL.platform, rowNumber),
     cisStatus: orNull(row[COL.cisStatus]),

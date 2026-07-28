@@ -201,6 +201,8 @@ export default async function LeadDetailPage({
               <Field label="Mobile" value={fmt(lead.mobile)} />
               <Field label="Trade" value={fmt(lead.product)} />
               <Field label="Source" value={fmt(lead.source)} />
+              {/* Separate from Source: imports share one channel but differ by campaign. */}
+              <Field label="Campaign" value={fmt(lead.campaign)} />
               <Field
                 label="Self-described trade"
                 value={fmt(lead.self_described_trade)}
