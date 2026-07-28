@@ -13,14 +13,76 @@
 **Nothing outstanding.** Every field a provider asks for is answered below, so this is ready for a
 final read-through and then submission.
 
-Two things to have to hand when you start, neither of which lives in this document:
+**Start with Step 0.** The commercial thread is the long pole — the sandbox is instant, a production
+answer takes days to weeks — so open it the same day rather than after the integration is built.
+
+Two things to have to hand, neither of which lives in this document:
 
 - A **shared team account** for the TrueLayer console — not a personal login (see Step 1 for why
   that choice is permanent).
 - Companies House and ICO records open in a tab, to sanity-check the Step 2 entity details against
   the register as you paste them.
 
-## Step 1 — Free sandbox (do this first, no commitment)
+## Step 0 — Open the commercial thread (do this the same day as Step 1)
+
+The sandbox is instant; a production answer is not. This is the long pole, so start it in parallel
+rather than after the integration is built.
+
+**Where:** TrueLayer's [Talk to us](https://truelayer.com/contact/) enquiry form (a HubSpot embed;
+you'll also reach it from an upgrade prompt in Console). **Not** `support.truelayer.com` — that's for
+existing clients only, and it will route you to the wrong team.
+
+### The "What's your business need?" field — 200-character limit
+
+That field is capped and optional, so treat it as a **routing hint, not the brief**. Keep the two
+phrases that determine who picks the enquiry up:
+
+```
+Data API (AIS) production access. Sandbox account live. Need data-recipient onboarding (not agent) — single attended pull, up to 24 months, no ongoing refresh. Pricing + per-bank history depth?
+```
+
+<sub>193 characters. Shorter fallback (164) if the counter disagrees:</sub>
+
+```
+Data API (AIS) production. Data-recipient model (not agent). One attended pull, 24 months history, no refresh. Need per-connection pricing + per-bank history depth.
+```
+
+**"Data-recipient (not agent)"** stops them opening agent onboarding by default — the expensive path
+that needs PII + cyber insurance and FCA registration (see Step 3). **"Single attended pull, no
+ongoing refresh"** signals early that per-account-per-month pricing is the wrong shape for us.
+
+### The full brief — send as the reply once a human responds
+
+Company description, volumes and the bank list don't fit the form and don't change routing. Send
+this in the first reply:
+
+> Quibo (Allen Living Limited) — UK CIS tax-refund preparation for construction subcontractors. We
+> already have a sandbox account in Console and want to scope production access to the **Data API
+> (AIS)**.
+>
+> Two things that shape the fit, so please route to someone who can confirm both:
+>
+> **1. Regulatory model.** We are not FCA-authorised and are not providing an account information
+> service to end users — bank data is an input to preparing a customer's tax return. We want to
+> onboard as a **data recipient** (the PSU consents on your screen and instructs you to share data
+> with us), *not* as an agent. Can you confirm that model is available on your entry tier for this
+> use case?
+>
+> **2. Access pattern.** We need a **single attended pull of up to 24 months** of transactions at
+> connect time — no ongoing refresh, no background access, no 90-day renewal. We'd expect to tear
+> the connection down after the pull.
+>
+> Volumes: low double digits of connections per month initially, scaling as our funnel opens.
+>
+> Given that, could you send: per-successful-connection pricing (rather than
+> per-account-per-month), any minimum commitment, and a written table of **transaction history
+> depth per UK bank** — including Monzo, Starling, Tide and Revolut?
+
+Expect a reply in a day or two, then a call — where Steps 3, 6 and 7 apply. **File Plaid in parallel
+regardless of how promising the reply looks** (Step 8): a second quote is the only real leverage on
+pricing.
+
+## Step 1 — Free sandbox (free, no commitment)
 
 Sign up at [console.truelayer.com](https://console.truelayer.com). Free, unlimited requests, no
 contract, no card. This gives `client_id` / `client_secret` for sandbox and lets the integration be

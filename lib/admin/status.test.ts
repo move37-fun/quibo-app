@@ -100,3 +100,32 @@ describe("statusStyle — lead pipeline stages", () => {
     }
   });
 });
+
+// admin_audit_log.outcome renders through the `status` column kind, so all three values
+// must land on a deliberate variant. The vocabulary is `success` (not `ok`) precisely so
+// it reuses the existing POSITIVE bucket — these assertions are what keeps that true.
+describe("statusStyle — audit outcomes", () => {
+  it("styles a successful action as amber positive", () => {
+    const style = statusStyle("success");
+    expect(style.variant).toBe("default");
+    expect(style.icon).toBe(CheckCircle2);
+    expect(style.label).toBe("Success");
+  });
+
+  it("styles a denied action as destructive so a refusal stands out", () => {
+    const style = statusStyle("denied");
+    expect(style.variant).toBe("destructive");
+    expect(style.icon).toBe(XCircle);
+    expect(style.label).toBe("Denied");
+  });
+
+  it("styles a failed action as destructive", () => {
+    expect(statusStyle("failed").variant).toBe("destructive");
+  });
+
+  it("never falls through to the outline default", () => {
+    for (const o of ["success", "denied", "failed"]) {
+      expect(statusStyle(o).variant).not.toBe("outline");
+    }
+  });
+});

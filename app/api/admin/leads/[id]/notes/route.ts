@@ -1,6 +1,6 @@
 /**
  * Admin-only: append a note to a lead's timeline. Same gate as the sibling PATCH
- * route (flag → 404, non-admin → 403).
+ * route (flag → 404, non-admin → 403), via requireAdminApi.
  *
  * The author is always the acting admin's profile id from the session — never a
  * value from the request body. Notes are append-only: there is no edit or delete
@@ -8,22 +8,18 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import { addLeadNote, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
-import { getCurrentProfile } from "@/lib/admin/session";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!ADMIN_DASHBOARD_ENABLED) {
-    return new NextResponse("Not found", { status: 404 });
-  }
-  const profile = await getCurrentProfile();
-  if (!profile || profile.role !== ADMIN_ROLE) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
 
   const { id } = await params;
   const body = (await request.json().catch(() => null)) as {
@@ -49,5 +45,18 @@ export async function POST(
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 500 });
   }
+
+  // Best-effort: the note is already saved and attributed on the timeline, so a failed
+  // audit write must not fail the request. Length only — the text stays in lead_notes
+  // rather than being copied into a second table (see the PII rule in lib/admin/audit.ts).
+  await logAdminAction({
+    action: "lead_note_added",
+    actor: profile,
+    subjectType: "lead",
+    subjectId: id,
+    leadId: id,
+    metadata: { length: text.length },
+  });
+
   return NextResponse.json({ ok: true });
 }

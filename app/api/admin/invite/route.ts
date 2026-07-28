@@ -5,19 +5,14 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
 import { inviteAdminByEmail } from "@/lib/admin/admins";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
 
 export async function POST(request: NextRequest) {
-  if (!ADMIN_DASHBOARD_ENABLED) {
-    return new NextResponse("Not found", { status: 404 });
-  }
-
-  const profile = await getCurrentProfile();
-  if (!profile || profile.role !== ADMIN_ROLE) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
 
   const body = (await request.json().catch(() => null)) as {
     email?: unknown;
@@ -32,5 +27,17 @@ export async function POST(request: NextRequest) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
+
+  // The subject is the email, not a profile id: inviteAdminByEmail returns only
+  // invited|promoted, and its promote branch updates by email without reading the id
+  // back. The email identifies the person just as well and needs no extra query.
+  await logAdminAction({
+    action: "admin_invited",
+    actor: profile,
+    subjectType: "profile",
+    subjectId: email,
+    metadata: { status: result.status },
+  });
+
   return NextResponse.json({ ok: true, status: result.status });
 }

@@ -47,7 +47,21 @@ export type WorkflowErrorCode =
   | "write_failed";
 
 export type LeadWorkflowResult =
-  | { ok: true; status: string; assignedTo: string | null; changed: boolean }
+  | {
+      ok: true;
+      status: string;
+      assignedTo: string | null;
+      changed: boolean;
+      /**
+       * Values as they were before this call, so the caller can record before → after
+       * and tell WHICH field moved. `changed` is a single boolean covering both, and
+       * the route only ever knows the values it asked for — it cannot reconstruct
+       * either of these. Flat rather than a nested `changes` object: one less shape to
+       * reason about, and it composes with the fields above.
+       */
+      previousStatus: string | null;
+      previousAssignedTo: string | null;
+    }
   | { ok: false; code: WorkflowErrorCode; error: string };
 
 /** Admins only — the owner picker must not offer non-admin profiles. */
@@ -169,6 +183,8 @@ export async function updateLeadWorkflow(
       status: currentStatus ?? "",
       assignedTo: currentAssignee,
       changed: false,
+      previousStatus: currentStatus,
+      previousAssignedTo: currentAssignee,
     };
   }
 
@@ -202,5 +218,7 @@ export async function updateLeadWorkflow(
         ? ((update.assigned_to as string) ?? null)
         : currentAssignee,
     changed: true,
+    previousStatus: currentStatus,
+    previousAssignedTo: currentAssignee,
   };
 }

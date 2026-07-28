@@ -12,14 +12,14 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ADMIN_DASHBOARD_ENABLED, ADMIN_ROLE } from "@/config/admin";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
 import { isLeadStatus } from "@/lib/admin/lead-status";
 import {
   type LeadWorkflowPatch,
   updateLeadWorkflow,
   type WorkflowErrorCode,
 } from "@/lib/admin/lead-workflow";
-import { getCurrentProfile } from "@/lib/admin/session";
 
 /** Result code → HTTP status. Bad input is the caller's fault; write_failed is ours. */
 const STATUS_BY_CODE: Record<WorkflowErrorCode, number> = {
@@ -33,13 +33,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!ADMIN_DASHBOARD_ENABLED) {
-    return new NextResponse("Not found", { status: 404 });
-  }
-  const profile = await getCurrentProfile();
-  if (!profile || profile.role !== ADMIN_ROLE) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
 
   const { id } = await params;
   const body = (await request.json().catch(() => null)) as {
@@ -78,6 +74,36 @@ export async function PATCH(
       { error: result.error, code: result.code },
       { status: STATUS_BY_CODE[result.code] },
     );
+  }
+
+  // One PATCH can move both fields, so it can emit TWO audit rows — one per field that
+  // actually moved. Nothing is logged when `changed` is false: re-picking the same value
+  // must not litter the trail, the same rule the status timeline entry follows.
+  //
+  // The owner change is the reason this matters: before the audit log, reassigning a lead
+  // left no trace anywhere (only status wrote a note), so "who moved this to me" was
+  // unanswerable.
+  if (result.changed) {
+    if (result.status !== result.previousStatus) {
+      await logAdminAction({
+        action: "lead_status_changed",
+        actor: profile,
+        subjectType: "lead",
+        subjectId: id,
+        leadId: id,
+        metadata: { from: result.previousStatus, to: result.status },
+      });
+    }
+    if (result.assignedTo !== result.previousAssignedTo) {
+      await logAdminAction({
+        action: "lead_owner_changed",
+        actor: profile,
+        subjectType: "lead",
+        subjectId: id,
+        leadId: id,
+        metadata: { from: result.previousAssignedTo, to: result.assignedTo },
+      });
+    }
   }
 
   return NextResponse.json({
