@@ -2,8 +2,13 @@
  * Admin action audit trail (server-only): the single writer for admin_audit_log.
  *
  * Every staff action that mutates state, sends something to a customer, or discloses a
- * private file goes through logAdminAction(). Reads are not logged — the record views
- * are the whole product, so logging them would drown the trail in noise.
+ * private file goes through logAdminAction(). Ordinary reads are not logged — the record
+ * views are the whole product, so logging them would drown the trail in noise.
+ *
+ * Bulk extraction is the exception: `table_exported` records a CSV download, because
+ * taking every lead's contact details out of the system as a file is a disclosure event,
+ * not browsing. Its row count is client-reported and unverifiable by design — see
+ * lib/admin/export-audit.ts for why, and treat it as indicative rather than exact.
  *
  * ---------------------------------------------------------------------------
  * CONTRACT: this function NEVER throws, and NEVER rejects.
@@ -39,6 +44,7 @@ export type AuditAction =
   | "lead_status_changed"
   | "lead_owner_changed"
   | "lead_note_added"
+  | "table_exported"
   | "signed_in"
   | "signed_out";
 
@@ -48,7 +54,10 @@ export type AuditSubjectType =
   | "file"
   | "message"
   | "profile"
-  | "session";
+  | "session"
+  // A whole record view rather than one row — the subject of a CSV export, whose
+  // subject_id is the table name and whose lead_id is null (it spans many leads).
+  | "table";
 
 /**
  * success = it happened; denied = a guard refused it (24h WhatsApp window,

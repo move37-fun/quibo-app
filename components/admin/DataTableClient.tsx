@@ -290,6 +290,9 @@ export function DataTableClient({
    * (all pages, not just the visible one) with the columns they've kept visible,
    * in the order they've arranged them. Serialisation lives in lib/admin/csv.ts;
    * only the Blob/anchor download is here, since it needs the DOM.
+   *
+   * The export is then reported to the audit trail — taking every lead's contact
+   * details out as a file is a disclosure event, not browsing.
    */
   function exportCsv() {
     const cols = table.getVisibleLeafColumns().map((column) => {
@@ -300,9 +303,10 @@ export function DataTableClient({
         kind: source?.kind,
       };
     });
+    const exported = table.getSortedRowModel().rows;
     const csv = toCsv(
       cols,
-      table.getSortedRowModel().rows.map((r) => r.original),
+      exported.map((r) => r.original),
     );
     // Leading BOM: without it Excel reads the UTF-8 bytes as Latin-1 and mangles
     // "£" and accented names.
@@ -320,6 +324,29 @@ export function DataTableClient({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
+
+    // Record the export in the admin audit trail. Fire-and-forget in the same shape as
+    // lib/analytics/track.ts: the file is already on disk, so a logging failure has
+    // nothing left to prevent and must not surface as an error. `keepalive` lets the
+    // request outlive the click-through if the admin navigates straight away.
+    //
+    // Only WHETHER a search was active is sent, never the term — an admin searching for
+    // a customer's email would otherwise copy that email into the audit metadata.
+    try {
+      void fetch("/api/admin/export-log", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({
+          table: view.table,
+          rowCount: exported.length,
+          columns: cols.map((c) => c.key),
+          filtered: globalFilter.trim() !== "",
+        }),
+      }).catch(() => {});
+    } catch {
+      // Never let audit logging throw into the export.
+    }
   }
 
   function resetLayout() {

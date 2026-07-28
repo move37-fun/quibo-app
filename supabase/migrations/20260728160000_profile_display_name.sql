@@ -64,13 +64,12 @@ comment on column public.profiles.avatar_url is
 -- stale. The column is deliberately not CHECK-constrained (see that migration's
 -- header), so extending the vocabulary is a comment change only.
 --
--- ⚠ `table_exported` is listed although it is NOT in develop's AuditAction union yet.
--- It comes from the parallel audit-export branch (20260728150000_audit_export_vocabulary),
--- which is already applied to the shared test project. `comment on` is last-writer-wins
--- and cannot append, so two branches each restating "their" vocabulary would silently
--- drop the other's action. Listing the UNION means whichever order the two land in, the
--- final comment is a superset rather than a regression. If that branch is abandoned,
--- drop `table_exported` from this list and from AuditAction together.
+-- The list is the UNION of this migration's `profile_updated` and `table_exported` from
+-- 20260728150000_audit_export_vocabulary (#166), which landed on develop while this
+-- branch was open. `comment on` is last-writer-wins and cannot append, so two branches
+-- each restating only "their" vocabulary would silently drop the other's action. This
+-- file sorts last, so it is the one that decides the final comment — keep it a superset.
+-- Adding an action later means a NEW migration restating the whole list again.
 comment on column public.admin_audit_log.action is
   'What was done. Vocabulary (mirrored by the AuditAction union in lib/admin/audit.ts, '
   'intentionally NOT CHECK-constrained — see the migration header): file_opened, '
