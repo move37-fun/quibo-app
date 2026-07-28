@@ -37,10 +37,18 @@ export type TestUser = {
 };
 
 export type CachedSession = {
-  version: 1;
+  version: 2;
   baseUrl: string;
   /** sha256(clientId) prefix — detects an application swap without storing the id itself. */
   clientIdFingerprint: string;
+  /**
+   * sha256 of the SORTED service-name list the test user was minted with.
+   *
+   * Load-bearing: without it, changing HMRC_TEST_USER_SERVICES would silently reuse the
+   * previously cached user. A run intended to test a NON-MTD subcontractor would quietly
+   * exercise the MTD-enrolled one instead and "prove" the opposite of the truth.
+   */
+  serviceFingerprint: string;
   createdAt: string;
   /** Stable UUID standing in for the first-party device cookie a real web app would set. */
   deviceId: string;
@@ -53,6 +61,14 @@ export type CachedSession = {
 
 function fingerprint(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 12);
+}
+
+/**
+ * Fingerprint of the enrolment set a test user was minted with. Sorted, so listing the same
+ * services in a different order is correctly treated as the same user.
+ */
+export function serviceFingerprint(): string {
+  return fingerprint([...TEST_USER_SERVICE_NAMES].sort().join(","));
 }
 
 function ageInDays(iso: string): number {
@@ -89,12 +105,21 @@ export async function loadSession(stepNo: number): Promise<CachedSession | null>
     return null; // absent or unreadable — silent, this is the normal first run
   }
 
-  if (parsed.version !== 1) {
+  if (parsed.version !== 2) {
     step(stepNo, "cached session has an old format — starting fresh.");
     return null;
   }
   if (parsed.baseUrl !== BASE_URL || parsed.clientIdFingerprint !== fingerprint(CLIENT_ID)) {
     step(stepNo, "cached session belongs to a different application or environment — starting fresh.");
+    return null;
+  }
+  // Reusing a user minted with a DIFFERENT enrolment set would answer a different question
+  // than the one being asked, so this must invalidate rather than warn.
+  if (parsed.serviceFingerprint !== serviceFingerprint()) {
+    step(
+      stepNo,
+      `cached test user was minted with different enrolments — starting fresh (now: ${TEST_USER_SERVICE_NAMES.join(", ")}).`,
+    );
     return null;
   }
   if (ageInDays(parsed.createdAt) > TEST_USER_MAX_AGE_DAYS) {
@@ -135,6 +160,9 @@ export function newDeviceId(): string {
  * refund needs: NINO, SA UTR and MTD-IT ID.
  */
 export async function createTestUser(stepNo: number, appToken: Secret): Promise<TestUser> {
+  // Printed before the call: which enrolments a user was minted with determines how every
+  // later result must be read, so it belongs in the transcript as evidence.
+  step(stepNo, `minting test user with services: ${TEST_USER_SERVICE_NAMES.join(", ")}`);
   const res = await hmrcFetch({
     method: "POST",
     path: "/create-test-user/individuals",

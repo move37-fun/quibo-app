@@ -20,10 +20,12 @@ import { createHash } from "node:crypto";
 import {
   API_VERSIONS,
   BASE_URL,
+  CIS_SOURCE,
   CLIENT_ID,
   OVERRIDE_NINO,
   SEND_FPH,
   TAX_YEAR,
+  TEST_USER_SERVICE_NAMES,
   USER_SCOPES,
 } from "./lib/config";
 import {
@@ -41,6 +43,7 @@ import {
   loadSession,
   newDeviceId,
   saveSession,
+  serviceFingerprint,
   tokensAreStale,
   type CachedSession,
   type TestUser,
@@ -106,9 +109,10 @@ async function ensureSession(appToken: Secret | undefined): Promise<CachedSessio
     if (!appToken) throw new Error("Cannot create a test user without an application token.");
     const testUser = await createTestUser(3, appToken);
     session = {
-      version: 1,
+      version: 2,
       baseUrl: BASE_URL,
       clientIdFingerprint: createHash("sha256").update(CLIENT_ID).digest("hex").slice(0, 12),
+      serviceFingerprint: serviceFingerprint(),
       createdAt: new Date().toISOString(),
       deviceId: newDeviceId(),
       testUser,
@@ -171,7 +175,15 @@ async function buildHeaders(session: CachedSession): Promise<FphHeader[]> {
 async function mtdCall(
   stepNo: number,
   label: string,
-  opts: { path: string; version: string; token: Secret; scenario?: string; fph: Record<string, string> },
+  opts: {
+    path: string;
+    version: string;
+    token: Secret;
+    scenario?: string;
+    fph: Record<string, string>;
+    /** Body print cap. Raised for the CIS call, whose payload IS the evidence. */
+    maxBody?: number;
+  },
 ): Promise<Classification> {
   const res = await hmrcFetch({
     path: opts.path,
@@ -189,7 +201,7 @@ async function mtdCall(
   // Printed on every response: it is the discriminator between a service 404 and a gateway 404.
   step(stepNo, `X-CorrelationId: ${res.correlationId ? "present" : "absent"}`);
   step(stepNo, `${verdict.outcome}${verdict.code ? ` (${verdict.code})` : ""} — ${verdict.explain}`);
-  if (res.bodyText.trim()) printBody(stepNo, res.bodyText, 800);
+  if (res.bodyText.trim()) printBody(stepNo, res.bodyText, opts.maxBody ?? 800);
   return verdict;
 }
 
@@ -293,7 +305,11 @@ function printVerdict(): void {
 // ── Orchestration ─────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  console.log(`HMRC sandbox smoke test — base=${BASE_URL}, taxYear=${TAX_YEAR}\n`);
+  console.log(`HMRC sandbox smoke test — base=${BASE_URL}, taxYear=${TAX_YEAR}`);
+  // The enrolment set decides how every MTD result must be read (a non-MTD user is EXPECTED
+  // to be refused), so it belongs at the top of the transcript, not buried in step [3].
+  console.log(`  test-user services: ${TEST_USER_SERVICE_NAMES.join(", ")}`);
+  console.log(`  CIS source:         ${CIS_SOURCE}\n`);
 
   try {
     await helloWorld();
@@ -354,13 +370,20 @@ async function main(): Promise<void> {
       console.error("[7] Business Details ERROR:", err instanceof Error ? err.message : err);
     }
 
-    const cisPath = `/individuals/deductions/cis/${nino}/current-position/${TAX_YEAR}/all`;
+    // `source` is the last PATH segment, not a query param. HMRC_CIS_SOURCE selects it:
+    // `contractor` isolates what contractors reported via CIS300 — the authoritative
+    // substitute for the CIS statements Quibo collects by manual upload today.
+    const cisPath = `/individuals/deductions/cis/${nino}/current-position/${TAX_YEAR}/${CIS_SOURCE}`;
+    step(8, `CIS source = ${CIS_SOURCE} (set HMRC_CIS_SOURCE to all|contractor|customer)`);
     try {
       results.cisDefault = await mtdCall(8, `GET ${cisPath}`, {
         path: cisPath,
         version: API_VERSIONS.cisDeductions,
         token: userToken,
         fph,
+        // Print the payload in full: this response is the spike's primary evidence, and a
+        // truncated one cannot be mapped onto the SA103S boxes.
+        maxBody: 20_000,
       });
     } catch (err) {
       console.error("[8] CIS Deductions ERROR:", err instanceof Error ? err.message : err);
