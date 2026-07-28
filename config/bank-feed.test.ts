@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BANK_FEED_ENABLED,
+  CONNECT_LINK_TTL_HOURS,
   isBankFeedEnabled,
   isSandbox,
+  OAUTH_STATE_TTL_MINUTES,
   TRANSACTION_LOOKBACK_MONTHS,
 } from "./bank-feed";
 
@@ -44,5 +46,26 @@ describe("isSandbox", () => {
 describe("TRANSACTION_LOOKBACK_MONTHS", () => {
   it("covers a late-filed claim — Jan 2027 for tax year 2025/26 needs ~21 months", () => {
     expect(TRANSACTION_LOOKBACK_MONTHS).toBeGreaterThanOrEqual(21);
+  });
+});
+
+describe("token lifetimes", () => {
+  it("keeps the OAuth state far shorter-lived than the connect link", () => {
+    // The two are different secrets with different jobs. Reusing the days-long link
+    // token as the OAuth nonce would leave a replayable callback open for days.
+    expect(OAUTH_STATE_TTL_MINUTES).toBeLessThan(CONNECT_LINK_TTL_HOURS * 60);
+  });
+
+  it("keeps the OAuth state to minutes — it only spans one consent round-trip", () => {
+    expect(OAUTH_STATE_TTL_MINUTES).toBeLessThanOrEqual(30);
+  });
+
+  it("gives the connect link days, so a slow WhatsApp reply doesn't waste it", () => {
+    expect(CONNECT_LINK_TTL_HOURS).toBeGreaterThanOrEqual(24);
+  });
+
+  it("expires the connect link sooner than a CIS upload link — it grants bank access", () => {
+    // UPLOAD_TOKEN_TTL_HOURS is 336 (14 days) in config/uploads.ts.
+    expect(CONNECT_LINK_TTL_HOURS).toBeLessThan(336);
   });
 });

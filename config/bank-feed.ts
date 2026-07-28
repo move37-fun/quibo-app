@@ -61,6 +61,29 @@ export const BANK_FEED_PROVIDER = "truelayer" as const;
 export const TRANSACTION_LOOKBACK_MONTHS = 24;
 
 /**
+ * How long a minted connect link stays usable, in hours.
+ *
+ * 168 (7 days) — deliberately SHORTER than the CIS upload link's 336
+ * (UPLOAD_TOKEN_TTL_HOURS in config/uploads.ts), because this link grants access
+ * to a bank account rather than to an upload form. Still long enough to survive
+ * a slow WhatsApp reply cycle, which is why it is days and not hours.
+ */
+export const CONNECT_LINK_TTL_HOURS = 168;
+
+/**
+ * How long the OAuth `state` nonce stays valid, in minutes.
+ *
+ * Minted at /start, verified and consumed at /callback — so it only has to
+ * outlive one trip through the bank's consent screen. 15 minutes is generous for
+ * that and short enough that a leaked callback URL is quickly worthless.
+ *
+ * NOT the same thing as CONNECT_LINK_TTL_HOURS. Reusing the link token as the
+ * OAuth state would leave a replayable callback open for days — see the
+ * migration's header comment.
+ */
+export const OAUTH_STATE_TTL_MINUTES = 15;
+
+/**
  * Whether the environment targets TrueLayer's sandbox rather than live.
  *
  * Defaults to sandbox: getting this wrong in the safe direction costs a failed
