@@ -107,13 +107,20 @@ function shortSegment(segment: string): string {
  * Breadcrumb trail for an /admin pathname, always rooted at "Overview". Returns a
  * single Overview crumb on /admin; on a section route, [Overview, Section]; on a
  * detail route (e.g. /admin/leads/<id>), [Overview, Section, <short id>]. An
- * unrecognised route falls back to that lone Overview crumb. Pure so it can be
- * unit-tested. The last crumb is always the current page, so it carries no href.
+ * unrecognised route falls back to that lone Overview crumb. A trailing slash is
+ * ignored. Pure so it can be unit-tested. The last crumb is always the current
+ * page, so it carries no href.
  */
 export function breadcrumbTrail(pathname: string): Crumb[] {
+  // A trailing slash is URL formatting, not a deeper route: "/admin/leads/" is the
+  // Leads section, not a detail page whose leaf is labelled "leads". Normalise once
+  // so the section match, the isDetail comparison and the leaf split all agree.
+  // A lone "/" is kept as-is — stripping it would leave an empty string.
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+
   // Longest-prefix match against the known section links (skip the /admin root).
   const section = ALL_NAV_LINKS.filter((l) => l.href !== "/admin")
-    .filter((l) => navIsActive(pathname, l.href))
+    .filter((l) => navIsActive(path, l.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
 
   // No section match — /admin itself, or an unrecognised admin route. Overview is
@@ -121,13 +128,13 @@ export function breadcrumbTrail(pathname: string): Crumb[] {
   // must never link to the page you're already on.
   if (!section) return [{ label: "Overview" }];
 
-  const isDetail = pathname !== section.href;
+  const isDetail = path !== section.href;
   const trail: Crumb[] = [
     { label: "Overview", href: "/admin" },
     { label: section.label, href: isDetail ? section.href : undefined },
   ];
   if (isDetail) {
-    const last = pathname.split("/").filter(Boolean).pop() ?? "";
+    const last = path.split("/").filter(Boolean).pop() ?? "";
     trail.push({ label: shortSegment(last) });
   }
   return trail;

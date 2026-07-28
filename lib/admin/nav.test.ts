@@ -67,14 +67,28 @@ describe("breadcrumbTrail", () => {
     ]);
   });
 
-  it("treats a trailing slash as a detail route", () => {
-    // Accepted wart, pinned so it can't change unnoticed: the empty segment is
-    // dropped, so the section name doubles as the leaf label. Next normalises the
-    // trailing slash away in practice, so this shape isn't worth relying on.
-    expect(breadcrumbTrail("/admin/leads/")).toEqual([
+  it("ignores a trailing slash on a section route", () => {
+    // A trailing slash is formatting, not a deeper route — so this is the Leads
+    // section itself, not a detail page whose leaf is labelled "leads".
+    for (const pathname of ["/admin/leads/", "/admin/leads//"]) {
+      const trail = breadcrumbTrail(pathname);
+      expect(trail).toEqual([OVERVIEW_LINK, { label: "Leads" }]);
+      expect(trail[1].href).toBeUndefined();
+    }
+  });
+
+  it("ignores a trailing slash on /admin itself", () => {
+    const trail = breadcrumbTrail("/admin/");
+    expect(trail).toEqual([{ label: "Overview" }]);
+    expect(trail[0].href).toBeUndefined();
+  });
+
+  it("ignores a trailing slash on a detail route", () => {
+    // Normalising must not shift the leaf label off the id onto the empty segment.
+    expect(breadcrumbTrail(`/admin/leads/${LEAD_ID}/`)).toEqual([
       OVERVIEW_LINK,
       { label: "Leads", href: "/admin/leads" },
-      { label: "leads" },
+      { label: "0f9c1e2a…" },
     ]);
   });
 
