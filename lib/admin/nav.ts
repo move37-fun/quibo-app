@@ -80,10 +80,22 @@ export const ADMIN_NAV_ACCOUNT: NavLink[] = [
   { label: "Profile", href: "/admin/profile", icon: UserRound },
 ];
 
+/**
+ * Canonicalise a pathname for route comparison: a trailing slash is URL formatting,
+ * not a deeper route, so "/admin/leads/" and "/admin/leads" are the same page. A
+ * lone "/" is kept as-is — stripping it would leave an empty string.
+ */
+function canonicalPath(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
 /** True when `pathname` is within `href` (exact for /admin, prefix otherwise). */
 export function navIsActive(pathname: string, href: string): boolean {
-  if (href === "/admin") return pathname === "/admin";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  // Compare canonically, so "/admin/" still highlights Overview rather than nothing.
+  // `href` comes from the nav arrays above and never carries a trailing slash.
+  const path = canonicalPath(pathname);
+  if (href === "/admin") return path === "/admin";
+  return path === href || path.startsWith(`${href}/`);
 }
 
 export interface Crumb {
@@ -125,11 +137,9 @@ function shortSegment(segment: string): string {
  * page, so it carries no href.
  */
 export function breadcrumbTrail(pathname: string): Crumb[] {
-  // A trailing slash is URL formatting, not a deeper route: "/admin/leads/" is the
-  // Leads section, not a detail page whose leaf is labelled "leads". Normalise once
-  // so the section match, the isDetail comparison and the leaf split all agree.
-  // A lone "/" is kept as-is — stripping it would leave an empty string.
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  // Normalise once so the section match, the isDetail comparison and the leaf split
+  // all agree — otherwise "/admin/leads/" reads as a detail page labelled "leads".
+  const path = canonicalPath(pathname);
 
   // Longest-prefix match against the known section links (skip the /admin root).
   const section = ALL_NAV_LINKS.filter((l) => l.href !== "/admin")
