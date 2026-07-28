@@ -103,34 +103,51 @@ const ALL_NAV_LINKS: NavLink[] = [
 
 /** Shorten a UUID-ish trailing segment for display (e.g. a lead id). */
 function shortSegment(segment: string): string {
-  const decoded = decodeURIComponent(segment);
+  // A malformed escape (a bare "%", a truncated "%E0%A4") makes decodeURIComponent
+  // throw. This runs inside a client component, so fall back to the raw segment —
+  // a slightly ugly crumb beats crashing the admin page on a hand-typed URL.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    decoded = segment;
+  }
+  // Measure after decoding, so an escape like %20 counts as the one character it is.
   return decoded.length > 12 ? `${decoded.slice(0, 8)}…` : decoded;
 }
 
 /**
  * Breadcrumb trail for an /admin pathname, always rooted at "Overview". Returns a
  * single Overview crumb on /admin; on a section route, [Overview, Section]; on a
- * detail route (e.g. /admin/leads/<id>), [Overview, Section, <short id>]. Pure so
- * it can be unit-tested. The last crumb is the current page (no href).
+ * detail route (e.g. /admin/leads/<id>), [Overview, Section, <short id>]. An
+ * unrecognised route falls back to that lone Overview crumb. A trailing slash is
+ * ignored. Pure so it can be unit-tested. The last crumb is always the current
+ * page, so it carries no href.
  */
 export function breadcrumbTrail(pathname: string): Crumb[] {
-  const overview: Crumb = { label: "Overview", href: "/admin" };
-  if (pathname === "/admin") return [{ label: "Overview" }];
+  // A trailing slash is URL formatting, not a deeper route: "/admin/leads/" is the
+  // Leads section, not a detail page whose leaf is labelled "leads". Normalise once
+  // so the section match, the isDetail comparison and the leaf split all agree.
+  // A lone "/" is kept as-is — stripping it would leave an empty string.
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 
   // Longest-prefix match against the known section links (skip the /admin root).
   const section = ALL_NAV_LINKS.filter((l) => l.href !== "/admin")
-    .filter((l) => navIsActive(pathname, l.href))
+    .filter((l) => navIsActive(path, l.href))
     .sort((a, b) => b.href.length - a.href.length)[0];
 
-  if (!section) return [overview];
+  // No section match — /admin itself, or an unrecognised admin route. Overview is
+  // then the current page and the only crumb, so it carries no href: a breadcrumb
+  // must never link to the page you're already on.
+  if (!section) return [{ label: "Overview" }];
 
-  const isDetail = pathname !== section.href;
+  const isDetail = path !== section.href;
   const trail: Crumb[] = [
-    overview,
+    { label: "Overview", href: "/admin" },
     { label: section.label, href: isDetail ? section.href : undefined },
   ];
   if (isDetail) {
-    const last = pathname.split("/").filter(Boolean).pop() ?? "";
+    const last = path.split("/").filter(Boolean).pop() ?? "";
     trail.push({ label: shortSegment(last) });
   }
   return trail;
