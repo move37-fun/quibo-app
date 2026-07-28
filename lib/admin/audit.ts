@@ -51,7 +51,11 @@ export type AuditAction =
   | "signed_out"
   // An admin minted an out-of-band sign-in link for a staff profile. Recorded because it
   // is a second way into someone's account that bypasses their inbox entirely.
-  | "login_link_generated";
+  | "login_link_generated"
+  // An admin minted a tokenised CIS upload link for a lead. Recorded because it is a
+  // 14-day capability to submit that subbie's UTR, NI number and identity documents —
+  // the same reason login_link_generated is here: a credential was created.
+  | "upload_link_generated";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =
