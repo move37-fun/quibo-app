@@ -15,6 +15,7 @@ import {
   Moon,
   Sun,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
@@ -48,6 +49,7 @@ import {
 } from "@/components/ui/sidebar";
 import type { AppRole } from "@/config/admin";
 import {
+  ADMIN_NAV_ACCOUNT,
   ADMIN_NAV_MAIN,
   ADMIN_NAV_RECORDS,
   ADMIN_NAV_SECONDARY,
@@ -60,10 +62,16 @@ const ACTIVE_ACCENT =
   "relative data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-primary";
 
 export function AppSidebar({
+  userName,
   userEmail,
+  userAvatarUrl,
   userRole,
 }: {
+  /** Resolved label (server-side displayNameFor) — shown as the primary line. */
+  userName: string;
+  /** Kept alongside the name so the signed-in account stays verifiable. */
   userEmail: string;
+  userAvatarUrl?: string | null;
   userRole?: AppRole;
 }) {
   const pathname = usePathname();
@@ -176,12 +184,55 @@ export function AppSidebar({
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <AccountMenu userEmail={userEmail} userRole={userRole} />
+            <AccountMenu
+              userName={userName}
+              userEmail={userEmail}
+              userAvatarUrl={userAvatarUrl}
+              userRole={userRole}
+            />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+/**
+ * Avatar chip: the person's image when they've set one, else their initial.
+ *
+ * `unoptimized` is load-bearing, not a perf shrug. next/image's default loader
+ * validates the hostname against `images.remotePatterns`, and an avatar URL is
+ * arbitrary — wildcarding that config would turn the Worker's /_next/image endpoint
+ * into an open image proxy. `unoptimized` skips the loader path entirely, so the
+ * browser fetches the URL directly and nothing is proxied. (A plain <img> is not an
+ * option here: Biome's performance/noImgElement rejects it.)
+ */
+function AccountAvatar({
+  avatarUrl,
+  initial,
+  name,
+}: {
+  avatarUrl?: string | null;
+  initial: string;
+  name: string;
+}) {
+  if (avatarUrl) {
+    return (
+      <Image
+        src={avatarUrl}
+        alt={name}
+        width={32}
+        height={32}
+        unoptimized
+        className="size-8 shrink-0 rounded-lg object-cover"
+      />
+    );
+  }
+  return (
+    <span className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
+      {initial}
+    </span>
   );
 }
 
@@ -192,23 +243,29 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: typeof Sun }[] = [
 ];
 
 function AccountMenu({
+  userName,
   userEmail,
+  userAvatarUrl,
   userRole,
 }: {
+  userName: string;
   userEmail: string;
+  userAvatarUrl?: string | null;
   userRole?: AppRole;
 }) {
   const { theme, setTheme } = useAdminTheme();
-  const initial = userEmail.trim().charAt(0).toUpperCase() || "?";
+  const initial = userName.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
-        <span className="bg-sidebar-primary text-sidebar-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold">
-          {initial}
-        </span>
+        <AccountAvatar
+          avatarUrl={userAvatarUrl}
+          initial={initial}
+          name={userName}
+        />
         <span className="grid flex-1 text-left leading-tight">
-          <span className="truncate text-sm font-medium">{userEmail}</span>
+          <span className="truncate text-sm font-medium">{userName}</span>
           {userRole ? (
             <span className="truncate text-xs text-muted-foreground capitalize">
               {userRole}
@@ -223,6 +280,20 @@ function AccountMenu({
           <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
             {userEmail}
           </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        {/* Account-scoped destinations (ADMIN_NAV_ACCOUNT) live here rather than in
+            the nav body — editing your own profile isn't a section of the dashboard. */}
+        <DropdownMenuGroup>
+          {ADMIN_NAV_ACCOUNT.map((item) => (
+            <DropdownMenuItem
+              key={item.href}
+              render={<Link href={item.href} />}
+            >
+              <item.icon />
+              {item.label}
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

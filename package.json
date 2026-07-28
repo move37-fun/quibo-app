@@ -21,6 +21,7 @@
     "seed:admins": "node scripts/seed-admins.mjs",
     "backfill:whatsapp": "node scripts/backfill-whatsapp.mjs",
     "import:lead-cohort": "tsx scripts/import-lead-cohort.ts",
+    "probe:truelayer": "tsx scripts/truelayer-sandbox-probe.mts",
     "db:push": "supabase db push --linked",
     "db:types": "supabase gen types typescript --linked > lib/supabase/database.types.ts",
     "git:prune": "bash scripts/git-sync-prune.sh",

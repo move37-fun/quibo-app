@@ -29,16 +29,18 @@ import type { Profile } from "@/lib/admin/session";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
- * What was done. Mirrored by the `action` column comment in
- * supabase/migrations/20260728120000_admin_audit_log.sql — deliberately NOT a CHECK
+ * What was done. Mirrored by the `action` column comment, most recently restated in
+ * supabase/migrations/20260728160000_profile_display_name.sql — deliberately NOT a CHECK
  * constraint there, because a vocabulary drift would take fail-closed file access down.
- * Keep the two in step when adding an action.
+ * Keep the two in step when adding an action: extend the vocabulary by re-commenting the
+ * column from a NEW migration, since an applied one will not run again.
  */
 export type AuditAction =
   | "file_opened"
   | "message_sent"
   | "admin_invited"
   | "admin_role_changed"
+  | "profile_updated"
   | "lead_status_changed"
   | "lead_owner_changed"
   | "lead_note_added"

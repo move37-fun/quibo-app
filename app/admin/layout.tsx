@@ -15,6 +15,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
+import { displayNameFor } from "@/lib/admin/display-name";
 import { requireAdmin } from "@/lib/admin/session";
 
 // Admin views read live data per request — never statically cache.
@@ -32,7 +33,11 @@ export default async function AdminLayout({
     <AdminThemeProvider>
       <SidebarProvider>
         <AppSidebar
+          // Name and email are both passed: the footer shows the resolved name,
+          // the dropdown keeps the email so the account stays verifiable.
+          userName={displayNameFor(session.profile)}
           userEmail={session.profile.email ?? session.userId}
+          userAvatarUrl={session.profile.avatar_url}
           userRole={session.profile.role}
         />
         <SidebarInset>

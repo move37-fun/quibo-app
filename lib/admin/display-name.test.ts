@@ -6,6 +6,45 @@ import {
 } from "./display-name";
 
 describe("displayNameFor", () => {
+  it("prefers the chosen display name over the email", () => {
+    expect(
+      displayNameFor({
+        id: "abc",
+        email: "gabriel@move37.fun",
+        display_name: "Gabriel Guerin",
+      }),
+    ).toBe("Gabriel Guerin");
+  });
+
+  it("trims the chosen display name", () => {
+    expect(
+      displayNameFor({ id: "abc", email: "g@x.com", display_name: "  Gab  " }),
+    ).toBe("Gab");
+  });
+
+  it("falls back to the email when the display name is absent, null or blank", () => {
+    // The absent case is the important one: every caller that does not select
+    // display_name must keep behaving exactly as it did before the column existed.
+    expect(displayNameFor({ id: "abc", email: "gabriel@move37.fun" })).toBe(
+      "gabriel",
+    );
+    for (const display_name of [null, "", "   "]) {
+      expect(
+        displayNameFor({
+          id: "abc",
+          email: "gabriel@move37.fun",
+          display_name,
+        }),
+      ).toBe("gabriel");
+    }
+  });
+
+  it("uses the display name even when there is no email", () => {
+    expect(
+      displayNameFor({ id: "abc", email: null, display_name: "Aaron" }),
+    ).toBe("Aaron");
+  });
+
   it("uses the email local-part", () => {
     expect(displayNameFor({ id: "abc", email: "gabriel@move37.fun" })).toBe(
       "gabriel",

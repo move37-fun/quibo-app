@@ -75,6 +75,28 @@ export function buildAuthUrl(params: {
   return url.toString();
 }
 
+/**
+ * Path the customer is redirected back to after consenting.
+ *
+ * TrueLayer matches `redirect_uri` EXACTLY against the URI registered in
+ * Console, and it must be byte-identical between the consent link and the token
+ * exchange or the exchange fails. So it is one constant here rather than a
+ * string typed twice — the same reason lib/whatsapp/webhook-url.ts exists.
+ *
+ * The sandbox probe (scripts/truelayer-sandbox-probe.mts) serves this path
+ * locally, so the URI registered for local work is also the one the eventual
+ * app route will use — no second Console registration.
+ */
+export const BANK_FEED_CALLBACK_PATH = "/api/bank-feed/callback";
+
+/**
+ * Absolute redirect URI for an origin, e.g. "http://localhost:3000" or
+ * BASE_URL. Tolerates a trailing slash on `origin`.
+ */
+export function bankFeedRedirectUri(origin: string): string {
+  return new URL(BANK_FEED_CALLBACK_PATH, origin).toString();
+}
+
 /** Token endpoint — POSTed as form-encoded, per TrueLayer's docs. */
 export function tokenUrl(sandbox: boolean): string {
   return `${authHost(sandbox)}/connect/token`;

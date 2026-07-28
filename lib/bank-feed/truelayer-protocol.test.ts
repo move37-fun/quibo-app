@@ -3,6 +3,8 @@ import {
   accountsUrl,
   apiHost,
   authHost,
+  BANK_FEED_CALLBACK_PATH,
+  bankFeedRedirectUri,
   buildAuthUrl,
   lookbackWindow,
   mapAccounts,
@@ -12,6 +14,26 @@ import {
   tokenUrl,
   transactionsUrl,
 } from "./truelayer-protocol";
+
+describe("bankFeedRedirectUri", () => {
+  it("appends the callback path to an origin", () => {
+    expect(bankFeedRedirectUri("http://localhost:3000")).toBe(
+      "http://localhost:3000/api/bank-feed/callback",
+    );
+  });
+
+  it("does not double the slash when the origin has a trailing one", () => {
+    expect(bankFeedRedirectUri("https://quibo.co.uk/")).toBe(
+      "https://quibo.co.uk/api/bank-feed/callback",
+    );
+  });
+
+  it("uses the shared path constant, so consent link and callback cannot drift", () => {
+    expect(bankFeedRedirectUri("https://quibo.co.uk")).toContain(
+      BANK_FEED_CALLBACK_PATH,
+    );
+  });
+});
 
 describe("hosts", () => {
   it("targets the sandbox hosts when sandbox is true", () => {
