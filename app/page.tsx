@@ -45,8 +45,8 @@ const STEPS = [
     body: "Pick your trade, enter what you were paid. See what you could be owed in about a minute — free, no sign-up.",
   },
   {
-    title: "Connect your bank or upload statements",
-    body: "One secure connection via UK Open Banking, or upload your statements. Our AI reads every transaction and finds the expenses you can claim.",
+    title: "Upload your statements",
+    body: "Send us your bank statements and our AI reads every transaction to find the expenses you can claim. A one-tap bank connection via UK Open Banking is coming soon.",
   },
   {
     title: "Answer a few quick questions",
@@ -64,7 +64,7 @@ const PLANS = [
     name: "Last 2 years",
     price: "£99",
     blurb:
-      "Connect your bank and we claim the most recent two tax years — where most refunds sit.",
+      "We claim the most recent two tax years — where most refunds sit — from the statements you upload.",
     points: ["No-win, no-fee", "Charged only when your refund lands"],
     featured: false,
   },
@@ -72,7 +72,7 @@ const PLANS = [
     name: "Full 4 years",
     price: "£299",
     blurb:
-      "Go back the full four years HMRC allows. Older years are claimed from your uploaded statements.",
+      "Go back the full four years HMRC allows — every year claimed from the statements you upload.",
     points: ["No-win, no-fee", "Only charged if you're owed more than the fee"],
     featured: true,
   },
@@ -93,7 +93,7 @@ const FAQS = [
   },
   {
     q: "Is my bank data safe?",
-    a: "Yes. We use FCA-regulated UK Open Banking — the same secure rails your banking app uses — and you stay in control of the connection. We're ICO-registered and we minimise and encrypt what we store.",
+    a: "Yes. Today you send us your statements: we keep them in private, encrypted storage, we only keep what preparing your claim needs, and we're ICO-registered. When our one-tap bank connection launches it will run on FCA-regulated UK Open Banking — the same secure rails your banking app uses — and you'll stay in control of the connection.",
   },
   {
     q: "Could I just do this myself?",
