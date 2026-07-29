@@ -375,17 +375,29 @@ export class SupabaseBankFeedStore implements BankFeedStore {
   ): Promise<boolean> {
     // Scoped by `consumed_at is null` so a session handle can never be written
     // onto an already-claimed connection.
-    const { error } = await this.client
+    //
+    // `.select()` is not decoration: an UPDATE that matches NO rows is not an
+    // error in Postgres, so without reading back the affected rows this would
+    // report success having written nothing — and the caller would redirect the
+    // customer into a callback that can never find its session handle.
+    const { data, error } = await this.client
       .from("bank_feed_connections")
       .update({ provider_session_ref: sessionRef })
       .eq("state", state)
-      .is("consumed_at", null);
+      .is("consumed_at", null)
+      .select("id");
 
     if (error) {
       // Message only — never the state or the handle.
       console.error(
         "[bank-feed] provider session attach failed",
         error.message,
+      );
+      return false;
+    }
+    if (!data || data.length === 0) {
+      console.error(
+        "[bank-feed] provider session attach matched no connection",
       );
       return false;
     }

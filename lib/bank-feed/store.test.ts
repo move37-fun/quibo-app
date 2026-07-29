@@ -94,6 +94,41 @@ describe("startConnection", () => {
   });
 });
 
+describe("attachProviderSession", () => {
+  it("hands the stored session handle back at claim time", async () => {
+    // Plaid's whole callback depends on this round-trip: it returns no code, so
+    // the link_token stored here is the only way to recover the session.
+    const token = await mintLink();
+    const { state } = await memoryBankFeedStore.startConnection(token);
+    expect(
+      await memoryBankFeedStore.attachProviderSession(
+        state as string,
+        "link-sandbox-abc",
+      ),
+    ).toBe(true);
+
+    const claimed = await memoryBankFeedStore.claimState(state as string);
+    expect(claimed.providerSessionRef).toBe("link-sandbox-abc");
+  });
+
+  it("reports failure when no connection matches, rather than silently writing nothing", async () => {
+    // A no-op UPDATE is not an error in Postgres. If this returned true the
+    // caller would redirect the customer into a callback that can never finish.
+    expect(
+      await memoryBankFeedStore.attachProviderSession("forged", "link-x"),
+    ).toBe(false);
+  });
+
+  it("leaves the handle undefined for a provider that never attached one", async () => {
+    // TrueLayer's path: no session handle, and that is not an error.
+    const token = await mintLink();
+    const { state } = await memoryBankFeedStore.startConnection(token);
+    const claimed = await memoryBankFeedStore.claimState(state as string);
+    expect(claimed.ok).toBe(true);
+    expect(claimed.providerSessionRef).toBeUndefined();
+  });
+});
+
 describe("claimState — the replay guard", () => {
   it("accepts a fresh state once", async () => {
     const { state } = await memoryBankFeedStore.startConnection(
