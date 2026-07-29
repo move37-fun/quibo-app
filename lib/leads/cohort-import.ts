@@ -67,7 +67,7 @@ export interface MappedLead {
    * to put this in `source`, which is documented as the originating calculator slug; the
    * two meanings collided and neither could be trusted. `source` now records the journey
    * (`IMPORTED_SOURCE` for these rows, since the subbie never saw a calculator) and the
-   * campaign lives in its own column. See the 20260730120000 migration header.
+   * campaign lives in its own column. See the 20260730130000 migration header.
    */
   campaign: string;
   /**
@@ -93,7 +93,7 @@ export const IMPORTED_PRODUCT = "other";
  * true answer to "where did this come from" and it keeps `source` NOT NULL. Spelled to
  * match `lead_import_batches.platform` rather than inventing a second name for one
  * channel. The campaign name goes to `leads.campaign` — keeping the two apart is the
- * whole point of the 20260730120000 migration.
+ * whole point of the 20260730130000 migration.
  */
 export const IMPORTED_SOURCE = "meta_lead_ads";
 

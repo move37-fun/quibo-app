@@ -38,6 +38,13 @@
 --
 -- ORDERING: this migration MUST run after 20260729120000_lead_consent_provenance.sql —
 -- the backfill below keys off consent_method, which that migration adds and populates.
+--
+-- VERSION: authored as 20260730120000, moved to ...130000 because
+-- 20260730120000_audit_login_link_vocabulary.sql (merged first, and already recorded in both
+-- projects) owns that timestamp. supabase_migrations.schema_migrations.version is the PRIMARY
+-- KEY, so a shared version doesn't collide on the DDL — it fails on the history INSERT the CLI
+-- runs afterwards, which is what broke Deploy #159/#160. test/migrations.test.ts now fails a
+-- duplicate version at CI time instead of at deploy time.
 
 -- Nullable, and deliberately WITHOUT a default. Two reasons: a web capture genuinely has
 -- no campaign (null is the honest value, not a placeholder), and a defaultless nullable
