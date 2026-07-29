@@ -1,28 +1,41 @@
 # Bank-feed aggregator — provider decision
 
-> **Status:** decided, application not yet filed. **Date:** 2026-07-27.
-> **Chosen:** TrueLayer (primary), Plaid (parallel fallback), **data-recipient** model, sandbox first.
+> **Status:** re-decided after a refusal. **Date:** 2026-07-29 (original decision 2026-07-27).
+> **Chosen:** Plaid (primary), TrueLayer (implemented fallback), **data-recipient** model, sandbox first.
+> **TrueLayer declined** Quibo's application and gave no reason.
 > The application answers themselves live in [bank-feed-application-pack.md](bank-feed-application-pack.md).
 
-## Why this exists
+## What changed, and what it cost
 
-The live site already promises Open Banking in the **present tense** — [app/page.tsx](../app/page.tsx)
-("One secure connection via UK Open Banking"; "We use FCA-regulated UK Open Banking — the same
-secure rails your banking app uses"), the whole "Bank data and Open Banking" section of
-[app/privacy/page.tsx](../app/privacy/page.tsx), plus
-[components/pseo/HowItWorks.tsx](../components/pseo/HowItWorks.tsx) and
-[app/about/page.tsx](../app/about/page.tsx).
+The original decision (2026-07-27) chose **TrueLayer primary, Plaid as parallel fallback**. TrueLayer
+then **declined the application without giving a reason**. Plaid is now primary; TrueLayer's
+integration stays in the tree, working, as the fallback.
 
-Nothing backs it. Intake is manual file upload only
-([StatementUploadForm](../components/bank-statements/StatementUploadForm.tsx)), and both
-[CLAUDE.md](../CLAUDE.md) and [README.md](../README.md) say so plainly: **no automated bank feeds**.
+The fallback was supposed to be cheap. [lib/bank-feed/types.ts](../lib/bank-feed/types.ts) promised
+that moving to Plaid would cost "one new implementation of `BankFeedProvider`, not a rewrite of every
+call site". Half of that held: **no call site changed shape**, and the routes, store and gates were
+reused as-is. But the *interface itself* had been extracted from a single implementation, and so
+quietly encoded TrueLayer's assumptions. Four of them broke:
 
-This document closes the first step of that gap — choosing a provider. It does **not** build the
-integration; that's a separate task.
+| Assumption baked into the seam | Why Plaid breaks it |
+| --- | --- |
+| Building the consent URL is synchronous and local | Plaid mints the session server-side (`POST /link/token/create`), so `beginAuth` had to become async |
+| The callback carries a `code` to exchange | Plaid's Hosted Link carries **no code**; you read the `public_token` from `/link/token/get`, then exchange it |
+| Nothing needs remembering between `/start` and `/callback` | Plaid's `link_token` **is** the session — it must be persisted, which forced a column and an RPC signature change |
+| A connection lapses on its own | A Plaid **Item is durable** and stays billable until `/item/remove`, so teardown became an explicit step |
+
+Plus one mapping trap that is not a seam problem but would have been the most expensive mistake:
+**Plaid reports money out as positive**, the exact opposite of this codebase. A field-for-field copy
+would have turned every expense on a tax return into income.
+
+**The lesson worth keeping:** an interface extracted from one implementation encodes that
+implementation's assumptions, however carefully it is written. The seam still paid for itself — the
+blast radius was six files in `lib/bank-feed/`, not the whole flow — but "swapping is one new file"
+was optimistic, and is now recorded as such rather than repeated.
 
 ## The requirement
 
-What Quibo actually needs, which is narrower than "a bank feed":
+Unchanged by the switch. What Quibo actually needs, which is narrower than "a bank feed":
 
 | Requirement | Detail |
 | --- | --- |
@@ -35,21 +48,24 @@ What Quibo actually needs, which is narrower than "a bank feed":
 
 ### The attended-pull finding
 
-This one materially changes both the commercial ask and the future build.
-
 Under UK Open Banking, retrieving **more than 90 days** of transaction history requires an
 **attended** call — the customer present and SCA'd. Unattended background refresh is capped at the
-last 90 days. Quibo's flow is customer-present by nature (they connect their bank while preparing a
-claim), so the deep history is available at the moment of connection.
+last 90 days. Quibo's flow is customer-present by nature, so the deep history is available at the
+moment of connection.
 
-Two consequences:
+Two consequences, both unchanged:
 
-- **Negotiate per-successful-connection pricing**, not per-connected-account-per-month. The
-  connection should be torn down after the pull, so a per-account-per-month meter bills for
-  something Quibo doesn't use.
-- **No 90-day consent-renewal machinery is needed.** [app/privacy/page.tsx](../app/privacy/page.tsx)
-  describes 90-day re-confirmation, which is accurate about the *rules* but describes work the
-  one-shot design never has to do. This removes a meaningful chunk of expected integration effort.
+- **Negotiate per-successful-connection pricing**, not per-connected-account-per-month.
+- **No 90-day consent-renewal machinery is needed.**
+
+**Plaid-specific refinement.** Plaid fetches the history from the bank at Item creation, governed by
+`days_requested` (max **730 days** — exactly the 24 months needed, with nothing to spare). Everything
+Quibo reads afterwards comes from Plaid's copy, not from the bank. That is what makes the short
+`PRODUCT_NOT_READY` wait in [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts) compliant: the
+attended moment is the consent itself, not our retrieval.
+
+⚠ `days_requested` is **fixed at Item creation and cannot be raised**. Since Quibo tears the Item
+down after one pull, whatever is asked for is all the history that connection will ever have.
 
 ## The three regulatory models
 
@@ -59,80 +75,113 @@ Per the [FCA's guidance on agency models under PSD2](https://www.fca.org.uk/firm
 | Model | Quibo's status | Prerequisites | Timeline |
 | --- | --- | --- | --- |
 | **Third party / data recipient** | Not regulated. The PSU instructs the AISP to share data with Quibo. | Contract + KYB | days |
-| **Agent of the AISP** | Entered on the FCA register as an agent of the principal | KYB, director "fit and proper" KYC, systems-and-controls evidence, policy documents, **valid PII + cyber insurance** | **4–6 weeks** (principal files a PSD Agent application; FCA responds in ~15 working days) |
+| **Agent of the AISP** | Entered on the FCA register as an agent of the principal | KYB, director "fit and proper" KYC, systems-and-controls evidence, policy documents, **valid PII + cyber insurance** | **4–6 weeks** |
 | **Own registration (RAISP)** | Regulated in its own right | Full FCA application, capital, governance | 3–6 months |
 
-**Chosen: data recipient.** Quibo sells *tax-return preparation* — bank data is an input to that
-work, not a customer-facing account-information product. That framing is what keeps Quibo outside
-the regulatory perimeter, and it avoids the PII/cyber insurance prerequisite and the FCA register
-entry entirely.
+**Still chosen: data recipient.** Quibo sells *tax-return preparation* — bank data is an input to that
+work, not a customer-facing account-information product. The framing is not vendor-specific, so it
+carries over to Plaid verbatim.
 
 This also matches the copy already published: [app/privacy/page.tsx](../app/privacy/page.tsx) says
 Quibo reads transactions "through an FCA-regulated Open Banking provider" and that the user gives
-consent "through your own bank". It never claims Quibo itself is regulated — so the existing wording
-is defensible under this model.
+consent "through your own bank". It never claims Quibo itself is regulated.
 
-> **Confirm in writing with the provider's compliance team.** The model depends on how the consent
-> journey is branded and who the PSU contracts with. If the consent screen later becomes
-> Quibo-branded, the agent model may be forced — ask what triggers that boundary.
+## What the decline changes
+
+TrueLayer gave **no reason**, which is the unhelpful outcome: it rules nothing out. Two readings, and
+we cannot distinguish them:
+
+1. **Commercial** — pre-revenue volume below a production threshold. Plausible, and if so Plaid is a
+   *worse* fit on paper (reported four-figure monthly minimums vs TrueLayer's ~£150–300).
+2. **The data-recipient framing itself** — an unregulated firm receiving bank data. If this is the
+   real reason, **Plaid will likely reach the same conclusion**, because the framing is identical.
+
+Treat a second unexplained refusal as evidence for reading 2, and a signal about the *model* rather
+than the vendor. At that point the question stops being "which aggregator" and becomes "agent model,
+or no bank feed" — the latter being survivable, since the manual bank-statement upload is what ships
+today regardless.
+
+**Ask Plaid for a reason in writing if they decline.** Not having one from TrueLayer is what makes
+this section speculative.
 
 ## Comparison
 
 | Provider | UK FCA status | UK banks* | Entry cost | Onboarding | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| **TrueLayer** | Authorised AISP + PISP, **FRN 901096** | 32 | Free unlimited sandbox; production sales-gated (~£150–300/mo per third-party estimates) | Self-serve console | **Chosen** |
-| **Plaid** | Authorised AISP + PISP (UK) | 58 | Free dev tier; reported $500–2,000/mo minimums for production | Sales-led for UK production | **Parallel fallback** |
-| Yapily | Authorised AISP + PISP | 42 | ~£200–500/mo production | Sales-led | No advantage over TrueLayer here |
+| **Plaid** | Plaid Financial Ltd — authorised AISP + PISP, **FRN 804718** | 58 | Free sandbox; reported $500–2,000/mo minimums for production | Sales-led for UK production | **Chosen** |
+| **TrueLayer** | Authorised AISP + PISP, FRN 901096 | 32 | Free unlimited sandbox; production sales-gated (~£150–300/mo) | Self-serve console | **Declined Quibo's application, July 2026, no reason given.** Implementation kept as fallback |
+| Yapily | Authorised AISP + PISP | 42 | ~£200–500/mo production | Sales-led | **Next fallback** if Plaid also declines |
 | Tink (Visa) | AISP + PISP, EU-passported | 46 | Four-figure monthly minimums | Sales-led, enterprise | Out — cost |
 | Moneyhub | Authorised AISP, FRN 809360 | 25 | Enterprise quote | Sales-led | Out — cost, lowest coverage |
 | GoCardless Bank Account Data (ex-Nordigen) | — | — | Free tier **withdrawn** | **Closed to new signups** | Out — unavailable |
-| Enable Banking | EU licence | — | Free "Restricted Production" (own linked accounts only); full production needs contract + KYB | Self-serve | Out unless UK entity confirmed |
+| Enable Banking | EU licence | — | Free "Restricted Production" | Self-serve | Out unless UK entity confirmed |
 | Salt Edge | EU-passported | broad | Quote-based | Sales-led | Out unless UK entity confirmed |
 
 \* Bank-brand counts are one tracker's numbers and count brands inconsistently — treat as a rough
 signal, not a spec. Verify against the coverage checklist in the application pack before signing.
 
-### Why TrueLayer
+### Why Plaid
 
-- **Directly FCA-authorised in the UK** (FRN 901096), not EU-passported. Post-Brexit an EU AISP
-  licence does **not** passport into the UK and vice versa — which is why Enable Banking and Salt
-  Edge are out: neither could honestly back the site's "FCA-regulated" wording without a confirmed
-  UK-authorised entity.
-- **Free, unlimited, self-serve sandbox.** The entire integration can be built and validated at zero
-  spend and zero commitment, which is the agreed posture.
-- **All three regulatory models are documented and well-trodden**, so the lightest one can be
-  requested explicitly rather than discovered late.
-- **REST + OAuth**, so it works on Workers without a Node-only SDK.
-- Also PIS-capable, if pay-by-bank ever supplements the Stripe fee path.
+- **Directly FCA-authorised in the UK** — Plaid Financial Ltd, FRN 804718, AISP + PISP. Not
+  EU-passported, which is the test that ruled out Enable Banking and Salt Edge: post-Brexit an EU
+  AISP licence does not passport into the UK, and neither could honestly back the site's
+  "FCA-regulated" wording.
+- **The broadest UK coverage of the majors** (58 brands vs TrueLayer's 32) — which also removes the
+  one weakness flagged against TrueLayer originally.
+- **Free, self-serve sandbox.** The whole integration is built and validated at zero spend and zero
+  commitment, which is the agreed posture.
+- **REST + JSON over `fetch`**, so it works on Workers. NB the official `plaid` npm package is a
+  **Node client and is deliberately not used** — [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts)
+  calls the API directly, the same choice made for Stripe and Twilio.
+- **Hosted Link** gives a redirect-and-return flow with no client-side SDK, which is what let the
+  existing connect journey survive the switch largely intact.
 
-**Known weaknesses, to test before signing:** production pricing is sales-gated (no published
-rates), and TrueLayer shows the lowest UK brand count of the majors bar Moneyhub. Coverage of
-Monzo / Starling / Tide / Revolut is the thing to verify.
+**Known weaknesses, to test before signing:**
 
-### Why Plaid in parallel
+- **Cost is the real risk.** Reported four-figure annual/monthly minimums would be disqualifying at
+  current volumes. This is the first question on the commercial call, not the last.
+- UK production is **sales-led** — expect a call rather than self-serve activation.
+- **`/item/remove` must be billing-terminating.** Quibo's per-connection pricing argument depends on
+  it. If Plaid bills per Item per month regardless, the commercial model is wrong.
+- Two integration assumptions remain **unproven until the sandbox runs** — see below.
 
-Applications are free and slow. Filing a second one costs nothing, gives a real second quote as
-negotiating leverage, and insures against a coverage or pricing surprise at TrueLayer. Plaid has the
-broadest UK coverage of the majors and is FCA-authorised in the UK; the risk is cost, with reported
-four-figure annual minimums.
+### Why TrueLayer is kept, not deleted
+
+It is a complete, sandbox-proven implementation of a provider that is FCA-authorised and cheaper. The
+only thing wrong with it is that they said no. If Plaid's pricing turns out to be disqualifying, or a
+future conversation reopens the door, flipping `BANK_FEED_PROVIDER` in
+[config/bank-feed.ts](../config/bank-feed.ts) back to `"truelayer"` is a one-line change — and that
+is only true while the code stays working. Deleting it would trade a free option for a tidier tree.
+
+## Unproven until the sandbox runs
+
+Both have a documented fallback, so neither blocks the build — but neither should be described as
+working until `npm run probe:plaid` has passed. See
+[bank-feed-plaid-sandbox-proof.md](bank-feed-plaid-sandbox-proof.md).
+
+1. **Does our `?state=` survive Plaid's completion redirect?** The CSRF defence rides on it.
+   Fallback: move the nonce into the path (`/api/bank-feed/callback/plaid/[state]`).
+2. **How long does `PRODUCT_NOT_READY` actually last** on a UK institution? It sets the retry budget.
+   If it routinely exceeds a request's budget, the inline attended pull is the wrong shape and that
+   decision needs re-opening — **not** a quietly lengthened timeout.
 
 ## Follow-ups this decision unblocks
 
 - **Name the sub-processor.** [app/privacy/page.tsx](../app/privacy/page.tsx) carries a `TODO` to
   replace the role-based sharing list ("our FCA-regulated Open Banking provider") with named
   sub-processors. Gated on a signed contract — premature until then.
-- **Live copy accuracy.** The present-tense Open Banking claims described at the top of this document
-  currently describe a feature that doesn't exist. Two options: ship the feed, or soften the copy to
-  future tense in the meantime. A product/marketing call, not a technical one.
-- **Build the integration.** OAuth connect flow, token handling, transaction fetch, expense
-  categorisation. Separate task, unblocked once a provider is live.
+- **Live copy accuracy.** The present-tense Open Banking claims on
+  [app/page.tsx](../app/page.tsx), [app/about/page.tsx](../app/about/page.tsx) and
+  [components/pseo/HowItWorks.tsx](../components/pseo/HowItWorks.tsx) still describe a feature that
+  does not ship. Two options: ship the feed, or soften the copy to future tense. A product call.
+- **Expense categorisation.** Nothing yet consumes `bank_feed_transactions`.
 
 ## Sources
 
 - [FCA — AISP models under PSD2](https://www.fca.org.uk/firms/agency-models-under-psd2)
-- [TrueLayer — Customers and the data chain: agents and others](https://truelayer.com/blog/open-banking/data-chain-agents/)
+- [Plaid — PSD2 and Open Banking](https://plaid.com/open-banking/) (UK FCA authorisation, FRN 804718)
+- [Plaid — Hosted Link](https://plaid.com/docs/link/hosted-link)
+- [Plaid — Transactions API](https://plaid.com/docs/api/products/transactions) (`days_requested`, amount sign, `PRODUCT_NOT_READY`)
 - [TrueLayer — Explaining changes to the 90-day rule](https://truelayer.com/blog/compliance-and-regulation/explaining-changes-to-the-90-day-rule-for-open-banking-access/)
 - [Open Banking Standards — 90-day re-authentication](https://standards.openbanking.org.uk/customer-experience-guidelines/account-information-services/90-days-reauthentication/v3-1-6/)
-- [TrueLayer Console basics](https://docs.truelayer.com/docs/console-basics)
 - [Open Banking Tracker — UK provider comparison](https://openbankingtracker.com/open-banking-apis-uk)
-- [Open Banking Tracker — free/indie open banking APIs](https://www.openbankingtracker.com/guides/free-open-banking-apis)

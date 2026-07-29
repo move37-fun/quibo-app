@@ -39,7 +39,24 @@ TWILIO_WHATSAPP_FROM="whatsapp:+441234567890"
 # enabled on the Twilio account before it will deliver (see PHASE2.md).
 TWILIO_SMS_FROM="+441234567890"
 
-# ── TrueLayer (UK Open Banking bank feed) ──
+# ── Plaid (UK Open Banking bank feed — the PRIMARY provider) ──
+# Getting these + proving the flow: docs/bank-feed-plaid-sandbox-proof.md (then `npm run probe:plaid`).
+# From dashboard.plaid.com/developers/keys. Sandbox and production keys are DIFFERENT.
+# PLAID_SECRET is a secret; the client id is sent alongside it on every server call.
+# Both absent ⇒ the bank feed is unconfigured and getBankFeedProvider() returns null.
+# NB: the feed is ALSO gated by BANK_FEED_ENABLED in config/bank-feed.ts, which is
+# false until Plaid confirms the data-recipient model in writing — setting these
+# alone does not switch anything on.
+PLAID_CLIENT_ID="your-plaid-client-id"
+PLAID_SECRET="your-plaid-sandbox-secret"
+# "production" (or "live") for real bank data; anything else — or absent — means
+# SANDBOX. Defaults to sandbox on purpose: the wrong value here would point test
+# code at real customer bank data.
+PLAID_ENVIRONMENT="sandbox"
+
+# ── TrueLayer (fallback provider; declined Quibo's application in July 2026) ──
+# Only used when BANK_FEED_PROVIDER in config/bank-feed.ts is flipped back to
+# "truelayer". Kept working so that flip stays a one-line change.
 # Getting these + proving the flow: docs/bank-feed-sandbox-proof.md (then `npm run probe:truelayer`).
 # From console.truelayer.com. The sandbox client_id/secret are DIFFERENT from live.
 # TRUELAYER_CLIENT_SECRET is a secret; the client id appears in the consent URL.
@@ -52,9 +69,11 @@ TRUELAYER_CLIENT_SECRET="your-truelayer-client-secret"
 # "live" for production; anything else (or absent) means SANDBOX. Defaults to
 # sandbox on purpose — the wrong value here would point test code at real bank data.
 TRUELAYER_ENVIRONMENT="sandbox"
+# ── Bank-feed route gate (applies to whichever provider is selected) ──
 # Opens /api/bank-feed/link, /start and /callback for SANDBOX proving while BANK_FEED_ENABLED
-# is still false in code. Unset ⇒ all three 404. IGNORED when TRUELAYER_ENVIRONMENT="live",
-# so it can never reach real customer bank data.
+# is still false in code. Unset ⇒ all three 404. IGNORED once the SELECTED provider's
+# environment is the real one (PLAID_ENVIRONMENT / TRUELAYER_ENVIRONMENT), so it can never
+# reach real customer bank data.
 BANK_FEED_SANDBOX_ROUTES_ENABLED="true"
 
 # ── Supabase Management API (branded auth email templates) ──

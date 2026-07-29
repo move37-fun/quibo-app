@@ -6,6 +6,7 @@ import type { BankTransaction } from "./types";
 async function mintLink(): Promise<string> {
   const result = await memoryBankFeedStore.createConnectLink(
     crypto.randomUUID(),
+    "truelayer",
   );
   if (!result.ok || !result.link) throw new Error("mint failed");
   return result.link.split("/connect/")[1];
@@ -25,14 +26,21 @@ const sensitiveTxn = (id: string): BankTransaction => ({
 
 describe("createConnectLink", () => {
   it("returns an absolute /connect/<token> link", async () => {
-    const result = await memoryBankFeedStore.createConnectLink("lead-1");
+    const result = await memoryBankFeedStore.createConnectLink(
+      "lead-1",
+      "truelayer",
+    );
     expect(result.ok).toBe(true);
     expect(result.link).toMatch(/\/connect\/[0-9a-f-]{36}$/);
   });
 
   it("refuses a blank lead id", async () => {
-    expect((await memoryBankFeedStore.createConnectLink("")).ok).toBe(false);
-    expect((await memoryBankFeedStore.createConnectLink("   ")).ok).toBe(false);
+    expect(
+      (await memoryBankFeedStore.createConnectLink("", "truelayer")).ok,
+    ).toBe(false);
+    expect(
+      (await memoryBankFeedStore.createConnectLink("   ", "truelayer")).ok,
+    ).toBe(false);
   });
 
   it("mints a distinct token each time", async () => {

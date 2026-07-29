@@ -102,6 +102,27 @@ export interface AppEnv {
    */
   TWILIO_SMS_FROM?: string;
   /**
+   * Plaid application client id — the PRIMARY bank-feed provider. NON-secret, but
+   * still set per environment (sandbox and production credentials differ). Absent ⇒
+   * the bank feed is unconfigured and the provider factory returns null (mirrors
+   * STRIPE_SECRET_KEY).
+   */
+  PLAID_CLIENT_ID?: string;
+  /**
+   * Plaid secret — SERVER-ONLY. Sent in the body of every server-to-server Plaid
+   * call; never reaches the browser, never logged. Set per environment via
+   * `wrangler secret put` (in a REAL terminal — see the CLAUDE.md gotcha about it
+   * silently uploading an empty string with no TTY).
+   */
+  PLAID_SECRET?: string;
+  /**
+   * Which Plaid environment to target: "production" (or "live") for real bank data,
+   * anything else — or absent — for the sandbox. NON-secret. Defaults to SANDBOX on
+   * purpose: mis-set in that direction costs a failed request, whereas the other way
+   * points test code at real customer bank data. See config/bank-feed.ts (isSandbox).
+   */
+  PLAID_ENVIRONMENT?: string;
+  /**
    * TrueLayer application client id. NON-secret in the sense that it appears in the
    * consent URL the customer's browser follows, but still set per environment — the
    * sandbox and live credentials are different. Absent ⇒ the bank feed is

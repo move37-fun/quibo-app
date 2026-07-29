@@ -48,8 +48,9 @@ npm run build        # next build (Turbopack; pages render at request time, not 
 npm run lint         # biome check . (Biome lint + format; replaced ESLint in #105. `next lint` was removed in Next 16)
 
 # Bank feed (Open Banking)
-npm run probe:truelayer  # Prove the connect flow against the TrueLayer SANDBOX (needs credentials
-                         # in .dev.vars + port 3000 free). Does NOT enable the feature.
+npm run probe:plaid      # Prove the connect flow against the Plaid SANDBOX (primary provider;
+                         # needs credentials in .dev.vars + port 3000 free). Does NOT enable it.
+npm run probe:truelayer  # Same, for the TrueLayer fallback.
 
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
 # NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
@@ -180,14 +181,19 @@ persisted, never card data. The mandate form and charge route are built but **no
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
-## Bank feed (UK Open Banking / TrueLayer) — built, default OFF
+## Bank feed (UK Open Banking / Plaid) — built, default OFF
 
 A **single attended pull** of up to 24 months of transactions at connect time, then nothing — no background
 refresh, no consent renewal, no token-refresh scheduling. Built end-to-end but **dark in every environment**:
 `BANK_FEED_ENABLED` in [config/bank-feed.ts](config/bank-feed.ts) defaults **false** and stays false until
-TrueLayer confirms the data-recipient model **in writing**; nothing in the customer journey links to it. The
-narrower routes gate is sandbox-only, so the override is **inert against live TrueLayer**. The manual
+the provider confirms the data-recipient model **in writing**; nothing in the customer journey links to it.
+The narrower routes gate is sandbox-only, so the override is **inert against real bank data**. The manual
 bank-statement upload remains the shipping intake path.
+
+**Two providers behind one seam.** **Plaid** is primary (FRN 804718) after **TrueLayer declined Quibo's
+application in July 2026, giving no reason**; TrueLayer's implementation is kept working as the fallback, so
+`BANK_FEED_PROVIDER` is a one-line switch. Plaid is **written but UNPROVEN** — it needs a sandbox account and
+a green `npm run probe:plaid` before anyone describes it as working.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/bank-feed.md](.claude/rules/bank-feed.md) — loaded automatically when you work in these files.
 
