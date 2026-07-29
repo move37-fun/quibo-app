@@ -251,6 +251,12 @@ For each, confirm **how many months of transaction history** that specific bank 
 attended call — the answer varies by bank and is the single most important number for this use case.
 A provider that connects to a bank but only returns 12 months is not usable for a late-filed claim.
 
+> ⚠ **The sandbox cannot answer this, and a green probe does not.** `npm run probe:plaid` passed on
+> 2026-07-29 asking for the full 730 days, and the deepest mock account returned **about one month**
+> — Plaid's synthetic sandbox data is simply thin. The request is correct; the depth is unknown. Ask
+> for a **written per-bank table**, not a headline number, and do not let "the integration works"
+> stand in for it.
+
 ## Step 7 — Questions for the commercial call
 
 1. **Pricing shape** — per successful connection, or per connected account per month? We tear the

@@ -192,8 +192,9 @@ bank-statement upload remains the shipping intake path.
 
 **Two providers behind one seam.** **Plaid** is primary (FRN 804718) after **TrueLayer declined Quibo's
 application in July 2026, giving no reason**; TrueLayer's implementation is kept working as the fallback, so
-`BANK_FEED_PROVIDER` is a one-line switch. Plaid is **written but UNPROVEN** — it needs a sandbox account and
-a green `npm run probe:plaid` before anyone describes it as working.
+`BANK_FEED_PROVIDER` is a one-line switch. Plaid's flow is **sandbox-proven** (`npm run probe:plaid`, green
+2026-07-29) — but that proves the plumbing, NOT that any real bank returns the 24 months the estimate needs;
+the sandbox returned ~1 month and cannot answer that question.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/bank-feed.md](.claude/rules/bank-feed.md) — loaded automatically when you work in these files.
 

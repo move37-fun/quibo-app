@@ -143,7 +143,8 @@ signal, not a spec. Verify against the coverage checklist in the application pac
 - UK production is **sales-led** — expect a call rather than self-serve activation.
 - **`/item/remove` must be billing-terminating.** Quibo's per-connection pricing argument depends on
   it. If Plaid bills per Item per month regardless, the commercial model is wrong.
-- Two integration assumptions remain **unproven until the sandbox runs** — see below.
+- **Per-bank history depth is still unknown** — the sandbox proof could not answer it (see below). It
+  is the single most important number for this use case and must come from Plaid in writing.
 
 ### Why TrueLayer is kept, not deleted
 
@@ -153,17 +154,42 @@ future conversation reopens the door, flipping `BANK_FEED_PROVIDER` in
 [config/bank-feed.ts](../config/bank-feed.ts) back to `"truelayer"` is a one-line change — and that
 is only true while the code stays working. Deleting it would trade a free option for a tidier tree.
 
-## Unproven until the sandbox runs
+## Sandbox proof — passed 2026-07-29
 
-Both have a documented fallback, so neither blocks the build — but neither should be described as
-working until `npm run probe:plaid` has passed. See
-[bank-feed-plaid-sandbox-proof.md](bank-feed-plaid-sandbox-proof.md).
+`npm run probe:plaid` ran green end to end: Hosted Link → consent → completion redirect →
+`/link/token/get` → exchange → 6 accounts → 114 transactions → `/item/remove`, in **10 seconds**.
+Runbook and full output format: [bank-feed-plaid-sandbox-proof.md](bank-feed-plaid-sandbox-proof.md).
 
-1. **Does our `?state=` survive Plaid's completion redirect?** The CSRF defence rides on it.
-   Fallback: move the nonce into the path (`/api/bank-feed/callback/plaid/[state]`).
-2. **How long does `PRODUCT_NOT_READY` actually last** on a UK institution? It sets the retry budget.
-   If it routinely exceeds a request's budget, the inline attended pull is the wrong shape and that
-   decision needs re-opening — **not** a quietly lengthened timeout.
+**What it settled:**
+
+1. ✅ **`?state=` survives Plaid's completion redirect.** The CSRF defence works as designed and the
+   state-in-path fallback is **not needed**. This was the assumption most likely to force a redesign.
+2. ✅ **The sign inversion is right on real payloads.** The current account returned 103 of 105
+   transactions negative and the credit card 6 of 6, while the savings account returned 0 of 2
+   (interest is money *in*). Exactly the expected shape — an un-inverted mapping would have shown the
+   mirror image.
+3. ✅ **`/item/remove` is accepted**, so the connection really is torn down after the pull.
+4. ➖ **`PRODUCT_NOT_READY` was never hit.** The whole pull took 10s, so the retry budget was never
+   exercised. That is a *pass*, not a measurement — the budget in
+   [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts) is still an estimate, and a real
+   institution may behave differently from a mock one.
+
+**What it did NOT settle — and cannot:**
+
+⚠ **History depth.** `days_requested: 730` asked for 2024-07-29 onward; the deepest account returned
+**2026-06-29 onward — about one month.** That is shallower than even Plaid's 90-day default, which
+points at Plaid's synthetic sandbox data being thin rather than at the request being malformed (the
+window is built and sent correctly; see the probe output). But it means **the single most important
+number for this use case is still unknown**: a bank that returns 12 months is not usable for a
+late-filed claim, and nothing here proves any bank returns 24.
+
+This stays the open question in
+[bank-feed-application-pack.md](bank-feed-application-pack.md), Step 6, and it is answerable only
+against real institutions — so it must be **asked of Plaid in writing** (a per-bank table, not a
+headline number) rather than assumed from a green probe.
+
+**Do not read "PROVEN" as "the bank feed works end to end for a real customer."** It means the
+plumbing, the auth round-trip and the mapping are correct.
 
 ## Follow-ups this decision unblocks
 

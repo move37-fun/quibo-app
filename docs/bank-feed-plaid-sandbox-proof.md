@@ -9,19 +9,49 @@
 `getBankFeedProvider()` so a green run can never be mistaken for — or cause — a go-live. Going live
 needs a signed contract and a one-line code change, in that order.
 
+## Status: passed 2026-07-29
+
+First green run — `✓ BANK FEED SANDBOX: PROVEN (114 transactions, took 10s)` across 6 sandbox
+accounts. The Plaid provider is no longer "written but unproven"; the plumbing, the auth round-trip
+and the mapping are confirmed against a live API.
+
+Keep re-running it after any change to `plaid-protocol.ts`, `plaid-transport.ts` or the callback
+route — it is the only check that exercises the real wire format.
+
 ## Why this exists
 
 The Plaid integration was written against the documentation, not against a running system, because
-TrueLayer declined and there was no Plaid account yet. Two assumptions in it can only be settled by a
-real run, and the probe is built to answer exactly those two — loudly, with the fallback spelled out
-in the failure message rather than left to be rediscovered.
+TrueLayer declined and there was no Plaid account yet. Two assumptions in it could only be settled by
+a real run, and the probe answers them loudly, with the fallback spelled out in the failure message
+rather than left to be rediscovered.
 
-| # | Question | Why it matters | If the answer is bad |
+| # | Question | Why it matters | Result (2026-07-29) |
 | --- | --- | --- | --- |
-| 1 | Does our `?state=` survive Plaid's `completion_redirect_uri`? | It is the entire CSRF defence for the callback | Move the nonce into the path: add `/api/bank-feed/callback/plaid/[state]` and point `completionRedirectUri()` at it. Nothing else in the design changes. |
-| 2 | How long does `PRODUCT_NOT_READY` last? | It sets the retry budget in [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts) | **Do not just raise the timeout.** If the wait routinely exceeds a request's budget, the inline attended pull is the wrong shape and that decision has to be re-opened. |
+| 1 | Does our `?state=` survive Plaid's `completion_redirect_uri`? | It is the entire CSRF defence for the callback | ✅ **Survives.** The state-in-path fallback (`/api/bank-feed/callback/plaid/[state]`) is not needed. |
+| 2 | How long does `PRODUCT_NOT_READY` last? | It sets the retry budget in [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts) | ➖ **Never hit** — the pull finished in 10s. The budget is untested, not validated. A real institution may differ. |
 
-Until this probe passes, describe the Plaid provider as **written but unproven**.
+If question 2 ever *does* bite: **do not just raise the timeout.** If the wait routinely exceeds a
+request's budget, the inline attended pull is the wrong shape and that decision has to be re-opened.
+
+## ⚠ What a green run does NOT prove
+
+**History depth.** The probe asked for 730 days and the deepest sandbox account returned **about one
+month**:
+
+```
+  Plaid Standard Current Account (GBP, Bank of Plaid - sandbox)
+    105 transactions · 2026-06-29 → 2026-07-29 · 103 negative (money out)
+```
+
+That is shallower than Plaid's own 90-day default, which indicates the **sandbox's synthetic data is
+thin**, not that the request is wrong — `days_requested: 730` and the `start_date`/`end_date` window
+are both built and sent correctly (the probe prints them).
+
+But it means the number that actually decides whether this feature works — *how many months does each
+real bank return on an attended call* — is **still unknown**, and the sandbox structurally cannot
+answer it. A bank that returns 12 months is not usable for a late-filed claim. Get a written per-bank
+table from Plaid ([bank-feed-application-pack.md](bank-feed-application-pack.md), Step 6); do not
+infer depth from a green probe.
 
 ## Prerequisites
 
@@ -107,13 +137,12 @@ are never included: they carry bank data. Same rule as
 [truelayer-transport.ts](../lib/bank-feed/truelayer-transport.ts), and there is a unit test asserting
 the secret and customer detail stay out of thrown messages.
 
-## After it passes
+## Still outstanding after the green run
 
-1. Record the per-institution history depths in
-   [bank-feed-application-pack.md](bank-feed-application-pack.md), Step 6.
-2. Record the observed `PRODUCT_NOT_READY` duration against the constants in
-   [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts).
-3. Update [bank-feed-aggregator.md](bank-feed-aggregator.md#unproven-until-the-sandbox-runs) — delete
-   that section once both questions are answered.
-4. **Do not** flip `BANK_FEED_ENABLED`. That still waits on a signed contract and written
-   confirmation of the data-recipient model.
+1. **Per-bank history depth** — unanswerable in sandbox (see above). Ask Plaid for a written table
+   and record it in [bank-feed-application-pack.md](bank-feed-application-pack.md), Step 6.
+2. **A real `PRODUCT_NOT_READY` observation** — the retry budget in
+   [plaid-transport.ts](../lib/bank-feed/plaid-transport.ts) is still an estimate. Revisit it the
+   first time a production connection hits it.
+3. **Do not** flip `BANK_FEED_ENABLED`. That still waits on a signed contract and written
+   confirmation of the data-recipient model. A green probe is not a commercial agreement.
