@@ -262,8 +262,10 @@ domains, secrets, schema migrations, deploy steps — is in
 - [ ] Flip `BILLING_ENABLED` in [`config/billing.ts`](config/billing.ts) with real Stripe keys wired, and mount the payment kit (`CardPaymentForm`) into a cohort-aware flow
 - [ ] Real `Tracker` implementation wired in
 - [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
-- [x] Bank-feed aggregator chosen — TrueLayer, as a data recipient (see [docs/bank-feed-aggregator.md](docs/bank-feed-aggregator.md))
-- [ ] File the aggregator application and get sandbox credentials (answers ready in [docs/bank-feed-application-pack.md](docs/bank-feed-application-pack.md)); then build the Open Banking connect flow, which the marketing copy already promises
+- [x] Bank-feed aggregator chosen — **Plaid**, as a data recipient, after TrueLayer declined (see [docs/bank-feed-aggregator.md](docs/bank-feed-aggregator.md)). TrueLayer's implementation is kept as a working fallback
+- [x] Plaid connect flow proven against the sandbox (`npm run probe:plaid`, green 2026-07-29 — see [docs/bank-feed-plaid-sandbox-proof.md](docs/bank-feed-plaid-sandbox-proof.md))
+- [ ] Get a written per-bank transaction-history table from Plaid — the sandbox returned ~1 month against a 730-day request and **cannot** tell us whether real banks return the ~21 months a late-filed claim needs
+- [ ] File the aggregator application with Plaid (answers ready in [docs/bank-feed-application-pack.md](docs/bank-feed-application-pack.md)), then flip `BANK_FEED_ENABLED` — the marketing copy already promises this feature
 
 See the [open issues](https://github.com/move37-fun/quibo-app/issues) for a full list of
 proposed features (and known issues).

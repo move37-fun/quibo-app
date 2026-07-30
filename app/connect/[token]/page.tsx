@@ -4,6 +4,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BANK_FEED_PROVIDER_NAME } from "@/config/bank-feed";
 import { getBankFeedProvider } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
 
@@ -41,9 +42,14 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  * The consent explainer.
  *
  * This exists for legal reasons as much as UX ones: the customer should understand what
- * they are about to authorise, and who TrueLayer is, BEFORE being bounced to their bank.
+ * they are about to authorise, and who the provider is, BEFORE being bounced to their bank.
  * Quibo is a data recipient here, not the regulated party — the consent itself is given on
  * the provider's screen (see docs/bank-feed-aggregator.md).
+ *
+ * The provider is NAMED from config rather than hard-coded. Telling a customer they are
+ * about to be handed to one FCA-regulated firm and then sending them to a different one
+ * is exactly the kind of inaccuracy this panel exists to prevent — and it nearly happened
+ * when TrueLayer declined and Plaid took over.
  */
 function ConsentPanel({ token }: { token: string }) {
   return (
@@ -51,8 +57,8 @@ function ConsentPanel({ token }: { token: string }) {
       <h2 className="text-xl font-bold">What happens next</h2>
       <ol className="text-muted-foreground mt-4 list-decimal space-y-3 pl-5 text-sm">
         <li>
-          You&apos;ll be taken to <strong>TrueLayer</strong>, an FCA-regulated
-          Open Banking provider, to pick your bank.
+          You&apos;ll be taken to <strong>{BANK_FEED_PROVIDER_NAME}</strong>, an
+          FCA-regulated Open Banking provider, to pick your bank.
         </li>
         <li>
           You log in with your own bank — <strong>never with us</strong>. We

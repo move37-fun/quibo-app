@@ -25,11 +25,19 @@ import { GET } from "./route";
 /** A provider that records what it was asked and returns one account + one transaction. */
 const fakeProvider = {
   id: "truelayer",
-  buildAuthUrl: () => "https://auth.truelayer-sandbox.com/",
-  exchangeCode: async () => {
-    state.calls.push("exchangeCode");
+  beginAuth: async () => ({ url: "https://auth.truelayer-sandbox.com/" }),
+  // Mirrors the real TrueLayer provider: it REQUIRES a `code` and throws without
+  // one. The route no longer checks that itself (Plaid's callback carries no code),
+  // so the "no credential ⇒ no connection" guarantee now lives here — and the fake
+  // has to enforce it or the test below would prove nothing.
+  completeAuth: async ({ code }: { code?: string }) => {
+    state.calls.push("completeAuth");
+    if (!code) throw new Error("no authorization code");
     if (state.failExchange) throw new Error("boom: token bad");
     return { accessToken: "tl-access-token", expiresInSeconds: 3600 };
+  },
+  teardown: async () => {
+    state.calls.push("teardown");
   },
   listAccounts: async () => {
     state.calls.push("listAccounts");
@@ -52,7 +60,10 @@ const fakeProvider = {
 
 /** Mint a link and start a connection, returning the freshly issued OAuth state. */
 async function issuedState(): Promise<string> {
-  const link = await memoryBankFeedStore.createConnectLink(crypto.randomUUID());
+  const link = await memoryBankFeedStore.createConnectLink(
+    crypto.randomUUID(),
+    "truelayer",
+  );
   const token = (link.link as string).split("/connect/")[1];
   const started = await memoryBankFeedStore.startConnection(token);
   return started.state as string;
@@ -87,10 +98,13 @@ describe("GET /api/bank-feed/callback — happy path", () => {
     const res = await callback(`code=the-code&state=${await issuedState()}`);
     expect(res.status).toBe(302);
     expect(redirectStatus(res)).toBe("connected");
+    // teardown runs last, on the success path too — Plaid's Item stays live and
+    // billable until it is removed, so the pull is not finished without it.
     expect(state.calls).toEqual([
-      "exchangeCode",
+      "completeAuth",
       "listAccounts",
       "listTransactions",
+      "teardown",
     ]);
   });
 });
@@ -125,11 +139,49 @@ describe("GET /api/bank-feed/callback — malformed and declined", () => {
     expect(state.calls).toEqual([]);
   });
 
-  it("fails closed when the code is missing", async () => {
+  it("fails closed when a code-based provider gets no code", async () => {
     state.provider = fakeProvider;
     const res = await callback(`state=${await issuedState()}`);
     expect(redirectStatus(res)).toBe("failed");
-    expect(state.calls).toEqual([]);
+    // The route DOES now reach the provider — it cannot know whether this provider
+    // needs a code (Plaid does not). completeAuth refuses, and no token is ever
+    // produced, so the connection still cannot complete. The guarantee is intact;
+    // only the place that enforces it moved.
+    expect(state.calls).toEqual(["completeAuth"]);
+  });
+
+  it("completes for a provider that returns no code, using the stored session ref", async () => {
+    // Plaid's Hosted Link comes back with only our own `state`. If the route still
+    // required a `code`, the whole Plaid flow would fail closed at the last step.
+    state.provider = {
+      ...fakeProvider,
+      id: "plaid",
+      completeAuth: async ({ sessionRef }: { sessionRef?: string }) => {
+        state.calls.push("completeAuth");
+        if (!sessionRef) throw new Error("no session ref");
+        return { accessToken: "plaid-access-token", expiresInSeconds: 3600 };
+      },
+    };
+
+    const link = await memoryBankFeedStore.createConnectLink(
+      crypto.randomUUID(),
+      "plaid",
+    );
+    const token = (link.link as string).split("/connect/")[1];
+    const started = await memoryBankFeedStore.startConnection(token);
+    await memoryBankFeedStore.attachProviderSession(
+      started.state as string,
+      "link-sandbox-abc",
+    );
+
+    const res = await callback(`state=${started.state}`);
+    expect(redirectStatus(res)).toBe("connected");
+    expect(state.calls).toEqual([
+      "completeAuth",
+      "listAccounts",
+      "listTransactions",
+      "teardown",
+    ]);
   });
 
   it("handles the customer declining at their bank (provider error param)", async () => {

@@ -1,17 +1,25 @@
 # Bank-feed aggregator — application pack
 
-> Ready-to-paste answers for the TrueLayer (and Plaid) onboarding forms and the first compliance
-> call. The **why** behind the provider choice is in
-> [bank-feed-aggregator.md](bank-feed-aggregator.md).
+> Ready-to-paste answers for the **Plaid** onboarding forms and the first compliance call. The
+> **why** behind the provider choice is in [bank-feed-aggregator.md](bank-feed-aggregator.md).
 >
 > **Gabriel submits these** — applications are binding and need your identity. **The pack is
 > complete**: entity, director, beneficial-ownership, infrastructure and volume details are all
 > confirmed. No placeholders remain.
+>
+> ⚠ **TrueLayer declined this pack in July 2026 and gave no reason.** Everything below is
+> vendor-neutral except Step 1 (console signup) and Step 8, so it is re-submitted to Plaid
+> essentially unchanged. Steps 2–6 in particular were never TrueLayer-specific.
 
 ## Before you start
 
 **Nothing outstanding.** Every field a provider asks for is answered below, so this is ready for a
 final read-through and then submission.
+
+**Ask for a reason if they decline.** TrueLayer did not give one, which is why
+[bank-feed-aggregator.md](bank-feed-aggregator.md#what-the-decline-changes) cannot say whether the
+refusal was commercial or about the data-recipient model — and therefore cannot say whether Plaid is
+likely to do the same. A one-line reason is worth asking for explicitly.
 
 **Start with Step 0.** The commercial thread is the long pole — the sandbox is instant, a production
 answer takes days to weeks — so open it the same day rather than after the integration is built.
@@ -84,20 +92,24 @@ pricing.
 
 ## Step 1 — Free sandbox (free, no commitment)
 
-Sign up at [console.truelayer.com](https://console.truelayer.com). Free, unlimited requests, no
-contract, no card. This gives `client_id` / `client_secret` for sandbox and lets the integration be
+Sign up at [dashboard.plaid.com](https://dashboard.plaid.com). The sandbox is free and self-serve,
+with no contract and no card. It gives `client_id` / `secret` for sandbox and lets the integration be
 built and validated before any commercial conversation concludes.
 
-Two gotchas from TrueLayer's docs:
+- Use a **shared team account**, not a personal login.
+- Sandbox and production keys are **different**, so nothing built against sandbox leaks into
+  production. `PLAID_ENVIRONMENT` defaults to sandbox, and the probe refuses to run against
+  production at all.
+- Add `http://localhost:3000/api/bank-feed/callback` (and the deployed `BASE_URL` equivalent) to
+  **Developers → API → Allowed redirect URIs** before running the probe.
 
-- **You must keep using the same login method forever** (SSO vs email+password) — pick deliberately,
-  and use a shared team account, not a personal one.
-- Confirmation email comes from `@truelayer.com` — check spam.
+**Step-by-step runbook, including dashboard configuration and how to prove the connect flow
+end-to-end (`npm run probe:plaid`):**
+[bank-feed-plaid-sandbox-proof.md](bank-feed-plaid-sandbox-proof.md).
 
-Sandbox and live credentials are different, so nothing built against sandbox leaks into production.
-
-**Step-by-step runbook, including what to configure in Console and how to prove the connect flow
-end-to-end (`npm run probe:truelayer`):** [bank-feed-sandbox-proof.md](bank-feed-sandbox-proof.md).
+> The equivalent TrueLayer runbook is kept at
+> [bank-feed-sandbox-proof.md](bank-feed-sandbox-proof.md) — still accurate, and still the way to
+> exercise the fallback provider.
 
 ## Step 2 — Entity details (KYB)
 
@@ -239,12 +251,24 @@ For each, confirm **how many months of transaction history** that specific bank 
 attended call — the answer varies by bank and is the single most important number for this use case.
 A provider that connects to a bank but only returns 12 months is not usable for a late-filed claim.
 
+> ⚠ **The sandbox cannot answer this, and a green probe does not.** `npm run probe:plaid` passed on
+> 2026-07-29 asking for the full 730 days, and the deepest mock account returned **about one month**
+> — Plaid's synthetic sandbox data is simply thin. The request is correct; the depth is unknown. Ask
+> for a **written per-bank table**, not a headline number, and do not let "the integration works"
+> stand in for it.
+
 ## Step 7 — Questions for the commercial call
 
 1. **Pricing shape** — per successful connection, or per connected account per month? We tear the
    connection down after one pull, so a monthly per-account meter bills for something we never use.
 2. **Minimum commitment** — is there a monthly minimum or annual floor? What's the smallest viable
-   plan?
+   plan? **Ask this first.** Reported four-figure minimums are the single most likely reason Plaid
+   does not work at current volumes, and every other answer is moot if this one disqualifies us.
+2b. **Does `/item/remove` stop the billing clock?** The whole per-connection pricing argument depends
+   on it. We call it immediately after the one pull, on both the success and failure paths — so if
+   an Item is billed per month regardless of removal, tell us now.
+2c. **Are abandoned or failed Link sessions billed?** A customer who opens the hosted page and gives
+   up creates no Item; we need to know whether that still costs.
 3. **Sandbox → production** — exactly what's required, and how long does it take?
 4. **History depth per bank** — a written table, not a headline number (see Step 6).
 5. **Failure/retry billing** — are failed or abandoned connection attempts billed?
@@ -255,14 +279,30 @@ A provider that connects to a bank but only returns 12 months is not usable for 
 8. **Exit** — can we migrate consents to another provider, or does switching mean re-consenting every
    customer?
 
-## Step 8 — Plaid, in parallel
+## Step 8 — Yapily, in parallel
 
-File the same pack with Plaid as a fallback and for negotiating leverage. Differences:
+File the same pack with Yapily as the fallback and for negotiating leverage. Applications are free
+and slow, so a second one costs nothing and insures against a repeat of the TrueLayer outcome.
 
-- UK production is **sales-led** — expect a call rather than self-serve activation.
-- Push hard on **minimums**: reported $500–2,000/mo floors would be disqualifying at current volumes.
-- Confirm the **UK entity's FCA authorisation** specifically, not the US entity's status.
-- Same data-recipient framing from Step 3 applies verbatim.
+- Authorised AISP + PISP in the UK, ~42 UK brands — fewer than Plaid, more than TrueLayer.
+- Reported ~£200–500/mo production, i.e. **between** TrueLayer and Plaid. If Plaid's minimums are the
+  problem, this is the obvious next call.
+- Sales-led. Same data-recipient framing from Step 3 applies verbatim.
+
+**If Yapily also declines without a commercial reason**, stop treating this as vendor selection —
+see [bank-feed-aggregator.md](bank-feed-aggregator.md#what-the-decline-changes). Three refusals of
+the same framing is evidence about the *model*, and the real choice becomes the agent model (4–6
+weeks, PII + cyber insurance, FCA register entry) or no bank feed at all. The manual bank-statement
+upload ships either way.
+
+### For the record — TrueLayer (declined)
+
+Filed July 2026, **declined, no reason given**. The console signup and sandbox runbook are still
+accurate ([bank-feed-sandbox-proof.md](bank-feed-sandbox-proof.md)) and the implementation still
+works, so re-opening the conversation would not mean rebuilding anything.
+
+- Directly FCA-authorised, FRN 901096; ~32 UK brands; ~£150–300/mo production, self-serve console.
+- Was chosen originally on cost and self-serve onboarding — both still true.
 
 ## After a provider is signed
 
