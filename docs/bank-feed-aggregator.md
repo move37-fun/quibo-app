@@ -196,10 +196,14 @@ plumbing, the auth round-trip and the mapping are correct.
 - **Name the sub-processor.** [app/privacy/page.tsx](../app/privacy/page.tsx) carries a `TODO` to
   replace the role-based sharing list ("our FCA-regulated Open Banking provider") with named
   sub-processors. Gated on a signed contract — premature until then.
-- **Live copy accuracy.** The present-tense Open Banking claims on
-  [app/page.tsx](../app/page.tsx), [app/about/page.tsx](../app/about/page.tsx) and
-  [components/pseo/HowItWorks.tsx](../components/pseo/HowItWorks.tsx) still describe a feature that
-  does not ship. Two options: ship the feed, or soften the copy to future tense. A product call.
+- **Live copy accuracy — already resolved, do not "fix" it again.** The original version of this
+  document (2026-07-27) flagged present-tense Open Banking claims as describing a feature that does
+  not ship. **That has since been corrected:** [app/page.tsx](../app/page.tsx),
+  [app/about/page.tsx](../app/about/page.tsx) and
+  [components/pseo/HowItWorks.tsx](../components/pseo/HowItWorks.tsx) now say "coming soon" / "is on
+  the way" / "When our one-tap bank connection launches". The copy is accurate as it stands, and the
+  work at go-live is the *reverse* — switching it from future to present tense once
+  `BANK_FEED_ENABLED` flips.
 - **Expense categorisation.** Nothing yet consumes `bank_feed_transactions`.
 
 ## Sources
