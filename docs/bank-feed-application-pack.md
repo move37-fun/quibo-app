@@ -26,7 +26,7 @@ answer takes days to weeks — so open it the same day rather than after the int
 
 Two things to have to hand, neither of which lives in this document:
 
-- A **shared team account** for the TrueLayer console — not a personal login (see Step 1 for why
+- A **shared team account** for the Plaid dashboard — not a personal login (see Step 1 for why
   that choice is permanent).
 - Companies House and ICO records open in a tab, to sanity-check the Step 2 entity details against
   the register as you paste them.
@@ -62,27 +62,29 @@ to them; it is much harder to wave away than our own assertion.
 
 If you do not name it, onboarding will default you into the agent model.
 
-### The enquiry field — keep it a routing hint, not the brief
+### Send the whole brief in the first message
 
-Contact-sales forms are short and often capped, so lead with the phrases that decide who picks it up:
+Plaid's contact-sales free-text box takes a **long** message (checked 2026-07-30). An earlier version
+of this step split it into a 200-character routing hint plus a follow-up brief — that cap was
+TrueLayer's form, not Plaid's, and copying it across cost a round trip for nothing.
 
-```
-UK AIS production access. Sandbox integration already working. Need DATA-RECIPIENT onboarding (not agent) — one attended pull, up to 24 months, no ongoing refresh. Pricing + per-bank history depth?
-```
+Send everything up front. Two reasons it is strictly better than a short opener:
 
-<sub>197 characters. Shorter fallback (159) if the counter disagrees:</sub>
+- **The regulatory ask goes on record before anyone frames the deal.** Once a rep has slotted you
+  into standard onboarding, "actually, not agent" is a retraction. In the first message it is simply
+  the requirement.
+- **It self-routes.** A rep who cannot answer the model question forwards the message; one who
+  receives two vague lines replies with a discovery call instead.
 
-```
-UK AIS production. Data-recipient model, NOT agent. One attended pull, 24 months, no refresh. Need per-connection pricing + written per-bank history depth.
-```
-
-### The full brief — send as the reply once a human responds
-
-> Quibo (Allen Living Limited) — UK CIS tax-refund preparation for construction subcontractors. Our
-> Plaid sandbox integration is already working end to end (Hosted Link → consent → one transactions
-> pull → `/item/remove`), and we want to scope UK production access for **Transactions**.
+> Quibo (Allen Living Limited) — UK CIS tax-refund preparation for construction subcontractors. We
+> would like to scope UK production access for **Transactions**.
 >
-> Three things shape the fit, so please route this to someone who can confirm all three.
+> Our Plaid integration is already built and working end to end against the sandbox: Hosted Link →
+> customer consent → a single `/transactions/get` pull → `/item/remove`. There is no integration work
+> left on our side, so the only open questions are commercial and regulatory.
+>
+> There are three of those, and I would rather put all three in writing now than find one of them on
+> a call — so please route this to someone who can speak to all three.
 >
 > **1. Regulatory model — we are asking for data recipient, not agent.** Allen Living Limited is not
 > FCA-authorised and is **not** providing an account information service to end users. We prepare
@@ -93,20 +95,25 @@ UK AIS production. Data-recipient model, NOT agent. One attended pull, 24 months
 >
 > Please confirm **in writing** (a) that the data-recipient model is available for this use case on
 > your entry tier, and (b) what would push us over the line into needing agent status — specifically,
-> how much of the consent journey we may brand as Quibo before that boundary is crossed. We are not
-> seeking agent registration.
+> how much of the consent journey we may brand as Quibo before that boundary is crossed. To be
+> unambiguous: we are **not** seeking agent registration, and a quote that assumes it would not be
+> useful to us.
 >
 > **2. Access pattern — one attended pull, then nothing.** We read up to **24 months** of
 > transactions **once**, at connect time, with the customer present and SCA'd
-> (`days_requested: 730`). No ongoing refresh, no background access, no 90-day renewal. We call
-> `/item/remove` immediately after the pull, on both success and failure.
+> (`days_requested: 730`). No ongoing refresh, no background access, no 90-day consent renewal, no
+> stored access tokens. We call `/item/remove` immediately after the pull, on both the success and
+> the failure path. If that pattern sits awkwardly with your standard pricing, it would be useful to
+> know that early.
 >
 > **3. History depth is our go/no-go.** A claim filed in January 2027 for tax year 2025/26 needs
 > transactions back to April 2025 — about 21 months. A bank that connects but returns only 12 months
-> is not usable for us. Your sandbox returns roughly one month of synthetic data, so it cannot answer
-> this.
+> is not usable for us, so this is the single number that decides whether we can ship the feature.
+> Your sandbox returns roughly one month of synthetic data against a 730-day request, so it cannot
+> answer this and we are not able to test our way to it.
 >
-> Volumes: low double digits of connections per month initially, scaling as our funnel opens.
+> Volumes: low double digits of connections per month initially, scaling as our funnel opens. We are
+> pre-revenue on this feature, so the entry tier matters.
 >
 > Could you please send:
 >
@@ -118,6 +125,32 @@ UK AIS production. Data-recipient model, NOT agent. One attended pull, 24 months
 > - whether **`/item/remove` stops the billing clock**, and whether **abandoned Link sessions** are
 >   billed;
 > - your **DPA and sub-processor list**, and where data is processed and stored.
+>
+> Happy to take a call once those are in writing.
+
+**Two clauses that must not be cut when editing this down.** "We are **not** seeking agent
+registration" — without it, onboarding defaults you into the agent path (see above). And "your
+examples being credit scoring and loan applications" — that is Plaid's own PSD2 guidance describing
+the arrangement we want, and quoting them back to themselves is far harder to dismiss than our own
+assertion. The rest is compressible; those two are load-bearing.
+
+**Optional leverage clause**, if and only if you are actually doing Step 8 in parallel — do not
+bluff, they talk to the same banks we do:
+
+> We are evaluating one other UK provider alongside you, so written answers on points 1 and 3 are
+> what will decide this.
+
+**If the box does turn out to be capped**, lead with this and send the brief as the follow-up:
+
+```
+UK AIS production access. Sandbox integration already working. Need DATA-RECIPIENT onboarding (not agent) — one attended pull, up to 24 months, no ongoing refresh. Pricing + per-bank history depth?
+```
+
+<sub>197 characters. Shorter fallback (159) if the counter still disagrees:</sub>
+
+```
+UK AIS production. Data-recipient model, NOT agent. One attended pull, 24 months, no refresh. Need per-connection pricing + written per-bank history depth.
+```
 
 Expect a reply in a day or two, then a call — where Steps 3, 6 and 7 apply. **Open the Yapily thread
 in parallel regardless of how promising the reply looks** (Step 8): a second quote is the only real
