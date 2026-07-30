@@ -36,59 +36,96 @@ Two things to have to hand, neither of which lives in this document:
 The sandbox is instant; a production answer is not. This is the long pole, so start it in parallel
 rather than after the integration is built.
 
-**Where:** TrueLayer's [Talk to us](https://truelayer.com/contact/) enquiry form (a HubSpot embed;
-you'll also reach it from an upgrade prompt in Console). **Not** `support.truelayer.com` — that's for
-existing clients only, and it will route you to the wrong team.
+**Where:** Plaid's **Contact sales** form (top nav on [plaid.com](https://plaid.com); you will also
+reach it from the production-access prompt in the dashboard). **Not** Plaid's support channels —
+those are for existing paying clients and will route you to the wrong team.
 
-### The "What's your business need?" field — 200-character limit
+**Why it has to be a sales conversation at all:** UK/EU AIS production access is sales-led. There is
+no self-serve upgrade, and — checked 2026-07-29 — Plaid's free **Trial plan** (which does give real
+production data on 10 Items) is **US/Canada only**, so it is not a shortcut for us. The sandbox
+cannot answer the history-depth question and there is no UK tier that can. Hence: written answers.
 
-That field is capped and optional, so treat it as a **routing hint, not the brief**. Keep the two
-phrases that determine who picks the enquiry up:
+### ⚠ Lead with the regulatory model, or you will be routed into the agent path
+
+This is the single most important framing difference from the TrueLayer version of this step.
+**Plaid actively markets the agent model** as *the* answer for firms without their own licence — see
+[FCA registration and how Plaid can help](https://plaid.com/blog/fca-registration-and-how-plaid-can-help/):
+"become an agent of Plaid… Plaid will apply to the FCA to register you as their agent." That is the
+expensive path (PII + cyber insurance, director fit-and-proper KYC, FCA register entry, 4–6 weeks).
+
+Plaid nonetheless acknowledges the data-recipient distinction in its own words
+([PSD2 compliance](https://plaid.com/blog/aisp/)): an authorised AISP may pass account information to
+a third party for that third party to provide a **different** service — their examples are credit
+scoring and loan applications — and that third party need not be authorised so long as it is not
+itself performing a regulated activity. **Tax-return preparation is the same shape.** Cite that back
+to them; it is much harder to wave away than our own assertion.
+
+If you do not name it, onboarding will default you into the agent model.
+
+### The enquiry field — keep it a routing hint, not the brief
+
+Contact-sales forms are short and often capped, so lead with the phrases that decide who picks it up:
 
 ```
-Data API (AIS) production access. Sandbox account live. Need data-recipient onboarding (not agent) — single attended pull, up to 24 months, no ongoing refresh. Pricing + per-bank history depth?
+UK AIS production access. Sandbox integration already working. Need DATA-RECIPIENT onboarding (not agent) — one attended pull, up to 24 months, no ongoing refresh. Pricing + per-bank history depth?
 ```
 
-<sub>193 characters. Shorter fallback (164) if the counter disagrees:</sub>
+<sub>197 characters. Shorter fallback (159) if the counter disagrees:</sub>
 
 ```
-Data API (AIS) production. Data-recipient model (not agent). One attended pull, 24 months history, no refresh. Need per-connection pricing + per-bank history depth.
+UK AIS production. Data-recipient model, NOT agent. One attended pull, 24 months, no refresh. Need per-connection pricing + written per-bank history depth.
 ```
-
-**"Data-recipient (not agent)"** stops them opening agent onboarding by default — the expensive path
-that needs PII + cyber insurance and FCA registration (see Step 3). **"Single attended pull, no
-ongoing refresh"** signals early that per-account-per-month pricing is the wrong shape for us.
 
 ### The full brief — send as the reply once a human responds
 
-Company description, volumes and the bank list don't fit the form and don't change routing. Send
-this in the first reply:
-
-> Quibo (Allen Living Limited) — UK CIS tax-refund preparation for construction subcontractors. We
-> already have a sandbox account in Console and want to scope production access to the **Data API
-> (AIS)**.
+> Quibo (Allen Living Limited) — UK CIS tax-refund preparation for construction subcontractors. Our
+> Plaid sandbox integration is already working end to end (Hosted Link → consent → one transactions
+> pull → `/item/remove`), and we want to scope UK production access for **Transactions**.
 >
-> Two things that shape the fit, so please route to someone who can confirm both:
+> Three things shape the fit, so please route this to someone who can confirm all three.
 >
-> **1. Regulatory model.** We are not FCA-authorised and are not providing an account information
-> service to end users — bank data is an input to preparing a customer's tax return. We want to
-> onboard as a **data recipient** (the PSU consents on your screen and instructs you to share data
-> with us), *not* as an agent. Can you confirm that model is available on your entry tier for this
-> use case?
+> **1. Regulatory model — we are asking for data recipient, not agent.** Allen Living Limited is not
+> FCA-authorised and is **not** providing an account information service to end users. We prepare
+> tax returns; bank transaction data is an *input* to that work, and we do not hold out an AIS. This
+> is the arrangement Plaid describes in its own PSD2 guidance — an authorised AISP passing account
+> information to a third party so that third party can provide a *different* service (your examples
+> being credit scoring and loan applications). Tax-return preparation is the same shape.
 >
-> **2. Access pattern.** We need a **single attended pull of up to 24 months** of transactions at
-> connect time — no ongoing refresh, no background access, no 90-day renewal. We'd expect to tear
-> the connection down after the pull.
+> Please confirm **in writing** (a) that the data-recipient model is available for this use case on
+> your entry tier, and (b) what would push us over the line into needing agent status — specifically,
+> how much of the consent journey we may brand as Quibo before that boundary is crossed. We are not
+> seeking agent registration.
+>
+> **2. Access pattern — one attended pull, then nothing.** We read up to **24 months** of
+> transactions **once**, at connect time, with the customer present and SCA'd
+> (`days_requested: 730`). No ongoing refresh, no background access, no 90-day renewal. We call
+> `/item/remove` immediately after the pull, on both success and failure.
+>
+> **3. History depth is our go/no-go.** A claim filed in January 2027 for tax year 2025/26 needs
+> transactions back to April 2025 — about 21 months. A bank that connects but returns only 12 months
+> is not usable for us. Your sandbox returns roughly one month of synthetic data, so it cannot answer
+> this.
 >
 > Volumes: low double digits of connections per month initially, scaling as our funnel opens.
 >
-> Given that, could you send: per-successful-connection pricing (rather than
-> per-account-per-month), any minimum commitment, and a written table of **transaction history
-> depth per UK bank** — including Monzo, Starling, Tide and Revolut?
+> Could you please send:
+>
+> - a written table of **transaction history depth per UK bank** on an attended call — including
+>   Lloyds, Barclays, NatWest, HSBC, Santander, Nationwide, and Monzo, Starling, Tide, Revolut;
+> - **per-successful-connection pricing** rather than per-account-per-month, since we tear the
+>   connection down;
+> - any **minimum commitment** or monthly floor, and the smallest viable plan;
+> - whether **`/item/remove` stops the billing clock**, and whether **abandoned Link sessions** are
+>   billed;
+> - your **DPA and sub-processor list**, and where data is processed and stored.
 
-Expect a reply in a day or two, then a call — where Steps 3, 6 and 7 apply. **File Plaid in parallel
-regardless of how promising the reply looks** (Step 8): a second quote is the only real leverage on
-pricing.
+Expect a reply in a day or two, then a call — where Steps 3, 6 and 7 apply. **Open the Yapily thread
+in parallel regardless of how promising the reply looks** (Step 8): a second quote is the only real
+leverage on pricing, and after TrueLayer's unexplained refusal a second option is worth having.
+
+**If they answer the pricing questions but dodge the regulatory one, that is the signal to press,
+not to proceed.** An unresolved model is what makes the whole build unusable, and it is the most
+likely explanation for TrueLayer's refusal.
 
 ## Step 1 — Free sandbox (free, no commitment)
 
