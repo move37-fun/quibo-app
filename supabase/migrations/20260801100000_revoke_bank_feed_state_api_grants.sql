@@ -1,0 +1,34 @@
+-- Re-assert the declared intent of 20260728170000_create_bank_feed.sql and
+-- 20260801090000_bank_feed_provider_session.sql: claim_bank_feed_state is SERVER-ROLE ONLY.
+-- Both migrations say exactly that in a comment and then only
+-- `revoke all ... from public`, which does NOT do it: Supabase grants EXECUTE on new
+-- functions in `public` to the `anon` and `authenticated` roles EXPLICITLY (via ALTER
+-- DEFAULT PRIVILEGES), and revoking from the PUBLIC pseudo-role leaves an explicit
+-- per-role grant untouched. Confirmed on quibo-test — the live ACL read
+-- `anon=EXECUTE, authenticated=EXECUTE, postgres=EXECUTE, service_role=EXECUTE` — and the
+-- Supabase advisor flags it (0028 anon / 0029 authenticated can execute a SECURITY DEFINER
+-- function).
+--
+-- Why it matters: the function is SECURITY DEFINER, so it runs as its owner and bypasses the
+-- revokes on bank_feed_connections. An anon caller reaching
+-- /rest/v1/rpc/claim_bank_feed_state could therefore consume a pending OAuth state (setting
+-- consumed_at) and read back the connection id + provider_session_ref — against a table whose
+-- grants were deliberately stripped from the API roles. The state is a 15-minute random nonce
+-- and BANK_FEED_ENABLED is still false, so this is defence-in-depth rather than a live hole —
+-- which is precisely why it should be closed BEFORE the feed goes live, not after.
+--
+-- This is the third time the repo has fixed this shape: 20260703080845 did it for the CIS PII
+-- functions and 20260722120000 got handle_new_user right first time
+-- (`from public, anon, authenticated`). 20260801090000 had to drop/recreate this function to
+-- change its return type, and a drop resets grants — so this migration must run AFTER it, and
+-- test/migrations.test.ts now asserts the rule so the next recreate cannot quietly regress.
+--
+-- The app never calls this as anon: app/api/bank-feed/callback uses the service-role client
+-- (lib/supabase/server.ts). There is no anon/publishable Supabase client for data access
+-- anywhere in the codebase — the auth clients handle identity only. So the anon/authenticated
+-- grants are pure surplus attack surface.
+--
+-- Idempotent: revoking an absent grant is a no-op, and re-granting to service_role is safe.
+-- Signature is (text) — unchanged by 20260801090000, which altered only the return type.
+revoke all on function public.claim_bank_feed_state(text) from public, anon, authenticated;
+grant execute on function public.claim_bank_feed_state(text) to service_role;
