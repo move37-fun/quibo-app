@@ -99,3 +99,10 @@ git-status.sh
 # (settings.local.json is also covered by the global ~/.config/git/ignore, but pin it
 # here too so the split holds for collaborators who lack that global rule.)
 .claude/settings.local.json
+
+# Throwaway git worktrees of this repo, created by the agent workflow. Ephemeral by
+# design, so they should never sit in `git status` as untracked noise — that is how a
+# genuinely untracked file gets overlooked. Ignoring the directory does not hide the
+# worktrees from git: `git worktree list` and scripts/git-sync-prune.sh read .git
+# metadata, not the working tree, so pruning still works.
+.claude/worktrees/
