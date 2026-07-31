@@ -82,6 +82,20 @@ export const CLASS4_NIC_BANDS: readonly TaxBand[] = [
 export const DEFAULT_CIS_RATE = 0.2;
 
 /**
+ * The higher CIS deduction rate, withheld from an UNVERIFIED subcontractor —
+ * one the contractor could not match against HMRC's records.
+ *
+ * Named here because two places need it and both previously carried a bare
+ * `0.3`: the engine's plausibility clamp on a user-entered CIS figure
+ * (`calculateRefund` in lib/engine/calculator.ts) and the CIS statement
+ * reconciliation gate (lib/statement-parse/cis-statement.ts), which rejects a
+ * printed rate that is neither this nor DEFAULT_CIS_RATE. A tax figure repeated
+ * as a literal in two modules is one edit away from disagreeing with itself, and
+ * this file is meant to be the only place such a number lives.
+ */
+export const CIS_UNVERIFIED_RATE = 0.3;
+
+/**
  * Width of the estimate range, as a fraction either side of the central
  * estimate. 0.1 => we show [central − 10%, central + 10%]. This is a crude
  * band for "we are not certain; here is a sensible range".

@@ -9,6 +9,7 @@
  */
 
 import {
+  CIS_UNVERIFIED_RATE,
   CLASS4_NIC_BANDS,
   DEFAULT_CIS_RATE,
   DEFAULT_EXPENSE_RATE,
@@ -107,12 +108,18 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
     input.cisDeducted === undefined || input.cisDeducted === null;
   // When CIS is given explicitly it comes off a real statement, which already
   // excludes materials — so we don't re-subtract them in that branch. We clamp a
-  // user-entered figure to [0, 30% of the labour base]: registered subbies are
-  // withheld 20%, unverified 30%, and nothing above 30% is plausible — an inflated
-  // entry would otherwise inflate the refund.
+  // user-entered figure to [0, the unverified rate × the labour base]: registered
+  // subbies are withheld DEFAULT_CIS_RATE, unverified CIS_UNVERIFIED_RATE, and
+  // nothing above the unverified rate is plausible — an inflated entry would
+  // otherwise inflate the refund. The cap reads the rate from tax-rates.ts rather
+  // than repeating it as a literal, so it cannot drift from the figure the CIS
+  // statement gate checks against.
   const cisDeducted = cisWasDefaulted
     ? labourBase * DEFAULT_CIS_RATE
-    : Math.min(Math.max(0, input.cisDeducted as number), 0.3 * labourBase);
+    : Math.min(
+        Math.max(0, input.cisDeducted as number),
+        CIS_UNVERIFIED_RATE * labourBase,
+      );
 
   const expensesWereDefaulted =
     input.annualExpenses === undefined || input.annualExpenses === null;

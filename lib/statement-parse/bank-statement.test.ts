@@ -1,0 +1,498 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildBankStatementPrompt,
+  parseBankStatementResponse,
+  reconcileBankBatch,
+  reconcileBankStatement,
+} from "./bank-statement";
+import { RECONCILIATION_LEAK_MARKERS } from "./protocol";
+import type { ParsedBankStatement } from "./types";
+
+/* ─────────────────────────────────── helpers ─────────────────────────────────── */
+
+/**
+ * A well-formed model response. The default figures reconcile exactly:
+ * £1,000.00 opening + £500.00 in − £350.00 out = £1,150.00 closing.
+ */
+function response(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    accountLabel: "Current Account",
+    accountNumberLast4: "1234",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    openingBalance: "1000.00",
+    closingBalance: "1150.00",
+    transactions: [
+      {
+        date: "2025-04-10",
+        description: "Invoice 1041",
+        moneyIn: "500.00",
+        moneyOut: null,
+      },
+      {
+        date: "2025-04-20",
+        description: "Fuel",
+        moneyIn: null,
+        moneyOut: "350.00",
+      },
+    ],
+    unreadable: [],
+    ...over,
+  });
+}
+
+/** A parsed statement that reconciles trivially (no lines, balance unchanged). */
+function statement(
+  over: Partial<ParsedBankStatement> = {},
+): ParsedBankStatement {
+  return {
+    accountLabel: "Current Account",
+    accountNumberLast4: "1234",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    openingBalancePence: 100_000,
+    closingBalancePence: 100_000,
+    transactions: [],
+    unreadable: [],
+    ...over,
+  };
+}
+
+function codes(outcome: {
+  issues: readonly { code: string }[];
+}): readonly string[] {
+  return outcome.issues.map((issue) => issue.code);
+}
+
+function issueFor(
+  outcome: {
+    issues: readonly { code: string; discrepancyPence: number | null }[];
+  },
+  code: string,
+) {
+  return outcome.issues.find((issue) => issue.code === code);
+}
+
+/* ─────────────────────────────────── prompt ─────────────────────────────────── */
+
+describe("buildBankStatementPrompt", () => {
+  const prompt = buildBankStatementPrompt();
+
+  it("forbids computing a figure and offers the unreadable escape hatch", () => {
+    // Both halves are needed: the prohibition alone contradicts "be complete",
+    // and completeness is what wins when a model has no legitimate alternative.
+    expect(prompt).toContain("Do not calculate");
+    expect(prompt).toContain("unreadable");
+    expect(prompt).toContain("serious error");
+  });
+
+  it("asks for the statement's own two columns rather than a signed amount", () => {
+    expect(prompt).toContain("moneyIn");
+    expect(prompt).toContain("moneyOut");
+    expect(prompt).toContain("Never use a minus sign");
+  });
+
+  it("NEVER states the reconciliation rule", () => {
+    // The single most important assertion in this file. A model told that
+    // opening + in − out must equal closing will SATISFY it — inventing the line
+    // that closes the gap — and the result arrives looking like success. The gate
+    // only detects invention while it stays an independent check.
+    const lowered = prompt.toLowerCase();
+    for (const marker of RECONCILIATION_LEAK_MARKERS) {
+      expect(lowered).not.toContain(marker.toLowerCase());
+    }
+  });
+
+  it("does not ask for the full account number or sort code", () => {
+    expect(prompt).toContain("last four digits");
+  });
+});
+
+/* ──────────────────────────────── response parse ──────────────────────────────── */
+
+describe("parseBankStatementResponse", () => {
+  it("parses a well-formed response into exact pence", () => {
+    const result = parseBankStatementResponse(response());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.value.openingBalancePence).toBe(100_000);
+    expect(result.value.closingBalancePence).toBe(115_000);
+    expect(result.value.transactions).toHaveLength(2);
+    expect(result.value.transactions[0].moneyInPence).toBe(50_000);
+    expect(result.value.transactions[0].moneyOutPence).toBeNull();
+    expect(result.value.transactions[1].moneyOutPence).toBe(35_000);
+    expect(result.value.unreadable).toEqual([]);
+  });
+
+  it("accepts a fenced response", () => {
+    const result = parseBankStatementResponse(
+      `\`\`\`json\n${response()}\n\`\`\``,
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("accepts an overdrawn balance in parentheses", () => {
+    const result = parseBankStatementResponse(
+      response({ openingBalance: "(120.45)", closingBalance: "(120.45)" }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.openingBalancePence).toBe(-12_045);
+  });
+
+  it("requires the unreadable key rather than defaulting it to empty", () => {
+    // Fail closed: an absent key cannot be distinguished from a forgotten one,
+    // and assuming the benign reading would retire the escape hatch entirely.
+    const result = parseBankStatementResponse(
+      response({ unreadable: undefined }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects a line carrying both directions or neither", () => {
+    const both = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "x",
+            moneyIn: "10.00",
+            moneyOut: "10.00",
+          },
+        ],
+      }),
+    );
+    expect(both.ok).toBe(false);
+    if (!both.ok) expect(both.error).toMatch(/both/i);
+
+    const neither = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "x",
+            moneyIn: null,
+            moneyOut: null,
+          },
+        ],
+      }),
+    );
+    expect(neither.ok).toBe(false);
+    if (!neither.ok) expect(neither.error).toMatch(/neither/i);
+  });
+
+  it("rejects a signed transaction amount", () => {
+    // Direction is carried by the column. A minus here means the model fell back
+    // on a sign convention, which is how "-50.00" in moneyIn becomes a credit.
+    const result = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "x",
+            moneyIn: "-50.00",
+            moneyOut: null,
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/negative/i);
+  });
+
+  it("rejects an unparseable amount instead of silently dropping it", () => {
+    // A dropped figure would quietly unbalance the statement.
+    const result = parseBankStatementResponse(
+      response({ closingBalance: "1150.005" }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects a non-ISO or impossible date", () => {
+    expect(
+      parseBankStatementResponse(response({ periodEnd: "05/05/2025" })).ok,
+    ).toBe(false);
+    expect(
+      parseBankStatementResponse(
+        response({
+          transactions: [
+            {
+              date: "2025-02-30",
+              description: "x",
+              moneyIn: "1.00",
+              moneyOut: null,
+            },
+          ],
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("rejects a JSON number where a string was required", () => {
+    const result = parseBankStatementResponse(
+      response({ openingBalance: 1000.0 }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("names only the field in an error, never the figure", () => {
+    // Error text can reach a log or an operator surface; the value is
+    // transcribed financial data.
+    const result = parseBankStatementResponse(
+      response({ closingBalance: "1150.005" }),
+    );
+    if (result.ok) throw new Error("expected a failure");
+    expect(result.error).toContain("closingBalance");
+    expect(result.error).not.toContain("1150.005");
+  });
+});
+
+/* ───────────────────────────── the single-statement gate ───────────────────────────── */
+
+describe("reconcileBankStatement", () => {
+  it("passes when the lines account for the whole balance movement", () => {
+    const parsed = parseBankStatementResponse(response());
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.issues).toEqual([]);
+  });
+
+  it("fails on a ONE PENNY discrepancy, and reports its exact value", () => {
+    // Tolerance is zero. Working in pence is what makes that affordable: any
+    // epsilon here would exist only to swallow a small real discrepancy, and a
+    // small real discrepancy is a small missing transaction.
+    const parsed = parseBankStatementResponse(
+      response({ closingBalance: "1150.01" }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["balance_mismatch"]);
+    expect(issueFor(outcome, "balance_mismatch")?.discrepancyPence).toBe(1);
+  });
+
+  it("signs the discrepancy so it points at what is missing", () => {
+    // Closing lower than the lines produce => negative. The figure is usually the
+    // missing line's exact value, which is the argument for keeping a failed
+    // parse rather than discarding it.
+    const outcome = reconcileBankStatement(
+      statement({
+        openingBalancePence: 100_000,
+        closingBalancePence: 95_000,
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "x",
+            moneyInPence: null,
+            moneyOutPence: 2_000,
+          },
+        ],
+      }),
+    );
+    expect(outcome.status).toBe("unreconciled");
+    expect(issueFor(outcome, "balance_mismatch")?.discrepancyPence).toBe(
+      -3_000,
+    );
+  });
+
+  it("separates 'cannot reconcile' from 'reconciliation failed'", () => {
+    // A photo of a middle page is a user-side problem with a different remedy
+    // (ask for the whole page), not a sign the model got anything wrong, so it
+    // must not share a code with a genuine mismatch.
+    const outcome = reconcileBankStatement(
+      statement({ openingBalancePence: null }),
+    );
+    expect(codes(outcome)).toEqual(["missing_balances"]);
+    expect(codes(outcome)).not.toContain("balance_mismatch");
+
+    expect(
+      codes(reconcileBankStatement(statement({ closingBalancePence: null }))),
+    ).toEqual(["missing_balances"]);
+  });
+
+  it("fails a declared gap EVEN WHEN the arithmetic balances", () => {
+    // The subtle case. If the model said it could not read a line and the sums
+    // still close, it absorbed that line somewhere — a silent, self-consistent
+    // error, which is worse than an open mismatch.
+    const outcome = reconcileBankStatement(
+      statement({
+        unreadable: [
+          { where: "row 14, money out", reason: "obscured by a fold" },
+        ],
+      }),
+    );
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["declared_unreadable"]);
+  });
+
+  it("reports every reason at once", () => {
+    const outcome = reconcileBankStatement(
+      statement({
+        closingBalancePence: null,
+        unreadable: [{ where: "row 2", reason: "torn" }],
+      }),
+    );
+    expect(codes(outcome)).toEqual(["declared_unreadable", "missing_balances"]);
+  });
+
+  it("reconciles an overdrawn account, where balances are negative", () => {
+    const outcome = reconcileBankStatement(
+      statement({
+        openingBalancePence: -20_000,
+        closingBalancePence: -5_000,
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "x",
+            moneyInPence: 15_000,
+            moneyOutPence: null,
+          },
+        ],
+      }),
+    );
+    expect(outcome.status).toBe("reconciled");
+  });
+});
+
+/* ──────────────────────────────── the batch chain ──────────────────────────────── */
+
+describe("reconcileBankBatch", () => {
+  /** Three contiguous months whose balances join up: 1000 → 1100 → 1050 → 1050. */
+  const april = statement({
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    openingBalancePence: 100_000,
+    closingBalancePence: 110_000,
+    transactions: [
+      {
+        date: "2025-04-10",
+        description: "Invoice",
+        moneyInPence: 10_000,
+        moneyOutPence: null,
+      },
+    ],
+  });
+  const may = statement({
+    periodStart: "2025-05-06",
+    periodEnd: "2025-06-05",
+    openingBalancePence: 110_000,
+    closingBalancePence: 105_000,
+    transactions: [
+      {
+        date: "2025-05-11",
+        description: "Tools",
+        moneyInPence: null,
+        moneyOutPence: 5_000,
+      },
+    ],
+  });
+  const june = statement({
+    periodStart: "2025-06-06",
+    periodEnd: "2025-07-05",
+    openingBalancePence: 105_000,
+    closingBalancePence: 105_000,
+  });
+
+  it("fails closed on an empty batch", () => {
+    const outcome = reconcileBankBatch([]);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["empty_batch"]);
+  });
+
+  it("passes a continuous run and returns it in period order", () => {
+    // Deliberately supplied out of order — ordering is the gate's job.
+    const outcome = reconcileBankBatch([june, april, may]);
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.statements.map((s) => s.periodStart)).toEqual([
+      "2025-04-06",
+      "2025-05-06",
+      "2025-06-06",
+    ]);
+  });
+
+  it("catches a missing month whose balances give it away", () => {
+    const outcome = reconcileBankBatch([april, june]);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("chain_break");
+    expect(issueFor(outcome, "chain_break")?.discrepancyPence).toBe(-5_000);
+  });
+
+  it("catches a missing month that NETS TO ZERO, which the balances cannot", () => {
+    // This is why the calendar check is not redundant with the balance check. A
+    // skipped month whose money in and out cancel leaves the balances joining up
+    // perfectly; only the dates reveal that a month of trading is absent.
+    const netZeroGap = statement({
+      periodStart: "2025-06-06",
+      periodEnd: "2025-07-05",
+      openingBalancePence: 110_000,
+      closingBalancePence: 110_000,
+    });
+
+    const outcome = reconcileBankBatch([april, netZeroGap]);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["period_gap"]);
+    expect(codes(outcome)).not.toContain("chain_break");
+  });
+
+  it("catches overlapping periods, which would double-count lines", () => {
+    const overlapping = statement({
+      periodStart: "2025-05-01",
+      periodEnd: "2025-06-05",
+      openingBalancePence: 110_000,
+      closingBalancePence: 110_000,
+    });
+
+    const outcome = reconcileBankBatch([april, overlapping]);
+    expect(codes(outcome)).toEqual(["period_overlap"]);
+  });
+
+  it("tolerates a same-day join, which some banks print", () => {
+    // Period ends the 5th and the next is printed as starting the 5th. A
+    // zero-day delta is a formatting convention, not a gap.
+    const sameDay = statement({
+      periodStart: "2025-05-05",
+      periodEnd: "2025-06-05",
+      openingBalancePence: 110_000,
+      closingBalancePence: 110_000,
+    });
+
+    const outcome = reconcileBankBatch([april, sameDay]);
+    expect(outcome.status).toBe("reconciled");
+  });
+
+  it("will not let a batch be more trustworthy than its members", () => {
+    const broken = statement({
+      periodStart: "2025-05-06",
+      periodEnd: "2025-06-05",
+      openingBalancePence: 110_000,
+      closingBalancePence: 999_999,
+    });
+
+    const outcome = reconcileBankBatch([april, broken]);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["statement_unreconciled"]);
+  });
+
+  it("cannot chain statements that lack period dates", () => {
+    const undated = statement({
+      periodStart: null,
+      periodEnd: null,
+      openingBalancePence: 110_000,
+      closingBalancePence: 110_000,
+    });
+
+    const outcome = reconcileBankBatch([april, undated]);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toEqual(["missing_period"]);
+  });
+
+  it("accepts a single statement that stands on its own", () => {
+    const outcome = reconcileBankBatch([april]);
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.statements).toHaveLength(1);
+  });
+});
