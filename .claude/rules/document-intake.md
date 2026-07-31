@@ -27,4 +27,31 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 - **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](../../app/upload/%5Btoken%5D/page.tsx). Links are minted two ways, both calling the same `createUploadLink()`: normally from the **admin lead detail page** (the CIS documents card → `POST /api/admin/cis-documents/link`, session-gated and audited `upload_link_generated`, fail-closed — see CLAUDE.md's *Upload links* bullet), or by an ops caller via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`), which stays as the break-glass path for when the dashboard is dark. The page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket: `cis-statements`.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **merged but not mounted**: nothing in the app imports the component, so nothing is written to `return_declarations` until it's wired into a flow. The endpoint requires **all four** confirmations to be true.
 
-> **Not built (and not needed for the First-20 launch):** there is no compute engine — no parse / categorise / recompute / second-check pass over uploaded statements — and no handoff/export to Aaron. Uploads are collected and stored; any processing is a future, separate task.
+## Statement parsing — built as a pure library, UNWIRED
+
+[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. It is **pure** — no network, no secrets, no `server-only` — and **nothing imports it**, so no document is sent anywhere and no parsed figure can reach a customer surface. There is no transport, table, route or feature flag; the transport is a later PR.
+
+| Module | Responsibility |
+| --- | --- |
+| [money.ts](../../lib/statement-parse/money.ts) | Exact integer-pence parsing and totalling |
+| [protocol.ts](../../lib/statement-parse/protocol.ts) | Shared prompt scaffolding, strict JSON extraction, leak markers |
+| [bank-statement.ts](../../lib/statement-parse/bank-statement.ts) | Bank prompt, response validation, balance gate, batch chain |
+| [cis-statement.ts](../../lib/statement-parse/cis-statement.ts) | CIS prompt, response validation, deduction gate |
+| [types.ts](../../lib/statement-parse/types.ts) | Domain types and the `Reconciled<T>` brand |
+
+**The four decisions that carry the integrity story** — read these before changing anything in that directory:
+
+1. **Exact integer pence, never floats.** The gate is an *equality* check, so float drift decides pass/fail rather than merely blurring a figure. This is what makes **zero tolerance** affordable: with floats you are forced into an epsilon, and an epsilon is exactly what lets a small genuinely-missing transaction through. Amounts therefore cross the wire as JSON **strings** — a JSON number is IEEE-754 the instant `JSON.parse` touches it.
+2. **The model is never told the reconciliation rule.** A model that knows `opening + credits − debits = closing` will *satisfy* it, inventing the line that closes the gap, and the result arrives looking like success. `RECONCILIATION_LEAK_MARKERS` in protocol.ts plus a test per document type enforce this.
+3. **Forbidding invention requires providing an alternative action** — hence `unreadable[]`. "Be complete" and "don't guess" are contradictory without an escape hatch, and completeness wins. A declared gap fails the gate *even when the arithmetic balances*, because that means the model silently absorbed it.
+4. **The document's own columns, not a signed amount.** Separate `moneyIn`/`moneyOut`, mirroring the printed statement — see the sign warning on `BankTransaction` in [lib/bank-feed/types.ts](../../lib/bank-feed/types.ts).
+
+**Three gates.** A bank statement reconciles on its running balance (tolerance zero). A **batch** additionally chains: each statement's closing balance must be the next one's opening balance, *and* the periods must join up — the two are complementary, because a missing month whose transactions net to zero leaves the balances matching and only the dates reveal it. A CIS statement has no running balance, so it checks the two identities printed on its face: `liable === gross − materials` (exact) and `deducted === liable × rate` (±1p for contractors' rounding conventions). The CIS gate is a **misread detector, not a recomputation** — the contractor's printed figure is what they reported to HMRC and is never overwritten.
+
+An unreconciled statement cannot reach a downstream step: `reconcile*()` is the only thing that can mint a `Reconciled<T>`, so passing raw parse output to a function that demands one is a **compile error**.
+
+CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
+
+> ⛔ **Wiring the transport needs a DPA first.** Sending a customer's bank or CIS statements to Anthropic makes that vendor a processor of their financial data: it must be covered by a DPA and **named as a sub-processor in [app/privacy/page.tsx](../../app/privacy/page.tsx)** — the same species of gap the Plaid `TODO` marks there. Pure-lib-first is what makes the current code unblocked: it transmits nothing.
+
+> **Still not built (and not needed for the First-20 launch):** no categorise / recompute / second-check pass, and no handoff/export to Aaron.

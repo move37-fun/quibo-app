@@ -1,0 +1,462 @@
+/**
+ * Bank-statement transcription and the balance reconciliation gate.
+ *
+ * Three things live here, in the order they run:
+ *   1. `buildBankStatementPrompt` — what we ask the model for.
+ *   2. `parseBankStatementResponse` — strict validation of what comes back.
+ *   3. `reconcileBankStatement` / `reconcileBankBatch` — the independent proof
+ *      that the transcription is arithmetically complete.
+ *
+ * The gate is what makes the output trustworthy; the prompt only reduces how
+ * often the gate has to fire. Read the note on RECONCILIATION_LEAK_MARKERS in
+ * protocol.ts before editing any prompt text — the model is deliberately never
+ * told the rule it is being checked against.
+ *
+ * Pure: no network, no secrets. The transport that attaches the actual PDF or
+ * photo and calls a model is a separate module (a later PR).
+ */
+
+import { z } from "zod";
+import { formatPence, type Pence, parseAmountToPence, sumPence } from "./money";
+import {
+  buildPrompt,
+  describeSchemaError,
+  extractJsonObject,
+  isIsoDate,
+  isoDateToUtcDays,
+  toUnreadableNotes,
+  unreadableSchema,
+} from "./protocol";
+import type {
+  BankReconCode,
+  BatchReconCode,
+  BatchReconOutcome,
+  ParsedBankStatement,
+  ParsedBankTransaction,
+  ParseResult,
+  Reconciled,
+  ReconIssue,
+  ReconOutcome,
+} from "./types";
+
+/* ────────────────────────────────── prompt ────────────────────────────────── */
+
+const BANK_SHAPE = `{
+  "accountLabel": string | null,
+  "accountNumberLast4": string | null,
+  "periodStart": "YYYY-MM-DD" | null,
+  "periodEnd": "YYYY-MM-DD" | null,
+  "openingBalance": string | null,
+  "closingBalance": string | null,
+  "transactions": [
+    { "date": "YYYY-MM-DD", "description": string, "moneyIn": string | null, "moneyOut": string | null }
+  ],
+  "unreadable": [ { "where": string, "reason": string } ]
+}`;
+
+/**
+ * Rules specific to a bank statement.
+ *
+ * The money-in / money-out split is the important one. A UK statement prints two
+ * labelled columns, so mirroring the document removes any need for the model to
+ * pick a sign convention — the failure mode already recorded on
+ * `BankTransaction` in lib/bank-feed/types.ts, where a copied Plaid payload
+ * would have flipped every expense on a tax return.
+ *
+ * Overdrawn balances are the one place a negative figure is legitimate, hence
+ * the parenthesis rule scoped explicitly to the two balance fields.
+ */
+const BANK_RULES = `Bank statement rules:
+- Every transaction line is money in OR money out, never both. Put the figure in the field matching the column it is printed in and set the other field to null. Never use a minus sign to show money out.
+- Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
+- If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
+- Record the account number as its last four digits only. Never write the full account number or the sort code.`;
+
+/** The instruction sent alongside the statement file. */
+export function buildBankStatementPrompt(): string {
+  return buildPrompt({
+    role: "You are transcribing one UK bank statement. Record only what is printed on it.",
+    shape: BANK_SHAPE,
+    specificRules: BANK_RULES,
+  });
+}
+
+/* ─────────────────────────────── response parse ─────────────────────────────── */
+
+const bankResponseSchema = z.object({
+  accountLabel: z.string().nullish(),
+  accountNumberLast4: z.string().nullish(),
+  periodStart: z.string().nullish(),
+  periodEnd: z.string().nullish(),
+  openingBalance: z.string().nullish(),
+  closingBalance: z.string().nullish(),
+  transactions: z.array(
+    z.object({
+      date: z.string(),
+      description: z.string(),
+      moneyIn: z.string().nullish(),
+      moneyOut: z.string().nullish(),
+    }),
+  ),
+  // REQUIRED, not defaulted to []. If the key is absent we cannot distinguish
+  // "read everything confidently" from "forgot to report the gaps", and guessing
+  // the benign reading would defeat the whole point of the escape hatch.
+  unreadable: unreadableSchema,
+});
+
+/**
+ * Parse an optional amount field.
+ *
+ * Absent, null or blank means "not printed" and yields null. Present but
+ * malformed is an ERROR, never a silent null — a figure we cannot parse is a
+ * figure we misread, and dropping it would quietly unbalance the statement.
+ *
+ * Error text names the field only. The offending value is transcribed financial
+ * data and must not travel into logs or operator surfaces.
+ */
+function optionalAmount(
+  raw: string | null | undefined,
+  field: string,
+): { ok: true; value: Pence | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+
+  const pence = parseAmountToPence(raw);
+  if (pence === null)
+    return { ok: false, error: `${field} was not a valid amount` };
+  return { ok: true, value: pence };
+}
+
+/** Validate an optional ISO date field the same way. */
+function optionalIsoDate(
+  raw: string | null | undefined,
+  field: string,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+
+  const value = raw.trim();
+  if (!isIsoDate(value))
+    return { ok: false, error: `${field} was not a YYYY-MM-DD date` };
+  return { ok: true, value };
+}
+
+/**
+ * Validate and convert a raw model response into a `ParsedBankStatement`.
+ *
+ * Fails closed on anything unexpected: a wrong shape, an unparseable amount, a
+ * line carrying both directions or neither, or a negative transaction amount.
+ * Nothing is repaired or defaulted — a response we cannot read exactly is a
+ * response we do not use.
+ */
+export function parseBankStatementResponse(
+  raw: string,
+): ParseResult<ParsedBankStatement> {
+  const extracted = extractJsonObject(raw);
+  if (!extracted.ok) return extracted;
+
+  const validated = bankResponseSchema.safeParse(extracted.value);
+  if (!validated.success) {
+    return { ok: false, error: describeSchemaError(validated.error) };
+  }
+  const body = validated.data;
+
+  const periodStart = optionalIsoDate(body.periodStart, "periodStart");
+  if (!periodStart.ok) return { ok: false, error: periodStart.error };
+  const periodEnd = optionalIsoDate(body.periodEnd, "periodEnd");
+  if (!periodEnd.ok) return { ok: false, error: periodEnd.error };
+
+  const opening = optionalAmount(body.openingBalance, "openingBalance");
+  if (!opening.ok) return { ok: false, error: opening.error };
+  const closing = optionalAmount(body.closingBalance, "closingBalance");
+  if (!closing.ok) return { ok: false, error: closing.error };
+
+  const transactions: ParsedBankTransaction[] = [];
+  for (const [index, line] of body.transactions.entries()) {
+    const where = `transactions[${index}]`;
+
+    if (!isIsoDate(line.date.trim())) {
+      return { ok: false, error: `${where}.date was not a YYYY-MM-DD date` };
+    }
+
+    const moneyIn = optionalAmount(line.moneyIn, `${where}.moneyIn`);
+    if (!moneyIn.ok) return { ok: false, error: moneyIn.error };
+    const moneyOut = optionalAmount(line.moneyOut, `${where}.moneyOut`);
+    if (!moneyOut.ok) return { ok: false, error: moneyOut.error };
+
+    // Exactly one direction per line. Both set means the model was confused
+    // about the columns; neither means it emitted a line with no figure. Either
+    // way the transcription is unusable, and both would corrupt the gate's sums.
+    if (moneyIn.value !== null && moneyOut.value !== null) {
+      return {
+        ok: false,
+        error: `${where} had both moneyIn and moneyOut; a statement line is one or the other`,
+      };
+    }
+    if (moneyIn.value === null && moneyOut.value === null) {
+      return { ok: false, error: `${where} had neither moneyIn nor moneyOut` };
+    }
+
+    // Direction is carried by the column, so a signed figure means the model
+    // fell back on a sign convention despite being told not to. Rejecting it
+    // here is what stops a "-50.00" in moneyIn from silently becoming a credit.
+    const amount = (moneyIn.value ?? moneyOut.value) as Pence;
+    if (amount < 0) {
+      return {
+        ok: false,
+        error: `${where} had a negative amount; direction is carried by the column, not a sign`,
+      };
+    }
+
+    transactions.push({
+      date: line.date.trim(),
+      description: line.description,
+      moneyInPence: moneyIn.value,
+      moneyOutPence: moneyOut.value,
+    });
+  }
+
+  return {
+    ok: true,
+    value: {
+      accountLabel: body.accountLabel?.trim() || null,
+      accountNumberLast4: body.accountNumberLast4?.trim() || null,
+      periodStart: periodStart.value,
+      periodEnd: periodEnd.value,
+      openingBalancePence: opening.value,
+      closingBalancePence: closing.value,
+      transactions,
+      unreadable: toUnreadableNotes(body.unreadable),
+    },
+  };
+}
+
+/* ──────────────────────────── the reconciliation gate ──────────────────────────── */
+
+/**
+ * Prove the transcription accounts for the whole balance movement.
+ *
+ * The identity, in exact integer pence:
+ *
+ *     openingBalance + Σ money in − Σ money out === closingBalance
+ *
+ * TOLERANCE IS ZERO, deliberately. Working in pence makes the arithmetic exact,
+ * so any epsilon here would exist only to swallow a real discrepancy — and a
+ * small real discrepancy is exactly a small missing transaction. Strictness is
+ * affordable precisely because money.ts refuses to use floats.
+ *
+ * A declared `unreadable` entry fails the gate EVEN IF the sums close. If the
+ * model told us it could not read a line and the arithmetic still balances, it
+ * absorbed that line somewhere — a silent, self-consistent error, which is worse
+ * than an open mismatch.
+ */
+export function reconcileBankStatement(
+  statement: ParsedBankStatement,
+): ReconOutcome<ParsedBankStatement, BankReconCode> {
+  const issues: ReconIssue<BankReconCode>[] = [];
+
+  if (statement.unreadable.length > 0) {
+    issues.push({
+      code: "declared_unreadable",
+      detail: `the model reported ${statement.unreadable.length} place(s) it could not read, so lines may be missing`,
+      discrepancyPence: null,
+    });
+  }
+
+  const opening = statement.openingBalancePence;
+  const closing = statement.closingBalancePence;
+
+  if (opening === null || closing === null) {
+    // Distinct from a mismatch on purpose: a photo of a middle page is a
+    // user-side problem with a different remedy (ask for the full page), not a
+    // sign that the model got anything wrong. The two must not share a code.
+    issues.push({
+      code: "missing_balances",
+      detail:
+        "the statement did not show both an opening and a closing balance, so it cannot be reconciled",
+      discrepancyPence: null,
+    });
+  } else {
+    const moneyIn = sumPence(
+      statement.transactions.map((line) => line.moneyInPence ?? 0),
+    );
+    const moneyOut = sumPence(
+      statement.transactions.map((line) => line.moneyOutPence ?? 0),
+    );
+    const expected = opening + moneyIn - moneyOut;
+    const discrepancy = closing - expected;
+
+    if (discrepancy !== 0) {
+      issues.push({
+        code: "balance_mismatch",
+        detail: `the transcribed lines do not account for the balance movement: the printed closing balance is ${formatPence(
+          Math.abs(discrepancy),
+        )} ${discrepancy > 0 ? "higher" : "lower"} than the lines produce`,
+        discrepancyPence: discrepancy,
+      });
+    }
+  }
+
+  if (issues.length > 0) return { status: "unreconciled", statement, issues };
+
+  // The ONE place a Reconciled<ParsedBankStatement> is minted. The brand carries
+  // no runtime data, so this cast is the mechanism by which downstream steps can
+  // demand a gated statement and be unable to receive an ungated one.
+  return {
+    status: "reconciled",
+    statement: statement as Reconciled<ParsedBankStatement>,
+    issues: [],
+  };
+}
+
+/**
+ * Prove a batch of statements forms one continuous, gap-free run.
+ *
+ * A batch is up to a full tax year of monthly statements for one account
+ * (`MAX_BANK_STATEMENT_FILES` is 12 for exactly that reason), which creates an
+ * invariant no single statement can show: each statement's closing balance must
+ * be the next one's opening balance, and their periods must join up.
+ *
+ * THIS IS THE CHECK THAT CATCHES A MISSING MONTH. A subbie who uploads
+ * April–June and August–March passes every individual gate and silently
+ * understates a year of trading. It costs no extra model calls — it is
+ * arithmetic over data already parsed.
+ *
+ * The two checks are complementary, not redundant:
+ *   - the BALANCE join catches a missing month that had transactions;
+ *   - the CALENDAR join catches a missing month whose transactions happened to
+ *     net to zero, where the balances would still line up.
+ */
+export function reconcileBankBatch(
+  statements: readonly ParsedBankStatement[],
+): BatchReconOutcome {
+  const issues: ReconIssue<BatchReconCode>[] = [];
+
+  if (statements.length === 0) {
+    return {
+      status: "unreconciled",
+      statements,
+      issues: [
+        {
+          code: "empty_batch",
+          detail: "there were no statements to reconcile",
+          discrepancyPence: null,
+        },
+      ],
+    };
+  }
+
+  // A batch cannot be more trustworthy than its members, so every statement
+  // clears its own gate first.
+  const reconciled: Reconciled<ParsedBankStatement>[] = [];
+  for (const [index, statement] of statements.entries()) {
+    const outcome = reconcileBankStatement(statement);
+    if (outcome.status === "unreconciled") {
+      issues.push({
+        code: "statement_unreconciled",
+        detail: `statement ${index + 1} did not reconcile (${outcome.issues
+          .map((issue) => issue.code)
+          .join(", ")})`,
+        discrepancyPence: null,
+      });
+      continue;
+    }
+    reconciled.push(outcome.statement);
+  }
+
+  if (issues.length > 0) return { status: "unreconciled", statements, issues };
+
+  // Period dates are what order the run; without them there is no chain to walk.
+  const dated: {
+    statement: Reconciled<ParsedBankStatement>;
+    start: number;
+    end: number;
+    opening: Pence;
+    closing: Pence;
+  }[] = [];
+
+  for (const statement of reconciled) {
+    if (statement.periodStart === null || statement.periodEnd === null) {
+      issues.push({
+        code: "missing_period",
+        detail:
+          "a statement did not show its period dates, so the batch cannot be put in order",
+        discrepancyPence: null,
+      });
+      continue;
+    }
+    // Unreachable in practice: every statement here cleared the member gate,
+    // which fails `missing_balances` when either balance is absent. Narrowed
+    // rather than asserted so the chain walk below cannot skip a pair silently.
+    if (
+      statement.openingBalancePence === null ||
+      statement.closingBalancePence === null
+    ) {
+      issues.push({
+        code: "statement_unreconciled",
+        detail: "a statement reached the chain check without both balances",
+        discrepancyPence: null,
+      });
+      continue;
+    }
+
+    dated.push({
+      statement,
+      start: isoDateToUtcDays(statement.periodStart),
+      end: isoDateToUtcDays(statement.periodEnd),
+      opening: statement.openingBalancePence,
+      closing: statement.closingBalancePence,
+    });
+  }
+
+  if (issues.length > 0) return { status: "unreconciled", statements, issues };
+
+  dated.sort((a, b) => a.start - b.start);
+
+  for (let index = 0; index < dated.length - 1; index += 1) {
+    const current = dated[index];
+    const next = dated[index + 1];
+
+    if (current.closing !== next.opening) {
+      issues.push({
+        code: "chain_break",
+        detail: `statement ${index + 1}'s closing balance is not statement ${
+          index + 2
+        }'s opening balance — a statement is missing between them, or one was misread`,
+        discrepancyPence: next.opening - current.closing,
+      });
+    }
+
+    // 1 day apart is the normal join (a period ends the 5th, the next starts the
+    // 6th). 0 is tolerated because some banks print the new period as starting
+    // on the previous closing date. Anything else is a real gap or overlap.
+    const gapDays = next.start - current.end;
+    if (gapDays > 1) {
+      issues.push({
+        code: "period_gap",
+        detail: `${gapDays - 1} day(s) between statement ${index + 1} and ${
+          index + 2
+        } are not covered by any statement`,
+        discrepancyPence: null,
+      });
+    } else if (gapDays < 0) {
+      issues.push({
+        code: "period_overlap",
+        detail: `statement ${index + 2} starts before statement ${
+          index + 1
+        } ends, so some lines may be counted twice`,
+        discrepancyPence: null,
+      });
+    }
+  }
+
+  if (issues.length > 0) return { status: "unreconciled", statements, issues };
+
+  return {
+    status: "reconciled",
+    statements: dated.map((entry) => entry.statement),
+    issues: [],
+  };
+}
