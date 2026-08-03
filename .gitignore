@@ -106,3 +106,6 @@ git-status.sh
 # worktrees from git: `git worktree list` and scripts/git-sync-prune.sh read .git
 # metadata, not the working tree, so pruning still works.
 .claude/worktrees/
+
+# Subagent-driven-development scratch (ledger, briefs, review packages)
+.superpowers/
