@@ -106,3 +106,9 @@ git-status.sh
 # worktrees from git: `git worktree list` and scripts/git-sync-prune.sh read .git
 # metadata, not the working tree, so pruning still works.
 .claude/worktrees/
+
+# Scratch space for the subagent-driven-development workflow: per-plan ledgers, task
+# briefs, implementer reports and review packages. Pure coordination state — the git
+# history is the durable record — so it must never reach a commit, and it is deleted
+# once a plan's final review is clean.
+.superpowers/
