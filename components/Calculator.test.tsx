@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+
+/**
+ * Tests for the calculator's resume behaviour.
+ *
+ * The regressions that matter here are all silent. A step token with nothing
+ * behind it renders an empty card rather than an error. A restore that re-fires
+ * analytics inflates the funnel by one conversion per refresh, invisibly. And a
+ * restore that lands inside PrepareReturnForm asserts four declarations the
+ * subbie never made, on a form that renders perfectly.
+ *
+ * NOT covered (stated so the gap isn't mistaken for coverage): the visual
+ * one-frame flash of the input screen before a restore lands (by design — see the
+ * spec, §5), and real browser Back-button wiring (see use-step-url.test.tsx).
+ */
+
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import "../test/dom-stubs";
+import { Calculator } from "@/components/Calculator";
+import { getTradeById, type Trade } from "@/config/trades";
+import { setTracker, type TrackEvent } from "@/lib/analytics/track";
+import { RESUME_STORAGE_KEY, type ResumeState } from "@/lib/calculator/resume";
+import { CookieConsentProvider } from "@/lib/consent/context";
+
+// Declared type is Trade (not Trade | undefined) so the narrowing survives
+// capture by the closures below — TS reverts to a const's DECLARED type across
+// a function boundary, not the flow-narrowed type at the point of this check.
+const maybeTrade = getTradeById("plumber");
+if (!maybeTrade) throw new Error("fixture trade missing from config/trades.ts");
+const trade: Trade = maybeTrade;
+
+const events: TrackEvent[] = [];
+
+function stored(overrides: Partial<ResumeState> = {}): ResumeState {
+  return {
+    v: 1,
+    slug: trade.slug,
+    figures: {
+      total: "42,000",
+      cis: "8,400",
+      materials: "",
+      expenses: "3,500",
+      assetPurchases: "",
+      assetDisposals: "",
+    },
+    taxYear: "2025/26",
+    showAdvanced: false,
+    captured: false,
+    ...overrides,
+  };
+}
+
+function seed(state: ResumeState) {
+  window.sessionStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(state));
+}
+
+/** Mount at a URL, flushing the mount effects that perform the restore. */
+async function mountAt(url: string, paperPostEnabled = false) {
+  window.history.replaceState(null, "", url);
+  await act(async () => {
+    render(
+      <CookieConsentProvider>
+        <Calculator
+          trade={trade}
+          expenseRate={0.25}
+          paperPostEnabled={paperPostEnabled}
+        />
+      </CookieConsentProvider>,
+    );
+  });
+}
+
+function currentUrl(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+beforeEach(() => {
+  events.length = 0;
+  setTracker({
+    track: (event) => {
+      events.push(event);
+    },
+  });
+  window.sessionStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("Calculator resume", () => {
+  it("shows the input step on a clean URL", async () => {
+    await mountAt(`/${trade.slug}`);
+    expect(screen.getByText("Your CIS refund estimate")).toBeDefined();
+  });
+
+  it("falls back to the input step when a step token has nothing behind it", async () => {
+    // The regression this exists for: rendering `result` with no estimate shows an
+    // empty card, which is strictly worse than starting over.
+    await mountAt(`/${trade.slug}?step=result`);
+    expect(screen.getByText("Your CIS refund estimate")).toBeDefined();
+    expect(currentUrl()).toBe(`/${trade.slug}`);
+  });
+
+  it("resumes the result step with the stored figures", async () => {
+    seed(stored());
+    await mountAt(`/${trade.slug}?step=result`);
+    expect(screen.getByText("You could be owed around")).toBeDefined();
+    // The income the estimate was built from, proving the figures came back.
+    expect(screen.getByText("£42,000")).toBeDefined();
+  });
+
+  it("resumes the VAT gate for a total at the threshold", async () => {
+    seed(stored({ figures: { ...stored().figures, total: "120000" } }));
+    await mountAt(`/${trade.slug}?step=vat`);
+    expect(screen.getByText("This one needs a human")).toBeDefined();
+  });
+
+  it("lands on the declaration gate, never inside the PII form", async () => {
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=prepare_return`, true);
+    expect(screen.getByText("Before we prepare your return")).toBeDefined();
+    expect(currentUrl()).toBe(`/${trade.slug}?step=declaration`);
+  });
+
+  it("fires no analytics on any restore", async () => {
+    // One refresh must not read as another completed calculation.
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=file_help`);
+    expect(events).toEqual([]);
+  });
+
+  it("fires no analytics when a restore is clamped away", async () => {
+    await mountAt(`/${trade.slug}?step=result`);
+    expect(events).toEqual([]);
+  });
+});

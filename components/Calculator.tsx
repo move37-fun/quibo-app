@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
@@ -33,10 +33,15 @@ import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
-import type { Step } from "@/lib/calculator/steps";
+import {
+  estimateFrom,
+  type ResumeFigures,
+  readResumeState,
+  writeResumeState,
+} from "@/lib/calculator/resume";
+import { useStepUrl } from "@/lib/calculator/use-step-url";
 import { useConsent } from "@/lib/consent/context";
 import {
-  calculateRefund,
   multiYearBandFor,
   shouldShowLowFigureNudge,
 } from "@/lib/engine/calculator";
@@ -166,9 +171,11 @@ export function Calculator({
    */
   paperPostEnabled?: boolean;
 }) {
-  const [step, setStep] = useState<Step>("input");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [estimate, setEstimate] = useState<RefundEstimate | null>(null);
+  // The submitted figures are the single source of truth for everything downstream:
+  // the estimate is DERIVED from them (below), and they're the only thing written to
+  // sessionStorage for resume. null until the first successful calculate.
+  const [submitted, setSubmitted] = useState<ResumeFigures | null>(null);
   const [ref, setRef] = useState<string | undefined>(undefined);
   // Anonymous session id minted once on first render (client-side). Reused for every
   // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
@@ -176,16 +183,50 @@ export function Calculator({
   const [sessionId] = useState(getOrCreateSessionId);
   // Set once the lead is captured; needed to bind the bank-statement upload step to it.
   const [leadId, setLeadId] = useState<string | null>(null);
-  // Which tax year the subbie says they're claiming for. Lifted here (like `estimate`)
-  // so it survives the input → result → capture journey. CAPTURE-ONLY — stored on the
+  // True once a lead has been captured. Distinct from leadId, which stays null when a
+  // capture returns no id (see onCaptured) — the flow still moved past capture, and a
+  // restore has to know that.
+  const [captured, setCaptured] = useState(false);
+  // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
-  // Capital items entered in the advanced block — CAPTURE ONLY. Lifted here (like
-  // `estimate`) so they survive the result→edit round-trip and are available at
-  // capture time to send with the lead. They are deliberately NOT inputs to the
-  // engine and never move the estimate (see onCalculate). undefined = not entered.
-  const [assetPurchases, setAssetPurchases] = useState<number>();
-  const [assetDisposals, setAssetDisposals] = useState<number>();
+
+  // Estimate, DERIVED from the submitted figures rather than held separately. One
+  // source of truth means a restored result can't drift from a live one: both go
+  // through the same estimateFrom call. The VAT-gate half of `outcome` needs no
+  // bound variable — the only places that set `step` to "vat" (onCalculate below,
+  // and clampStep's restore path) already gate on `outcome.kind === "vat"` first.
+  const outcome = useMemo(
+    () =>
+      submitted
+        ? estimateFrom(submitted, { trade: trade.id, expenseRate })
+        : ({ kind: "none" } as const),
+    [submitted, trade.id, expenseRate],
+  );
+  const estimate = outcome.kind === "estimate" ? outcome.estimate : null;
+  // Capital items — CAPTURE ONLY, derived from the submitted figures. They are
+  // deliberately NOT inputs to the engine and never move the estimate (see
+  // onCalculate); undefined = not entered.
+  const assetPurchases = submitted
+    ? (parseMoney(submitted.assetPurchases) ?? undefined)
+    : undefined;
+  const assetDisposals = submitted
+    ? (parseMoney(submitted.assetDisposals) ?? undefined)
+    : undefined;
+
+  // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
+  // walks the flow. The context is a getter: popstate reads it long after mount.
+  const { step, setStep, restore } = useStepUrl(() => ({
+    // The union goes straight through — the clamp decides what it supports.
+    outcome,
+    captured,
+    hasLeadId: leadId !== null,
+    paperPostEnabled: paperPostEnabled ?? false,
+  }));
+
+  // Page identity for the stored state — the town variant is a different page, so a
+  // town's figures must not restore onto the canonical trade page.
+  const resumeSlug = town ? `${trade.slug}/${town}` : trade.slug;
 
   // The input form lives here (not in <InputForm>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
@@ -208,44 +249,94 @@ export function Calculator({
     if (r) setRef(r);
   }, []);
 
-  function onCalculate(values: InputValues) {
-    // Validated by zod above, so total parses to a positive number here.
-    const total = parseMoney(values.total) ?? 0;
+  // Restore the journey after a reload. Runs in an effect, NOT a lazy state
+  // initialiser: the server renders this page and can see ?step=, but it can't see
+  // sessionStorage, so it can't know whether the step is restorable — rendering
+  // anything but "input" server-side would risk a hydration mismatch. The cost is
+  // one frame of the input screen, accepted because the widget sits below the fold.
+  //
+  // Fires NO analytics: events record what a subbie did, not what we re-rendered.
+  const restored = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: deliberately a run-once mount effect — the `restored` guard, not the dependency list, is what keeps a later render from re-restoring over the subbie's live state.
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
 
-    // VAT gate: at or above the registration threshold the subbie is out of scope
-    // for a self-serve estimate. Show the "speak to us" screen and never run the
-    // engine (this stays out of calculateRefund, which is a pure calculator).
-    if (total >= VAT_REGISTRATION_THRESHOLD) {
-      // Record the gate hit: this segment never reaches calc_done, so without its
-      // own event we'd have no visibility of (likely high-value) VAT-registered subbies.
+    const stored = readResumeState(resumeSlug);
+    if (stored) {
+      setSubmitted(stored.figures);
+      setTaxYear(stored.taxYear);
+      setShowAdvanced(stored.showAdvanced);
+      setCaptured(stored.captured);
+      if (stored.leadId) setLeadId(stored.leadId);
+      // So "Edit my numbers" shows what they actually typed, not empty fields.
+      form.reset(stored.figures);
+    }
+
+    // Built from what we just read, not from render-time state — those setters
+    // haven't landed yet. `restore` no-ops when the URL carries no step, and
+    // normalises the URL when it carries one we can't honour.
+    const rebuilt = stored
+      ? estimateFrom(stored.figures, { trade: trade.id, expenseRate })
+      : ({ kind: "none" } as const);
+    restore({
+      outcome: rebuilt,
+      captured: stored?.captured ?? false,
+      hasLeadId: Boolean(stored?.leadId),
+      paperPostEnabled: paperPostEnabled ?? false,
+    });
+  }, []);
+
+  // Mirror the resumable slice into sessionStorage. Only the SUBMITTED figures (never
+  // live keystrokes) and never any PII — the allow-list lives in resume.ts.
+  useEffect(() => {
+    if (!submitted) return;
+    writeResumeState({
+      v: 1,
+      slug: resumeSlug,
+      figures: submitted,
+      taxYear,
+      showAdvanced,
+      captured,
+      leadId: leadId ?? undefined,
+    });
+  }, [resumeSlug, submitted, taxYear, showAdvanced, captured, leadId]);
+
+  function onCalculate(values: InputValues) {
+    // The submitted figures drive everything downstream — the derived estimate and
+    // the persisted resume state. Capital items are among them and are recorded for
+    // the accountant, but NEVER fed to the engine: capital assets have no single tax
+    // treatment (AIA in-year / written-down carry-forward / no claim), so the
+    // estimate is identical with or without them.
+    setSubmitted(values);
+
+    // The same call the derived `outcome` memo makes on the next render. Pure and
+    // deterministic, so the figures we track and the figures we render can't disagree.
+    const result = estimateFrom(values, { trade: trade.id, expenseRate });
+
+    if (result.kind === "vat") {
+      // VAT gate: at or above the registration threshold the subbie is out of scope
+      // for a self-serve estimate. Record the gate hit — this segment never reaches
+      // calc_done, so without its own event we'd have no visibility of (likely
+      // high-value) VAT-registered subbies.
       track(
         "calc_vat_gate",
-        { product: trade.id, source: trade.slug, town, total },
+        {
+          product: trade.id,
+          source: trade.slug,
+          town,
+          total: parseMoney(values.total) ?? 0,
+        },
         { sessionId },
       );
       setStep("vat");
       return;
     }
 
-    // Capital items are parsed and remembered for the lead handoff, but are
-    // NEVER fed to calculateRefund below: capital assets have no single tax
-    // treatment (AIA in-year / written-down carry-forward / no claim), so the
-    // engine must not touch them and the estimate stays identical with or
-    // without them. The accountant applies the right treatment case by case.
-    setAssetPurchases(parseMoney(values.assetPurchases) ?? undefined);
-    setAssetDisposals(parseMoney(values.assetDisposals) ?? undefined);
+    // Unreachable: inputSchema already rejected a blank, unparseable or non-positive
+    // total. Present so the outcome narrows to the estimate branch below.
+    if (result.kind === "none") return;
 
-    const result = calculateRefund({
-      totalPaidBeforeDeductions: total,
-      cisDeducted: parseMoney(values.cis) ?? undefined,
-      materials: parseMoney(values.materials) ?? undefined,
-      annualExpenses: parseMoney(values.expenses) ?? undefined,
-      // pSEO pages pass a signed-off default rate; standalone pages omit it.
-      expenseRate,
-      trade: trade.id,
-    });
-
-    setEstimate(result);
     setStep("result");
 
     track(
@@ -254,18 +345,18 @@ export function Calculator({
         product: trade.id,
         source: trade.slug,
         town,
-        total: result.breakdown.totalPaidBeforeDeductions,
-        cisDeducted: result.breakdown.cisDeducted,
-        materials: result.breakdown.materials,
-        expenses: result.breakdown.expenses,
-        low: result.low,
-        central: result.central,
-        high: result.high,
-        noRefundDue: result.noRefundDue,
+        total: result.estimate.breakdown.totalPaidBeforeDeductions,
+        cisDeducted: result.estimate.breakdown.cisDeducted,
+        materials: result.estimate.breakdown.materials,
+        expenses: result.estimate.breakdown.expenses,
+        low: result.estimate.low,
+        central: result.estimate.central,
+        high: result.estimate.high,
+        noRefundDue: result.estimate.noRefundDue,
         // Whether materials/expenses/CIS were user-entered or defaulted, so a £0
         // materials or trade-average expense is interpretable in analytics.
-        expensesWereDefaulted: result.expensesWereDefaulted,
-        cisWasDefaulted: result.cisWasDefaulted,
+        expensesWereDefaulted: result.estimate.expensesWereDefaulted,
+        cisWasDefaulted: result.estimate.cisWasDefaulted,
       },
       // Anonymous — no leadId yet; the session id ties this to a later capture.
       { sessionId },
@@ -314,7 +405,10 @@ export function Calculator({
           assetDisposals={assetDisposals}
           onBack={() => setStep("result")}
           onCaptured={(id) => {
-            setLeadId(id);
+            // `captured` is what a restore reads: the flow moved past capture even
+            // when no id came back.
+            setCaptured(true);
+            setLeadId(id || null);
             // Continue into the concierge bank-statement upload step; if we somehow
             // got no lead id back, skip straight to done (the upload can't be bound).
             setStep(id ? "upload" : "done");
