@@ -18,6 +18,11 @@
 
 import { z } from "zod";
 
+import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import { calculateRefund } from "@/lib/engine/calculator";
+import type { RefundEstimate } from "@/lib/engine/types";
+import { parseMoney } from "@/lib/format";
+
 /** Versioned so a shape change can't half-restore an older payload. */
 export const RESUME_STORAGE_KEY = "qb_calc_v1";
 
@@ -113,4 +118,52 @@ export function clearResumeState(): void {
     // As above.
     return;
   }
+}
+
+/**
+ * What a set of figures supports: nothing at all, the out-of-scope VAT gate, or a
+ * real estimate. A discriminated union rather than `RefundEstimate | null` so the
+ * caller cannot confuse "no figures" with "figures we refuse to estimate on".
+ */
+export type EstimateOutcome =
+  | { kind: "none" }
+  | { kind: "vat" }
+  | { kind: "estimate"; estimate: RefundEstimate };
+
+/**
+ * Derive the estimate from raw figure strings.
+ *
+ * THE single path from figures to an estimate — the live calculate and the
+ * post-reload restore both call this, which is what guarantees a restored result
+ * can't drift from the one the subbie actually saw. Pure and deterministic.
+ *
+ * Capital items (assetPurchases/assetDisposals) are deliberately absent: they are
+ * capture-only and never enter the engine, because capital assets have no single
+ * tax treatment. See the note in Calculator.onCalculate.
+ */
+export function estimateFrom(
+  figures: ResumeFigures,
+  opts: { trade: string; expenseRate?: number },
+): EstimateOutcome {
+  const total = parseMoney(figures.total);
+  if (total === null || total <= 0) return { kind: "none" };
+
+  // VAT gate: at or above the registration threshold the subbie is out of scope
+  // for a self-serve estimate, so the engine is never run (this mirrors
+  // Calculator.onCalculate, and stays out of calculateRefund, a pure calculator).
+  if (total >= VAT_REGISTRATION_THRESHOLD) return { kind: "vat" };
+
+  return {
+    kind: "estimate",
+    estimate: calculateRefund({
+      totalPaidBeforeDeductions: total,
+      // Blank optional fields mean "not entered", so the engine applies its own
+      // defaults — never 0, which would inflate the refund.
+      cisDeducted: parseMoney(figures.cis) ?? undefined,
+      materials: parseMoney(figures.materials) ?? undefined,
+      annualExpenses: parseMoney(figures.expenses) ?? undefined,
+      expenseRate: opts.expenseRate,
+      trade: opts.trade,
+    }),
+  };
 }

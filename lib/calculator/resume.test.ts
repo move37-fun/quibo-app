@@ -10,13 +10,17 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import {
   clearResumeState,
+  estimateFrom,
   RESUME_STORAGE_KEY,
+  type ResumeFigures,
   type ResumeState,
   readResumeState,
   writeResumeState,
 } from "@/lib/calculator/resume";
+import { calculateRefund } from "@/lib/engine/calculator";
 
 const SLUG = "plumber-tax-calculator";
 
@@ -185,5 +189,85 @@ describe("writeResumeState / readResumeState", () => {
     }).not.toThrow();
 
     spy.mockRestore();
+  });
+});
+
+describe("estimateFrom", () => {
+  const opts = { trade: "plumber", expenseRate: 0.25 };
+
+  /** Only the figures matter here, so start from a blank set and fill what's needed. */
+  function figures(overrides: Partial<ResumeFigures> = {}): ResumeFigures {
+    return {
+      total: "",
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+      assetDisposals: "",
+      ...overrides,
+    };
+  }
+
+  it("produces the same estimate the live calculate produces", () => {
+    // The whole point of the shared helper: a restored result is byte-identical
+    // to the one the subbie saw, because both go through this call.
+    const stored = figures({
+      total: "42,000",
+      cis: "8,400",
+      expenses: "3,500",
+    });
+    const outcome = estimateFrom(stored, opts);
+    expect(outcome.kind).toBe("estimate");
+    if (outcome.kind !== "estimate") return;
+    expect(outcome.estimate).toEqual(
+      calculateRefund({
+        totalPaidBeforeDeductions: 42000,
+        cisDeducted: 8400,
+        materials: undefined,
+        annualExpenses: 3500,
+        expenseRate: 0.25,
+        trade: "plumber",
+      }),
+    );
+  });
+
+  it("reports the VAT gate instead of an estimate at the threshold", () => {
+    // At/above the threshold the live flow never ran the engine, so a restore
+    // must not manufacture an estimate the subbie was never shown.
+    expect(
+      estimateFrom(
+        figures({ total: String(VAT_REGISTRATION_THRESHOLD) }),
+        opts,
+      ),
+    ).toEqual({
+      kind: "vat",
+    });
+    expect(estimateFrom(figures({ total: "120000" }), opts)).toEqual({
+      kind: "vat",
+    });
+  });
+
+  it("estimates just below the threshold", () => {
+    const outcome = estimateFrom(
+      figures({ total: String(VAT_REGISTRATION_THRESHOLD - 1) }),
+      opts,
+    );
+    expect(outcome.kind).toBe("estimate");
+  });
+
+  it("reports nothing for figures that can't support a calculation", () => {
+    for (const total of ["", "0", "-100", "abc", "£"]) {
+      expect(estimateFrom(figures({ total }), opts)).toEqual({ kind: "none" });
+    }
+  });
+
+  it("treats blank optional fields as absent, not as zero", () => {
+    // A blank expenses field must fall back to the trade default, exactly as it
+    // does on the live path — not pin expenses to £0 and inflate the refund.
+    const outcome = estimateFrom(figures({ total: "42,000" }), opts);
+    expect(outcome.kind).toBe("estimate");
+    if (outcome.kind !== "estimate") return;
+    expect(outcome.estimate.expensesWereDefaulted).toBe(true);
+    expect(outcome.estimate.cisWasDefaulted).toBe(true);
   });
 });
