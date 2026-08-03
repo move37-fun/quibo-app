@@ -132,19 +132,38 @@ export const lowFigureNudge = {
 } as const;
 
 /**
+ * Ceiling on any DEFAULTED expense rate. A policy limit, not a tax rule: 25% is
+ * the highest trade-average we're willing to assume on a subbie's behalf when
+ * they haven't told us their real expenses. It matches the signed-off pSEO
+ * figures in config/trade-rates.ts, which already caps roofer/brickie/
+ * groundworker at 0.25 — this constant stops the engine's own table (and any
+ * caller-supplied `expenseRate`) from drifting above that agreed figure.
+ *
+ * Enforced in `calculateRefund` (lib/engine/calculator.ts), which clamps the
+ * resolved default rate. It does NOT apply to a user-entered `annualExpenses`
+ * figure: those are the subbie's real costs and are theirs to state.
+ *
+ * Direction of travel: a lower expense rate means higher profit => more tax due
+ * => a SMALLER refund estimate. The cap can only ever under-promise.
+ */
+export const MAX_DEFAULT_EXPENSE_RATE = 0.25;
+
+/**
  * Per-trade AVERAGE annual expenses as a fraction of total income. Used only
  * when the user doesn't enter their own expenses. Deliberately conservative
  * (lower expenses => lower refund estimate => we under-promise).
  *
- * Accountant-endorsed: ~20% is safe, up to 30% is acceptable, 30%+ is riskier.
- * The per-trade values below sit inside that band.
+ * Accountant-endorsed: ~20% is safe, and MAX_DEFAULT_EXPENSE_RATE (25%) is the
+ * ceiling we assume on a subbie's behalf — anything above that is riskier and is
+ * clamped by the engine. Every value below must stay at or under that ceiling —
+ * lib/engine/calculator.test.ts fails the build otherwise.
  */
 export const TRADE_EXPENSE_RATES: Record<string, number> = {
   plumber: 0.25,
   electrician: 0.22,
-  roofer: 0.3,
-  brickie: 0.28,
-  groundworker: 0.32,
+  roofer: 0.25,
+  brickie: 0.25,
+  groundworker: 0.25,
 };
 
 /** Fallback expense rate for any trade missing from the table above. */

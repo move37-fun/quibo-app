@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { INCOME_TAX_BANDS } from "@/config/tax-rates";
+import {
+  DEFAULT_EXPENSE_RATE,
+  INCOME_TAX_BANDS,
+  MAX_DEFAULT_EXPENSE_RATE,
+  TRADE_EXPENSE_RATES,
+} from "@/config/tax-rates";
 import {
   applyBands,
   calculateRefund,
@@ -57,10 +62,28 @@ describe("class4NicOn", () => {
 
 describe("expenseRateForTrade", () => {
   it("returns the configured per-trade rate", () => {
-    expect(expenseRateForTrade("roofer")).toBe(0.3);
+    expect(expenseRateForTrade("roofer")).toBe(0.25);
   });
   it("falls back to the default for unknown trades", () => {
     expect(expenseRateForTrade("astronaut")).toBe(0.25);
+  });
+});
+
+describe("default expense rate ceiling", () => {
+  // The clamp in calculateRefund would silently absorb an over-ceiling table
+  // value, so the configured figures have to be checked directly — otherwise a
+  // future edit to TRADE_EXPENSE_RATES looks fine and is quietly ignored.
+  it("keeps every per-trade rate at or under the ceiling", () => {
+    for (const [trade, rate] of Object.entries(TRADE_EXPENSE_RATES)) {
+      expect(
+        rate,
+        `${trade} exceeds MAX_DEFAULT_EXPENSE_RATE`,
+      ).toBeLessThanOrEqual(MAX_DEFAULT_EXPENSE_RATE);
+    }
+  });
+
+  it("keeps the unknown-trade fallback at or under the ceiling", () => {
+    expect(DEFAULT_EXPENSE_RATE).toBeLessThanOrEqual(MAX_DEFAULT_EXPENSE_RATE);
   });
 });
 
@@ -115,16 +138,40 @@ describe("calculateRefund", () => {
     expect(r.breakdown.refund).toBe(Math.round(9_000 - (4_486 + 1_345.8))); // 3,168
   });
 
-  it("honours an explicit expenseRate when expenses are defaulted", () => {
-    // expenseRate 0.4 overrides the plumber table rate (0.25): expenses 40k×0.4 = 16,000.
+  it("honours an explicit expenseRate below the ceiling", () => {
+    // expenseRate 0.22 overrides the plumber table rate (0.25): 40k×0.22 = 8,800.
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      expenseRate: 0.22,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(8_800);
+    // Still a defaulted figure (rate-sourced), just from a different rate.
+    expect(r.expensesWereDefaulted).toBe(true);
+  });
+
+  it("clamps an explicit expenseRate to the ceiling", () => {
+    // A caller cannot default a subbie above MAX_DEFAULT_EXPENSE_RATE: 0.4 is
+    // clamped to 0.25, so expenses are 40k×0.25 = 10,000, not 16,000.
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       expenseRate: 0.4,
       trade: "plumber",
     });
-    expect(r.breakdown.expenses).toBe(16_000);
-    // Still a defaulted figure (rate-sourced), just from a different rate.
+    expect(r.breakdown.expenses).toBe(40_000 * MAX_DEFAULT_EXPENSE_RATE);
     expect(r.expensesWereDefaulted).toBe(true);
+  });
+
+  it("leaves a user-entered annualExpenses above the ceiling uncapped", () => {
+    // The ceiling governs DEFAULTS only — a subbie's own figure is theirs to
+    // state, even at 40% of income. Bounded by the labour base, not the rate.
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      annualExpenses: 16_000,
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(16_000);
+    expect(r.expensesWereDefaulted).toBe(false);
   });
 
   it("omitting expenseRate reproduces the trade-average result (no regression)", () => {
