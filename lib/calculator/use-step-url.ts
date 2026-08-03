@@ -35,9 +35,14 @@ function currentPath(): string {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
 }
 
+/** The raw, unvalidated `step` query value, or null when the URL carries none. */
+function rawStepParam(): string | null {
+  return new URL(window.location.href).searchParams.get(STEP_PARAM);
+}
+
 /** The step the URL is currently asking for, or null when it isn't asking. */
 function requestedStep(): Step | null {
-  return parseStep(new URL(window.location.href).searchParams.get(STEP_PARAM));
+  return parseStep(rawStepParam());
 }
 
 /**
@@ -73,14 +78,21 @@ export function useStepUrl(getContext: () => ResumeContext): {
 
   /**
    * Adopt the step the URL asks for, as far as `context` allows. Call once, after
-   * rehydrating from storage. No-op on a URL with no step parameter.
+   * rehydrating from storage. A genuine no-op when the URL carries no step
+   * parameter at all — the common clean-landing-page case must write nothing.
+   *
+   * A parameter that IS present but doesn't parse (stale, hand-edited, or a token
+   * from a future build) is treated as an "input" request rather than a second
+   * no-op: it clamps to "input" same as any other unreachable step, and — unlike
+   * the old behaviour — the bad token still gets stripped below. Leaving it in the
+   * address bar would ask the same question on every refresh.
    */
   const restore = useCallback(
     (context: ResumeContext) => {
-      const requested = requestedStep();
-      if (!requested) return;
+      const raw = rawStepParam();
+      if (raw === null) return;
 
-      const clamped = clampStep(requested, context);
+      const clamped = clampStep(parseStep(raw) ?? "input", context);
       apply(clamped);
 
       // Normalise: replaceState (not push — this is a correction, not a

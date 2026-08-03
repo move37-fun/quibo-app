@@ -16,7 +16,7 @@
  */
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResumeContext } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import type { RefundEstimate } from "@/lib/engine/types";
@@ -187,6 +187,9 @@ describe("useStepUrl", () => {
     render(<Probe ctx={ESTIMATED} />);
     await click("restore");
     expect(step()).toBe("input");
+    // A token that never parsed must not linger either — otherwise every refresh
+    // re-asks the same unanswerable question.
+    expect(currentUrl()).toBe("/plumber-tax-calculator");
   });
 
   it("moves the step when the browser navigates back", async () => {
@@ -204,17 +207,34 @@ describe("useStepUrl", () => {
   it("does not write history on a popstate", async () => {
     render(<Probe ctx={ESTIMATED} />);
     await click("to result");
+    // Stand in for what the browser already did on Back: move the URL before
+    // firing popstate. This write is test setup standing in for the browser, not
+    // the hook's — it happens BEFORE the spies below so it isn't mistaken for one.
+    window.history.replaceState(
+      null,
+      "",
+      "/plumber-tax-calculator?step=capture",
+    );
+
+    // clampStep("capture", ESTIMATED) is a no-op (returns "capture" unchanged), so
+    // a buggy handler that called replaceState anyway would write back the exact
+    // string already in location.search — indistinguishable from "wrote nothing"
+    // by inspecting the URL alone. Spy on both history methods so a stray write is
+    // caught regardless of what it would have written.
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
     await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=capture",
-      );
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
+
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(replaceSpy).not.toHaveBeenCalled();
     // The browser already moved the entry; writing back would fight it.
     expect(currentUrl()).toBe("/plumber-tax-calculator?step=capture");
     expect(step()).toBe("capture");
+
+    pushSpy.mockRestore();
+    replaceSpy.mockRestore();
   });
 
   it("re-clamps a popstate into a step the context no longer supports", async () => {
@@ -231,12 +251,25 @@ describe("useStepUrl", () => {
   });
 
   it("removes its popstate listener on unmount", async () => {
+    // A dispatch-and-expect-not-to-throw assertion here would be vacuous: React
+    // silently no-ops a state update from an unmounted component's closure, so it
+    // wouldn't throw whether or not the cleanup ran. Assert the removal directly
+    // instead — same event name AND same handler function react registered.
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+
     const { unmount } = render(<Probe ctx={ESTIMATED} />);
     await click("to result");
+
+    const addCall = addSpy.mock.calls.find(([event]) => event === "popstate");
+    expect(addCall).toBeDefined();
+    const handler = addCall?.[1];
+
     unmount();
-    // No listener left to throw on a stray event after the component is gone.
-    expect(() => {
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }).not.toThrow();
+
+    expect(removeSpy).toHaveBeenCalledWith("popstate", handler);
+
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
   });
 });
