@@ -36,14 +36,14 @@ export async function GET(request: Request) {
   const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
 
   // `?format=pdf` renders the filled OFFICIAL HMRC PDFs so Aaron can review the real output.
-  // This is the sign-off tool for the SA103S coordinate layout, so it ALWAYS overlays the
-  // figures — stamped "DRAFT" while the layout is unsigned so it can't be mistaken for final.
+  // This is the sign-off tool for the coordinate layout, so it ALWAYS draws every overlay —
+  // stamped "DRAFT" while the layout is unsigned so it can't be mistaken for final.
   if (new URL(request.url).searchParams.get("format") === "pdf") {
     let pdf: Uint8Array<ArrayBuffer>;
     try {
       const templates = await loadFilingTemplates(request);
       pdf = await fillPreparedReturnPdf(prepared, templates, {
-        overlaySa103s: true,
+        overlayCoordinates: true,
         draftStamp: !SA103S_PDF_LAYOUT_SIGNED_OFF,
       });
     } catch {

@@ -212,9 +212,13 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
   Values stay framed as estimates ("confirm before you file", free gov.uk route linked). Aaron's
   overriding rule: the **trade-average expense % must never feed a filing figure** — box 20 must be
   real expenses, so it (and the box-21 net profit that depends on it) degrades to "you enter this
-  yourself" whenever the estimate defaulted expenses to a trade average. A companion paper-return
-  generator, [`lib/filing/sa103s-return.ts`](lib/filing/sa103s-return.ts) (SA100 + SA103S,
-  print-ready HTML), exists but is engine-only and not customer-facing.
+  yourself" whenever the estimate defaulted expenses to a trade average. The companion
+  paper-return generator, [`lib/filing/sa103s-return.ts`](lib/filing/sa103s-return.ts), models the
+  return and renders a print-ready HTML aid, while
+  [`lib/filing/sa103s-pdf.ts`](lib/filing/sa103s-pdf.ts) fills the **real official HMRC SA100 +
+  SA103S** and is **live for customers** behind `PAPER_POST_FLOW_ENABLED`: an 11-page PDF (a
+  keep-back cover sheet, TR1–TR8 with HMRC's guidance sheet removed, then SES1–2). The signature
+  and its date are deliberately never filled — the subbie signs, so the cover sheet reminds them.
 - **Billing** — [`config/billing.ts`](config/billing.ts) defines a **flat one-off Stripe fee**
   taken via a one-shot PaymentIntent confirmed in-session — **not** a saved-card mandate, **not** a
   % of the refund, **not** a subscription — for the paid **`test-2`** cohort. It is **built but

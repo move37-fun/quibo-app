@@ -12,6 +12,20 @@ vi.mock("@/config/paper-post", () => ({
   },
 }));
 
+// The real loader reads the templates through the Cloudflare ASSETS binding, which doesn't
+// exist under Vitest — which is why the `?format=pdf` branch had no coverage at all. Serve the
+// REAL committed templates off disk instead, so the customer's actual path is exercised.
+vi.mock("@/lib/filing/load-templates", () => ({
+  loadFilingTemplates: async () => {
+    const { readFileSync } = await import("node:fs");
+    const read = (name: string) =>
+      new Uint8Array(
+        readFileSync(new URL(`../../../public/hmrc/${name}`, import.meta.url)),
+      );
+    return { sa100: read("SA100-2026.pdf"), sa103s: read("SA103S-2026.pdf") };
+  },
+}));
+
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -36,18 +50,22 @@ function post(body: unknown): Request {
   });
 }
 
-// A complete, valid payload — real (non-defaulted) figures + valid SA100 details.
+// A complete, valid payload — real (non-defaulted) figures + valid SA100 details. Note the
+// tax year is in the calculator's "2025/26" notation, which the route normalises against the
+// template year's "2025-26"; bank details are omitted, which is the supported default.
 function validBody() {
   return {
     personal: {
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
+      dateOfBirth: "1985-03-07",
       address: {
         line1: "12 Example Row",
         town: "Newcastle",
         postcode: "NE1 1AA",
       },
+      businessDescription: "Plumber",
       taxYear: "2025/26",
     },
     figures: {
@@ -56,6 +74,16 @@ function validBody() {
       cisDeducted: 8_400,
     },
     declaration: validDeclaration(),
+  };
+}
+
+/** The optional repayment block, all four values valid (leading zeros included). */
+function validBank() {
+  return {
+    bankName: "Example Bank plc",
+    accountHolder: "Jordan Reyes",
+    sortCode: "00-44-55",
+    accountNumber: "01234567",
   };
 }
 
@@ -132,5 +160,155 @@ describe("POST /api/prepared-return — with the flow enabled", () => {
     body.declaration.declarationVersion = "1999-01-01";
     const res = await POST(post(body));
     expect(res.status).toBe(400);
+  });
+});
+
+describe("POST /api/prepared-return — fail-closed guards", () => {
+  it("REFUSES a tax year we hold no form for, rather than printing this year's form", async () => {
+    // We hold one year of templates and one signed-off box map. Preparing 2022/23 figures onto
+    // the 2025-26 form would hand someone a wrong-year return believing it was right.
+    state.flag = true;
+    const body = validBody();
+    body.personal.taxYear = "2022/23";
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { ok: boolean; error: string };
+    expect(json.ok).toBe(false);
+    expect(json.error).toContain("2025/26");
+  });
+
+  it("accepts either tax-year notation for the supported year", async () => {
+    state.flag = true;
+    const body = validBody();
+    body.personal.taxYear = "2025-26"; // hyphenated form of the same year
+    expect((await POST(post(body))).status).toBe(200);
+  });
+
+  it("REFUSES a net loss instead of drawing a minus sign into a pound cell", async () => {
+    // box 21 = box 9 − box 20 is unclamped, so expenses > turnover yields a negative profit.
+    // A loss belongs in SA103S box 22, which this flow doesn't model.
+    state.flag = true;
+    const body = validBody();
+    body.figures.totalAllowableExpenses = body.figures.turnover + 1;
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/loss/i);
+  });
+
+  it("allows expenses exactly equal to turnover (zero profit is not a loss)", async () => {
+    state.flag = true;
+    const body = validBody();
+    body.figures.totalAllowableExpenses = body.figures.turnover;
+    expect((await POST(post(body))).status).toBe(200);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not a real calendar date", "2025-02-30"],
+    ["the wrong format", "07/03/1985"],
+    ["in the future", "2999-01-01"],
+    ["implausibly old", "1850-01-01"],
+  ])("rejects a date of birth that is %s", async (_label, value) => {
+    state.flag = true;
+    const body = validBody();
+    const personal = body.personal as Record<string, unknown>;
+    if (value === undefined) delete personal.dateOfBirth;
+    else personal.dateOfBirth = value;
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a missing business description with 400", async () => {
+    state.flag = true;
+    const body = validBody();
+    body.personal.businessDescription = "   ";
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("accepts a complete bank block, stripping the sort-code separators", async () => {
+    state.flag = true;
+    const res = await POST(
+      post({
+        ...validBody(),
+        personal: { ...validBody().personal, bankDetails: validBank() },
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it.each([["bankName"], ["accountHolder"], ["sortCode"], ["accountNumber"]])(
+    "rejects a bank block missing %s — partial is worse than none",
+    async (field) => {
+      state.flag = true;
+      const bank = validBank() as Record<string, string>;
+      bank[field] = "";
+      const res = await POST(
+        post({
+          ...validBody(),
+          personal: { ...validBody().personal, bankDetails: bank },
+        }),
+      );
+      expect(res.status).toBe(400);
+    },
+  );
+
+  it.each([
+    ["a 5-digit sort code", "sortCode", "12345"],
+    ["a 7-digit account number", "accountNumber", "1234567"],
+  ])("rejects %s", async (_label, field, value) => {
+    state.flag = true;
+    const bank = validBank() as Record<string, string>;
+    bank[field] = value;
+    const res = await POST(
+      post({
+        ...validBody(),
+        personal: { ...validBody().personal, bankDetails: bank },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("omitting bank details entirely is fine — the boxes just stay blank", async () => {
+    state.flag = true;
+    expect((await POST(post(validBody()))).status).toBe(200);
+  });
+});
+
+describe("POST /api/prepared-return?format=pdf — the customer's actual path", () => {
+  const pdfPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("returns a downloadable PDF of the official forms", async () => {
+    state.flag = true;
+    const res = await POST(pdfPost(validBody()));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    // Hyphenated, not "2025/26" — a slash in a download filename is a path separator.
+    expect(res.headers.get("content-disposition")).toContain(
+      'filename="prepared-tax-return-2025-26.pdf"',
+    );
+    expect(res.headers.get("content-disposition")).not.toContain("/26.pdf");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("%PDF");
+    // 1 cover + SA100 TR1–TR8 + SA103S SES1–2. Proves the guidance sheet is gone end to end.
+    const { PDF } = await import("@libpdf/core");
+    expect((await PDF.load(bytes)).getPageCount()).toBe(11);
+  });
+
+  it("applies the same fail-closed guards to the PDF branch, not just the HTML one", async () => {
+    state.flag = true;
+    const wrongYear = validBody();
+    wrongYear.personal.taxYear = "2022/23";
+    const res = await POST(pdfPost(wrongYear));
+    expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("404s while the flow is dark, even for the PDF branch", async () => {
+    state.flag = false;
+    expect((await POST(pdfPost(validBody()))).status).toBe(404);
   });
 });

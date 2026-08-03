@@ -97,6 +97,16 @@ export interface Sa103sBox {
  * on the simplified <£90k route their total goes into box 20 as one figure. Materials is
  * folded into box 20 via the engine's net-profit maths (box 20 = turnover − net profit),
  * so there is no separate materials box for the subbie to fill.
+ *
+ * TODO(aaron): boxes 28 and 31 may be missing from this map. Your own test return
+ * ("Test pdf of tax return", 31 Jul 2026) fills SES 2 box 28 ("Net business profit for tax
+ * purposes") and box 31 ("Total taxable profits from this business") with the SAME figure as
+ * box 21 — £31,776 in all three — because there were no capital allowances or adjustments. The
+ * signed-off map here stops at 9/20/21/38, so a return we generate leaves 28 and 31 blank
+ * where yours has figures. Deliberately NOT added: whether a blank box 28/31 is acceptable, and
+ * whether they always equal box 21 for our <£90k CIS cases, is a tax judgement, not a code fix.
+ * Same question for SES 1 boxes 5Q/6Q (which the form marks "you must put 'X' in one box") and
+ * box 7 (date your books are made up to) — all filled on yours, all blank on ours.
  */
 export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {
