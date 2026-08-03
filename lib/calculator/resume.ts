@@ -19,6 +19,7 @@
 import { z } from "zod";
 
 import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import type { Step } from "@/lib/calculator/steps";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { parseMoney } from "@/lib/format";
@@ -166,4 +167,72 @@ export function estimateFrom(
       trade: opts.trade,
     }),
   };
+}
+
+/**
+ * What a rehydrated session can actually support. Rebuilt from storage before the
+ * clamp runs, never read from the URL.
+ */
+export interface ResumeContext {
+  /** Estimate re-derived from the stored figures; null when they don't support one. */
+  estimate: RefundEstimate | null;
+  /** The stored total was at/above the VAT threshold, so the live flow showed the gate. */
+  vatGated: boolean;
+  /** A lead was captured in this session. */
+  captured: boolean;
+  /** We hold the lead id, so the bank-statement upload step can bind to it. */
+  hasLeadId: boolean;
+  /** The paper-post flow is enabled on this page (server-derived prop). */
+  paperPostEnabled: boolean;
+}
+
+/**
+ * Reduce a requested step to the deepest step the restored session can legitimately
+ * show.
+ *
+ * Every screen past "input" is guarded on state the URL doesn't carry, so an
+ * unclamped token renders an empty card at best. Two properties hold (both tested
+ * in clamp-step.test.ts): the function is IDEMPOTENT, so rewriting the URL to its
+ * result can't oscillate; and its output is always a step the live flow could have
+ * reached with the same context ("restore ⊆ reachable").
+ */
+export function clampStep(requested: Step, ctx: ResumeContext): Step {
+  // Always legitimate: it's where the flow starts and where "edit my numbers"
+  // returns to, whatever was stored.
+  if (requested === "input") return "input";
+
+  // The floor. With no rebuildable estimate the only screens the live flow could
+  // be showing are the VAT gate (total at/above the threshold) or the input form.
+  const floor: Step = ctx.vatGated ? "vat" : "input";
+  // A "vat" token is only honest when the figures really were gated; otherwise
+  // it's stale. Note vatGated ⇒ estimate === null by construction (estimateFrom
+  // never returns both), so this row needs no estimate check.
+  if (requested === "vat") return floor;
+  if (!ctx.estimate) return floor;
+
+  // From here an estimate exists, so "result" is the shallowest legitimate screen
+  // and the fallback for every deeper step whose preconditions aren't met.
+  if (requested === "result" || requested === "capture") return requested;
+  if (!ctx.captured) return "result";
+
+  // The upload has to bind to a lead; a capture that returned no id went straight
+  // to "done" on the live path, so a restore does the same.
+  if (requested === "upload") return ctx.hasLeadId ? "upload" : "done";
+  if (
+    requested === "done" ||
+    requested === "file_help" ||
+    requested === "box_guide"
+  ) {
+    return requested;
+  }
+
+  // "declaration" | "prepare_return" — and this NEVER returns prepare_return.
+  // PrepareReturnForm hard-codes all four declaration confirmations to true on the
+  // strength of having been reached through DeclarationGate, and
+  // /api/prepared-return can only re-validate what the client sends. Mounting that
+  // form from a URL would therefore assert a declaration the subbie never made, so
+  // a restore lands on the gate and asks again.
+  const paperPostReachable =
+    ctx.paperPostEnabled && !ctx.estimate.expensesWereDefaulted;
+  return paperPostReachable ? "declaration" : "file_help";
 }
