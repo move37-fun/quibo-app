@@ -225,10 +225,24 @@ reader deciding whether to upload their statements gets opposite answers from th
 also the same defect class as the one in *Problem* point 3, pointing the other way: a built-but-dark
 capability described as live.
 
-**Decision (2026-08-03): correct both strings to the future tense**, matching the Open Banking
-wording already in the same sentences. This is therefore **in scope** for the implementation: two
-string edits, so that the privacy page and the marketing pages agree on one launch date, and
-go-live becomes a single tense switch in both places.
+**Decision (2026-08-03): correct the tense — but the inventory is wider than first stated, so the
+correction is split.**
+
+A fuller sweep found this is not two strings. [app/about/page.tsx](../../../app/about/page.tsx)
+carries an entire section on the premise: its `metadata.description`, the heading "How the AI does
+the heavy lifting", the line "The AI does the digging and the maths", and **all four** `AI_STEPS`
+entries. Two of those — "Sorts the work costs from the rest" and "Only asks when it's unsure" —
+describe a categorisation and clarification loop that is **not built at all**, not merely unwired;
+[.claude/rules/document-intake.md](../../../.claude/rules/document-intake.md) records that there is
+no categorise pass. Only "Drafts the paperwork" is largely real, via the paper-post PDF flow.
+
+So the implementation fixes **only [app/page.tsx](../../../app/page.tsx) line 49** — the one claim on
+the customer's own journey that directly contradicts the new `planned` disclosure, and one that sits
+in the same sentence as an Open Banking claim already written in the future tense.
+
+Rewriting the about page's AI narrative is a product-positioning decision in the owner's voice, not
+a compliance fix, so it gets its own PR. Bundling it here would hide a significant product change
+inside a compliance diff.
 
 The alternative considered and rejected was leaving the copy and softening the privacy page's
 `planned` section instead. Rejected because it resolves the contradiction in the wrong direction —
