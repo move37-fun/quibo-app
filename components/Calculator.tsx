@@ -33,6 +33,7 @@ import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
+import type { Step } from "@/lib/calculator/steps";
 import { useConsent } from "@/lib/consent/context";
 import {
   calculateRefund,
@@ -42,31 +43,6 @@ import {
 import type { RefundEstimate } from "@/lib/engine/types";
 import { formatGBP, parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
-
-// "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
-// a "speak to us" screen instead of an estimate (see onCalculate).
-// "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
-// the HMRC self-assessment help; the flow already ended before it.
-// "box_guide" is the box-by-box SA103S assist reached FROM "file_help": which figure
-// from the estimate goes in which HMRC box. No PII, no submission — see HmrcBoxGuide.
-// "prepare_return" is the PII-collection step also reached FROM "file_help": it collects the
-// SA100 details and hands back a print-ready return. Gated behind the `paperPostEnabled` prop
-// (server-derived from the PAPER_POST_FLOW_ENABLED env var in page.tsx; dark by default) and
-// only offered when we hold real, non-defaulted expenses.
-// "declaration" sits BETWEEN "file_help" and "prepare_return": the subbie must confirm the
-// four fixed declaration statements (DeclarationGate) before we prepare the return. Same
-// gating as "prepare_return"; the /api/prepared-return route re-checks the confirmation.
-type Step =
-  | "input"
-  | "result"
-  | "vat"
-  | "capture"
-  | "upload"
-  | "done"
-  | "file_help"
-  | "box_guide"
-  | "declaration"
-  | "prepare_return";
 
 // Shared CTA styling — the chunky, full-width pill the brand uses for primary
 // actions (shadcn Button defaults to a compact h-9 rect).
