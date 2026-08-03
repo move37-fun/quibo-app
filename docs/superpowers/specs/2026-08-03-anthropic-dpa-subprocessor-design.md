@@ -204,7 +204,7 @@ Facts that must be read off a live source before the corresponding row is writte
 `npm test` (the new gate plus the existing suite), `npm run typecheck`, `npm run lint`,
 `npm run build`. No Cloudflare-runtime surface changes, so `npm run preview` is not required.
 
-## Adjacent finding — live copy already claims the AI processing (needs a decision)
+## Adjacent finding — live copy already claims the AI processing (decided: in scope)
 
 The `planned, but not in use yet` framing in §3(a) is contradicted by copy that is **live today**:
 
@@ -225,12 +225,15 @@ reader deciding whether to upload their statements gets opposite answers from th
 also the same defect class as the one in *Problem* point 3, pointing the other way: a built-but-dark
 capability described as live.
 
-**Recommendation:** correct both strings to the future tense the Open Banking copy already uses, in
-this change, so the disclosure and the marketing agree on the same launch date. This is flagged
-rather than assumed because it is a product claim, not a compliance detail — **it needs an explicit
-decision before the implementation plan touches those files.** If the answer is "leave the copy
-alone", the privacy page's `planned` section must be reworded so the two pages do not contradict
-each other, and that trade-off should be recorded here.
+**Decision (2026-08-03): correct both strings to the future tense**, matching the Open Banking
+wording already in the same sentences. This is therefore **in scope** for the implementation: two
+string edits, so that the privacy page and the marketing pages agree on one launch date, and
+go-live becomes a single tense switch in both places.
+
+The alternative considered and rejected was leaving the copy and softening the privacy page's
+`planned` section instead. Rejected because it resolves the contradiction in the wrong direction —
+the privacy page would then describe processing that does not happen, which is the same defect as
+*Problem* point 3, and the page a data subject actually relies on is the worse place to carry it.
 
 ## What this does not make lawful
 
