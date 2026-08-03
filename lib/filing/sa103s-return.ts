@@ -9,19 +9,18 @@
  * ── Hard constraints this module upholds ──────────────────────────────────────────────
  * - PURE + side-effect-free: no Supabase, no env, no network, no `Date.now()`. Everything
  *   it needs is a parameter. Deterministic — same input, same output.
- * - COLLECTS/STORES NO PII: personal details arrive as function parameters (supplied by
- *   test fixtures today). Nothing here reads a store or writes one. Wiring real collection
- *   is gated on Aaron's software-not-agent confirmation + the PII encryption/retention
- *   design — see `TODO(file-help)` in components/file-help/FileHelpIntro.tsx.
+ * - COLLECTS/STORES NO PII: personal details arrive as function parameters. Nothing here
+ *   reads a store or writes one. They are collected by components/file-help/PrepareReturnForm
+ *   and sent in ONE request to app/api/prepared-return, which is stateless — the details are
+ *   never persisted, never logged and never sent to analytics.
  * - SINGLE SOURCE OF TRUTH for the boxes: box numbers/labels come from `SA103S_BOX_MAP` and
  *   the arithmetic (incl. box 21 = box 9 − box 20) from `computeSa103sBoxes`, both in
  *   config/hmrc-boxes.ts. Nothing is re-hard-coded here.
- * - The whole feature stays behind `HMRC_BOXES_SIGNED_OFF` (false) — not customer-facing.
  *
- * Output is a structured `PreparedReturn` model plus `renderPreparedReturnHtml`, a clean
- * print-ready (A4) HTML rendering the subbie can print, check and transcribe/sign. A
- * faithful overlay onto the official HMRC fillable PDFs is a later, separate step (needs
- * the official templates + a PDF library) — deliberately out of scope here.
+ * Output is a structured `PreparedReturn` consumed by two renderers: `renderPreparedReturnHtml`
+ * here (a print-ready A4 preparation aid) and lib/filing/sa103s-pdf.ts, which fills the real
+ * official HMRC templates. Placement onto those templates is regulated, Aaron-owned content
+ * and lives in config/hmrc-pdf-layout.ts behind `SA103S_PDF_LAYOUT_SIGNED_OFF`.
  */
 
 import { DECLARATION_VERSION } from "@/config/declaration";
@@ -45,8 +44,28 @@ export interface FilingAddress {
 }
 
 /**
- * Personal details the SA100 needs. Supplied as parameters ONLY (test fixtures today) —
- * this module never collects, fetches or stores them. See the file header re: the PII gate.
+ * Where HMRC should pay a refund — SA100 boxes 4 to 7. OPTIONAL end to end: a subbie who
+ * would rather not hand over account details leaves this out entirely and HMRC repays another
+ * way, so every consumer must treat it as absent-by-default. Partially-filled is rejected at
+ * the route, so if this object exists all four values are present.
+ *
+ * `sortCode` and `accountNumber` are STRINGS, never numbers — "004455" and "01234567" both
+ * have significant leading zeros that a numeric type would silently destroy.
+ */
+export interface FilingBankDetails {
+  /** Name of the bank or building society (box 4). */
+  bankName: string;
+  /** Name of the account holder (box 5). */
+  accountHolder: string;
+  /** Branch sort code, exactly 6 digits, no separators (box 6). */
+  sortCode: string;
+  /** Account number, exactly 8 digits (box 7). */
+  accountNumber: string;
+}
+
+/**
+ * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
+ * fetches or stores them. See the file header re: PII handling.
  */
 export interface FilingPersonalDetails {
   /** Taxpayer's full name as it should appear on the return. */
@@ -55,10 +74,24 @@ export interface FilingPersonalDetails {
   utr: string;
   /** National Insurance number. */
   nino: string;
+  /**
+   * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
+   * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
+   * day/month ambiguity. Validated as a real calendar date by the route.
+   */
+  dateOfBirth: string;
   /** Correspondence address. */
   address: FilingAddress;
+  /**
+   * What the subbie does, for SA103S box 1 "Description of business" (e.g. "Plumber").
+   * Defaults from the calculator's trade and is editable, because the generic "other" trade
+   * would otherwise describe every subbie as "Subcontractor".
+   */
+  businessDescription: string;
   /** Tax year the return is for, e.g. "2025-26". */
   taxYear: string;
+  /** Optional repayment destination — omitted when the subbie declines to give it. */
+  bankDetails?: FilingBankDetails;
 }
 
 /** Everything the generator needs — all real, all passed in. */
@@ -83,7 +116,13 @@ export interface PreparedSa100 {
   fullName: string;
   utr: string;
   nino: string;
+  /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
+  dateOfBirth: string;
   address: FilingAddress;
+  /** SA103S box 1 "Description of business". */
+  businessDescription: string;
+  /** Repayment destination, when the subbie chose to give one. */
+  bankDetails?: FilingBankDetails;
   /** SA103S supplementary pages accompany this SA100. Always true for this flow. */
   sa103sEnclosed: true;
 }
@@ -113,6 +152,22 @@ export const PREPARE_AND_POST_NOTICE =
   "These figures have been prepared for you from the details you provided. Check every box " +
   "against your own records, then sign and post the return to HMRC yourself. Quibo does not " +
   "file on your behalf, and you remain responsible for the figures on your return.";
+
+/**
+ * The steps only the subbie can do, printed on the generated PDF's cover sheet.
+ *
+ * HMRC will reject an unsigned return, and we deliberately never fill the box 22 signature or
+ * its date — signing is the taxpayer's act, and pre-dating a return the subbie posts later
+ * would be wrong. So the reminder has to travel with the paper: on-screen copy is gone the
+ * moment they close the tab, and we also drop HMRC's own guidance sheet from the PDF.
+ */
+export const POST_CHECKLIST: readonly string[] = [
+  "Check every figure against your own records — you are responsible for what you send.",
+  "Sign the declaration at box 22 on page TR 8.",
+  "Write the date you post it next to your signature.",
+  "Check your name, address, UTR, National Insurance number and date of birth are right.",
+  "Keep a copy for your records before you post it.",
+];
 
 /**
  * Prepare a SA100 + SA103S return from real figures and the taxpayer's details.
@@ -146,7 +201,12 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       fullName: personal.fullName,
       utr: personal.utr,
       nino: personal.nino,
+      dateOfBirth: personal.dateOfBirth,
       address: personal.address,
+      businessDescription: personal.businessDescription,
+      // Passed through only when supplied — an absent key must stay absent so the PDF filler
+      // leaves the repayment boxes blank rather than drawing empty strings.
+      ...(personal.bankDetails ? { bankDetails: personal.bankDetails } : {}),
       sa103sEnclosed: true,
     },
     sa103s,

@@ -25,12 +25,15 @@ function fixture(
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
+      dateOfBirth: "1985-03-07",
       address: {
         line1: "12 Example Row",
         town: "Newcastle",
         postcode: "NE1 1AA",
       },
+      businessDescription: "Plumber",
       taxYear: "2025-26",
+      // bankDetails intentionally omitted — the optional repayment block's default state.
     },
     ...overrides,
   };
@@ -132,11 +135,13 @@ describe("renderPreparedReturnHtml", () => {
             fullName: "<script>alert(1)</script>",
             utr: "1234567890",
             nino: "AB123456C",
+            dateOfBirth: "1985-03-07",
             address: {
               line1: "12 Example Row",
               town: "Newcastle",
               postcode: "NE1 1AA",
             },
+            businessDescription: "Plumber",
             taxYear: "2025-26",
           },
         }),

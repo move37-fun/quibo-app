@@ -464,6 +464,12 @@ export function Calculator({
               cisDeducted: estimate.breakdown.cisDeducted,
             }}
             taxYear={taxYear}
+            // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
+            // by contract, so capitalise it for the form; the field stays editable because the
+            // generic "other" trade would otherwise describe everyone as "Subcontractor".
+            businessDescription={
+              trade.name.charAt(0).toUpperCase() + trade.name.slice(1)
+            }
             onBack={() => setStep("file_help")}
           />
         )}

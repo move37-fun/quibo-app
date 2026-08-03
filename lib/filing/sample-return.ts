@@ -21,11 +21,22 @@ export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
     fullName: "Sample Subbie",
     utr: "1234567890",
     nino: "QQ123456C",
+    dateOfBirth: "1985-03-07",
     address: {
       line1: "1 Example Street",
       town: "Newcastle",
       postcode: "NE1 1AA",
     },
+    businessDescription: "Plumber",
     taxYear: "2025-26",
+    // Populated so the staging preview exercises SA100 boxes 4–7 and Aaron can sign off the
+    // repayment-box placement too. Deliberately obvious dummy values, and note the leading
+    // zeros — they are exactly what a numeric type would silently destroy.
+    bankDetails: {
+      bankName: "Example Bank plc",
+      accountHolder: "Sample Subbie",
+      sortCode: "004455",
+      accountNumber: "01234567",
+    },
   },
 };
