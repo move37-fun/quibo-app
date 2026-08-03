@@ -26,7 +26,8 @@ between form years, so the layout is version-tied).
 - Everything else on the SA100 is flat, so the date of birth, HMRC office address, the box 2
   and box 21 ticks and the repayment boxes (4–7) are **coordinate text overlays**.
 - **SA103S** is *entirely* flat (zero form fields), so even its name/UTR/description header is
-  an overlay, alongside boxes 9/20/21/38.
+  an overlay, alongside the money boxes 9/20/21/28/31/38, the 5Q/6Q Yes/No ticks and the
+  boxes 5/6 trading dates.
 - **Pages 0 and 1 of SA100-2026.pdf are NOT part of the return** — page 0 is the "Important
   information…" guidance sheet and page 1 its blank back. The return runs from page 2 (TR 1)
   to page 9 (TR 8), and the generator drops the guidance pages so they aren't posted back.
@@ -37,3 +38,12 @@ cell rectangle read out of the page content stream, and each baseline is that ce
 edge plus `HMRC_CELL_BASELINE_DY`. `lib/filing/sa103s-pdf.test.ts` re-derives every one of them
 from the templates at CI time, so **swapping in a new form year will fail those tests** rather
 than silently shifting figures into neighbouring boxes.
+
+**Money-row gotcha — the leftmost cell holds the printed `£`.** On every money row HMRC draws
+its `£` *inside* the row's first 13.7pt cell (inset ~3.7pt from that cell's left edge, the same
+inset we use for our own digits), and the two cells after the `•` hold the pre-printed pence
+`0 0`. So `cellXs` in `SA103S_BOX_COMBS` lists only the **whole-pound** cells in between —
+counting the `£` cell as a digit cell lets an over-long figure print a digit on top of the `£`
+instead of failing loud. HMRC's own sizing confirms the reading: box 9 (turnover) has **one
+fewer** pound cell than the rest — 5, i.e. £99,999 max — matching the form's printed "turnover
+was below £90,000". A CI test pins every printed `£` outside every configured pound cell.

@@ -33,6 +33,8 @@ function fixture(
       },
       businessDescription: "Plumber",
       taxYear: "2025-26",
+      // Traded the whole year — "No" to both 5Q and 6Q, the common case.
+      trading: { startedInYear: false, ceasedInYear: false },
       // bankDetails intentionally omitted — the optional repayment block's default state.
     },
     ...overrides,
@@ -60,8 +62,36 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
     expect(box(prepared, "21")?.value).toBe(33_000);
   });
 
-  it("exposes exactly the four filing boxes in reading order", () => {
-    expect(prepared.sa103s.map((b) => b.box)).toEqual(["9", "20", "21", "38"]);
+  it("exposes exactly the filing boxes in the form's reading order", () => {
+    expect(prepared.sa103s.map((b) => b.box)).toEqual([
+      "9",
+      "20",
+      "21",
+      "28",
+      "31",
+      "38",
+    ]);
+  });
+
+  it("sets boxes 28 and 31 to box 21, and omits them when it isn't a profit", () => {
+    // Aaron's formula: both are totals that collapse to box 21 on this route. "Complete if
+    // positive", so a nil profit drops them from the prepared return entirely rather than
+    // carrying a 0 that would be printed into the form.
+    expect(box(prepared, "28")?.value).toBe(box(prepared, "21")?.value);
+    expect(box(prepared, "31")?.value).toBe(box(prepared, "28")?.value);
+
+    const nilProfit = prepareSa103sReturn(
+      fixture({
+        figures: {
+          turnover: 42_000,
+          totalAllowableExpenses: 42_000,
+          cisDeducted: 8_400,
+        },
+      }),
+    );
+    expect(box(nilProfit, "21")?.value).toBe(0);
+    expect(box(nilProfit, "28")).toBeUndefined();
+    expect(box(nilProfit, "31")).toBeUndefined();
   });
 
   it("rounds fractional figures to whole pounds", () => {
@@ -143,6 +173,7 @@ describe("renderPreparedReturnHtml", () => {
             },
             businessDescription: "Plumber",
             taxYear: "2025-26",
+            trading: { startedInYear: false, ceasedInYear: false },
           },
         }),
       ),

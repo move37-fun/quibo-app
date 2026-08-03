@@ -67,10 +67,20 @@ export const SA100_RETURN_FIRST_PAGE = 2;
 
 /**
  * Per-box COMB geometry for one SA103S money field. HMRC money boxes are per-digit comb
- * boxes: a `£`, then N individual whole-pound cells, then a `•` and two PRE-PRINTED pence
- * cells. We only fill the whole-pound cells (right-aligned), one digit per cell — never the
- * £ or pence. `cellXs` is the left-edge x of each pound cell, left→right, so different boxes
- * can have different cell counts (measured per box — box 9 has 6, boxes 20/21/38 have 7).
+ * boxes: a cell holding the pre-printed `£`, then N individual whole-pound cells, then a `•`
+ * and two cells holding the pre-printed pence `0 0`. We only fill the whole-pound cells
+ * (right-aligned), one digit per cell — never the £ or pence cells. `cellXs` is the left-edge
+ * x of each POUND cell, left→right, so different boxes can have different cell counts
+ * (measured per box — box 9 has 5, boxes 20/21/28/31/38 have 6).
+ *
+ * THE LEADING `£` CELL IS NOT A POUND CELL and must never appear in `cellXs`. HMRC draws its
+ * `£` inside the row's first 13.7pt cell, inset ~3.7pt from that cell's left edge — the same
+ * inset we use for our own digits (HMRC_CELL_DIGIT_DX). On SA103S box 21's row the printed
+ * glyphs measure `£`@69.7 with the row's cells at x 65.9, 81.5 … , and the pence `0`s at
+ * 185.9/201.5 over cells 182.2/197.8. So counting the `£` cell as a digit cell silently lets
+ * an over-long figure print a digit ON TOP of the `£` instead of failing loud. HMRC's own
+ * sizing corroborates the reading: box 9 (turnover) has ONE FEWER pound cell than the rest —
+ * 5, i.e. max £99,999 — which is exactly the form's "turnover was below £90,000" heading.
  */
 export interface Sa103sBoxComb {
   /** 0-based page index within the SA103S PDF (0 = page SES 1, 1 = page SES 2). */
@@ -145,10 +155,10 @@ export interface HmrcTextField {
 }
 
 /**
- * DRAFT comb geometry for the four SA103S figures — UNSIGNED, do NOT treat as final.
- * SA103S-2026 is a FLAT PDF (no interactive fields), so each figure is drawn per-digit onto
- * the page's printed comb cells. Keyed by Sa103sBoxKey so it stays aligned with
- * SA103S_BOX_MAP (config/hmrc-boxes.ts), which links each key to its box number (9/20/21/38).
+ * Comb geometry for the six SA103S money figures. SA103S-2026 is a FLAT PDF (no interactive
+ * fields), so each figure is drawn per-digit onto the page's printed comb cells. Keyed by
+ * Sa103sBoxKey so it stays aligned with SA103S_BOX_MAP (config/hmrc-boxes.ts), which links
+ * each key to its box number (9/20/21/28/31/38).
  *
  * Geometry was MEASURED from the official template (public/hmrc/SA103S-2026.pdf): the cell
  * x-grid is the form's own vector cell rectangles read out of the page content stream, and each
@@ -157,34 +167,53 @@ export interface HmrcTextField {
  *
  * Values are the measured decimals, NOT rounded to whole points: the earlier integer x-grid
  * sat up to 1pt off the true cell edges (worst on box 20), which pushed digits off centre.
- * Box 9 has 6 pound cells; boxes 20/21/38 have 7 — do not assume they match, and neither the
- * baselines nor the two pages' x-grids are shared.
+ * Each row's LEADING `£` cell is excluded (see Sa103sBoxComb) — box 9 has 5 pound cells and
+ * the rest have 6. Do not assume they match, and neither the baselines nor the two pages'
+ * x-grids are shared.
  */
 export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
-  // box 9 — turnover (SES 1, left column): 6 pound cells; measured cell bottom 318.1.
+  // box 9 — turnover (SES 1, left column): 5 pound cells (£ cell 65.9 excluded, pence
+  // 166.6/182.2); measured cell bottom 318.1. Max £99,999, matching the <£90k short-form rule.
   turnover: {
     page: 0,
     baselineY: 322.5,
-    cellXs: [65.9, 81.5, 97.1, 112.7, 128.3, 143.9],
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9],
   },
-  // box 20 — total allowable expenses (SES 1, right column, foot): 7 pound cells, bottom 37.3.
-  // NB this column's x-grid is ~0.5pt left of box 38's on SES 2 — measured per box, not shared.
+  // box 20 — total allowable expenses (SES 1, right column, foot): 6 pound cells (£ cell
+  // 324.3 excluded), bottom 37.3. NB this column's x-grid is ~0.5pt left of box 38's on
+  // SES 2 — measured per box, not shared.
   totalAllowableExpenses: {
     page: 0,
     baselineY: 41.7,
-    cellXs: [324.3, 339.8, 355.4, 371, 386.6, 402.2, 417.8],
+    cellXs: [339.8, 355.4, 371, 386.6, 402.2, 417.8],
   },
-  // box 21 — net profit (SES 2, left column, head): 7 pound cells; measured cell bottom 743.8.
+  // box 21 — net profit (SES 2, left column, head): 6 pound cells (£ cell 65.9 excluded);
+  // measured cell bottom 743.8.
   netProfit: {
     page: 1,
     baselineY: 748.2,
-    cellXs: [65.9, 81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
   },
-  // box 38 — CIS deducted (SES 2, right column, foot): 7 pound cells; measured bottom 73.7.
+  // box 28 — net business profit for tax purposes (SES 2, left column, "Calculating your
+  // taxable profits"): measured cell bottom 368.0. Same left-column x-grid as box 21.
+  netBusinessProfit: {
+    page: 1,
+    baselineY: 372.4,
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
+  },
+  // box 31 — total taxable profits from this business (SES 2, left column, "Total taxable
+  // profits or net business loss"): measured cell bottom 256.1. Same x-grid again.
+  totalTaxableProfits: {
+    page: 1,
+    baselineY: 260.5,
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
+  },
+  // box 38 — CIS deducted (SES 2, right column, foot): 6 pound cells (£ cell 324.8 excluded);
+  // measured bottom 73.7.
   cisDeducted: {
     page: 1,
     baselineY: 78.1,
-    cellXs: [324.8, 340.4, 356, 371.6, 387.2, 402.8, 418.4],
+    cellXs: [340.4, 356, 371.6, 387.2, 402.8, 418.4],
   },
 };
 
@@ -337,9 +366,63 @@ export const SA103S_DESCRIPTION_FIELD: HmrcTextField = {
 };
 
 /**
- * Sign-off gate for every coordinate overlay in this file — the SA103S figures and header, and
- * the flat SA100 fields (date of birth, office address, the box 2 / box 21 ticks, the
- * repayment boxes). Mirrors HMRC_BOXES_SIGNED_OFF / RATES_SIGNED_OFF.
+ * A pair of single-cell tick boxes for one Yes/No question. Held as a PAIR so "exactly one X"
+ * is structural: a caller picks a side, and there is no way to reach one cell without having
+ * seen the other. SA103S 5Q and 6Q both print "you must put 'X' in one box", so a question
+ * left unanswered is an incomplete return — see FilingTradingPeriod, which makes the answer
+ * a required field rather than an optional one.
+ */
+export interface HmrcYesNoTick {
+  yes: HmrcCombField;
+  no: HmrcCombField;
+}
+
+/**
+ * SES 1 box 5Q — "Did this business start after 5 April 2025? — you must put 'X' in one box".
+ * The two cells sit on one row (measured cell bottom 406.9) with the printed "Yes"/"No" labels
+ * to the RIGHT of each box, at x 85.0 and beyond 139: box first, then its label.
+ *
+ * Answering Yes means SES 1 box 5 (the date the business started) must also be filled.
+ */
+export const SA103S_BUSINESS_STARTED_TICKS: HmrcYesNoTick = {
+  yes: { page: 0, baselineY: 411.3, cellXs: [65.9] },
+  no: { page: 0, baselineY: 411.3, cellXs: [120.3] },
+};
+
+/**
+ * SES 1 box 6Q — "Did this business cease before 6 April 2026? — you must put 'X' in one box",
+ * the same shape in the right-hand column (measured cell bottom 561.8, labels at x 343.9 on).
+ *
+ * Answering Yes means SES 1 box 6 (final date of trading) must also be filled.
+ */
+export const SA103S_BUSINESS_CEASED_TICKS: HmrcYesNoTick = {
+  yes: { page: 0, baselineY: 566.2, cellXs: [324.8] },
+  no: { page: 0, baselineY: 566.2, cellXs: [379.1] },
+};
+
+/**
+ * SES 1 boxes 5 and 6 — the DD MM YYYY dates that a "Yes" to 5Q / 6Q requires ("enter the date
+ * the business started" / "enter the final date of trading"). Both share the right column's
+ * 8-cell date grid — note the wider gaps after the day and month pairs, which is why this is a
+ * measured list and not a pitch × count. Measured cell bottoms 608.8 and 512.3.
+ *
+ * Drawn ONLY when the corresponding answer is Yes; a No leaves the row untouched.
+ */
+export const SA103S_BUSINESS_STARTED_DATE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 613.2,
+  cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+export const SA103S_BUSINESS_CEASED_DATE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 516.7,
+  cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+
+/**
+ * Sign-off gate for every coordinate overlay in this file — the SA103S figures, header, 5Q/6Q
+ * ticks and trading dates, and the flat SA100 fields (date of birth, office address, the box 2
+ * / box 21 ticks, the repayment boxes). Mirrors HMRC_BOXES_SIGNED_OFF / RATES_SIGNED_OFF.
  *
  * While `false`:
  *  - the CUSTOMER-facing PDF (POST /api/prepared-return?format=pdf) draws NO overlay. The

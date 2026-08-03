@@ -64,6 +64,27 @@ export interface FilingBankDetails {
 }
 
 /**
+ * The subbie's answers to SA103S boxes 5Q and 6Q, plus the dates a "Yes" requires (boxes 5
+ * and 6). REQUIRED, not optional: the form prints "you must put 'X' in one box" against each
+ * question, so there is no "unanswered" state that produces a complete return — and defaulting
+ * silently to No would put a false statement ("I did not start trading this year") on a return
+ * the subbie signs. An omitted answer is therefore a compile error here and a 400 at the route.
+ *
+ * Most subbies traded the whole year and answer No to both (Aaron), which leaves boxes 5 and 6
+ * blank — that is the common case, not a special one.
+ */
+export interface FilingTradingPeriod {
+  /** Box 5Q — did this business start after 5 April 2025? */
+  startedInYear: boolean;
+  /** Box 5 — ISO "YYYY-MM-DD" date the business started. Present iff `startedInYear`. */
+  startDate?: string;
+  /** Box 6Q — did this business cease before 6 April 2026? */
+  ceasedInYear: boolean;
+  /** Box 6 — ISO "YYYY-MM-DD" final date of trading. Present iff `ceasedInYear`. */
+  ceaseDate?: string;
+}
+
+/**
  * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
  * fetches or stores them. See the file header re: PII handling.
  */
@@ -90,6 +111,8 @@ export interface FilingPersonalDetails {
   businessDescription: string;
   /** Tax year the return is for, e.g. "2025-26". */
   taxYear: string;
+  /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
+  trading: FilingTradingPeriod;
   /** Optional repayment destination — omitted when the subbie declines to give it. */
   bankDetails?: FilingBankDetails;
 }
@@ -121,6 +144,8 @@ export interface PreparedSa100 {
   address: FilingAddress;
   /** SA103S box 1 "Description of business". */
   businessDescription: string;
+  /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
+  trading: FilingTradingPeriod;
   /** Repayment destination, when the subbie chose to give one. */
   bankDetails?: FilingBankDetails;
   /** SA103S supplementary pages accompany this SA100. Always true for this flow. */
@@ -130,7 +155,11 @@ export interface PreparedSa100 {
 /** The prepared return: SA100 taxpayer section + populated SA103S boxes + framing. */
 export interface PreparedReturn {
   sa100: PreparedSa100;
-  /** SA103S boxes, in the box-map's reading order (9 → 20 → 21 → 38). */
+  /**
+   * SA103S boxes, in the box-map's reading order (9 → 20 → 21 → 28 → 31 → 38). A box whose
+   * figure is not ours to print is OMITTED rather than zeroed — boxes 28/31 drop out when the
+   * net profit isn't positive, because the form says to complete them only if it is.
+   */
   sa103s: PreparedBox[];
   /** Plain-English notice: prepared for the subbie to check, sign and post themselves. */
   notice: string;
@@ -180,19 +209,25 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
   const boxes = computeSa103sBoxes(input.figures);
 
   // Map each SSOT box key to its computed value. Keyed by Sa103sBoxKey so a new box in the
-  // map without a value here is a compile error rather than a silent gap.
-  const valueByKey: Record<Sa103sBoxKey, number> = {
+  // map without a value here is a compile error rather than a silent gap. A `null` means the
+  // box is meant to stay EMPTY (boxes 28/31 when the net profit isn't positive), not zero.
+  const valueByKey: Record<Sa103sBoxKey, number | null> = {
     turnover: boxes.box9,
     totalAllowableExpenses: boxes.box20,
     netProfit: boxes.box21,
+    netBusinessProfit: boxes.box28,
+    totalTaxableProfits: boxes.box31,
     cisDeducted: boxes.box38,
   };
 
-  const sa103s: PreparedBox[] = SA103S_BOX_MAP.map((entry) => ({
-    box: entry.box,
-    label: entry.label,
-    value: valueByKey[entry.key],
-  }));
+  // Drop the empty boxes entirely rather than carrying a null through: both renderers then
+  // simply never see them, and the PDF filler leaves those comb cells untouched.
+  const sa103s: PreparedBox[] = SA103S_BOX_MAP.flatMap((entry) => {
+    const value = valueByKey[entry.key];
+    return value === null
+      ? []
+      : [{ box: entry.box, label: entry.label, value }];
+  });
 
   const { personal } = input;
   return {
@@ -204,6 +239,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       dateOfBirth: personal.dateOfBirth,
       address: personal.address,
       businessDescription: personal.businessDescription,
+      trading: personal.trading,
       // Passed through only when supplied — an absent key must stay absent so the PDF filler
       // leaves the repayment boxes blank rather than drawing empty strings.
       ...(personal.bankDetails ? { bankDetails: personal.bankDetails } : {}),

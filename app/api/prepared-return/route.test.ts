@@ -67,6 +67,8 @@ function validBody() {
       },
       businessDescription: "Plumber",
       taxYear: "2025/26",
+      // SA103S 5Q/6Q — both required. "No" to both is the whole-year case.
+      trading: { startedInYear: false, ceasedInYear: false },
     },
     figures: {
       turnover: 42_000,
@@ -270,6 +272,138 @@ describe("POST /api/prepared-return — fail-closed guards", () => {
   it("omitting bank details entirely is fine — the boxes just stay blank", async () => {
     state.flag = true;
     expect((await POST(post(validBody()))).status).toBe(200);
+  });
+
+  it("REFUSES a turnover at or above the short form's own £90,000 ceiling", async () => {
+    // SA103S is the SHORT self-employment page ("turnover was below £90,000"), and box 9 only
+    // has 5 pound cells. Above that the subbie needs SA103F, so preparing this would hand them
+    // a convincingly filled-in WRONG FORM.
+    state.flag = true;
+    const body = validBody();
+    body.figures.turnover = 90_000;
+    const res = await POST(post(body));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/SA103F/);
+  });
+
+  it("accepts a turnover just below the ceiling", async () => {
+    state.flag = true;
+    const body = validBody();
+    body.figures.turnover = 89_999;
+    expect((await POST(post(body))).status).toBe(200);
+  });
+});
+
+describe("POST /api/prepared-return — SA103S 5Q/6Q (the trading period)", () => {
+  /** validBody with the trading block replaced (or removed when `trading` is undefined). */
+  function withTrading(trading: unknown): Record<string, unknown> {
+    const body = validBody();
+    const personal = body.personal as Record<string, unknown>;
+    if (trading === undefined) delete personal.trading;
+    else personal.trading = trading;
+    return body;
+  }
+
+  it.each([
+    ["the whole block is missing", undefined],
+    ["only 5Q is answered", { startedInYear: false }],
+    ["only 6Q is answered", { ceasedInYear: false }],
+    // The form says "you must put 'X' in one box" — a non-boolean is not an answer, and must
+    // never be coerced into one (a truthy string would otherwise read as Yes).
+    [
+      "an answer is a string, not a boolean",
+      { startedInYear: "no", ceasedInYear: "no" },
+    ],
+  ])("REFUSES a return where %s", async (_label, trading) => {
+    state.flag = true;
+    const res = await POST(post(withTrading(trading)));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(
+      /both questions/i,
+    );
+  });
+
+  it.each([
+    ["no date at all", { startedInYear: true, ceasedInYear: false }],
+    [
+      "a date before the tax year",
+      { startedInYear: true, startDate: "2025-04-05", ceasedInYear: false },
+    ],
+    [
+      "a date after the tax year",
+      { startedInYear: true, startDate: "2026-04-06", ceasedInYear: false },
+    ],
+    [
+      "a date that isn't a real day",
+      { startedInYear: true, startDate: "2026-02-30", ceasedInYear: false },
+    ],
+  ])("REFUSES a Yes to 5Q with %s", async (_label, trading) => {
+    state.flag = true;
+    const res = await POST(post(withTrading(trading)));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(
+      /date your business started/i,
+    );
+  });
+
+  it("REFUSES a Yes to 6Q with no final date of trading", async () => {
+    state.flag = true;
+    const res = await POST(
+      post(withTrading({ startedInYear: false, ceasedInYear: true })),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(
+      /final date of trading/i,
+    );
+  });
+
+  it("REFUSES a cease date that falls before the start date", async () => {
+    state.flag = true;
+    const res = await POST(
+      post(
+        withTrading({
+          startedInYear: true,
+          startDate: "2025-09-01",
+          ceasedInYear: true,
+          ceaseDate: "2025-06-01",
+        }),
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(
+      /before the date your business started/i,
+    );
+  });
+
+  it("accepts a business that started and ceased inside the year, in that order", async () => {
+    state.flag = true;
+    const res = await POST(
+      post(
+        withTrading({
+          startedInYear: true,
+          startDate: "2025-06-01",
+          ceasedInYear: true,
+          ceaseDate: "2026-02-28",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("ignores a stray date sent alongside a No, rather than rejecting it", async () => {
+    // The date fields are revealed by a Yes in the UI; a subbie who types one then switches to
+    // No leaves it in form state. It must never reach box 5 — dropping it is enough.
+    state.flag = true;
+    const res = await POST(
+      post(
+        withTrading({
+          startedInYear: false,
+          startDate: "2025-06-01",
+          ceasedInYear: false,
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
   });
 });
 
