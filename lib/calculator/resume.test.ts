@@ -9,7 +9,7 @@
  * state" rather than half-restore the journey.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearResumeState,
   RESUME_STORAGE_KEY,
@@ -155,5 +155,35 @@ describe("writeResumeState / readResumeState", () => {
     writeResumeState(storedState());
     clearResumeState();
     expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("returns null when getItem throws (private mode)", () => {
+    // Safari private mode and some other browsers throw SecurityError on storage access.
+    const spy = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+
+    expect(readResumeState(SLUG)).toBeNull();
+
+    spy.mockRestore();
+  });
+
+  it("does not throw when setItem throws (quota or private mode)", () => {
+    // Resume is a convenience, never a requirement. Quota exhaustion or private mode
+    // must not break the calculator flow.
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+
+    // Should not throw; should silently degrade.
+    expect(() => {
+      writeResumeState(storedState());
+    }).not.toThrow();
+
+    spy.mockRestore();
   });
 });
