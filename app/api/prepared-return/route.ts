@@ -23,6 +23,11 @@ import {
   DECLARATION_VERSION,
 } from "@/config/declaration";
 import {
+  SA103S_SHORT_FORM_TURNOVER_LIMIT,
+  SA103S_TAX_YEAR_END,
+  SA103S_TAX_YEAR_START,
+} from "@/config/hmrc-boxes";
+import {
   SA_PDF_TEMPLATE_VERSION,
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
@@ -34,6 +39,7 @@ import {
   type FilingBankDetails,
   type FilingFigures,
   type FilingPersonalDetails,
+  type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
 } from "@/lib/filing/sa103s-return";
@@ -60,15 +66,18 @@ const MIN_AGE_YEARS = 16;
 const MAX_AGE_YEARS = 120;
 
 /**
- * A REAL calendar date in ISO "YYYY-MM-DD", within a plausible age range, or null.
+ * A REAL calendar date in ISO "YYYY-MM-DD", as `{ iso, at }` (the trimmed string plus its UTC
+ * epoch ms), or null.
  *
  * The round-trip through Date.UTC is what rejects "2025-02-30" and "2025-13-01": the regex
  * alone would pass them, and JS would silently roll them over to a different, valid-looking
- * date that would then be printed onto the return.
+ * date that would then be printed onto the return. Shared by the date of birth and the two
+ * trading dates so all three get the same rejection, not just the one that was written first.
  */
-const asDateOfBirth = (v: unknown): string | null => {
+const asCalendarDate = (v: unknown): { iso: string; at: number } | null => {
   if (typeof v !== "string") return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
+  const iso = v.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!m) return null;
   const [, y, mo, d] = m.map(Number);
   const at = Date.UTC(y, mo - 1, d);
@@ -80,11 +89,37 @@ const asDateOfBirth = (v: unknown): string | null => {
   ) {
     return null; // rolled over — not a real date
   }
-  const ageMs = Date.now() - at;
+  return { iso, at };
+};
+
+/** A real calendar date that is also a plausible date of birth (see MIN/MAX_AGE_YEARS). */
+const asDateOfBirth = (v: unknown): string | null => {
+  const date = asCalendarDate(v);
+  if (!date) return null;
+  const ageMs = Date.now() - date.at;
   const year = 365.25 * 24 * 60 * 60 * 1000;
   if (ageMs < MIN_AGE_YEARS * year || ageMs > MAX_AGE_YEARS * year) return null;
-  return v.trim();
+  return date.iso;
 };
+
+/**
+ * A real calendar date that falls inside the tax year the form covers — used for SA103S box 5
+ * (business started) and box 6 (final date of trading). Both questions are ABOUT that year
+ * ("start after 5 April 2025", "cease before 6 April 2026"), so a date outside it cannot be a
+ * true answer, and the bounds come from the form's own printed wording rather than a literal.
+ * ISO dates compare correctly as strings, so no further parsing is needed.
+ */
+const asTradingDate = (v: unknown): string | null => {
+  const date = asCalendarDate(v);
+  if (!date) return null;
+  return date.iso >= SA103S_TAX_YEAR_START && date.iso <= SA103S_TAX_YEAR_END
+    ? date.iso
+    : null;
+};
+
+/** Strictly `true` or `false` — never a truthy string, so an unanswered question can't pass. */
+const asBoolean = (v: unknown): boolean | null =>
+  typeof v === "boolean" ? v : null;
 
 /**
  * Exactly `length` digits after stripping the spaces and dashes people type into sort codes,
@@ -227,6 +262,71 @@ export async function POST(request: Request) {
     );
   }
 
+  // SA103S boxes 5Q/6Q — REQUIRED, both of them. The form prints "you must put 'X' in one box"
+  // against each, so an unanswered question yields an incomplete return; and defaulting to No
+  // would assert on a signed return that the subbie traded the whole year when they may not
+  // have. Strict booleans only, so a missing key or a truthy string can't sneak through as Yes.
+  const rawTrading = p.trading;
+  const t = (
+    typeof rawTrading === "object" && rawTrading !== null ? rawTrading : {}
+  ) as Record<string, unknown>;
+  const startedInYear = asBoolean(t.startedInYear);
+  const ceasedInYear = asBoolean(t.ceasedInYear);
+  if (startedInYear === null || ceasedInYear === null) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Please answer both questions about when your business traded — the form needs an answer to each.",
+      },
+      { status: 400 },
+    );
+  }
+  // A "Yes" carries a date (box 5 / box 6); the date must fall inside the tax year, or it can't
+  // be a true answer to a question about that year. A date sent alongside a "No" is discarded
+  // rather than drawn — the boxes only apply to the Yes branch.
+  const startDate = startedInYear ? asTradingDate(t.startDate) : undefined;
+  const ceaseDate = ceasedInYear ? asTradingDate(t.ceaseDate) : undefined;
+  const taxYearLabel = `${SA103S_TAX_YEAR_START} to ${SA103S_TAX_YEAR_END}`;
+  if (startedInYear && !startDate) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Please give the date your business started — it must fall between ${taxYearLabel}.`,
+      },
+      { status: 400 },
+    );
+  }
+  if (ceasedInYear && !ceaseDate) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Please give your final date of trading — it must fall between ${taxYearLabel}.`,
+      },
+      { status: 400 },
+    );
+  }
+  // Started AND ceased in the same year is legitimate, but only in that order. ISO dates
+  // compare correctly as strings.
+  if (startDate && ceaseDate && ceaseDate < startDate) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Your final date of trading is before the date your business started. Please check both dates.",
+      },
+      { status: 400 },
+    );
+  }
+  const trading: FilingTradingPeriod = {
+    startedInYear,
+    ceasedInYear,
+    // Keys stay ABSENT rather than undefined-valued when there is no date, so the filler's
+    // "draw only when present" check reads the same on the wire and in memory.
+    ...(startDate ? { startDate } : {}),
+    ...(ceaseDate ? { ceaseDate } : {}),
+  };
+
   // Repayment details (SA100 boxes 4–7) are OPTIONAL: an absent or entirely blank block means
   // "don't fill those boxes" and HMRC repays another way. But a PARTIAL block is rejected —
   // half a sort code on a posted return is worse than none, and the filler's contract is that
@@ -271,6 +371,22 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json(
       { ok: false, error: "Your figures look incomplete. Please try again." },
+      { status: 400 },
+    );
+  }
+  // FAIL CLOSED above the short form's own turnover ceiling. SA103S is the SHORT
+  // self-employment page: its printed headings say "if your annual business turnover was below
+  // £90,000", and HMRC sized box 9's comb to suit (5 whole-pound cells). Above that a subbie
+  // needs SA103F (full), which this flow does not generate — so preparing a short-form return
+  // would hand them the WRONG FORM, filled in convincingly. The calculator already gates at
+  // this figure, so this is the server-side backstop for a direct request.
+  if (turnover >= SA103S_SHORT_FORM_TURNOVER_LIMIT) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Your turnover is £90,000 or more, so you need the full self-employment pages (SA103F) rather than the short ones we prepare. Please speak to an accountant.",
+      },
       { status: 400 },
     );
   }
@@ -347,6 +463,7 @@ export async function POST(request: Request) {
     address: { line1, line2, town, postcode },
     businessDescription,
     taxYear,
+    trading,
     // Omit the key entirely when not given, so the filler leaves boxes 4–7 untouched.
     ...(bankDetails ? { bankDetails } : {}),
   };

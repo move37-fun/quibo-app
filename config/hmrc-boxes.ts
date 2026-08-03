@@ -34,7 +34,18 @@ import type { RefundEstimate } from "@/lib/engine/types";
  *               filing entries — materials is folded into the box-20 total.
  *    - Box 21 — net profit, computed as box 9 − box 20 (NOT summed from individual
  *               expense lines).
+ *    - Box 28 — net business profit for tax purposes = box 21 (see below).
+ *    - Box 31 — total taxable profits from this business = box 28 (see below).
  *    - Box 38 — CIS deductions.
+ *
+ *  AARON'S SECOND PASS (email, 3 Aug 2026 — reviewing the generated PDF): boxes 28 and
+ *  31 "must be entered — the form says to complete them if positive. These are just
+ *  totals so can be done via a formula." Both formulas are printed on the form itself:
+ *      box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
+ *      box 31 = box 28 + box 30 − box 29
+ *  and this simplified route populates NONE of boxes 22–27, 29 or 30, so both collapse
+ *  to box 21. That collapse is the whole reason a formula is safe here — if any of those
+ *  boxes ever gains a value, `computeSa103sBoxes` must implement the real sums instead.
  *
  *  OVERRIDING RULE (Aaron): the trade-average expense % must NEVER feed the filing
  *  return. Box 20 must be the subbie's REAL expenses only. The assist has no expense
@@ -65,14 +76,38 @@ export const HMRC_BOXES_SIGNED_OFF = true;
 export const SA103S_FORM_VERSION = "2025-26";
 
 /**
+ * The tax year `SA103S_FORM_VERSION` covers, as ISO calendar dates. Taken from the form's
+ * own printed heading ("Tax year 6 April 2025 to 5 April 2026") and from the wording of
+ * boxes 5Q/6Q ("start after 5 April 2025", "cease before 6 April 2026"), so the bounds a
+ * trading date is validated against come from the form rather than from a magic literal.
+ * Bump alongside SA103S_FORM_VERSION.
+ */
+export const SA103S_TAX_YEAR_START = "2025-04-06";
+export const SA103S_TAX_YEAR_END = "2026-04-05";
+
+/**
+ * Turnover ceiling for the SHORT self-employment page. The form prints it twice — "Business
+ * income – if your annual business turnover was below £90,000" and box 20's "If your annual
+ * turnover was below £90,000 you may just put your total expenses in box 20" — and HMRC
+ * sized box 9's comb to match (5 whole-pound cells, so £99,999 is the most that physically
+ * fits). Above this a subbie needs SA103F (full), which this flow does not generate.
+ *
+ * Deliberately NOT `VAT_REGISTRATION_THRESHOLD`: that is a different rule which happens to
+ * share the same figure today, and a change to one must not silently move the other.
+ */
+export const SA103S_SHORT_FORM_TURNOVER_LIMIT = 90_000;
+
+/**
  * Stable identity for each box we help with. Decouples the box ROW (label/hint/number,
  * below) from how its VALUE is derived (`deriveSa103sValues`), so the guide never indexes
- * a raw breakdown field for the computed boxes (20/21).
+ * a raw breakdown field for the computed boxes (20/21/28/31).
  */
 export type Sa103sBoxKey =
   | "turnover" // box 9
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
   | "netProfit" // box 21 — box 9 − box 20
+  | "netBusinessProfit" // box 28 — = box 21 on this route; only if positive
+  | "totalTaxableProfits" // box 31 — = box 28 on this route; only if positive
   | "cisDeducted"; // box 38
 
 /** A single SA103S box we help the subbie fill in. */
@@ -98,15 +133,15 @@ export interface Sa103sBox {
  * folded into box 20 via the engine's net-profit maths (box 20 = turnover − net profit),
  * so there is no separate materials box for the subbie to fill.
  *
- * TODO(aaron): boxes 28 and 31 may be missing from this map. Your own test return
- * ("Test pdf of tax return", 31 Jul 2026) fills SES 2 box 28 ("Net business profit for tax
- * purposes") and box 31 ("Total taxable profits from this business") with the SAME figure as
- * box 21 — £31,776 in all three — because there were no capital allowances or adjustments. The
- * signed-off map here stops at 9/20/21/38, so a return we generate leaves 28 and 31 blank
- * where yours has figures. Deliberately NOT added: whether a blank box 28/31 is acceptable, and
- * whether they always equal box 21 for our <£90k CIS cases, is a tax judgement, not a code fix.
- * Same question for SES 1 boxes 5Q/6Q (which the form marks "you must put 'X' in one box") and
- * box 7 (date your books are made up to) — all filled on yours, all blank on ours.
+ * Order is the form's own reading order: 9 → 20 (SES 1), then 21 → 28 → 31 → 38 (SES 2).
+ *
+ * TODO(aaron): two of the four gaps found against your test return are still open, and are
+ * deliberately left blank rather than guessed — both are tax judgements, not code fixes:
+ *   - SES 1 box 7 ("date your books or accounts are made up to"): yours shows 05/04/2026,
+ *     ours is blank. Is it always 5 April for a cash-basis CIS case?
+ *   - TR1 "HM Revenue and Customs office address": yours is blank, ours prints the standard
+ *     Self Assessment address (see HMRC_OFFICE_ADDRESS in config/hmrc-pdf-layout.ts).
+ * Boxes 28/31 and boxes 5Q/6Q were resolved by your email of 3 Aug 2026 and are now filled.
  */
 export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {
@@ -129,6 +164,18 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     hint: "What's left after taking your costs and expenses off your turnover.",
   },
   {
+    box: "28",
+    key: "netBusinessProfit",
+    label: "Net business profit for tax purposes",
+    hint: "The same figure as box 21 — you have no adjustments or capital allowances to apply. Leave it blank if box 21 isn't a profit.",
+  },
+  {
+    box: "31",
+    key: "totalTaxableProfits",
+    label: "Total taxable profits from this business",
+    hint: "The same figure again — nothing is added or taken off after box 28. Leave it blank if box 21 isn't a profit.",
+  },
+  {
     box: "38",
     key: "cisDeducted",
     label: "Deductions on payments from contractors — CIS subcontractors only",
@@ -136,8 +183,14 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   },
 ] as const;
 
-/** Reason a box value isn't ours to supply — the subbie must enter it themselves. */
-export type Sa103sUnavailableReason = "needsRealExpenses";
+/**
+ * Reason a box has no figure.
+ * - `needsRealExpenses` — we hold only a trade-average estimate, so the subbie must enter
+ *   their own real figure (Aaron's overriding rule).
+ * - `onlyIfPositive` — the FORM says to complete the box only if the figure is positive
+ *   (boxes 28 and 31). Nothing for the subbie to do: the box stays blank.
+ */
+export type Sa103sUnavailableReason = "needsRealExpenses" | "onlyIfPositive";
 
 /** The whole-pound value for a box, or `null` when the subbie must enter it themselves. */
 export interface Sa103sBoxValue {
@@ -157,7 +210,7 @@ export interface Sa103sFigures {
   cisDeducted: number;
 }
 
-/** The four SA103S box figures, each a whole-pound integer ready for the form. */
+/** The SA103S box figures, each a whole-pound integer ready for the form. */
 export interface Sa103sBoxFigures {
   /** Box 9 — turnover. */
   box9: number;
@@ -165,6 +218,13 @@ export interface Sa103sBoxFigures {
   box20: number;
   /** Box 21 — net profit (box 9 − box 20). */
   box21: number;
+  /**
+   * Box 28 — net business profit for tax purposes. `null` when box 21 is not positive,
+   * because the form says to complete this box only if the figure is positive.
+   */
+  box28: number | null;
+  /** Box 31 — total taxable profits. `null` on the same "only if positive" rule as box 28. */
+  box31: number | null;
   /** Box 38 — CIS deducted. */
   box38: number;
 }
@@ -179,6 +239,8 @@ export interface Sa103sBoxFigures {
  *   box 9  = turnover
  *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
  *   box 21 = box 9 − box 20   ← the net-profit formula, defined once, here
+ *   box 28 = box 21           ← only if positive (see below)
+ *   box 31 = box 28           ← only if positive (see below)
  *   box 38 = CIS deducted
  *
  * Callers own the "is this a real figure?" decision: `deriveSa103sValues` withholds
@@ -192,7 +254,21 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
   // not read from any pre-computed profit. Both integers already, so this reconciles.
   const box21 = box9 - box20;
-  return { box9, box20, box21, box38 };
+
+  // Boxes 28 and 31 (Aaron, 3 Aug 2026). The form's printed formulas are
+  //   box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
+  //   box 31 = box 28 + box 30 − box 29
+  // and this simplified <£90k route populates NONE of boxes 22–27, 29 or 30 — no capital
+  // allowances, no adjustments, no losses brought forward, no other business income — so
+  // both collapse to box 21. THAT COLLAPSE IS WHY A CONSTANT IS SAFE HERE: if any of those
+  // boxes ever gains a value, these two lines must become the real sums.
+  //
+  // Both boxes are "complete if positive" on the form, so a nil or negative net profit
+  // leaves them BLANK rather than printing a 0 (or a minus sign) into a pound comb.
+  const box28 = box21 > 0 ? box21 : null;
+  const box31 = box28;
+
+  return { box9, box20, box21, box28, box31, box38 };
 }
 
 /**
@@ -209,6 +285,9 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
  *   `null` with `needsRealExpenses`, and the guide asks the subbie to enter their own.
  * - Box 21 (net profit) is box 9 − box 20 (via `computeSa103sBoxes`), so the three figures
  *   reconcile on screen the way HMRC expects.
+ * - Boxes 28/31 both equal box 21 on this route, so they inherit box 21's fate exactly:
+ *   withheld with the same reason when expenses were defaulted, and blank (`onlyIfPositive`)
+ *   whenever box 21 isn't a profit.
  */
 export function deriveSa103sValues(
   estimate: RefundEstimate,
@@ -222,23 +301,36 @@ export function deriveSa103sValues(
   });
 
   // The trade-average default must never become a filing figure (Aaron). Without a real
-  // expenses figure we cannot supply box 20 — and therefore not box 21 either.
+  // expenses figure we cannot supply box 20 — and therefore not box 21, 28 or 31 either.
   if (estimate.expensesWereDefaulted) {
+    const withheld: Sa103sBoxValue = {
+      value: null,
+      unavailableReason: "needsRealExpenses",
+    };
     return {
       turnover: { value: boxes.box9 },
-      totalAllowableExpenses: {
-        value: null,
-        unavailableReason: "needsRealExpenses",
-      },
-      netProfit: { value: null, unavailableReason: "needsRealExpenses" },
+      totalAllowableExpenses: withheld,
+      netProfit: withheld,
+      netBusinessProfit: withheld,
+      totalTaxableProfits: withheld,
       cisDeducted: { value: boxes.box38 },
     };
   }
+
+  // A null box 28/31 here is the form's own "complete if positive" rule, not a missing
+  // figure — the box is meant to stay empty, so the reason distinguishes it from the
+  // "enter this one yourself" state above.
+  const ifPositive = (value: number | null): Sa103sBoxValue =>
+    value === null
+      ? { value: null, unavailableReason: "onlyIfPositive" }
+      : { value };
 
   return {
     turnover: { value: boxes.box9 },
     totalAllowableExpenses: { value: boxes.box20 },
     netProfit: { value: boxes.box21 },
+    netBusinessProfit: ifPositive(boxes.box28),
+    totalTaxableProfits: ifPositive(boxes.box31),
     cisDeducted: { value: boxes.box38 },
   };
 }

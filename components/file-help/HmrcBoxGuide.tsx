@@ -36,6 +36,17 @@ import { formatGBP, parseMoney } from "@/lib/format";
 const HMRC_SA103S_URL =
   "https://www.gov.uk/government/publications/self-assessment-self-employment-short-sa103s";
 
+/**
+ * Wrap a box-28/31 figure for display. `computeSa103sBoxes` already returns `null` when the net
+ * profit isn't positive, and the form says to complete those boxes only if it is — so a null
+ * here means "leave it blank", which is a different instruction from "enter it yourself".
+ */
+function positiveOnly(value: number | null): Sa103sBoxValue {
+  return value === null
+    ? { value: null, unavailableReason: "onlyIfPositive" }
+    : { value };
+}
+
 // Muted, dotted-underline secondary link — same treatment as FileHelpIntro's Back.
 const linkClass =
   "mt-6 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
@@ -86,11 +97,15 @@ export function HmrcBoxGuide({
       : null;
 
   // Effective value per box: a real user-entered figure overrides the withheld box
-  // 20/21; every other box keeps its derived value. Blank input → withheld state kept.
+  // 20/21/28/31; every other box keeps its derived value. Blank input → withheld state kept.
+  // Boxes 28/31 come out of the SAME computeSa103sBoxes call, so they carry its "only if
+  // positive" nulls rather than being re-derived here.
   function effectiveValue(key: Sa103sBox["key"]): Sa103sBoxValue {
-    if (userBoxes && key === "totalAllowableExpenses")
-      return { value: userBoxes.box20 };
-    if (userBoxes && key === "netProfit") return { value: userBoxes.box21 };
+    if (!userBoxes) return values[key];
+    if (key === "totalAllowableExpenses") return { value: userBoxes.box20 };
+    if (key === "netProfit") return { value: userBoxes.box21 };
+    if (key === "netBusinessProfit") return positiveOnly(userBoxes.box28);
+    if (key === "totalTaxableProfits") return positiveOnly(userBoxes.box31);
     return values[key];
   }
 
@@ -226,8 +241,12 @@ function BoxRow({
       ) : rawValue !== null ? (
         <CopyButton value={String(rawValue)} />
       ) : (
+        // Two different instructions, so they must not share one message: "enter it yourself"
+        // (we hold no real figure) vs "leave it blank" (the form only wants it if positive).
         <p className="text-muted-foreground mt-3 text-xs font-semibold">
-          You&apos;ll enter this one yourself, from your own records.
+          {boxValue.unavailableReason === "onlyIfPositive"
+            ? "Leave this box empty — the form only wants it filled in if you made a profit."
+            : "You'll enter this one yourself, from your own records."}
         </p>
       )}
     </li>

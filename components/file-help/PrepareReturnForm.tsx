@@ -19,7 +19,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,9 +32,20 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import {
+  SA103S_TAX_YEAR_END,
+  SA103S_TAX_YEAR_START,
+} from "@/config/hmrc-boxes";
 import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
@@ -52,6 +63,22 @@ const MAX_BUSINESS_DESCRIPTION = 60;
 
 /** Strip the spaces/dashes people type into sort codes before counting digits. */
 const digitsOnly = (v: string) => v.replace(/[\s-]/g, "");
+
+/**
+ * A date inside the tax year the form covers — mirrors the route's `asTradingDate` so the
+ * client and server agree on what SA103S boxes 5 and 6 will accept. ISO dates compare as
+ * strings, and `<input type="date">` already gives us the ISO shape.
+ */
+const isTradingDate = (v: string | undefined): boolean =>
+  Boolean(
+    v &&
+      /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+      v >= SA103S_TAX_YEAR_START &&
+      v <= SA103S_TAX_YEAR_END,
+  );
+
+/** An unanswered Yes/No question. Never a default — see the trading questions below. */
+const UNANSWERED = "";
 
 // Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
 const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
@@ -92,6 +119,14 @@ const prepareSchema = z
         MAX_BUSINESS_DESCRIPTION,
         `Please keep this under ${MAX_BUSINESS_DESCRIPTION} characters.`,
       ),
+    // SA103S 5Q/6Q — "yes" | "no", REQUIRED, and their dates (boxes 5/6) required only when the
+    // answer is Yes. All four are checked in the superRefine below rather than with field-level
+    // refinements: a `.refine` here would narrow the inferred value type to "yes" | "no", which
+    // the empty (deliberately unanswered) default then can't satisfy.
+    startedInYear: z.string(),
+    ceasedInYear: z.string(),
+    startDate: z.string().trim().optional(),
+    ceaseDate: z.string().trim().optional(),
     // Repayment block — optional, but all-or-nothing (see the superRefine below).
     bankName: z.string().trim().max(80).optional(),
     accountHolder: z.string().trim().max(80).optional(),
@@ -99,6 +134,43 @@ const prepareSchema = z
     accountNumber: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
+    // SA103S 5Q/6Q must each be answered — the form prints "you must put 'X' in one box" — and
+    // a Yes must carry its date (box 5 / box 6), inside the tax year the question is about.
+    for (const [answer, date, dateLabel] of [
+      ["startedInYear", "startDate", "the date your business started"],
+      ["ceasedInYear", "ceaseDate", "your final date of trading"],
+    ] as const) {
+      if (v[answer] !== "yes" && v[answer] !== "no") {
+        ctx.addIssue({
+          code: "custom",
+          path: [answer],
+          message: "Please answer Yes or No.",
+        });
+        continue;
+      }
+      if (v[answer] === "yes" && !isTradingDate(v[date])) {
+        ctx.addIssue({
+          code: "custom",
+          path: [date],
+          message: `Please give ${dateLabel}, between 6 April 2025 and 5 April 2026.`,
+        });
+      }
+    }
+    // Started AND ceased in the same year is legitimate, but only in that order.
+    if (
+      v.startedInYear === "yes" &&
+      v.ceasedInYear === "yes" &&
+      isTradingDate(v.startDate) &&
+      isTradingDate(v.ceaseDate) &&
+      (v.ceaseDate as string) < (v.startDate as string)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ceaseDate"],
+        message: "This is before the date your business started.",
+      });
+    }
+
     // All four blank is the supported "don't fill boxes 4–7" case. Once ANY is filled we
     // require the rest, because a half-filled sort code on a posted return is worse than none.
     const filled = BANK_FIELDS.filter((k) => (v[k] ?? "").trim().length > 0);
@@ -130,6 +202,91 @@ const prepareSchema = z
 
 type PrepareValues = z.infer<typeof prepareSchema>;
 
+/**
+ * One of the form's Yes/No questions (SA103S 5Q, 6Q). Renders the question in HMRC's own words
+ * with a Select whose placeholder shows until the subbie picks — so "not answered yet" is
+ * visibly distinct from "No", and validation can insist on a real choice.
+ */
+function YesNoField({
+  control,
+  name,
+  question,
+}: {
+  control: Control<PrepareValues>;
+  name: "startedInYear" | "ceasedInYear";
+  question: string;
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="text-muted-foreground text-sm">
+            {question}
+          </FormLabel>
+          <FormControl>
+            <Select
+              value={field.value || null}
+              // Base UI clears to null; the schema works in strings, so map it back.
+              onValueChange={(value) => field.onChange(value ?? UNANSWERED)}
+            >
+              <SelectTrigger className="h-11 w-full" aria-label={question}>
+                <SelectValue placeholder="Choose Yes or No" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="no">No</SelectItem>
+                <SelectItem value="yes">Yes</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+/**
+ * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
+ * the picker to the tax year the question is about, so the common mistake (a date from a
+ * different year) is hard to make before validation has to catch it.
+ */
+function TradingDateField({
+  control,
+  name,
+  label,
+}: {
+  control: Control<PrepareValues>;
+  name: "startDate" | "ceaseDate";
+  label: string;
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="text-muted-foreground text-sm">
+            {label}
+          </FormLabel>
+          <FormControl>
+            <Input
+              type="date"
+              min={SA103S_TAX_YEAR_START}
+              max={SA103S_TAX_YEAR_END}
+              className="h-11"
+              aria-label={label}
+              {...field}
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
 export function PrepareReturnForm({
   figures,
   taxYear,
@@ -157,6 +314,11 @@ export function PrepareReturnForm({
       town: "",
       postcode: "",
       businessDescription,
+      // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
+      startedInYear: UNANSWERED,
+      ceasedInYear: UNANSWERED,
+      startDate: "",
+      ceaseDate: "",
       bankName: "",
       accountHolder: "",
       sortCode: "",
@@ -193,6 +355,19 @@ export function PrepareReturnForm({
             },
             businessDescription: values.businessDescription,
             taxYear,
+            // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
+            // carries a valid in-year date; a date typed then switched back to "no" is dropped
+            // rather than sent, so it can never reach box 5 / box 6.
+            trading: {
+              startedInYear: values.startedInYear === "yes",
+              ceasedInYear: values.ceasedInYear === "yes",
+              ...(values.startedInYear === "yes"
+                ? { startDate: values.startDate }
+                : {}),
+              ...(values.ceasedInYear === "yes"
+                ? { ceaseDate: values.ceaseDate }
+                : {}),
+            },
             // Omit the whole block unless they filled it in — the schema already guarantees
             // it's either all present or all blank, so testing one field is enough.
             ...(values.sortCode?.trim()
@@ -464,6 +639,46 @@ export function PrepareReturnForm({
               </FormItem>
             )}
           />
+        </div>
+
+        {/* SA103S 5Q/6Q and their dates (boxes 5/6). The form's own wording is used verbatim,
+            because these are tax questions and paraphrasing risks changing what they ask. Both
+            are required with nothing pre-selected: the form says "you must put 'X' in one box",
+            and answering for the subbie would put a statement they never made on a return they
+            sign. Most traded all year and answer No to both, which leaves boxes 5/6 blank. */}
+        <div className="mt-6">
+          <h3 className="text-base font-bold">When did you trade?</h3>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The form asks these two questions about the {taxYear} tax year (6
+            April 2025 to 5 April 2026). If you were working as a subcontractor
+            for the whole year, the answer is No to both.
+          </p>
+          <div className="mt-3 grid gap-3">
+            <YesNoField
+              control={form.control}
+              name="startedInYear"
+              question="Did this business start after 5 April 2025?"
+            />
+            {form.watch("startedInYear") === "yes" && (
+              <TradingDateField
+                control={form.control}
+                name="startDate"
+                label="Date your business started"
+              />
+            )}
+            <YesNoField
+              control={form.control}
+              name="ceasedInYear"
+              question="Did this business cease before 6 April 2026?"
+            />
+            {form.watch("ceasedInYear") === "yes" && (
+              <TradingDateField
+                control={form.control}
+                name="ceaseDate"
+                label="Your final date of trading"
+              />
+            )}
+          </div>
         </div>
 
         {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still

@@ -52,6 +52,10 @@ import {
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
   SA103S_BOX_COMBS,
+  SA103S_BUSINESS_CEASED_DATE_COMB,
+  SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_STARTED_DATE_COMB,
+  SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
   SA103S_NAME_FIELD,
   SA103S_UTR_COMB,
@@ -139,14 +143,14 @@ export function placeCombDigits(
 }
 
 /**
- * Reformat an ISO "YYYY-MM-DD" date of birth into the 8 characters the form's DD MM YYYY comb
- * expects. Fails loud on anything that isn't a well-formed ISO date, because a silently
- * mis-parsed date of birth would be drawn into the boxes looking perfectly plausible.
+ * Reformat an ISO "YYYY-MM-DD" date into the 8 characters a DD MM YYYY comb expects. Used for
+ * SA100 box 1 (date of birth) and SA103S boxes 5 and 6 (business started / ceased), which all
+ * share the same 8-cell layout. Fails loud on anything that isn't a well-formed ISO date,
+ * because a silently mis-parsed date would be drawn into the boxes looking perfectly plausible.
  */
-export function dobCombDigits(iso: string): string {
+export function dateCombDigits(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m)
-    throw new Error(`Date of birth must be ISO YYYY-MM-DD, got "${iso}".`);
+  if (!m) throw new Error(`Date must be ISO YYYY-MM-DD, got "${iso}".`);
   const [, year, month, day] = m;
   return `${day}${month}${year}`;
 }
@@ -354,7 +358,7 @@ export async function fillPreparedReturnPdf(
     if (dobPage) {
       drawComb(
         dobPage,
-        dobCombDigits(prepared.sa100.dateOfBirth),
+        dateCombDigits(prepared.sa100.dateOfBirth),
         SA100_DOB_COMB,
       );
     }
@@ -428,6 +432,40 @@ export async function fillPreparedReturnPdf(
         [prepared.sa100.businessDescription],
         SA103S_DESCRIPTION_FIELD,
       );
+
+      // Boxes 5Q and 6Q — the form says "you must put 'X' in one box" for each, so both are
+      // answered unconditionally (the answer is a required field, never inferred). Exactly one
+      // cell of each pair is touched. A Yes additionally needs its date, in box 5 / box 6;
+      // a No leaves that date row untouched, which is the common whole-year case.
+      const { trading } = prepared.sa100;
+      drawComb(
+        headerPage,
+        "X",
+        trading.startedInYear
+          ? SA103S_BUSINESS_STARTED_TICKS.yes
+          : SA103S_BUSINESS_STARTED_TICKS.no,
+      );
+      if (trading.startedInYear && trading.startDate) {
+        drawComb(
+          headerPage,
+          dateCombDigits(trading.startDate),
+          SA103S_BUSINESS_STARTED_DATE_COMB,
+        );
+      }
+      drawComb(
+        headerPage,
+        "X",
+        trading.ceasedInYear
+          ? SA103S_BUSINESS_CEASED_TICKS.yes
+          : SA103S_BUSINESS_CEASED_TICKS.no,
+      );
+      if (trading.ceasedInYear && trading.ceaseDate) {
+        drawComb(
+          headerPage,
+          dateCombDigits(trading.ceaseDate),
+          SA103S_BUSINESS_CEASED_DATE_COMB,
+        );
+      }
     }
 
     const valueByBox = new Map(prepared.sa103s.map((b) => [b.box, b.value]));
