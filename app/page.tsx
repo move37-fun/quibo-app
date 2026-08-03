@@ -46,7 +46,7 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    body: "Send us your bank statements and our AI reads every transaction to find the expenses you can claim. A one-tap bank connection via UK Open Banking is coming soon.",
+    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap bank connection via UK Open Banking are coming soon.",
   },
   {
     title: "Answer a few quick questions",
