@@ -1017,6 +1017,13 @@ Owns the step state and mirrors it into the URL — `pushState` forward, `popsta
 - Consumes: `Step`, `STEP_PARAM`, `parseStep` (Task 1); `clampStep`, `ResumeContext` (Task 4).
 - Produces: `useStepUrl(getContext: () => ResumeContext): { step: Step; setStep: (next: Step) => void; restore: (context: ResumeContext) => void }`.
 
+> **Amended after review (human ruling).** Two tests in this task's file below are vacuous as written and were strengthened; the committed `lib/calculator/use-step-url.test.tsx` is authoritative:
+>
+> - *"does not write history on a popstate"* — `clampStep("capture", ESTIMATED)` returns `"capture"`, so a spurious `replaceState` would write the identical URL and the URL/step assertions would still pass. It now spies on `pushState`/`replaceState` and asserts neither is called.
+> - *"removes its popstate listener on unmount"* — a state setter called from an unmounted closure is a silent no-op in React 18+, so `not.toThrow()` passed with or without the effect cleanup. It now asserts `removeEventListener` was called with the same handler reference `addEventListener` received.
+>
+> One behaviour change came with it: `restore` now strips a `step` parameter that `parseStep` rejects (`?step=banana`), which previously lingered in the address bar forever while a valid-but-unreachable step was normalised away. A URL with no `step` parameter at all must still write nothing.
+
 - [ ] **Step 1: Write the failing test**
 
 Create `lib/calculator/use-step-url.test.tsx`:

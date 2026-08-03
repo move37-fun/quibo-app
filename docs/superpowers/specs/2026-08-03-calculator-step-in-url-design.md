@@ -47,6 +47,7 @@ client sent — it has no way to know a human ticked anything. So a URL that mou
 | Forward button | Walks forward again — no recalculation, no duplicate analytics |
 | Link pasted to someone else | Lands on the input step; nothing of the sender's is visible |
 | Hand-edited `?step=prepare_return` | Lands on the declaration gate, never inside the PII form |
+| Unrecognised token (`?step=banana`) | Lands on the input step and the parameter is stripped |
 | Input step | No query param at all — the URL stays clean until the subbie acts |
 
 `?ref=` and any other existing params are preserved on every URL write. Both trade pages
