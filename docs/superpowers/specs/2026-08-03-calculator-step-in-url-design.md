@@ -57,9 +57,15 @@ the default step is cleanliness, not necessity.
 ### 2. The clamp
 
 One pure function decides every restore. Its context is rebuilt from storage before it runs:
-`estimate` (re-derived by the engine, `null` if the stored figures don't support one),
-`vatGated` (stored total ≥ `VAT_REGISTRATION_THRESHOLD`), `captured`, `hasLeadId`,
+`outcome` (what the stored figures support — nothing, the VAT gate at a total ≥
+`VAT_REGISTRATION_THRESHOLD`, or a re-derived estimate), plus `captured`, `hasLeadId` and
 `paperPostEnabled`.
+
+The context carries the `EstimateOutcome` union itself rather than an
+`estimate: RefundEstimate | null` + `vatGated: boolean` pair. The pair permits four states
+where only three are legal, and "VAT-gated while holding an estimate" is precisely the state
+that would let the clamp hand a refund figure to a subbie the product refuses to estimate for.
+Carrying the union makes it unrepresentable. (Amended during implementation, on review.)
 
 ```
 input                       → input                              (always allowed)

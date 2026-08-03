@@ -658,7 +658,13 @@ The heart of the feature: one pure function deciding which step a restored sessi
 
 **Interfaces:**
 - Consumes: `Step` (Task 1), `RefundEstimate`.
-- Produces: `interface ResumeContext { estimate: RefundEstimate | null; vatGated: boolean; captured: boolean; hasLeadId: boolean; paperPostEnabled: boolean }` and `clampStep(requested: Step, ctx: ResumeContext): Step`.
+- Produces: `interface ResumeContext { outcome: EstimateOutcome; captured: boolean; hasLeadId: boolean; paperPostEnabled: boolean }` and `clampStep(requested: Step, ctx: ResumeContext): Step`.
+
+> **Amended after review (human ruling).** This task originally specified `ResumeContext` as `{ estimate: RefundEstimate | null; vatGated: boolean; … }`. That flattened the very union `estimateFrom` returns to prevent the confusion — four representable states for three legal ones, with `vatGated ⇒ estimate === null` surviving only as a comment. Carrying `outcome: EstimateOutcome` makes the illegal state unrepresentable. Tasks 5 and 6 below are written against the amended shape.
+>
+> The same review also ruled that this task's seven test contexts be extracted to one shared `ALL_CONTEXTS` array, since the list was written out at four sites and an eighth fixture wired to only one of them would silently narrow both safety properties while the suite stayed green.
+>
+> The interface block above reflects the ruling. The **code blocks in this task's steps below still show the pre-amendment shape** — `lib/calculator/resume.ts` and `lib/calculator/clamp-step.test.ts` as committed are authoritative for it. No clamp row's behaviour changed; the amendment is a representation change.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -920,10 +926,13 @@ Append to `lib/calculator/resume.ts` (and add `import type { Step } from "@/lib/
  * clamp runs, never read from the URL.
  */
 export interface ResumeContext {
-  /** Estimate re-derived from the stored figures; null when they don't support one. */
-  estimate: RefundEstimate | null;
-  /** The stored total was at/above the VAT threshold, so the live flow showed the gate. */
-  vatGated: boolean;
+  /**
+   * What the stored figures support: nothing, the VAT gate, or a real estimate.
+   * Carrying the union (rather than an estimate/vatGated pair) makes "gated AND
+   * holding an estimate" unrepresentable — that combination would otherwise let the
+   * clamp hand a refund figure to a subbie the product refuses to estimate for.
+   */
+  outcome: EstimateOutcome;
   /** A lead was captured in this session. */
   captured: boolean;
   /** We hold the lead id, so the bank-statement upload step can bind to it. */
@@ -949,12 +958,14 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
 
   // The floor. With no rebuildable estimate the only screens the live flow could
   // be showing are the VAT gate (total at/above the threshold) or the input form.
-  const floor: Step = ctx.vatGated ? "vat" : "input";
-  // A "vat" token is only honest when the figures really were gated; otherwise
-  // it's stale. Note vatGated ⇒ estimate === null by construction (estimateFrom
-  // never returns both), so this row needs no estimate check.
+  const floor: Step = ctx.outcome.kind === "vat" ? "vat" : "input";
+  // ORDER IS LOAD-BEARING: a "vat" token is only honest when the figures really
+  // were gated, and this row must be decided BEFORE the no-estimate check. Reverse
+  // the two and a stale "vat" token in a context holding an estimate falls past
+  // every later guard into the paper-post tail.
   if (requested === "vat") return floor;
-  if (!ctx.estimate) return floor;
+  if (ctx.outcome.kind !== "estimate") return floor;
+  const estimate = ctx.outcome.estimate;
 
   // From here an estimate exists, so "result" is the shallowest legitimate screen
   // and the fallback for every deeper step whose preconditions aren't met.
@@ -975,7 +986,7 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // form from a URL would therefore assert a declaration the subbie never made, so
   // a restore lands on the gate and asks again.
   const paperPostReachable =
-    ctx.paperPostEnabled && !ctx.estimate.expensesWereDefaulted;
+    ctx.paperPostEnabled && !estimate.expensesWereDefaulted;
   return paperPostReachable ? "declaration" : "file_help";
 }
 ```
@@ -1059,14 +1070,18 @@ const ESTIMATE = {
 
 function context(overrides: Partial<ResumeContext> = {}): ResumeContext {
   return {
-    estimate: null,
-    vatGated: false,
+    outcome: { kind: "none" },
     captured: false,
     hasLeadId: false,
     paperPostEnabled: false,
     ...overrides,
   };
 }
+
+/** A context whose stored figures support a real estimate. */
+const ESTIMATED: ResumeContext = context({
+  outcome: { kind: "estimate", estimate: ESTIMATE },
+});
 
 /** Exposes the hook's step and lets a test drive setStep/restore. */
 function Probe({ ctx }: { ctx: ResumeContext }) {
@@ -1119,14 +1134,14 @@ describe("useStepUrl", () => {
   });
 
   it("writes the step to the URL on a forward transition", async () => {
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     expect(step()).toBe("result");
     expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
   });
 
   it("drops the parameter again on the way back to input", async () => {
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     await click("to input");
     expect(currentUrl()).toBe("/plumber-tax-calculator");
@@ -1136,14 +1151,14 @@ describe("useStepUrl", () => {
     // ?ref= is read on mount by the calculator and stamped onto the lead — losing
     // it would silently break referral attribution.
     window.history.replaceState(null, "", "/plumber-tax-calculator?ref=mate");
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     expect(currentUrl()).toBe("/plumber-tax-calculator?ref=mate&step=result");
   });
 
   it("restores a step the context supports", async () => {
     window.history.replaceState(null, "", "/plumber-tax-calculator?step=result");
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("restore");
     expect(step()).toBe("result");
     expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
@@ -1159,7 +1174,12 @@ describe("useStepUrl", () => {
     );
     render(
       <Probe
-        ctx={context({ estimate: ESTIMATE, captured: true, hasLeadId: true, paperPostEnabled: true })}
+        ctx={context({
+          outcome: { kind: "estimate", estimate: ESTIMATE },
+          captured: true,
+          hasLeadId: true,
+          paperPostEnabled: true,
+        })}
       />,
     );
     await click("restore");
@@ -1177,13 +1197,13 @@ describe("useStepUrl", () => {
 
   it("ignores an unrecognised token", async () => {
     window.history.replaceState(null, "", "/plumber-tax-calculator?step=banana");
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("restore");
     expect(step()).toBe("input");
   });
 
   it("moves the step when the browser navigates back", async () => {
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     // Stand in for the Back button: rewind the URL, then fire popstate (see the
     // coverage note at the top of this file).
@@ -1195,7 +1215,7 @@ describe("useStepUrl", () => {
   });
 
   it("does not write history on a popstate", async () => {
-    render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     await act(async () => {
       window.history.replaceState(null, "", "/plumber-tax-calculator?step=capture");
@@ -1216,7 +1236,7 @@ describe("useStepUrl", () => {
   });
 
   it("removes its popstate listener on unmount", async () => {
-    const { unmount } = render(<Probe ctx={context({ estimate: ESTIMATE })} />);
+    const { unmount } = render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     unmount();
     // No listener left to throw on a stray event after the component is gone.
@@ -1583,8 +1603,8 @@ Then replace the state block (currently `Calculator.tsx:193-212`) with:
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
   const { step, setStep, restore } = useStepUrl(() => ({
-    estimate,
-    vatGated,
+    // The union goes straight through — the clamp decides what it supports.
+    outcome,
     captured,
     hasLeadId: leadId !== null,
     paperPostEnabled: paperPostEnabled ?? false,
@@ -1698,8 +1718,7 @@ Immediately after the existing `?ref=` effect (`Calculator.tsx:229-233`), add:
       ? estimateFrom(stored.figures, { trade: trade.id, expenseRate })
       : ({ kind: "none" } as const);
     restore({
-      estimate: rebuilt.kind === "estimate" ? rebuilt.estimate : null,
-      vatGated: rebuilt.kind === "vat",
+      outcome: rebuilt,
       captured: stored?.captured ?? false,
       hasLeadId: Boolean(stored?.leadId),
       paperPostEnabled: paperPostEnabled ?? false,
