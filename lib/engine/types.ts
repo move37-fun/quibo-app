@@ -21,6 +21,9 @@ export interface RefundInput {
    * its sign-off gate without storing a second rate table in the engine. Ignored
    * when `annualExpenses` is provided. Still counts as a defaulted expense, so
    * `expensesWereDefaulted` stays true.
+   *
+   * Clamped to `MAX_DEFAULT_EXPENSE_RATE` — a caller cannot default a subbie to a
+   * higher expense rate than the agreed ceiling, whatever it passes here.
    */
   expenseRate?: number;
   /**

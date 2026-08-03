@@ -16,6 +16,7 @@ import {
   ESTIMATE_RANGE_SPREAD,
   INCOME_TAX_BANDS,
   lowFigureNudge,
+  MAX_DEFAULT_EXPENSE_RATE,
   multiYearBand,
   PERSONAL_ALLOWANCE,
   type TaxBand,
@@ -132,7 +133,16 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   // from config/trade-rates.ts behind its sign-off gate) overrides the engine's
   // own per-trade table; otherwise we fall back to TRADE_EXPENSE_RATES. Either
   // way the rate is labour-only and applies to the labour base.
-  const defaultRate = input.expenseRate ?? expenseRateForTrade(input.trade);
+  //
+  // Both sources are clamped to MAX_DEFAULT_EXPENSE_RATE — the ceiling on what
+  // we'll assume on a subbie's behalf. One clamp here rather than one per source:
+  // this is the single point where a defaulted rate is resolved, so nothing can
+  // reach the maths above the ceiling. Only DEFAULTED rates are capped; the
+  // user-entered `annualExpenses` branch below is untouched.
+  const defaultRate = Math.min(
+    input.expenseRate ?? expenseRateForTrade(input.trade),
+    MAX_DEFAULT_EXPENSE_RATE,
+  );
   const rawExpenses = expensesWereDefaulted
     ? labourBase * defaultRate
     : Math.max(0, input.annualExpenses as number);
