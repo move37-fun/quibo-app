@@ -99,6 +99,12 @@ beforeEach(() => {
 afterEach(() => {
   // RTL's auto-cleanup only runs with `globals: true`, which this repo doesn't set.
   cleanup();
+  // Exception-safe spy teardown: a per-test trailing `mockRestore()` never runs if
+  // an assertion earlier in that test throws, leaving history/event spies wrapping
+  // the real globals for every test that follows in this file. restoreAllMocks()
+  // runs regardless of how the test body exited, so a thrown assertion can't leak
+  // a stale spy into later tests.
+  vi.restoreAllMocks();
 });
 
 describe("useStepUrl", () => {
@@ -232,9 +238,9 @@ describe("useStepUrl", () => {
     // The browser already moved the entry; writing back would fight it.
     expect(currentUrl()).toBe("/plumber-tax-calculator?step=capture");
     expect(step()).toBe("capture");
-
-    pushSpy.mockRestore();
-    replaceSpy.mockRestore();
+    // Teardown: the file's afterEach calls vi.restoreAllMocks(), which runs even
+    // if an assertion above throws — unlike a trailing mockRestore() here, which
+    // wouldn't.
   });
 
   it("re-clamps a popstate into a step the context no longer supports", async () => {
@@ -268,8 +274,8 @@ describe("useStepUrl", () => {
     unmount();
 
     expect(removeSpy).toHaveBeenCalledWith("popstate", handler);
-
-    addSpy.mockRestore();
-    removeSpy.mockRestore();
+    // Teardown: the file's afterEach calls vi.restoreAllMocks(), which runs even
+    // if an assertion above throws — unlike a trailing mockRestore() here, which
+    // wouldn't.
   });
 });
