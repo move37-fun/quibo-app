@@ -66,6 +66,9 @@ const WHERE_TO_VERIFY: Record<string, string> = {
     "the Anthropic Console (Settings → Organization, or the accepted Commercial " +
     "Terms' signature block) — see docs/anthropic-dpa.md's CONFIRM list for what " +
     "the contracting entity decides",
+  "Plaid Financial Ltd":
+    "Plaid's DPA and support documentation (whether Plaid Inc, the US-incorporated " +
+    "parent, has administrative or support access to UK customer data)",
   "Stripe Payments UK, Ltd.":
     "the Stripe Dashboard (Business settings → the UK contracting entity on the account)",
 };
