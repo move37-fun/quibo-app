@@ -171,10 +171,24 @@ server-rendered skeleton branch.
 ### 8. Companion changes
 
 - **Cookie policy** — one sentence in the strictly-necessary paragraph of
-  [app/cookie-policy/page.tsx](../../../app/cookie-policy/page.tsx): the figures you type are
-  kept in your browser for the session so a refresh doesn't lose them, cleared when the tab
-  closes, never sent to advertisers. The policy already makes a strong promise about financial
-  data; this keeps it complete.
+  [app/cookie-policy/page.tsx](../../../app/cookie-policy/page.tsx), scoped to *the stored
+  copy*: a copy of the figures you type is kept in your browser's session storage so a refresh
+  doesn't lose your progress; that copy never leaves your device and is cleared when the tab
+  closes. The policy already makes a strong promise about financial data; this keeps it
+  complete.
+
+  The scoping is load-bearing, not stylistic. An earlier draft said "the figures you type …
+  stay in your own browser for the session", which reads as an assurance they never leave the
+  device — false, because `calc_done` sends `total`, `cisDeducted`, `materials`, `expenses` and
+  the low/central/high range to `/api/events`, persisted in the server-only `events` table. The
+  claim has to be about the browser-held copy, which genuinely never leaves.
+
+  **Out of scope, surfaced for a separate decision:** that `calc_done` transmission is
+  pre-existing and untouched here, but it appears undisclosed to users.
+  [app/privacy/page.tsx](../../../app/privacy/page.tsx) scopes lead details to "when you use
+  the calculator **and ask us to follow up**" and CIS figures to "if you go on to become a
+  customer", while the figures and computed range are in fact persisted on *every* completed
+  estimate, keyed by the anonymous `qb_sid`. Worth a look on its own branch.
 - **CLAUDE.md ledger** — a Corrections & gotchas entry for the `prepare_return` /
   hard-coded-confirmations trap.
 

@@ -1798,11 +1798,13 @@ The published cookie policy and the repo's trap ledger.
 In `app/cookie-policy/page.tsx`, the strictly-necessary paragraph currently ends with the sentence about `quibo_consent`. Append one sentence inside that same `<p>`:
 
 ```tsx
-            It also includes the figures you type into the calculator, which stay
-            in your own browser for the session so that reloading the page
-            doesn&apos;t lose your progress — they are cleared when you close the
-            tab, and they are never sent to advertisers.
+            It also includes a copy of the figures you type into the calculator,
+            which we keep in your browser&apos;s session storage so that reloading
+            the page doesn&apos;t lose your progress. That copy never leaves your
+            device and is cleared when you close the tab.
 ```
+
+> **Amended after review (human ruling).** This task's first draft read "the figures you type into the calculator, which stay in your own browser for the session … and they are never sent to advertisers." Two of those clauses verify against the code, but the subject does not: `calc_done` sends `total`, `cisDeducted`, `materials`, `expenses` and the low/central/high range through `track()` to `/api/events`, persisted in the server-only `events` table. So "the figures … stay in your own browser" reads as an assurance they never leave the device, which is false — a published policy claim that overstates the code is worse than no claim. The wording above fixes it by making the subject *the stored copy*, which genuinely never leaves. The analytics transmission is pre-existing and untouched by this branch.
 
 - [ ] **Step 2: Append the ledger entry**
 
