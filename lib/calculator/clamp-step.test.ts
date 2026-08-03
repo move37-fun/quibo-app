@@ -7,6 +7,12 @@
  * Two properties are asserted as properties, not examples: the clamp is
  * idempotent (so the URL correction can't oscillate) and it never returns
  * prepare_return (so a signed declaration can't become a client-side constant).
+ *
+ * ALL_CONTEXTS is the single source of fixtures for every "every context" loop
+ * below (labelled, not a bare array) — a context added here without matching
+ * data in REACHABLE_STEPS fails loudly (a thrown error, not a silently-skipped
+ * case), and every property loop is generated FROM this list rather than
+ * repeating it, so a fixture can't be wired into one loop and missed by another.
  */
 
 import { describe, expect, it } from "vitest";
@@ -43,8 +49,7 @@ function estimateStub(expensesWereDefaulted = false): RefundEstimate {
 
 function context(overrides: Partial<ResumeContext> = {}): ResumeContext {
   return {
-    estimate: null,
-    vatGated: false,
+    outcome: { kind: "none" },
     captured: false,
     hasLeadId: false,
     paperPostEnabled: false,
@@ -55,37 +60,60 @@ function context(overrides: Partial<ResumeContext> = {}): ResumeContext {
 /** Nothing usable was stored — a fresh visitor following someone else's link. */
 const EMPTY = context();
 /** The stored total was at/above the VAT threshold, so the live flow showed the gate. */
-const VAT_GATED = context({ vatGated: true });
+const VAT_GATED = context({ outcome: { kind: "vat" } });
 /** Figures that support an estimate, but no capture yet. */
-const ESTIMATED = context({ estimate: estimateStub() });
+const ESTIMATED = context({
+  outcome: { kind: "estimate", estimate: estimateStub() },
+});
 /** Captured, but the capture returned no lead id. */
-const CAPTURED_NO_ID = context({ estimate: estimateStub(), captured: true });
+const CAPTURED_NO_ID = context({
+  outcome: { kind: "estimate", estimate: estimateStub() },
+  captured: true,
+});
 /** Captured with a lead id — the upload step can bind. */
 const CAPTURED = context({
-  estimate: estimateStub(),
+  outcome: { kind: "estimate", estimate: estimateStub() },
   captured: true,
   hasLeadId: true,
 });
 /** Captured, with the paper-post flow enabled and real (non-defaulted) expenses. */
 const PAPER_POST = context({
-  estimate: estimateStub(false),
+  outcome: { kind: "estimate", estimate: estimateStub(false) },
   captured: true,
   hasLeadId: true,
   paperPostEnabled: true,
 });
 /** Paper-post enabled, but the expenses were the trade-average default. */
 const PAPER_POST_DEFAULTED = context({
-  estimate: estimateStub(true),
+  outcome: { kind: "estimate", estimate: estimateStub(true) },
   captured: true,
   hasLeadId: true,
   paperPostEnabled: true,
 });
 
+/**
+ * The single source of "every context" — referenced by every property loop
+ * below instead of each loop repeating its own copy of the fixture list. A
+ * fixture added here and nowhere else still gets covered by all four loops
+ * (input-always-allowed, never-prepare_return, idempotence, reachable) because
+ * they all iterate this array; only REACHABLE_STEPS needs a matching entry, and
+ * that lookup throws if one is missing rather than silently under-covering.
+ */
+const ALL_CONTEXTS: Array<{ label: string; context: ResumeContext }> = [
+  { label: "EMPTY", context: EMPTY },
+  { label: "VAT_GATED", context: VAT_GATED },
+  { label: "ESTIMATED", context: ESTIMATED },
+  { label: "CAPTURED_NO_ID", context: CAPTURED_NO_ID },
+  { label: "CAPTURED", context: CAPTURED },
+  { label: "PAPER_POST", context: PAPER_POST },
+  { label: "PAPER_POST_DEFAULTED", context: PAPER_POST_DEFAULTED },
+];
+
 describe("clampStep", () => {
-  it("always allows the input step", () => {
-    for (const ctx of [EMPTY, VAT_GATED, ESTIMATED, CAPTURED, PAPER_POST]) {
-      expect(clampStep("input", ctx)).toBe("input");
-    }
+  describe("always allows the input step", () => {
+    it.each(ALL_CONTEXTS)("in $label", ({ context }) => {
+      expect(clampStep("input", context)).toBe("input");
+    });
   });
 
   describe("with nothing usable stored", () => {
@@ -145,6 +173,23 @@ describe("clampStep", () => {
       expect(clampStep("file_help", CAPTURED)).toBe("file_help");
       expect(clampStep("box_guide", CAPTURED)).toBe("box_guide");
     });
+
+    // Explicit rows for the steps that, before this, were only bounded by the
+    // reachable-set `toContain` check below — which would pass even if the
+    // clamp swapped "result" and "capture" for each other.
+    describe("clamps stale-or-shallow tokens once captured", () => {
+      const cases: Array<[Step, Step]> = [
+        // "vat" is unreachable once an estimate exists, same as under ESTIMATED.
+        ["vat", "input"],
+        ["result", "result"],
+        ["capture", "capture"],
+      ];
+      for (const [requested, expected] of cases) {
+        it(`clamps ${requested} to ${expected}`, () => {
+          expect(clampStep(requested, CAPTURED)).toBe(expected);
+        });
+      }
+    });
   });
 
   describe("the paper-post gate", () => {
@@ -169,97 +214,89 @@ describe("clampStep", () => {
       expect(clampStep("declaration", PAPER_POST_DEFAULTED)).toBe("file_help");
     });
 
-    it("NEVER returns prepare_return, in any context", () => {
-      const contexts = [
-        EMPTY,
-        VAT_GATED,
-        ESTIMATED,
-        CAPTURED_NO_ID,
-        CAPTURED,
-        PAPER_POST,
-        PAPER_POST_DEFAULTED,
-      ];
-      for (const ctx of contexts) {
-        for (const step of CALC_STEPS) {
-          expect(clampStep(step, ctx)).not.toBe("prepare_return");
-        }
-      }
+    describe("NEVER returns prepare_return, in any context", () => {
+      const cases = ALL_CONTEXTS.flatMap(({ label, context }) =>
+        CALC_STEPS.map((step) => ({ label, context, step })),
+      );
+      it.each(cases)("$label requesting $step", ({ context, step }) => {
+        expect(clampStep(step, context)).not.toBe("prepare_return");
+      });
     });
   });
 
-  it("is idempotent for every step in every context", () => {
+  describe("is idempotent for every step in every context", () => {
     // The URL is rewritten to the clamped step, so a non-idempotent clamp would
     // rewrite it again on the next load, and again after that.
-    const contexts = [
-      EMPTY,
-      VAT_GATED,
-      ESTIMATED,
-      CAPTURED_NO_ID,
-      CAPTURED,
-      PAPER_POST,
-      PAPER_POST_DEFAULTED,
-    ];
-    for (const ctx of contexts) {
-      for (const step of CALC_STEPS) {
-        const once = clampStep(step, ctx);
-        expect(clampStep(once, ctx)).toBe(once);
-      }
-    }
+    const cases = ALL_CONTEXTS.flatMap(({ label, context }) =>
+      CALC_STEPS.map((step) => ({ label, context, step })),
+    );
+    it.each(cases)("$label requesting $step", ({ context, step }) => {
+      const once = clampStep(step, context);
+      expect(clampStep(once, context)).toBe(once);
+    });
   });
 
-  it("only ever returns a step the live flow could be showing", () => {
+  describe("only ever returns a step the live flow could be showing", () => {
     // Restore ⊆ reachable. Without this, a restore can render a screen the
-    // subbie could not have navigated to.
-    const reachable = new Map<ResumeContext, Step[]>([
-      [EMPTY, ["input"]],
-      [VAT_GATED, ["input", "vat"]],
-      [ESTIMATED, ["input", "result", "capture"]],
-      [
-        CAPTURED_NO_ID,
-        ["input", "result", "capture", "done", "file_help", "box_guide"],
+    // subbie could not have navigated to. Keyed by the fixture's LABEL, not the
+    // context object itself — an object-identity key (e.g. a Map<ResumeContext,
+    // Step[]>) would silently collapse two aliased fixtures into one entry;
+    // string labels can't alias that way.
+    const REACHABLE_STEPS: Record<string, Step[]> = {
+      EMPTY: ["input"],
+      VAT_GATED: ["input", "vat"],
+      ESTIMATED: ["input", "result", "capture"],
+      CAPTURED_NO_ID: [
+        "input",
+        "result",
+        "capture",
+        "done",
+        "file_help",
+        "box_guide",
       ],
-      [
-        CAPTURED,
-        [
-          "input",
-          "result",
-          "capture",
-          "upload",
-          "done",
-          "file_help",
-          "box_guide",
-        ],
+      CAPTURED: [
+        "input",
+        "result",
+        "capture",
+        "upload",
+        "done",
+        "file_help",
+        "box_guide",
       ],
-      [
-        PAPER_POST,
-        [
-          "input",
-          "result",
-          "capture",
-          "upload",
-          "done",
-          "file_help",
-          "box_guide",
-          "declaration",
-        ],
+      PAPER_POST: [
+        "input",
+        "result",
+        "capture",
+        "upload",
+        "done",
+        "file_help",
+        "box_guide",
+        "declaration",
       ],
-      [
-        PAPER_POST_DEFAULTED,
-        [
-          "input",
-          "result",
-          "capture",
-          "upload",
-          "done",
-          "file_help",
-          "box_guide",
-        ],
+      PAPER_POST_DEFAULTED: [
+        "input",
+        "result",
+        "capture",
+        "upload",
+        "done",
+        "file_help",
+        "box_guide",
       ],
-    ]);
-    for (const [ctx, allowed] of reachable) {
-      for (const step of CALC_STEPS) {
-        expect(allowed).toContain(clampStep(step, ctx));
+    };
+
+    const cases = ALL_CONTEXTS.flatMap(({ label, context }) => {
+      const allowed = REACHABLE_STEPS[label];
+      // A context added to ALL_CONTEXTS without a matching reachable-steps entry
+      // is a gap in this exact safety property, not something to skip quietly.
+      if (!allowed) {
+        throw new Error(
+          `No REACHABLE_STEPS entry for fixture "${label}" — add one`,
+        );
       }
-    }
+      return CALC_STEPS.map((step) => ({ label, context, step, allowed }));
+    });
+    it.each(cases)("$label requesting $step", ({ context, step, allowed }) => {
+      expect(allowed).toContain(clampStep(step, context));
+    });
   });
 });

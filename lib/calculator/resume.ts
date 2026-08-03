@@ -172,12 +172,18 @@ export function estimateFrom(
 /**
  * What a rehydrated session can actually support. Rebuilt from storage before the
  * clamp runs, never read from the URL.
+ *
+ * `outcome` carries the SAME union `estimateFrom` returns, rather than flattening
+ * it into an `estimate: RefundEstimate | null` + `vatGated: boolean` pair. Two
+ * booleans-and-a-nullable would let a future context builder recompute `vatGated`
+ * independently of `estimate` and land on an illegal fourth state (gated AND
+ * holding an estimate) — silently rendering a refund figure to a subbie the
+ * product refuses to estimate for. Carrying the union makes that state
+ * unrepresentable instead of relying on a comment.
  */
 export interface ResumeContext {
-  /** Estimate re-derived from the stored figures; null when they don't support one. */
-  estimate: RefundEstimate | null;
-  /** The stored total was at/above the VAT threshold, so the live flow showed the gate. */
-  vatGated: boolean;
+  /** What the stored figures support: nothing, the VAT gate, or a real estimate. */
+  outcome: EstimateOutcome;
   /** A lead was captured in this session. */
   captured: boolean;
   /** We hold the lead id, so the bank-statement upload step can bind to it. */
@@ -203,12 +209,14 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
 
   // The floor. With no rebuildable estimate the only screens the live flow could
   // be showing are the VAT gate (total at/above the threshold) or the input form.
-  const floor: Step = ctx.vatGated ? "vat" : "input";
+  const floor: Step = ctx.outcome.kind === "vat" ? "vat" : "input";
   // A "vat" token is only honest when the figures really were gated; otherwise
-  // it's stale. Note vatGated ⇒ estimate === null by construction (estimateFrom
-  // never returns both), so this row needs no estimate check.
+  // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
+  // "vat" token in a context that DOES hold an estimate still floors to "input"
+  // rather than falling through to the paper-post tail.
   if (requested === "vat") return floor;
-  if (!ctx.estimate) return floor;
+  if (ctx.outcome.kind !== "estimate") return floor;
+  const { estimate } = ctx.outcome;
 
   // From here an estimate exists, so "result" is the shallowest legitimate screen
   // and the fallback for every deeper step whose preconditions aren't met.
@@ -233,6 +241,6 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // form from a URL would therefore assert a declaration the subbie never made, so
   // a restore lands on the gate and asks again.
   const paperPostReachable =
-    ctx.paperPostEnabled && !ctx.estimate.expensesWereDefaulted;
+    ctx.paperPostEnabled && !estimate.expensesWereDefaulted;
   return paperPostReachable ? "declaration" : "file_help";
 }
