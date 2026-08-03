@@ -14,7 +14,13 @@
  * spec, §5), and real browser Back-button wiring (see use-step-url.test.tsx).
  */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../test/dom-stubs";
 import { Calculator } from "@/components/Calculator";
@@ -95,6 +101,35 @@ describe("Calculator resume", () => {
     expect(screen.getByText("Your CIS refund estimate")).toBeDefined();
   });
 
+  it("persists exactly the six money fields to sessionStorage on submit", async () => {
+    // The regression this guards: onCalculate must pass an explicit six-field
+    // literal to setSubmitted, never the raw form `values` — a variable is exempt
+    // from excess-property checking, so a future non-money field added to
+    // inputSchema would otherwise ride along into sessionStorage unnoticed (PII
+    // risk, and a corrupt payload that fails resumeStateSchema on the next read).
+    await mountAt(`/${trade.slug}`);
+    fireEvent.change(screen.getByPlaceholderText("e.g. 42,000"), {
+      target: { value: "42,000" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("See my estimate →"));
+    });
+
+    const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    const written = JSON.parse(raw as string) as ResumeState;
+    expect(Object.keys(written.figures).sort()).toEqual(
+      [
+        "assetDisposals",
+        "assetPurchases",
+        "cis",
+        "expenses",
+        "materials",
+        "total",
+      ].sort(),
+    );
+  });
+
   it("falls back to the input step when a step token has nothing behind it", async () => {
     // The regression this exists for: rendering `result` with no estimate shows an
     // empty card, which is strictly worse than starting over.
@@ -128,6 +163,11 @@ describe("Calculator resume", () => {
     // One refresh must not read as another completed calculation.
     seed(stored({ captured: true, leadId: "lead-1" }));
     await mountAt(`/${trade.slug}?step=file_help`);
+    // Proves the restore actually reached the screen whose file_help_opened /
+    // hmrc_box_guide_opened / prepared_return_opened events this test polices —
+    // without this, a clamp that floored the token (or a failed storage read)
+    // would still pass with an empty `events` array for the wrong reason.
+    expect(screen.getByText("We'll help you file it")).toBeDefined();
     expect(events).toEqual([]);
   });
 

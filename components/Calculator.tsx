@@ -308,7 +308,20 @@ export function Calculator({
     // the accountant, but NEVER fed to the engine: capital assets have no single tax
     // treatment (AIA in-year / written-down carry-forward / no claim), so the
     // estimate is identical with or without them.
-    setSubmitted(values);
+    //
+    // Spelled out field-by-field rather than `setSubmitted(values)`: InputValues is
+    // only ACCIDENTALLY the same shape as ResumeFigures today (both are six money
+    // strings), and a variable is exempt from excess-property checking — tsc would
+    // stay green if inputSchema ever grew a non-money field, silently carrying it
+    // into sessionStorage. The literal makes that a compile error instead.
+    setSubmitted({
+      total: values.total,
+      cis: values.cis,
+      materials: values.materials,
+      expenses: values.expenses,
+      assetPurchases: values.assetPurchases,
+      assetDisposals: values.assetDisposals,
+    });
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
     // deterministic, so the figures we track and the figures we render can't disagree.
