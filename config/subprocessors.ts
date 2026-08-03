@@ -142,8 +142,16 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     jurisdiction: "uk",
     transferMechanism: null,
     status: "planned",
-    // FCA FRN 804718 — already recorded in config/bank-feed.ts.
-    confirmed: true,
+    // FCA FRN 804718 (config/bank-feed.ts) proves Plaid Financial Ltd is
+    // AUTHORISED, not that UK customer data stays in the UK: this file's own
+    // doctrine (see the Jurisdiction comment above) is that a US-incorporated
+    // parent with support/administrative access to UK-stored data is still a
+    // transfer. Plaid Financial Ltd is a UK subsidiary of US-parented Plaid
+    // Inc. CONFIRM whether Plaid Inc has support or administrative access to
+    // UK customer data — if it does, this becomes a third-country transfer
+    // needing a named safeguard, and jurisdiction/transferMechanism above
+    // must be updated to match.
+    confirmed: false,
   },
   {
     name: "Stripe Payments UK, Ltd.",

@@ -4,9 +4,11 @@
 processes nothing today.** `lib/statement-parse/` has no transport, no route and no
 `@anthropic-ai/sdk` dependency — nothing sends a customer's statements anywhere yet. This
 document is the evidence that the *DPA* half of the
-[document-intake](../.claude/rules/document-intake.md) gate is satisfied; the *naming* half
-(a named, status-aware sub-processor list on the privacy page) is later work in the same
-plan ([spec](superpowers/specs/2026-08-03-anthropic-dpa-subprocessor-design.md),
+[document-intake](../.claude/rules/document-intake.md) gate is satisfied. The *naming* half
+(a named, status-aware sub-processor list in [config/subprocessors.ts](../config/subprocessors.ts),
+rendered on [app/privacy/page.tsx](../app/privacy/page.tsx) and enforced by
+[test/subprocessors-gate.test.ts](../test/subprocessors-gate.test.ts)) has also shipped, in
+the same plan ([spec](superpowers/specs/2026-08-03-anthropic-dpa-subprocessor-design.md),
 [plan](superpowers/plans/2026-08-03-anthropic-dpa-subprocessors.md)).
 
 ## What was decided
@@ -25,7 +27,7 @@ does not exist.
 | --- | --- |
 | Terms accepted | Anthropic Commercial Terms of Service, effective 17 Jun 2025 |
 | DPA | Anthropic DPA, effective 24 Feb 2025 — incorporated by reference, no separate signature |
-| Transfer mechanism | EU SCCs (Module Two/Three) **and** UK IDTA, ICO template v B.1.0 (DPA Schedule 3 §B) |
+| Transfer mechanism | The DPA contains **both** EU SCCs (Module Two/Three) and the UK IDTA (ICO template v B.1.0, DPA Schedule 3 §B) — which one governs Quibo's transfers depends on the contracting entity (CONFIRM, see Account evidence below) |
 | Training | Commercial Terms §C: "Anthropic may not train models on Customer Content from Services" |
 | API retention | 30 days by default, auto-deleted; ZDR available on request |
 | Post-termination | Deletion or return within 30 days (DPA §H.1) |
@@ -121,11 +123,11 @@ this is a constraint on a future implementation, not on anything built today.
 
 Nothing here wires the transport. `lib/statement-parse/` remains a pure library with no
 route, no dependency, and no flag — this document only evidences that the DPA half of the
-gate is satisfied and records the facts a later task needs. Flipping the Anthropic entry in
-`config/subprocessors.ts` from `planned` to `active` is a separate, deliberate act, and (per
-the implementation plan referenced above) is enforced by a CI gate
-(`test/subprocessors-gate.test.ts`) so it cannot happen silently alongside a transport
-landing.
+gate is satisfied. The naming half has already shipped: `config/subprocessors.ts` is the
+named, status-aware sub-processor list, rendered on `app/privacy/page.tsx`. Flipping the
+Anthropic entry in `config/subprocessors.ts` from `planned` to `active` is a separate,
+deliberate act, enforced by a CI gate (`test/subprocessors-gate.test.ts`) so it cannot
+happen silently alongside a transport landing.
 
 ## What stays open
 

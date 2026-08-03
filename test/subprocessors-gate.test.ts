@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -55,19 +55,55 @@ function sourceFiles(): string[] {
  * A package.json-only check would sail straight past the exact case this gate
  * exists to catch.
  *
+ * Both checks match a case-insensitive `anthropic` substring rather than the
+ * exact `@anthropic-ai/` package name or `api.anthropic.com` host, because
+ * neither literal survives the most likely real integration shapes on this
+ * stack: a provider-abstraction package (`@ai-sdk/anthropic` in
+ * dependencies, `import { anthropic } from "@ai-sdk/anthropic"` in source)
+ * or a Cloudflare AI Gateway URL (`gateway.ai.cloudflare.com/…/anthropic/…`,
+ * on a stack that already runs on Cloudflare) name Anthropic without ever
+ * containing either literal.
+ *
  * Deliberately broad. A false positive costs one line in
  * config/subprocessors.ts; a false negative publishes a privacy policy that
  * omits a recipient of a customer's bank statements.
  */
 function anthropicTransportExists(): boolean {
-  if (/"@anthropic-ai\/[\w-]+"\s*:/.test(packageJson)) return true;
+  // Dependency signal: match any package.json key containing "anthropic",
+  // not just the literal "@anthropic-ai/*" scope.
+  if (/"[^"]*anthropic[^"]*"\s*:/i.test(packageJson)) return true;
 
-  return sourceFiles().some((file) => {
-    const source = readFileSync(file, "utf8");
-    return (
-      source.includes("@anthropic-ai/") || source.includes("api.anthropic.com")
-    );
-  });
+  const files = sourceFiles();
+
+  // Source signal: match the substring "anthropic" anywhere, not just the
+  // two literal strings this gate used to look for.
+  if (files.some((file) => /anthropic/i.test(readFileSync(file, "utf8")))) {
+    return true;
+  }
+
+  // Vendor-agnostic signal, independent of the name-based checks above: a
+  // transport reached through an env-supplied base URL, a service binding,
+  // or a differently-named gateway need not mention "anthropic" anywhere at
+  // all, so no string match can see it. But any real transport must still
+  // either issue its request from inside lib/statement-parse/ (the only
+  // place financial data is assembled to send anywhere) or be invoked from
+  // a route under app/ — regardless of which vendor SDK or URL it uses.
+  // Both are false today: the library is pure (no fetch call in it) and
+  // nothing outside it imports it. The moment either flips, the fix is the
+  // same as above — flip the Anthropic entry to `active` — not to avoid
+  // writing a fetch call or an import.
+  const hasFetchInStatementParse = files.some(
+    (file) =>
+      file.includes(`${sep}lib${sep}statement-parse${sep}`) &&
+      readFileSync(file, "utf8").includes("fetch("),
+  );
+  const isImportedFromApp = files.some(
+    (file) =>
+      file.includes(`${sep}app${sep}`) &&
+      /from ["'](?:@\/)?lib\/statement-parse/.test(readFileSync(file, "utf8")),
+  );
+
+  return hasFetchInStatementParse || isImportedFromApp;
 }
 
 describe("sub-processor disclosure", () => {

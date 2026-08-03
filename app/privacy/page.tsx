@@ -2,9 +2,10 @@
  * Privacy Policy — static, prose-only page mirroring app/terms/page.tsx.
  *
  * ⚠️ TEMPLATE COPY, NOT LEGAL ADVICE. This is a plain-English first draft of
- * how the product handles personal data today (lead capture + Open Banking
- * refund prep), but it MUST be reviewed by a solicitor before launch — the
- * /terms + /privacy legal review is tracked as a separate task.
+ * how the product handles personal data today (lead capture, plus refund
+ * prep via Open Banking once that bank feed launches — it hasn't yet), but
+ * it MUST be reviewed by a solicitor before launch — the /terms + /privacy
+ * legal review is tracked as a separate task.
  */
 
 import type { Metadata } from "next";
@@ -20,7 +21,7 @@ import {
 export const metadata: Metadata = {
   title: "Privacy Policy — Quibo",
   description:
-    "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, FCA-regulated Open Banking, lawful basis, sharing, retention and your rights.",
+    "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, our planned FCA-regulated Open Banking connection, lawful basis, sharing, retention and your rights.",
 };
 
 /**
@@ -148,11 +149,13 @@ export default function Privacy() {
           Bank data and Open Banking
         </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
+          This feature has not launched yet — no bank is connected today.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
           When you choose to connect your bank, we read your transactions
           through an <strong>FCA-regulated Open Banking provider</strong>, and
           only with your explicit consent. You give that consent through your
-          own bank, and you can withdraw it at any time. This feature has not
-          launched yet — no bank is connected today.
+          own bank, and you can withdraw it at any time.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Under Open Banking rules your consent is re-confirmed every 90 days,
