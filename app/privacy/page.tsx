@@ -35,14 +35,23 @@ const LAST_UPDATED = "3 August 2026";
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
  * third-country recipient — the safeguard that covers the transfer.
+ *
+ * For a `planned` entry, "Processed in ..." and "Covered by ..." both read as
+ * a live, present-tense claim about a transfer that isn't happening — exactly
+ * the alarming-direction overstatement this disclosure exists to avoid. The
+ * surrounding "Planned, but not in use yet" heading does some of that work,
+ * but a reader skimming bullets can miss it, so each planned bullet also
+ * carries its own conditional phrasing ("Would be processed in ...", "...
+ * would be covered by ...").
  */
 function SubprocessorItem({ entry }: { entry: Subprocessor }) {
+  const isPlanned = entry.status === "planned";
   return (
     <li>
-      <strong>{entry.name}</strong> — {entry.purpose}. Processed in{" "}
-      {entry.location}.
+      <strong>{entry.name}</strong> — {entry.purpose}.{" "}
+      {isPlanned ? "Would be processed" : "Processed"} in {entry.location}.
       {requiresTransferSafeguard(entry) && entry.transferMechanism
-        ? ` Covered by ${entry.transferMechanism}.`
+        ? ` ${isPlanned ? "Would be covered" : "Covered"} by ${entry.transferMechanism}.`
         : null}
     </li>
   );
@@ -120,7 +129,8 @@ export default function Privacy() {
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
               your bank transaction data, accessed through FCA-regulated UK Open
-              Banking (see below);
+              Banking, once our bank connection launches — no bank is connected
+              today (see below);
             </li>
             <li>any bank statement images you upload;</li>
             <li>your CIS figures (the tax deducted from your pay); and</li>
@@ -141,7 +151,8 @@ export default function Privacy() {
           When you choose to connect your bank, we read your transactions
           through an <strong>FCA-regulated Open Banking provider</strong>, and
           only with your explicit consent. You give that consent through your
-          own bank, and you can withdraw it at any time.
+          own bank, and you can withdraw it at any time. This feature has not
+          launched yet — no bank is connected today.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Under Open Banking rules your consent is re-confirmed every 90 days,
@@ -207,32 +218,32 @@ export default function Privacy() {
         </p>
       </section>
 
-      {/* ── 5b. Where your data goes ────────────────────────────── */}
-      <section className="border-border bg-card/40 border-t">
-        <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">
-            Where your data goes
-          </h2>
-          <p className="text-muted-foreground mt-3 max-w-xl">
-            Some of the providers above are based outside the UK, or are
-            US-owned, which means your data can be transferred abroad. Where
-            that happens we rely on the safeguards UK data protection law
-            requires — the Standard Contractual Clauses together with the UK
-            International Data Transfer Addendum — so your data keeps the same
-            protection it has here.
-          </p>
-          <p className="text-muted-foreground mt-4 max-w-xl">
-            The list above says which provider that applies to. If you&apos;d
-            like a copy of the safeguards for any of them, email us at{" "}
-            <a
-              href="mailto:hello@quibo.co.uk"
-              className="underline underline-offset-4"
-            >
-              hello@quibo.co.uk
-            </a>
-            .
-          </p>
-        </div>
+      {/* ── 5b. Where your data goes ─────────────────────────────
+          Deliberately kept as its own light section (not folded into §5,
+          and not carrying §5/§6's shaded bg-card/40 treatment) — two
+          consecutive shaded sections read as one taller band, and this
+          disclosure needs to stay at <h2> where a data subject can find it. */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Where your data goes</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          Some of the providers handling your data today are based outside the
+          UK, or are US-owned, which means your data can be transferred abroad.
+          Where that happens we rely on the safeguards UK data protection law
+          requires — the Standard Contractual Clauses together with the UK
+          International Data Transfer Addendum — so your data keeps the same
+          protection it has here.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          Each affected provider above names its safeguard inline. If you&apos;d
+          like a copy of the safeguards for any of them, email us at{" "}
+          <a
+            href="mailto:hello@quibo.co.uk"
+            className="underline underline-offset-4"
+          >
+            hello@quibo.co.uk
+          </a>
+          .
+        </p>
       </section>
 
       {/* ── 6. How long we keep it ──────────────────────────────── */}

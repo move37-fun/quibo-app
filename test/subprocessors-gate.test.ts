@@ -2,7 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ANTHROPIC_NAME, SUBPROCESSORS } from "../config/subprocessors";
+import {
+  ANTHROPIC_NAME,
+  requiresTransferSafeguard,
+  SUBPROCESSORS,
+} from "../config/subprocessors";
 
 /**
  * Repo-hygiene guard over the sub-processor disclosure — not domain logic, which
@@ -25,7 +29,14 @@ const repoFile = (path: string): string =>
 const packageJson = repoFile("package.json");
 const privacyPage = repoFile("app/privacy/page.tsx");
 
-/** Non-test TypeScript under app/ and lib/ — where a transport would have to live. */
+/**
+ * Non-test TypeScript under app/ and lib/ — where a transport would have to
+ * live (that's where routes get added and where lib/statement-parse/ itself
+ * lives). KNOWN BLIND SPOT: this does not scan components/, scripts/, or a
+ * Worker entry point — a transport written in one of those would escape this
+ * gate. Documented here rather than fixed silently so the next reader knows
+ * it's a known bound, not an oversight.
+ */
 function sourceFiles(): string[] {
   return ["app", "lib"].flatMap((root) => {
     const dir = fileURLToPath(new URL(`../${root}`, import.meta.url));
@@ -65,6 +76,16 @@ describe("sub-processor disclosure", () => {
     expect(SUBPROCESSORS.length).toBeGreaterThan(0);
   });
 
+  it("scans a non-trivial number of source files", () => {
+    // If the /\.tsx?$/ filter or the ".test." exclusion ever over-matches (a
+    // typo, a tooling change to how paths are reported), sourceFiles() could
+    // silently go empty — then .some() below returns false unconditionally,
+    // and anthropicTransportExists() concludes "no transport" no matter what
+    // is actually in the tree. That passes the test below while protecting
+    // nothing. Same discipline as SUBPROCESSORS' own non-empty guard above.
+    expect(sourceFiles().length).toBeGreaterThan(50);
+  });
+
   it("marks Anthropic active once a transport exists", () => {
     const anthropic = SUBPROCESSORS.find(
       (entry) => entry.name === ANTHROPIC_NAME,
@@ -86,7 +107,11 @@ describe("sub-processor disclosure", () => {
 
   it("renders the privacy page from the config, not a second hard-coded copy", () => {
     // A hand-kept list in JSX is how the page and this gate would drift apart.
+    // The import alone isn't proof — a page could import just the `type` and
+    // still hard-code JSX — so also require a call that actually renders a
+    // status-filtered list.
     expect(privacyPage).toMatch(/from "@\/config\/subprocessors"/);
+    expect(privacyPage).toContain('subprocessorsByStatus("planned")');
   });
 
   it("no longer carries the role-based sharing list it replaced", () => {
@@ -104,7 +129,26 @@ describe("sub-processor disclosure", () => {
   it("states a last-updated date that cannot drift on its own", () => {
     // A dynamically-rendered `new Date()` advances the policy's "last updated"
     // date with no policy change — and that date is the evidence of when this
-    // disclosure was published.
-    expect(privacyPage).not.toMatch(/const LAST_UPDATED =\s*new Date\(\)/);
+    // disclosure was published. Assert the frozen literal's SHAPE positively
+    // rather than merely forbidding one computed spelling: a negative regex
+    // only blocks the exact phrase `new Date()`, so `today()` or
+    // `new Date(Date.now()).toLocaleDateString(...)` would both pass this
+    // check while reintroducing the same drift.
+    expect(privacyPage).toMatch(/const LAST_UPDATED = "\d{1,2} \w+ \d{4}";/);
+  });
+
+  it("never lets a third-country entry render without a safeguard", () => {
+    // SubprocessorItem only prints "Covered by ..." when transferMechanism is
+    // non-null — a third-country entry with a null mechanism renders no
+    // safeguard at all rather than erroring, so the Art. 13(1)(f) omission
+    // would be silent on the page. config/subprocessors.ts documents the
+    // invariant "non-null iff third-country"; assert it here too, next to the
+    // UI code whose rendering depends on it, not only in config's own test.
+    const silentlyUncovered = SUBPROCESSORS.filter(
+      (entry) =>
+        requiresTransferSafeguard(entry) && entry.transferMechanism === null,
+    ).map((entry) => entry.name);
+
+    expect(silentlyUncovered).toEqual([]);
   });
 });
