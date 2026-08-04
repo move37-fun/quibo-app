@@ -314,6 +314,21 @@ export function Calculator({
     // strings), and a variable is exempt from excess-property checking — tsc would
     // stay green if inputSchema ever grew a non-money field, silently carrying it
     // into sessionStorage. The literal makes that a compile error instead.
+    //
+    // The literal alone only catches a field ADDED to inputSchema and threaded
+    // into the literal above; it says nothing if ResumeFigures itself falls
+    // behind. This assertion catches the other direction: it fails to compile
+    // unless ResumeFigures covers exactly the same keys as InputValues, so a new
+    // input field forces a ResumeFigures update before it can silently feed the
+    // live estimate while staying absent from a restored one.
+    type _FiguresCoverInputs =
+      Record<keyof InputValues, string> extends ResumeFigures
+        ? ResumeFigures extends Record<keyof InputValues, string>
+          ? true
+          : never
+        : never;
+    const _figuresCoverInputs: _FiguresCoverInputs = true;
+
     setSubmitted({
       total: values.total,
       cis: values.cis,
