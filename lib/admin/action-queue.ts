@@ -168,6 +168,22 @@ export function buildUnansweredInbound(
 }
 
 /**
+ * How many threads are awaiting a reply — the number the sidebar badge shows.
+ *
+ * Delegates to buildUnansweredInbound rather than counting for itself, so the badge and
+ * the overview's action queue can never disagree about what "awaiting a reply" means. A
+ * second hand-rolled count would drift silently, and the two surfaces sit side by side.
+ *
+ * Note what this count is NOT: it is "threads where the customer spoke last", not
+ * "messages you have not looked at". There is no read state in the schema and none is
+ * wanted, so the badge's label must say "awaiting reply", never "unread" — it does not
+ * clear by opening the inbox.
+ */
+export function awaitingReplyCount(messages: WaMessage[], now: number): number {
+  return buildUnansweredInbound(messages, now).length;
+}
+
+/**
  * Leads whose paperwork has arrived but whose pipeline stage was never advanced.
  *
  * This is what keeps the funnel honest: every lead listed here is one the
