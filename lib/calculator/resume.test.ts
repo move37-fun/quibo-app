@@ -101,6 +101,12 @@ describe("writeResumeState / readResumeState", () => {
     // calculator in the same tab.
     writeResumeState(storedState());
     expect(readResumeState("electrician-tax-calculator")).toBeNull();
+    // A slug mismatch must NOT clear storage: the plumber session is still
+    // valid if the subbie navigates back to that page. Without this assertion,
+    // a reader that cleared on mismatch would still pass a test named for "not
+    // restoring onto the wrong page" while silently losing the other page's
+    // session.
+    expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).not.toBeNull();
   });
 
   it("distinguishes a town page from its canonical page", () => {
