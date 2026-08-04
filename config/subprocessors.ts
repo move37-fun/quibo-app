@@ -70,15 +70,32 @@ export type Subprocessor = {
   transferMechanism: string | null;
   status: SubprocessorStatus;
   /**
+   * Companies House number (UK entities) or equivalent registration, where we
+   * hold it. Not rendered to customers — it exists so the Art. 30 record names
+   * a specific legal person rather than a trading name, since several of these
+   * vendors have a UK subsidiary and a US parent with similar names.
+   */
+  registrationNumber: string | null;
+  /**
    * Whether `name`, `location` and `jurisdiction` have been verified against a
    * live source (a vendor dashboard or contract) rather than inferred.
    *
-   * NOT cosmetic: test/subprocessors-confirmation.test.ts (added in a later
-   * task) FAILS while any entry is `false`, which is what stops an unverified
-   * country claim reaching the published privacy policy. A marker string inside
-   * `location` would have rendered to customers, so the flag lives here instead.
+   * NOT cosmetic: test/subprocessors-confirmation.test.ts FAILS while any entry
+   * is `false`, which is what stops an unverified country claim reaching the
+   * published privacy policy. A marker string inside `location` would have
+   * rendered to customers, so the flag lives here instead.
    */
   confirmed: boolean;
+  /**
+   * WHAT was checked to justify `confirmed`. Required whenever `confirmed` is
+   * true — config/subprocessors.test.ts enforces that, so the flag cannot be
+   * flipped as a bare boolean with no audit trail behind it.
+   *
+   * This is the field that makes a later reader able to re-verify, or to notice
+   * that the "evidence" was a security measure rather than an Art. 44 transfer
+   * safeguard — a conflation that is easy to make and publishes a wrong claim.
+   */
+  verifiedAgainst: string | null;
 };
 
 /**
@@ -95,13 +112,17 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   {
     name: "Supabase, Inc.",
     purpose: "Database and private storage for the documents you upload",
-    location: "Ireland (data stored in the EU; US-incorporated provider)",
+    location: "Ireland — AWS eu-west-1 (US-incorporated provider)",
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "active",
-    // Region must be read off the live project's Supabase dashboard, not
-    // assumed from session memory of an earlier check (see task-1-report.md).
-    confirmed: false,
+    registrationNumber: null,
+    confirmed: true,
+    // Stays third-country DESPITE EU storage: the region only settles where the
+    // data sits, and Supabase, Inc. is US-incorporated with administrative
+    // access to it. See the Jurisdiction comment above.
+    verifiedAgainst:
+      "Live project region read from the Supabase dashboard: eu-west-1 (Ireland).",
   },
   {
     name: "Cloudflare, Inc.",
@@ -110,8 +131,10 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "active",
-    // Global edge network is a documented product property, not an inference.
+    registrationNumber: null,
     confirmed: true,
+    verifiedAgainst:
+      "Global edge execution is a documented Workers product property, not an inference.",
   },
   {
     name: "Twilio Inc.",
@@ -120,8 +143,10 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "active",
-    // App sends via api.twilio.com, US1 — already recorded in CLAUDE.md.
+    registrationNumber: null,
     confirmed: true,
+    verifiedAgainst:
+      "The app sends via api.twilio.com (US1 region) — recorded in CLAUDE.md.",
   },
   {
     name: ANTHROPIC_NAME,
@@ -130,39 +155,62 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "planned",
-    // Which Anthropic entity executed the agreement is unverified, and that
-    // decides whether the UK IDTA or the bare EU SCCs is the operative
-    // transfer route (see docs/anthropic-dpa.md's CONFIRM list).
+    registrationNumber: null,
+    // STILL UNCONFIRMED, deliberately. The transfer ROUTE has been asserted as
+    // the UK IDTA, which is consistent with what this entry already publishes —
+    // but the open question was never the route, it is WHICH ANTHROPIC ENTITY
+    // executed the agreement, and that is the string in `name` above, published
+    // to data subjects. Anthropic Ireland Limited serves the EU, so "Anthropic
+    // PBC" is an assumption until the Console or the accepted Commercial Terms
+    // say otherwise. Naming the wrong legal person is a defective disclosure
+    // even when the safeguard is right.
     confirmed: false,
+    verifiedAgainst: null,
   },
   {
     name: "Plaid Financial Ltd",
     purpose: "Connecting to your bank through FCA-regulated Open Banking",
-    location: "United Kingdom",
-    jurisdiction: "uk",
-    transferMechanism: null,
+    // Corrected from "United Kingdom": the vendor's privacy policy puts
+    // processing in US AWS regions, so the FCA authorisation (FRN 804718) never
+    // meant the data stays here.
+    location: "United States (AWS regions)",
+    jurisdiction: "third-country",
+    // PROVISIONAL, and deliberately the over-disclosing choice. The evidence
+    // offered for Plaid cited "adequacy decisions", which cannot carry a US
+    // transfer: the UK has no general US adequacy decision — only a data bridge
+    // for the UK Extension to the EU-US Data Privacy Framework, and only for US
+    // organisations CERTIFIED to it. Until we know which instrument Plaid
+    // actually relies on, we name the standard route rather than publish a
+    // safeguard we cannot evidence or, worse, none at all.
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "planned",
-    // FCA FRN 804718 (config/bank-feed.ts) proves Plaid Financial Ltd is
-    // AUTHORISED, not that UK customer data stays in the UK: this file's own
-    // doctrine (see the Jurisdiction comment above) is that a US-incorporated
-    // parent with support/administrative access to UK-stored data is still a
-    // transfer. Plaid Financial Ltd is a UK subsidiary of US-parented Plaid
-    // Inc. CONFIRM whether Plaid Inc has support or administrative access to
-    // UK customer data — if it does, this becomes a third-country transfer
-    // needing a named safeguard, and jurisdiction/transferMechanism above
-    // must be updated to match.
+    registrationNumber: "11103959",
+    // CONFIRM: whether Plaid relies on the UK IDTA/SCCs or on a DPF
+    // certification (and if DPF, that the certification covers the UK
+    // Extension). Note the security measures offered as evidence — access
+    // restricted to personnel with a business need — are Art. 32 measures, not
+    // an Art. 44 transfer safeguard; they cannot settle this field.
     confirmed: false,
+    verifiedAgainst: null,
   },
   {
-    name: "Stripe Payments UK, Ltd.",
+    name: "Stripe Payments UK Limited",
     purpose: "Taking the one-off fee when you file",
-    location: "United Kingdom",
-    jurisdiction: "uk",
-    transferMechanism: null,
+    // Corrected from "United Kingdom" — the UK contracting entity does not mean
+    // UK-only processing.
+    location: "United States (AWS regions)",
+    jurisdiction: "third-country",
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "planned",
-    // The contracting entity for a UK business is unverified — the name here
-    // is the plan's tentative draft, not a confirmed fact (task-1-report.md).
-    confirmed: false,
+    registrationNumber: "08480771",
+    confirmed: true,
+    // We publish the IDTA specifically because it is valid unconditionally. The
+    // evidence also cited the EU-US Data Privacy Framework, which for a UK
+    // controller only helps via the UK Extension and only while the receiving
+    // Stripe entity stays certified — a conditional we should not put in front
+    // of a data subject as the safeguard.
+    verifiedAgainst:
+      "Stripe privacy policy, International Data Transfers and US Consumer Privacy Notice sections: UK IDTA relied on for UK transfers. Entity confirmed as Companies House 08480771.",
   },
 ];
 

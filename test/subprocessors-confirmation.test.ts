@@ -66,10 +66,16 @@ const WHERE_TO_VERIFY: Record<string, string> = {
     "the Anthropic Console (Settings → Organization, or the accepted Commercial " +
     "Terms' signature block) — see docs/anthropic-dpa.md's CONFIRM list for what " +
     "the contracting entity decides",
+  // US processing is now established from Plaid's own privacy policy, so the
+  // open question is no longer WHERE the data goes but WHICH Art. 44 instrument
+  // carries it. "Adequacy" is not available: the UK has no general US adequacy
+  // decision, only the data bridge for the UK Extension to the EU-US DPF, and
+  // only for certified organisations.
   "Plaid Financial Ltd":
-    "Plaid's DPA and support documentation (whether Plaid Inc, the US-incorporated " +
-    "parent, has administrative or support access to UK customer data)",
-  "Stripe Payments UK, Ltd.":
+    "Plaid's DPA (which Art. 44 instrument they rely on for UK transfers — the " +
+    "UK IDTA/SCCs, or a DPF certification that covers the UK Extension). Note " +
+    "their access-control commitments are Art. 32 measures and cannot answer this",
+  "Stripe Payments UK Limited":
     "the Stripe Dashboard (Business settings → the UK contracting entity on the account)",
 };
 

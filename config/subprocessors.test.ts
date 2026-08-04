@@ -78,4 +78,35 @@ describe("SUBPROCESSORS", () => {
 
     expect(missing).toEqual([]);
   });
+
+  it("records what was checked for every confirmed entry", () => {
+    // `confirmed: true` is a claim that someone verified this vendor's identity
+    // and location against a live source. Without a note saying WHAT they
+    // checked, the flag is unauditable: a later reader cannot re-verify it, and
+    // cannot spot the easy error of accepting an Art. 32 security measure
+    // ("access is restricted to staff with a business need") as though it were
+    // an Art. 44 transfer safeguard. The flag alone is cheap to flip; the
+    // evidence string is what makes flipping it deliberate.
+    const unevidenced = SUBPROCESSORS.filter(
+      (entry) => entry.confirmed && !entry.verifiedAgainst?.trim(),
+    ).map((entry) => entry.name);
+
+    expect(unevidenced).toEqual([]);
+  });
+
+  it("names a transfer mechanism for every third-country entry, confirmed or not", () => {
+    // Separate from the equivalence test above, and pointed the other way: that
+    // one keeps the two FIELDS consistent with each other, which stays true
+    // even when both are factually wrong (a US vendor recorded as `uk` with no
+    // safeguard is self-consistent). This one is the floor that must hold while
+    // a location is still being corrected — an entry moved to `third-country`
+    // must never sit with a null safeguard, even mid-investigation.
+    const unsafeguarded = SUBPROCESSORS.filter(
+      (entry) =>
+        entry.jurisdiction === "third-country" &&
+        !entry.transferMechanism?.trim(),
+    ).map((entry) => entry.name);
+
+    expect(unsafeguarded).toEqual([]);
+  });
 });
