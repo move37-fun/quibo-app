@@ -13,21 +13,25 @@ import {
 
 export * from "@/lib/whatsapp/thread";
 
+/**
+ * Columns every conversation and queue derivation needs. Explicit — never `*`. Hoisted
+ * above its first use and shared by getAllMessages() and newestMessages(), so the two
+ * reads of the same table can't drift: dropping a column from one copy used to leave the
+ * other silently rendering that field as `undefined` (the read is cast
+ * `as unknown as WaMessage[]`, so TypeScript can't catch a mismatch either).
+ */
+const MESSAGE_SELECT =
+  "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at";
+
 /** Read every WhatsApp message (server). Small volume in v1; newest-first. */
 export async function getAllMessages(): Promise<WaMessage[]> {
   const { data, error } = await getAdminSupabase()
     .from("whatsapp_messages")
-    .select(
-      "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at",
-    )
+    .select(MESSAGE_SELECT)
     .order("sent_at", { ascending: false });
   if (error) throw new Error(`getAllMessages failed: ${error.message}`);
   return (data ?? []) as unknown as WaMessage[];
 }
-
-/** Columns every conversation and queue derivation needs. Explicit — never `*`. */
-const MESSAGE_SELECT =
-  "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at";
 
 /**
  * The newest messages, capped. Shared by the overview's action queue and the sidebar's
@@ -41,7 +45,11 @@ const MESSAGE_SELECT =
  * renders every message, and wrong for a count that runs on every admin navigation.
  *
  * Returns [] rather than throwing on failure. This runs in the admin LAYOUT, so a thrown
- * error would take down every admin page over a decorative count.
+ * error would take down every admin page over a decorative count. That degrade stays —
+ * but it must not be SILENT: a persistently failing read renders "nothing is awaiting a
+ * reply", indistinguishable from a genuinely empty inbox, and the overview's action queue
+ * (fed by this same read) goes quiet at the same time, so nothing else contradicts it.
+ * Logged, not thrown, so the fault is still findable in Workers observability.
  */
 export async function newestMessages(): Promise<WaMessage[]> {
   try {
@@ -50,9 +58,15 @@ export async function newestMessages(): Promise<WaMessage[]> {
       .select(MESSAGE_SELECT)
       .order("sent_at", { ascending: false })
       .range(0, DEFAULT_ROW_CAP - 1);
-    if (error || !data) return [];
+    if (error || !data) {
+      if (error) {
+        console.error("[whatsapp] newestMessages query failed", error.message);
+      }
+      return [];
+    }
     return data as unknown as WaMessage[];
-  } catch {
+  } catch (err) {
+    console.error("[whatsapp] newestMessages threw", err);
     return [];
   }
 }
@@ -76,14 +90,22 @@ async function leadNamesFor(
       .from("leads")
       .select("id, name")
       .in("id", leadIds);
-    if (error || !data) return {};
+    if (error || !data) {
+      // Logged for the same reason as newestMessages(): silent means a failing read
+      // renders as "no lead names", which just looks like an inbox full of unmatched
+      // numbers rather than a fault.
+      if (error)
+        console.error("[whatsapp] leadNamesFor query failed", error.message);
+      return {};
+    }
     const names: Record<string, string | null> = {};
     for (const row of data as { id: string; name: string | null }[]) {
       names[row.id] = row.name;
     }
     return names;
-  } catch {
+  } catch (err) {
     // A nameless inbox is degraded but usable; a thrown error is not.
+    console.error("[whatsapp] leadNamesFor threw", err);
     return {};
   }
 }

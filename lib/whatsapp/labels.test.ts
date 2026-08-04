@@ -58,6 +58,15 @@ describe("initialsFor", () => {
   it("returns null for a phone number, never a punctuation initial", () => {
     expect(initialsFor("+447911123456")).toBeNull();
   });
+
+  // Exercises the spread-to-code-point comment: a first character outside the BMP (here,
+  // MATHEMATICAL SCRIPT CAPITAL A, U+1D49C — a surrogate pair in UTF-16) must survive
+  // whole rather than being split into an unpaired half-character. Value confirmed by
+  // running the implementation, not assumed: \p{L} matches this codepoint (its Unicode
+  // category is Lu) and toUpperCase() leaves it unchanged.
+  it("keeps a non-BMP first letter whole", () => {
+    expect(initialsFor("\u{1D49C}lice Brown")).toBe("\u{1D49C}B");
+  });
 });
 
 describe("dayLabel", () => {

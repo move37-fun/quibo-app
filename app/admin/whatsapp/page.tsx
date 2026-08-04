@@ -52,7 +52,12 @@ export default async function WhatsAppPage({
             count: c.count,
             windowOpen: c.windowOpen,
             leadId: c.leadId,
-            // Same rule the sidebar badge counts, so the dot and the badge agree.
+            // Same PER-CONTACT rule the sidebar badge counts (lastDirection ===
+            // "inbound"), so a dot and the badge can't disagree about one contact. Not
+            // the same READ, though: dots come from getAllMessages() (uncapped, this
+            // page's own read), while the badge comes from newestMessages() (capped at
+            // DEFAULT_ROW_CAP) — so past that many messages the badge can undercount
+            // while a dot still shows for a contact outside its window.
             awaitingReply: c.lastDirection === "inbound",
           }))}
           selected={selected}
@@ -65,6 +70,9 @@ export default async function WhatsAppPage({
               leadName={
                 active.leadId ? (leadNames[active.leadId] ?? null) : null
               }
+              // Explicit navigation target — see ChatThread's leadHref doc comment. This
+              // is the one call site where linking to the lead is genuine navigation.
+              leadHref={active.leadId ? `/admin/leads/${active.leadId}` : null}
               windowOpen={active.windowOpen}
               smsConfigured={smsConfigured}
               initialMessages={thread.map((m) => ({

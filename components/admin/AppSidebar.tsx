@@ -55,6 +55,7 @@ import {
   ADMIN_NAV_RECORDS,
   ADMIN_NAV_SECONDARY,
   navIsActive,
+  WHATSAPP_NAV_HREF,
 } from "@/lib/admin/nav";
 import { cn } from "@/lib/utils";
 
@@ -117,32 +118,46 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarMenu>
-            {ADMIN_NAV_MAIN.map((item) => (
-              <SidebarMenuItem key={item.href}>
-                <SidebarMenuButton
-                  className={ACTIVE_ACCENT}
-                  tooltip={item.label}
-                  isActive={navIsActive(pathname, item.href)}
-                  render={<Link href={item.href} />}
-                >
-                  <item.icon />
-                  <span>{item.label}</span>
-                </SidebarMenuButton>
-                {/* Sibling, not a child: the button is overflow-hidden and unpositioned,
-                    so the pill anchors to this relative <li> and stays unclipped when the
-                    sidebar collapses to icons. */}
-                {item.href === "/admin/whatsapp" ? (
-                  <NavCountBadge
-                    count={awaitingReplyCount}
-                    label={
-                      awaitingReplyCount === 1
-                        ? "1 thread awaiting a reply"
-                        : `${awaitingReplyCount} threads awaiting a reply`
+            {ADMIN_NAV_MAIN.map((item) => {
+              const isWhatsApp = item.href === WHATSAPP_NAV_HREF;
+              // Built once and reused for both the badge's accessible label AND the
+              // sidebar tooltip, so the two sentences can't diverge. Only WhatsApp gets
+              // one — every other item keeps its bare label as the tooltip.
+              const awaitingLabel =
+                awaitingReplyCount === 1
+                  ? "1 thread awaiting a reply"
+                  : `${awaitingReplyCount} threads awaiting a reply`;
+              return (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    className={ACTIVE_ACCENT}
+                    // Collapsed, the tooltip is the ONLY text for this item — a bare
+                    // count on the icon means nothing without it. Only appended when
+                    // there's actually something awaiting a reply; a zero-count badge
+                    // doesn't render either (see NavCountBadge), so the tooltip matches.
+                    tooltip={
+                      isWhatsApp && awaitingReplyCount > 0
+                        ? `${item.label} — ${awaitingLabel}`
+                        : item.label
                     }
-                  />
-                ) : null}
-              </SidebarMenuItem>
-            ))}
+                    isActive={navIsActive(pathname, item.href)}
+                    render={<Link href={item.href} />}
+                  >
+                    <item.icon />
+                    <span>{item.label}</span>
+                  </SidebarMenuButton>
+                  {/* Sibling, not a child: the button is overflow-hidden and unpositioned,
+                      so the pill anchors to this relative <li> and stays unclipped when the
+                      sidebar collapses to icons. */}
+                  {isWhatsApp ? (
+                    <NavCountBadge
+                      count={awaitingReplyCount}
+                      label={awaitingLabel}
+                    />
+                  ) : null}
+                </SidebarMenuItem>
+              );
+            })}
 
             {/* Records — expandable submenu. */}
             <SidebarMenuItem>

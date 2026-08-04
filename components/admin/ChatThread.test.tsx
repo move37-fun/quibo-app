@@ -162,12 +162,15 @@ describe("thread header", () => {
     expect(screen.getByText(CONTACT)).toBeTruthy();
   });
 
-  it("links to the lead only when there is a leadId", () => {
+  it("links to the lead only when leadHref is set", () => {
+    // leadHref, not leadId — leadId alone must never imply navigation (see the
+    // lead-detail page's own WhatsApp card, which has a leadId but no leadHref).
     const { unmount } = render(
       <ChatThread
         contact={CONTACT}
         leadName="Andrew Blake"
         leadId="11111111-1111-4111-8111-111111111111"
+        leadHref="/admin/leads/11111111-1111-4111-8111-111111111111"
         initialMessages={[msg({ id: "a" })]}
         windowOpen={true}
       />,
@@ -185,6 +188,40 @@ describe("thread header", () => {
         windowOpen={true}
       />,
     );
+    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+  });
+
+  it("does not link to the lead when leadId is set but leadHref is not", () => {
+    // Regression for the lead-detail page's WhatsApp card: it always has a leadId
+    // (used in the send payload) but must never link back to the page it's on.
+    render(
+      <ChatThread
+        contact={CONTACT}
+        leadName="Andrew Blake"
+        leadId="11111111-1111-4111-8111-111111111111"
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={true}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+  });
+
+  it("renders no header at all when there is no contact", () => {
+    // No contact means no thread — a header asserting a name or a 24h-window state
+    // would be a false claim (this is exactly the lead-detail card's common case:
+    // 0 of 74 whatsapp_messages rows carry a lead_id on the test project).
+    render(
+      <ChatThread
+        contact={null}
+        leadId="11111111-1111-4111-8111-111111111111"
+        leadName="Andrew Blake"
+        leadHref="/admin/leads/11111111-1111-4111-8111-111111111111"
+        initialMessages={[]}
+        windowOpen={false}
+      />,
+    );
+    expect(screen.queryByText("Andrew Blake")).toBeNull();
+    expect(screen.queryByText(/24h window/)).toBeNull();
     expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
   });
 
