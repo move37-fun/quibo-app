@@ -23,6 +23,7 @@ import {
   type ThemePref,
   useAdminTheme,
 } from "@/components/admin/AdminThemeProvider";
+import { NavCountBadge } from "@/components/admin/NavCountBadge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,6 +67,7 @@ export function AppSidebar({
   userEmail,
   userAvatarUrl,
   userRole,
+  awaitingReplyCount = 0,
 }: {
   /** Resolved label (server-side displayNameFor) — shown as the primary line. */
   userName: string;
@@ -73,6 +75,11 @@ export function AppSidebar({
   userEmail: string;
   userAvatarUrl?: string | null;
   userRole?: AppRole;
+  /**
+   * Threads where the customer spoke last. Rendered on the WhatsApp item only. Resolved
+   * in app/admin/layout.tsx because this is a client component.
+   */
+  awaitingReplyCount?: number;
 }) {
   const pathname = usePathname();
   const recordsActive = ADMIN_NAV_RECORDS.items.some((i) =>
@@ -121,6 +128,19 @@ export function AppSidebar({
                   <item.icon />
                   <span>{item.label}</span>
                 </SidebarMenuButton>
+                {/* Sibling, not a child: the button is overflow-hidden and unpositioned,
+                    so the pill anchors to this relative <li> and stays unclipped when the
+                    sidebar collapses to icons. */}
+                {item.href === "/admin/whatsapp" ? (
+                  <NavCountBadge
+                    count={awaitingReplyCount}
+                    label={
+                      awaitingReplyCount === 1
+                        ? "1 thread awaiting a reply"
+                        : `${awaitingReplyCount} threads awaiting a reply`
+                    }
+                  />
+                ) : null}
               </SidebarMenuItem>
             ))}
 
