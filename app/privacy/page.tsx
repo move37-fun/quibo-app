@@ -2,30 +2,61 @@
  * Privacy Policy — static, prose-only page mirroring app/terms/page.tsx.
  *
  * ⚠️ TEMPLATE COPY, NOT LEGAL ADVICE. This is a plain-English first draft of
- * how the product handles personal data today (lead capture + Open Banking
- * refund prep), but it MUST be reviewed by a solicitor before launch — the
- * /terms + /privacy legal review is tracked as a separate task.
+ * how the product handles personal data today (lead capture, plus refund
+ * prep via Open Banking once that bank feed launches — it hasn't yet), but
+ * it MUST be reviewed by a solicitor before launch — the /terms + /privacy
+ * legal review is tracked as a separate task.
  */
 
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import {
+  requiresTransferSafeguard,
+  type Subprocessor,
+  subprocessorsByStatus,
+} from "@/config/subprocessors";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Quibo",
   description:
-    "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, FCA-regulated Open Banking, lawful basis, sharing, retention and your rights.",
+    "How Quibo (a product of Allen Living Limited) collects, uses and protects your data: lead capture, our planned FCA-regulated Open Banking connection, lawful basis, sharing, retention and your rights.",
 };
 
-// Stamped once, at build time, from the date the page is rendered into the
-// bundle — so it reflects when this policy was last published, not when a
-// visitor happens to view it. Formatted as a UK date, e.g. "30 June 2026".
-const LAST_UPDATED = new Date().toLocaleDateString("en-GB", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
+/**
+ * Bumped BY HAND when this policy changes — deliberately not `new Date()`.
+ *
+ * These pages are dynamically server-rendered, so a computed date would advance
+ * on every deploy with no policy change. On a legal page that date is the
+ * evidence of when a disclosure was published, so it has to be a decision.
+ */
+const LAST_UPDATED = "3 August 2026";
+
+/**
+ * One sub-processor as a list item: who, what for, where, and — for a
+ * third-country recipient — the safeguard that covers the transfer.
+ *
+ * For a `planned` entry, "Processed in ..." and "Covered by ..." both read as
+ * a live, present-tense claim about a transfer that isn't happening — exactly
+ * the alarming-direction overstatement this disclosure exists to avoid. The
+ * surrounding "Planned, but not in use yet" heading does some of that work,
+ * but a reader skimming bullets can miss it, so each planned bullet also
+ * carries its own conditional phrasing ("Would be processed in ...", "...
+ * would be covered by ...").
+ */
+function SubprocessorItem({ entry }: { entry: Subprocessor }) {
+  const isPlanned = entry.status === "planned";
+  return (
+    <li>
+      <strong>{entry.name}</strong> — {entry.purpose}.{" "}
+      {isPlanned ? "Would be processed" : "Processed"} in {entry.location}.
+      {requiresTransferSafeguard(entry) && entry.transferMechanism
+        ? ` ${isPlanned ? "Would be covered" : "Covered"} by ${entry.transferMechanism}.`
+        : null}
+    </li>
+  );
+}
 
 export default function Privacy() {
   return (
@@ -99,7 +130,8 @@ export default function Privacy() {
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
               your bank transaction data, accessed through FCA-regulated UK Open
-              Banking (see below);
+              Banking, once our bank connection launches — no bank is connected
+              today (see below);
             </li>
             <li>any bank statement images you upload;</li>
             <li>your CIS figures (the tax deducted from your pay); and</li>
@@ -117,6 +149,9 @@ export default function Privacy() {
           Bank data and Open Banking
         </h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
+          This feature has not launched yet — no bank is connected today.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
           When you choose to connect your bank, we read your transactions
           through an <strong>FCA-regulated Open Banking provider</strong>, and
           only with your explicit consent. You give that consent through your
@@ -157,18 +192,60 @@ export default function Privacy() {
         <h2 className="text-2xl font-bold sm:text-3xl">Who we share it with</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           We share your data only with the service providers who help us run
-          Quibo, and only so they can do that job for us. By role, those are:
+          Quibo, and only so they can do that job for us. These are the ones
+          handling your data today:
         </p>
-        {/* TODO: replace this role-based list with the named sub-processor list once the vendors are settled and confirmed by the legal review. */}
         <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
-          <li>our FCA-regulated Open Banking provider;</li>
-          <li>our payment processor;</li>
-          <li>our hosting and database provider; and</li>
-          <li>our email and messaging tools.</li>
+          {subprocessorsByStatus("active").map((entry) => (
+            <SubprocessorItem key={entry.name} entry={entry} />
+          ))}
         </ul>
+
+        <h3 className="mt-8 text-lg font-semibold">
+          Planned, but not in use yet
+        </h3>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          These are the providers we have lined up for features that
+          haven&apos;t launched. They hold none of your data today, and
+          we&apos;ll update this page before any of them do:
+        </p>
+        <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+          {subprocessorsByStatus("planned").map((entry) => (
+            <SubprocessorItem key={entry.name} entry={entry} />
+          ))}
+        </ul>
+
         <p className="text-muted-foreground mt-4 max-w-xl">
           We <strong>never sell your data</strong>. And your refund is always
           paid into your own bank account — it is never nominated to us.
+        </p>
+      </section>
+
+      {/* ── 5b. Where your data goes ─────────────────────────────
+          Deliberately kept as its own light section (not folded into §5,
+          and not carrying §5/§6's shaded bg-card/40 treatment) — two
+          consecutive shaded sections read as one taller band, and this
+          disclosure needs to stay at <h2> where a data subject can find it. */}
+      <section className="mx-auto w-full max-w-3xl px-5 py-14">
+        <h2 className="text-2xl font-bold sm:text-3xl">Where your data goes</h2>
+        <p className="text-muted-foreground mt-3 max-w-xl">
+          Some of the providers handling your data today are based outside the
+          UK, or are US-owned, which means your data can be transferred abroad.
+          Where that happens we rely on the safeguards UK data protection law
+          requires — the Standard Contractual Clauses together with the UK
+          International Data Transfer Addendum — so your data keeps the same
+          protection it has here.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          Each affected provider above names its safeguard inline. If you&apos;d
+          like a copy of the safeguards for any of them, email us at{" "}
+          <a
+            href="mailto:hello@quibo.co.uk"
+            className="underline underline-offset-4"
+          >
+            hello@quibo.co.uk
+          </a>
+          .
         </p>
       </section>
 

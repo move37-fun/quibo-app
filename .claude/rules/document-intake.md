@@ -52,6 +52,13 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
-> ⛔ **Wiring the transport needs a DPA first.** Sending a customer's bank or CIS statements to Anthropic makes that vendor a processor of their financial data: it must be covered by a DPA and **named as a sub-processor in [app/privacy/page.tsx](../../app/privacy/page.tsx)** — the same species of gap the Plaid `TODO` marks there. Pure-lib-first is what makes the current code unblocked: it transmits nothing.
+> ⛔ **The DPA is in place; the transport is still deliberately unwired.** Anthropic's DPA is
+> incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
+> evidence and the recurring sub-processor check live in [docs/anthropic-dpa.md](../../docs/anthropic-dpa.md).
+> Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`planned`**,
+> which is accurate only while nothing here transmits. Wiring a transport therefore means flipping
+> that entry to `active` in the same change — [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts)
+> fails CI if you don't. Optional but recommended first: zero data retention (see the doc; note a
+> ZDR org must parse with an Opus- or Sonnet-tier model, as Fable 5 requires 30-day retention).
 
 > **Still not built (and not needed for the First-20 launch):** no categorise / recompute / second-check pass, and no handoff/export to Aaron.
