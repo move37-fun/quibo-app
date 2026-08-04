@@ -72,13 +72,23 @@ Carrying the union makes it unrepresentable. (Amended during implementation, on 
 input                       → input                              (always allowed)
 vat                         → vat if vatGated, else input
 no estimate (anything else) → vat if vatGated, else input        ← the floor
-result | capture            → as requested
+result                      → result
+capture                     → capture if !captured; else NOT re-enterable — same as upload below
 upload                      → upload if captured && hasLeadId; else done if captured; else result
 done                        → done if captured; else result
 file_help | box_guide       → as requested if captured; else result
-declaration                 → declaration if captured && paperPostEnabled && !expensesWereDefaulted
-prepare_return              → identical to declaration — NEVER returns prepare_return
+declaration | prepare_return → declaration if captured && paperPostEnabled && !expensesWereDefaulted;
+                                else file_help if captured; else result — and prepare_return NEVER
+                                returns prepare_return itself, always resolving the same as declaration
 ```
+
+The `capture` row is the one addition made after the design was first implemented, on code review: a
+captured request for `capture` clamps to whatever `upload` resolves to (`upload` with a lead id, `done`
+without one) rather than re-showing the blank form. `onCaptured` (Calculator.tsx) pushes `"upload"`/`"done"`
+onto history rather than *replacing* the `"capture"` entry, so the Back button can still land on a
+`?step=capture` URL after a successful capture; re-rendering the form there would let a second submit
+create a duplicate `leads` row (no dedupe in `app/api/leads/route.ts`), a duplicate `lead_captured` event,
+and a duplicate Meta Pixel `Lead` conversion.
 
 `vatGated` needs no special casing beyond its own row: if the total was at or above the
 threshold, `onCalculate` never produced an estimate, so `estimate` is `null` by construction
@@ -156,11 +166,15 @@ server-rendered skeleton branch.
 
 ### 7. Tests
 
-- `lib/calculator/resume.test.ts` carries the bulk, pure and DOM-free: `parseStep` over valid
-  tokens and garbage; `clampStep` table-driven across all 10 requested steps × contexts (no
-  figures / VAT-gated / estimate / captured / lead id / paper-post off / defaulted expenses);
-  the idempotence property; the reachability expectations; storage read rejecting a bad
-  version, malformed JSON and unknown keys; and the PII key allow-list.
+- Split three ways rather than one file carrying it all: `lib/calculator/steps.test.ts` covers
+  `parseStep` over valid tokens and garbage; `lib/calculator/clamp-step.test.ts` is the
+  table-driven `clampStep` suite across all 10 requested steps × contexts (no figures /
+  VAT-gated / estimate / captured / lead id / paper-post off / defaulted expenses), plus the
+  idempotence and reachability properties; `lib/calculator/resume.test.ts` covers
+  `readResumeState`/`writeResumeState`/`estimateFrom` — storage read rejecting a bad version,
+  malformed JSON, unknown keys and a foreign `taxYear`, and the PII key allow-list. That last
+  file runs under `@vitest-environment jsdom` (it exercises real `window.sessionStorage`), while
+  `steps.test.ts` and `clamp-step.test.ts` stay DOM-free.
 - `components/Calculator.test.tsx` in jsdom (following the
   [AutoRefresh.test.tsx](../../../components/admin/AutoRefresh.test.tsx) precedent — docblock
   environment, `@testing-library/react`, explicit `cleanup()`) covers the regressions that
