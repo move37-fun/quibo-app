@@ -184,11 +184,189 @@ git commit -m "feat(admin): add awaitingReplyCount, sharing the action queue's r
 - Consumes: `DEFAULT_ROW_CAP` and `getAdminSupabase` from `lib/admin/data.ts` (both already exported); `WaMessage` from `lib/whatsapp/thread.ts`.
 - Produces: `newestMessages(): Promise<WaMessage[]>` from `lib/whatsapp/conversations.ts` — used by `lib/admin/overview.ts` (this task) and `app/admin/layout.tsx` (Task 5).
 
-**There is no unit test for this task.** It is a Supabase read, and this repo does not unit-test the reads in `lib/admin/overview.ts` either — there is no DB harness. It is verified by the full suite staying green plus `typecheck` and `build`, and behaviourally by the overview page continuing to render its queue. Do not invent a mock harness for one function.
+**This task also introduces the repo's first stubbed-Supabase test.** There was no DB harness before, so this task creates a small one at `test/stubs/supabase-chain.ts` (Step 1) and Task 6 reuses it. The behaviour worth covering is the **failure path**: `newestMessages()` runs in `app/admin/layout.tsx`, so if it threw, every admin page would 500 over a decorative count. It must degrade to `[]` instead — and that is a contract a test should hold, not a comment.
+
+Also add: `test/stubs/supabase-chain.ts` (create), `lib/whatsapp/conversations.test.ts` (create) to this task's files.
 
 **No import cycle** — verified: `lib/whatsapp/conversations.ts` already imports `getAdminSupabase` from `lib/admin/data.ts`, and `data.ts` imports only `server-only`, the Supabase types, and `lib/supabase/server`. Nothing in `lib/admin/data.ts` reaches into `lib/whatsapp/`.
 
-- [ ] **Step 1: Add the shared read**
+- [ ] **Step 1: Create the Supabase chain stub**
+
+Create `test/stubs/supabase-chain.ts`:
+
+```ts
+/**
+ * A minimal stand-in for the Supabase query builder, so the admin read helpers can be
+ * unit-tested without a database.
+ *
+ * Every builder method returns the same thenable, so any chain order works
+ * (`.select().order().range()`, `.select().in()`, …) and awaiting anywhere in the chain
+ * resolves the queued result. Each `from()` call consumes one queued result and records
+ * the table plus every method invoked on it, so a test can assert the projection, the
+ * ordering and the cap — not merely the return value.
+ */
+
+export interface ChainResult {
+  data: unknown;
+  error: unknown;
+  /** Reject instead of resolving, to exercise a helper's catch branch. */
+  throws?: boolean;
+}
+
+export interface ChainCall {
+  table: string;
+  methods: { name: string; args: unknown[] }[];
+}
+
+/** The builder methods the admin reads use. */
+const METHODS = [
+  "select",
+  "order",
+  "range",
+  "in",
+  "eq",
+  "limit",
+  "maybeSingle",
+] as const;
+
+export function chainClient(queue: ChainResult[], calls: ChainCall[]) {
+  return {
+    from(table: string) {
+      const record: ChainCall = { table, methods: [] };
+      calls.push(record);
+      const result = queue.shift() ?? { data: [], error: null };
+      const chain: Record<string, unknown> = {
+        then: (resolve: (value: ChainResult) => unknown) =>
+          result.throws
+            ? Promise.reject(new Error("supabase stub: forced failure"))
+            : Promise.resolve(result).then(resolve),
+      };
+      for (const name of METHODS) {
+        chain[name] = (...args: unknown[]) => {
+          record.methods.push({ name, args });
+          return chain;
+        };
+      }
+      return chain;
+    },
+  };
+}
+```
+
+- [ ] **Step 2: Write the failing tests**
+
+Create `lib/whatsapp/conversations.test.ts`:
+
+```ts
+/**
+ * Unit tests for the admin WhatsApp reads, against a stubbed Supabase builder
+ * (test/stubs/supabase-chain.ts).
+ *
+ * The most important behaviour here is the FAILURE path. newestMessages() runs in
+ * app/admin/layout.tsx, which every /admin route passes through, so a throw would take
+ * down the whole dashboard over a decorative count. Both helpers must degrade to an empty
+ * result instead. The projection/order/cap assertions exist because "capped newest-first"
+ * is what makes the read exact for its callers — if that silently changed, the badge and
+ * the action queue would start disagreeing.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChainCall, ChainResult } from "../../test/stubs/supabase-chain";
+
+// Hoisted so the vi.mock factory below can close over the same arrays the tests use.
+const h = vi.hoisted(() => ({
+  queue: [] as unknown[],
+  calls: [] as unknown[],
+}));
+
+vi.mock("@/lib/admin/data", async () => {
+  const { chainClient } = await import("../../test/stubs/supabase-chain");
+  return {
+    DEFAULT_ROW_CAP: 2000,
+    getAdminSupabase: () =>
+      chainClient(h.queue as ChainResult[], h.calls as ChainCall[]),
+  };
+});
+
+import { newestMessages } from "./conversations";
+
+const queue = h.queue as ChainResult[];
+const calls = h.calls as ChainCall[];
+
+beforeEach(() => {
+  queue.length = 0;
+  calls.length = 0;
+});
+
+function ok(data: unknown): ChainResult {
+  return { data, error: null };
+}
+
+function failed(): ChainResult {
+  return { data: null, error: { message: "boom" } };
+}
+
+function waRow(over: Record<string, unknown> = {}) {
+  return {
+    id: "m1",
+    lead_id: null,
+    direction: "inbound",
+    channel: "whatsapp",
+    from_number: "+447700900001",
+    to_number: "+447728327316",
+    body: "hello",
+    status: "received",
+    sent_at: "2026-07-28T10:00:00.000Z",
+    ...over,
+  };
+}
+
+describe("newestMessages", () => {
+  it("returns the rows the client yields", async () => {
+    queue.push(ok([waRow({ id: "a" }), waRow({ id: "b" })]));
+    const rows = await newestMessages();
+    expect(rows.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  it("reads whatsapp_messages newest-first, capped at DEFAULT_ROW_CAP", async () => {
+    queue.push(ok([]));
+    await newestMessages();
+    expect(calls[0].table).toBe("whatsapp_messages");
+    expect(calls[0].methods.find((m) => m.name === "order")?.args).toEqual([
+      "sent_at",
+      { ascending: false },
+    ]);
+    // range is inclusive, so the last index is cap - 1.
+    expect(calls[0].methods.find((m) => m.name === "range")?.args).toEqual([
+      0, 1999,
+    ]);
+  });
+
+  it("never selects *", async () => {
+    queue.push(ok([]));
+    await newestMessages();
+    const select = calls[0].methods.find((m) => m.name === "select");
+    expect(String(select?.args[0])).not.toContain("*");
+  });
+
+  it("returns [] on a query error instead of throwing", async () => {
+    queue.push(failed());
+    await expect(newestMessages()).resolves.toEqual([]);
+  });
+
+  it("returns [] when the client itself throws", async () => {
+    queue.push({ data: null, error: null, throws: true });
+    await expect(newestMessages()).resolves.toEqual([]);
+  });
+});
+```
+
+- [ ] **Step 3: Run the tests to verify they fail**
+
+Run: `npx vitest run lib/whatsapp/conversations.test.ts`
+Expected: FAIL — `newestMessages` is not exported yet.
+
+- [ ] **Step 4: Add the shared read**
 
 In `lib/whatsapp/conversations.ts`, change the `lib/admin/data` import to bring in the cap, and add the function below `getAllMessages()`:
 
@@ -230,7 +408,12 @@ export async function newestMessages(): Promise<WaMessage[]> {
 }
 ```
 
-- [ ] **Step 2: Repoint the overview at it**
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `npx vitest run lib/whatsapp/conversations.test.ts`
+Expected: PASS — all five cases, including both failure paths.
+
+- [ ] **Step 6: Repoint the overview at it**
 
 In `lib/admin/overview.ts`: delete the whole private `queueMessages()` function (including its doc comment — the rationale now lives on `newestMessages`), and import the shared one:
 
@@ -240,15 +423,15 @@ import { newestMessages } from "@/lib/whatsapp/conversations";
 
 Then replace the `queueMessages()` call inside `getOverview()`'s parallel fetch with `newestMessages()`. Search the file for `queueMessages` afterwards and confirm zero remaining references. If `DEFAULT_ROW_CAP` is now unused in `overview.ts`, remove it from that import — Biome will flag it otherwise.
 
-- [ ] **Step 3: Verify nothing regressed**
+- [ ] **Step 7: Verify nothing regressed**
 
 Run: `npm test && npm run typecheck && npm run lint`
-Expected: PASS. `lib/admin/overview.ts` has no test of its own; the gate here is that the whole suite plus typecheck stay green and no unused import remains.
+Expected: PASS. `lib/admin/overview.ts` has no test of its own; the gate for the repoint is that the whole suite plus typecheck stay green and no unused import remains.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add lib/whatsapp/conversations.ts lib/admin/overview.ts
+git add test/stubs/supabase-chain.ts lib/whatsapp/conversations.ts lib/whatsapp/conversations.test.ts lib/admin/overview.ts
 git commit -m "refactor(admin): share one capped message read between overview and badge"
 ```
 
@@ -724,9 +907,82 @@ git commit -m "feat(admin): show an awaiting-reply badge on the WhatsApp nav ite
 
 **One query, not one per row.** Collect the distinct non-null `leadId`s off the derived conversations and fetch them with a single `.in()`. Projection is `id, name` only — the leads table holds plenty this has no business reading.
 
-**No test.** Same reasoning as Task 2: this is a Supabase read with no harness in this repo. The gate is typecheck, lint, the existing suite, and the page rendering names in dev.
+**Tested via `getInbox()`**, reusing the stub Task 2 created at `test/stubs/supabase-chain.ts`. `leadNamesFor` stays **private** — it is an implementation detail of `getInbox()`, and testing through the public function also covers the id collection and de-duplication, which is where the real logic lives. Add `lib/whatsapp/conversations.test.ts` (modify) to this task's files.
 
-- [ ] **Step 1: Add the name lookup and extend `getInbox()`**
+Two contracts the tests pin: the leads query is **skipped entirely** when nothing is matched (no wasted round-trip on an all-unmatched inbox), and a failing leads query still returns the conversations — a nameless inbox is degraded but usable, whereas a throw is not.
+
+- [ ] **Step 1: Write the failing tests**
+
+Append to `lib/whatsapp/conversations.test.ts` (created in Task 2 — reuse its `queue`, `calls`, `ok`, `failed` and `waRow` helpers, and add `getInbox` to the existing `import { newestMessages } from "./conversations";`).
+
+Queue order matters: `getInbox()` calls `getAllMessages()` first, then the leads lookup, so the first queued result is the messages and the second is the leads.
+
+```ts
+describe("getInbox lead names", () => {
+  it("maps lead ids to names", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: "Andrew Blake" }]));
+    const { conversations, leadNames } = await getInbox();
+    expect(conversations).toHaveLength(1);
+    expect(leadNames).toEqual({ L1: "Andrew Blake" });
+  });
+
+  it("keeps a null name rather than inventing one", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: null }]));
+    const { leadNames } = await getInbox();
+    expect(leadNames).toEqual({ L1: null });
+  });
+
+  it("skips the leads query entirely when no thread is matched", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: null })]));
+    const { leadNames } = await getInbox();
+    expect(leadNames).toEqual({});
+    expect(calls.map((c) => c.table)).toEqual(["whatsapp_messages"]);
+  });
+
+  it("asks for each lead id once, however many messages carry it", async () => {
+    queue.push(
+      ok([
+        waRow({ id: "a", lead_id: "L1", from_number: "+4477001" }),
+        waRow({ id: "b", lead_id: "L1", from_number: "+4477001" }),
+      ]),
+    );
+    queue.push(ok([{ id: "L1", name: "Andrew" }]));
+    await getInbox();
+    const leadsCall = calls.find((c) => c.table === "leads");
+    expect(leadsCall?.methods.find((m) => m.name === "in")?.args).toEqual([
+      "id",
+      ["L1"],
+    ]);
+  });
+
+  it("selects only id and name from leads", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: "A" }]));
+    await getInbox();
+    const leadsCall = calls.find((c) => c.table === "leads");
+    expect(leadsCall?.methods.find((m) => m.name === "select")?.args).toEqual([
+      "id, name",
+    ]);
+  });
+
+  it("still returns the conversations when the leads query fails", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(failed());
+    const { conversations, leadNames } = await getInbox();
+    expect(conversations).toHaveLength(1);
+    expect(leadNames).toEqual({});
+  });
+});
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `npx vitest run lib/whatsapp/conversations.test.ts`
+Expected: FAIL — `getInbox()` does not return `leadNames` yet (and typecheck rejects destructuring it).
+
+- [ ] **Step 3: Add the name lookup and extend `getInbox()`**
 
 In `lib/whatsapp/conversations.ts`, add below `newestMessages()`:
 
@@ -793,15 +1049,20 @@ export async function getInbox(): Promise<{
 
 `Conversation` must be in the type import from `lib/whatsapp/thread` — it already is.
 
-- [ ] **Step 2: Verify**
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `npx vitest run lib/whatsapp/conversations.test.ts`
+Expected: PASS — the six new cases plus Task 2's five.
+
+- [ ] **Step 5: Full gate**
 
 Run: `npm test && npm run typecheck && npm run lint`
-Expected: PASS. Typecheck is the real gate here — `app/admin/whatsapp/page.tsx` destructures `getInbox()`, and adding a field is backwards-compatible, so it should still compile untouched.
+Expected: PASS. `app/admin/whatsapp/page.tsx` destructures `getInbox()`, and adding a field is backwards-compatible, so it should still compile untouched.
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add lib/whatsapp/conversations.ts
+git add lib/whatsapp/conversations.ts lib/whatsapp/conversations.test.ts
 git commit -m "feat(admin): resolve lead names for the WhatsApp inbox in one query"
 ```
 
