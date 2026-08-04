@@ -23,7 +23,7 @@ export default async function WhatsAppPage({
   searchParams: Promise<{ c?: string }>;
 }) {
   const sp = await searchParams;
-  const { messages: all, conversations } = await getInbox();
+  const { messages: all, conversations, leadNames } = await getInbox();
   // Whether the SMS channel is available (drives the composer's SMS toggle).
   const smsConfigured = isSmsConfigured();
   const selected = sp.c ?? conversations[0]?.contact ?? null;
@@ -40,11 +40,14 @@ export default async function WhatsAppPage({
         <ConversationList
           conversations={conversations.map((c) => ({
             contact: c.contact,
+            leadName: c.leadId ? (leadNames[c.leadId] ?? null) : null,
             lastBody: c.lastBody,
             lastAt: c.lastAt,
             count: c.count,
             windowOpen: c.windowOpen,
             leadId: c.leadId,
+            // Same rule the sidebar badge counts, so the dot and the badge agree.
+            awaitingReply: c.lastDirection === "inbound",
           }))}
           selected={selected}
         />
