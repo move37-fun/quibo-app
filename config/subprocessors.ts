@@ -170,28 +170,27 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   {
     name: "Plaid Financial Ltd",
     purpose: "Connecting to your bank through FCA-regulated Open Banking",
-    // Corrected from "United Kingdom": the vendor's privacy policy puts
-    // processing in US AWS regions, so the FCA authorisation (FRN 804718) never
-    // meant the data stays here.
+    // Corrected from "United Kingdom": Plaid's privacy policy puts processing in
+    // US AWS regions, so the FCA authorisation (FRN 804718) never meant the data
+    // stays here — it proves Plaid Financial Ltd is authorised, nothing more.
     location: "United States (AWS regions)",
     jurisdiction: "third-country",
-    // PROVISIONAL, and deliberately the over-disclosing choice. The evidence
-    // offered for Plaid cited "adequacy decisions", which cannot carry a US
-    // transfer: the UK has no general US adequacy decision — only a data bridge
-    // for the UK Extension to the EU-US Data Privacy Framework, and only for US
-    // organisations CERTIFIED to it. Until we know which instrument Plaid
-    // actually relies on, we name the standard route rather than publish a
-    // safeguard we cannot evidence or, worse, none at all.
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "planned",
     registrationNumber: "11103959",
-    // CONFIRM: whether Plaid relies on the UK IDTA/SCCs or on a DPF
-    // certification (and if DPF, that the certification covers the UK
-    // Extension). Note the security measures offered as evidence — access
-    // restricted to personnel with a business need — are Art. 32 measures, not
-    // an Art. 44 transfer safeguard; they cannot settle this field.
-    confirmed: false,
-    verifiedAgainst: null,
+    confirmed: true,
+    // Their policy lists "adequacy decisions" first among the mechanisms it
+    // relies on, which is what made this look settled earlier than it was: no
+    // general UK adequacy decision covers the US, only the data bridge for the
+    // UK Extension to the EU-US DPF and only for certified organisations. The
+    // clause that actually carries this transfer is the SCCs it names in the
+    // same sentence, offered on request — hence the mechanism above.
+    verifiedAgainst:
+      "Plaid privacy policy (plaid.com/legal), International Data Transfers: " +
+      '"we transfer data from the EEA and UK to the United States and store data in AWS regions located in the United States", ' +
+      'relying on "EU Commission- or UK Secretary of State-approved (as applicable) mechanisms ... including standard contractual clauses", ' +
+      "with a copy available on request and transfer impact assessments carried out beforehand. " +
+      "Same policy names Plaid Financial Ltd (London) as the responsible UK entity. Companies House 11103959.",
   },
   {
     name: "Stripe Payments UK Limited",
