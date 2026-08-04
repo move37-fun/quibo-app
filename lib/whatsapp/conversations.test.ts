@@ -28,7 +28,7 @@ vi.mock("@/lib/admin/data", async () => {
   };
 });
 
-import { newestMessages } from "./conversations";
+import { getInbox, newestMessages } from "./conversations";
 
 const queue = h.queue as ChainResult[];
 const calls = h.calls as ChainCall[];
@@ -97,5 +97,63 @@ describe("newestMessages", () => {
   it("returns [] when the client itself throws", async () => {
     queue.push({ data: null, error: null, throws: true });
     await expect(newestMessages()).resolves.toEqual([]);
+  });
+});
+
+describe("getInbox lead names", () => {
+  it("maps lead ids to names", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: "Andrew Blake" }]));
+    const { conversations, leadNames } = await getInbox();
+    expect(conversations).toHaveLength(1);
+    expect(leadNames).toEqual({ L1: "Andrew Blake" });
+  });
+
+  it("keeps a null name rather than inventing one", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: null }]));
+    const { leadNames } = await getInbox();
+    expect(leadNames).toEqual({ L1: null });
+  });
+
+  it("skips the leads query entirely when no thread is matched", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: null })]));
+    const { leadNames } = await getInbox();
+    expect(leadNames).toEqual({});
+    expect(calls.map((c) => c.table)).toEqual(["whatsapp_messages"]);
+  });
+
+  it("asks for each lead id once, however many messages carry it", async () => {
+    queue.push(
+      ok([
+        waRow({ id: "a", lead_id: "L1", from_number: "+4477001" }),
+        waRow({ id: "b", lead_id: "L1", from_number: "+4477001" }),
+      ]),
+    );
+    queue.push(ok([{ id: "L1", name: "Andrew" }]));
+    await getInbox();
+    const leadsCall = calls.find((c) => c.table === "leads");
+    expect(leadsCall?.methods.find((m) => m.name === "in")?.args).toEqual([
+      "id",
+      ["L1"],
+    ]);
+  });
+
+  it("selects only id and name from leads", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(ok([{ id: "L1", name: "A" }]));
+    await getInbox();
+    const leadsCall = calls.find((c) => c.table === "leads");
+    expect(leadsCall?.methods.find((m) => m.name === "select")?.args).toEqual([
+      "id, name",
+    ]);
+  });
+
+  it("still returns the conversations when the leads query fails", async () => {
+    queue.push(ok([waRow({ id: "a", lead_id: "L1" })]));
+    queue.push(failed());
+    const { conversations, leadNames } = await getInbox();
+    expect(conversations).toHaveLength(1);
+    expect(leadNames).toEqual({});
   });
 });

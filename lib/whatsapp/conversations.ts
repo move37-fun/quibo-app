@@ -58,14 +58,56 @@ export async function newestMessages(): Promise<WaMessage[]> {
 }
 
 /**
- * Inbox = all messages + the derived conversation list. `now` is read here (a
- * plain server function) rather than in the page component, so the render stays
- * pure (react-hooks/purity).
+ * Lead id → name, for the ids appearing in a conversation list.
+ *
+ * One query for the whole inbox rather than one per thread. Projection is deliberately
+ * minimal (`id, name`): this exists to label a row, so it has no business reading the
+ * rest of the leads table.
+ *
+ * A name may legitimately be null — the label falls back to the phone number, which is
+ * why conversationLabel() takes the contact as its anchor.
+ */
+async function leadNamesFor(
+  leadIds: string[],
+): Promise<Record<string, string | null>> {
+  if (leadIds.length === 0) return {};
+  try {
+    const { data, error } = await getAdminSupabase()
+      .from("leads")
+      .select("id, name")
+      .in("id", leadIds);
+    if (error || !data) return {};
+    const names: Record<string, string | null> = {};
+    for (const row of data as { id: string; name: string | null }[]) {
+      names[row.id] = row.name;
+    }
+    return names;
+  } catch {
+    // A nameless inbox is degraded but usable; a thrown error is not.
+    return {};
+  }
+}
+
+/**
+ * Inbox = all messages + the derived conversation list + a lead-id → name map so rows can
+ * be labelled by person rather than by phone number.
+ *
+ * `now` is read here (a plain server function) rather than in the page component, so the
+ * render stays pure (react-hooks/purity).
  */
 export async function getInbox(): Promise<{
   messages: WaMessage[];
   conversations: Conversation[];
+  leadNames: Record<string, string | null>;
 }> {
   const messages = await getAllMessages();
-  return { messages, conversations: buildConversations(messages, Date.now()) };
+  const conversations = buildConversations(messages, Date.now());
+  const leadIds = [
+    ...new Set(
+      conversations
+        .map((c) => c.leadId)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  return { messages, conversations, leadNames: await leadNamesFor(leadIds) };
 }
