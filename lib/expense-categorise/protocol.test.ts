@@ -102,7 +102,12 @@ describe("renderGroupsForPrompt", () => {
 
     expect(rendered).toContain("screwfix");
     expect(rendered).toContain("SCREWFIX DIRECT 1234");
-    expect(rendered).toContain("2");
+    // The LABELLED count, not a bare "2": the fixture's own narrative
+    // ("SCREWFIX DIRECT 1234") contains a 2, so `toContain("2")` passed even if
+    // the transaction count were dropped from the rendering entirely — it pinned
+    // nothing. The count is what tells the model a merchant is recurring, so it
+    // has to be asserted as the field it is.
+    expect(rendered).toContain("transactions: 2");
   });
 
   it("sends no amount", () => {

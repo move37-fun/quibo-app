@@ -24,6 +24,27 @@ import type { MerchantGroup, Proposal } from "./types";
 import { asProposal } from "./types";
 
 /**
+ * Longest `reason` accepted from the model.
+ *
+ * `ProposalOutcome.reason` is annotated "One short sentence, safe to show a
+ * customer", and BOTH the `proposed` and `unplaceable` outcomes carry the
+ * model's string through verbatim — so this bound is the only thing standing
+ * between unvalidated model output and a subbie's screen. The prompt does ask
+ * for one short sentence ("Keep each reason to one short sentence describing
+ * what the merchant sells"), but the prompt is never the gate: a model that
+ * returns a paragraph, or claiming language like "fully deductible, claim the
+ * whole amount", produces output that validates and renders perfectly.
+ *
+ * 200 characters, chosen from the shape of text we expect back rather than
+ * plucked: the longest `hint` in config/expense-categories.ts — the vocabulary
+ * the model is given for "what this merchant sells" — is 147 characters, so this
+ * leaves real headroom while staying far below any paragraph. Too tight costs a
+ * rejected batch, which is loud and recoverable; unbounded costs a claiming
+ * argument shown to a customer as if we had written it.
+ */
+const REASON_MAX_CHARS = 200;
+
+/**
  * zod rather than hand-rolled guards, for the same reason
  * lib/statement-parse/protocol.ts gives: this validates LANGUAGE-MODEL output,
  * where a hand-written guard's missed branch becomes a silent acceptance.
@@ -38,7 +59,23 @@ const responseSchema = z.object({
       merchantKey: z.string(),
       category: z.string(),
       confidence: z.enum(["high", "medium", "low"]),
-      reason: z.string(),
+      /**
+       * Bounded and single-line, NOT a bare `z.string()`. See REASON_MAX_CHARS
+       * for the length. The newline rule is not cosmetic: a multi-line reason is
+       * by definition not the one short sentence the contract promises, and a
+       * line break is how a paragraph — or a forged second line on an
+       * operator-facing surface — arrives inside a field documented as safe to
+       * show a customer.
+       *
+       * A violation is a schema failure, so it comes back through
+       * `describeSchemaError` as a PATH only ("assignments.0.reason") and never
+       * echoes the offending text, matching the position/count-only discipline
+       * of the structural errors below.
+       */
+      reason: z
+        .string()
+        .max(REASON_MAX_CHARS)
+        .regex(/^[^\r\n]*$/),
     }),
   ),
 });

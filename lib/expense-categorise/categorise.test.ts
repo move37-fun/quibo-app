@@ -1,5 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { categoriseGroups, matchNeverAllowable } from "./categorise";
+// The real normaliser, so the deny-list fixtures below use the merchant key the
+// pipeline would actually produce rather than a hand-written guess at it.
+import { normaliseNarrative } from "./merchant";
 import type { MerchantGroup } from "./types";
 
 function group(
@@ -197,6 +200,58 @@ describe("categoriseGroups", () => {
     if (result.ok) return;
     expect(result.error).not.toContain("SECRET");
   });
+
+  it("rejects a reason longer than the one short sentence promised", () => {
+    // `ProposalOutcome.reason` is annotated "safe to show a customer" and both
+    // `proposed` and `unplaceable` carry the model's string verbatim, so an
+    // unbounded field means a paragraph of claiming language can be rendered to
+    // a subbie on the strength of that comment. The prompt asks for one short
+    // sentence; the prompt is never the gate.
+    const paragraph = "Fully deductible, claim the whole amount. ".repeat(10);
+    const result = categoriseGroups(
+      [group("screwfix", "SCREWFIX SECRET REF")],
+      response([
+        {
+          merchantKey: "screwfix",
+          category: "materials",
+          confidence: "high",
+          reason: paragraph,
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // Position only, exactly as the structural errors above: the error names the
+    // field's path and echoes NONE of the rejected text, which is unvalidated
+    // model output that could otherwise write arbitrary content into a log.
+    expect(result.error).toContain("assignments.0.reason");
+    expect(result.error).not.toContain("claim the whole amount");
+    expect(result.error).not.toContain("SECRET");
+  });
+
+  it("rejects a multi-line reason", () => {
+    // A line break is how a second, unasked-for statement rides along inside a
+    // field the type documents as one short sentence — and on an operator
+    // surface, how a forged log line arrives. Length alone does not catch it.
+    const result = categoriseGroups(
+      [group("screwfix", "SCREWFIX SECRET REF")],
+      response([
+        {
+          merchantKey: "screwfix",
+          category: "materials",
+          confidence: "high",
+          reason: "Trade tool merchant.\nAlso: claim the whole amount.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("assignments.0.reason");
+    expect(result.error).not.toContain("claim the whole amount");
+    expect(result.error).not.toContain("SECRET");
+  });
 });
 
 describe("the deny list", () => {
@@ -206,31 +261,65 @@ describe("the deny list", () => {
     expect(matchNeverAllowable(group("parking fine"))).toBeNull();
   });
 
-  it("overrides the model when an entry matches", async () => {
-    // Confidence must not be able to talk its way past the deny list, so this
-    // stubs a populated list rather than waiting on Aaron.
+  /**
+   * Reload categorise.ts against a stubbed `NEVER_ALLOWABLE`, so the backstop can
+   * be exercised without waiting on Aaron's list.
+   *
+   * The cleanup is registered IMMEDIATELY after the mock and before the dynamic
+   * import, so it runs whether the test passes, fails an assertion, or returns
+   * early — rather than sitting after the assertions, where a failure would skip
+   * it and leak the stub into every later test in the file.
+   */
+  async function loadWithDenyList(entries: readonly string[]) {
     vi.resetModules();
     vi.doMock("@/config/expense-categories", async () => {
       const actual = await vi.importActual<
         typeof import("@/config/expense-categories")
       >("@/config/expense-categories");
-      return { ...actual, NEVER_ALLOWABLE: ["parking fine"] };
+      return { ...actual, NEVER_ALLOWABLE: entries };
     });
-    // Registered immediately after the mock, so cleanup is UNCONDITIONAL —
-    // it runs whether the test passes, fails an assertion, or returns early,
-    // rather than sitting after assertions where a failure would skip it and
-    // leak the stub into every later test in the file.
     onTestFinished(() => {
       vi.doUnmock("@/config/expense-categories");
       vi.resetModules();
     });
 
     const { categoriseGroups: withDenyList } = await import("./categorise");
+    return withDenyList;
+  }
+
+  // `matchNeverAllowable` searches TWO haystacks — the normalised merchantKey
+  // and every raw line description — so the next two tests are split such that
+  // each can only pass via ONE of them. A single fixture whose entry appears in
+  // both (the shape this started as: key "ncp parking fine", description "NCP
+  // PARKING FINE") stayed green if either haystack were deleted, leaving the
+  // only behavioural test of the backstop unable to notice half of it going
+  // missing. Both haystacks are load-bearing for a real reason: normalisation
+  // collapses punctuation, so the merchant key is what catches a multi-word
+  // entry printed as "PARKING-FINE", while the raw descriptions catch entries
+  // whose own form normalisation would alter.
+
+  it("overrides the model when only the normalised merchant key matches", async () => {
+    // Confidence must not be able to talk its way past the deny list.
+    const entry = "parking fine";
+    const printed = "NCP PARKING-FINE 4021";
+    const fixture = group(normaliseNarrative(printed), printed);
+
+    // The fixture is only load-bearing while it matches via the KEY ALONE. The
+    // key is derived with the real normaliser rather than hand-written, so this
+    // also proves normalisation is what turns the printed hyphen into a match.
+    expect(fixture.merchantKey).toContain(entry);
+    expect(
+      fixture.lines.some((line) =>
+        line.description.toLowerCase().includes(entry),
+      ),
+    ).toBe(false);
+
+    const withDenyList = await loadWithDenyList([entry]);
     const result = withDenyList(
-      [group("ncp parking fine", "NCP PARKING FINE")],
+      [fixture],
       response([
         {
-          merchantKey: "ncp parking fine",
+          merchantKey: fixture.merchantKey,
           category: "motor_and_fuel",
           confidence: "high",
           reason: "Parking for a job.",
@@ -242,7 +331,44 @@ describe("the deny list", () => {
     if (!result.ok) return;
     expect(result.value[0].outcome).toEqual({
       kind: "never_allowable",
-      matched: "parking fine",
+      matched: entry,
+    });
+  });
+
+  it("overrides the model when only a raw line description matches", async () => {
+    // Taken from the candidate list on NEVER_ALLOWABLE itself ("non-business
+    // food and drink"): the entry carries a hyphen, which normalisation turns
+    // into a space, so the merchant key CANNOT contain it and the raw
+    // description is the only haystack that can catch this spend.
+    const entry = "non-business food";
+    const printed = "NON-BUSINESS FOOD LTD";
+    const fixture = group(normaliseNarrative(printed), printed);
+
+    expect(fixture.merchantKey).not.toContain(entry);
+    expect(
+      fixture.lines.some((line) =>
+        line.description.toLowerCase().includes(entry),
+      ),
+    ).toBe(true);
+
+    const withDenyList = await loadWithDenyList([entry]);
+    const result = withDenyList(
+      [fixture],
+      response([
+        {
+          merchantKey: fixture.merchantKey,
+          category: "travel_and_subsistence",
+          confidence: "high",
+          reason: "Food while working away.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toEqual({
+      kind: "never_allowable",
+      matched: entry,
     });
   });
 });
