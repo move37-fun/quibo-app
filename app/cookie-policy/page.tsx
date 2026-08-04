@@ -83,7 +83,11 @@ export default function CookiePolicy() {
             functional. They can&apos;t be switched off, and we don&apos;t need
             your consent for them because the site can&apos;t run without them.
             This includes the cookie that records your consent choice
-            (quibo_consent), which lasts 6 months (182 days).
+            (quibo_consent), which lasts 6 months (182 days). This category also
+            includes a copy of your calculator progress, which we keep in your
+            browser&apos;s session storage so that reloading the page
+            doesn&apos;t lose your progress. That copy never leaves your device
+            and is cleared when you close the tab.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
             <strong>Analytics &amp; advertising</strong> — off until you turn

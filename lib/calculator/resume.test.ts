@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+
+/**
+ * Tests for the calculator's resume state.
+ *
+ * The value here is defensive: this reader is fed whatever is in the browser's
+ * session storage, which may be a payload from an older deploy, a hand-edited
+ * blob, or nothing at all. Every one of those has to degrade to "no stored
+ * state" rather than half-restore the journey.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import {
+  clearResumeState,
+  estimateFrom,
+  RESUME_STORAGE_KEY,
+  type ResumeFigures,
+  type ResumeState,
+  readResumeState,
+  writeResumeState,
+} from "@/lib/calculator/resume";
+import { calculateRefund } from "@/lib/engine/calculator";
+
+const SLUG = "plumber-tax-calculator";
+
+/** A complete, valid stored payload. */
+function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
+  return {
+    v: 1,
+    slug: SLUG,
+    figures: {
+      total: "42,000",
+      cis: "8,400",
+      materials: "",
+      expenses: "3,500",
+      assetPurchases: "",
+      assetDisposals: "",
+    },
+    taxYear: "2025/26",
+    showAdvanced: true,
+    captured: false,
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  window.sessionStorage.clear();
+});
+
+describe("writeResumeState / readResumeState", () => {
+  it("round-trips a valid payload", () => {
+    const state = storedState();
+    writeResumeState(state);
+    expect(readResumeState(SLUG)).toEqual(state);
+  });
+
+  it("writes under the versioned key", () => {
+    writeResumeState(storedState());
+    expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeTypeOf(
+      "string",
+    );
+    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v1");
+  });
+
+  it("persists NOTHING beyond the allow-list", () => {
+    // The guard that matters: if someone later adds `name` or `email` to the
+    // persisted slice, this fails instead of quietly writing PII to the browser.
+    writeResumeState(storedState({ captured: true, leadId: "lead-1" }));
+    const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    expect(Object.keys(parsed).sort()).toEqual(
+      [
+        "captured",
+        "figures",
+        "leadId",
+        "showAdvanced",
+        "slug",
+        "taxYear",
+        "v",
+      ].sort(),
+    );
+    expect(Object.keys(parsed.figures as object).sort()).toEqual(
+      [
+        "assetDisposals",
+        "assetPurchases",
+        "cis",
+        "expenses",
+        "materials",
+        "total",
+      ].sort(),
+    );
+  });
+
+  it("returns null when nothing is stored", () => {
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("ignores a payload written by another page", () => {
+    // Scoped by slug so plumber figures can never restore onto the electrician
+    // calculator in the same tab.
+    writeResumeState(storedState());
+    expect(readResumeState("electrician-tax-calculator")).toBeNull();
+    // A slug mismatch must NOT clear storage: the plumber session is still
+    // valid if the subbie navigates back to that page. Without this assertion,
+    // a reader that cleared on mismatch would still pass a test named for "not
+    // restoring onto the wrong page" while silently losing the other page's
+    // session.
+    expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("distinguishes a town page from its canonical page", () => {
+    writeResumeState(storedState({ slug: "plumber-tax-calculator/newcastle" }));
+    expect(readResumeState("plumber-tax-calculator")).toBeNull();
+    expect(readResumeState("plumber-tax-calculator/newcastle")).not.toBeNull();
+  });
+
+  it("rejects and clears a payload from an older version", () => {
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), v: 0 }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+    expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeNull();
+  });
+
+  it("rejects and clears malformed JSON", () => {
+    window.sessionStorage.setItem(RESUME_STORAGE_KEY, "{not json");
+    expect(readResumeState(SLUG)).toBeNull();
+    expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeNull();
+  });
+
+  it("rejects an unknown key rather than stripping it", () => {
+    // Strict: an unexpected key means the payload isn't ours (or isn't this
+    // version's), so restoring part of it would be guessing.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), email: "someone@example.com" }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("rejects a payload missing a required field", () => {
+    const { taxYear: _dropped, ...incomplete } = storedState();
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify(incomplete),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("rejects a taxYear the calculator doesn't offer", () => {
+    // taxYear is constrained to TAX_YEAR_OPTIONS (config/tax-rates.ts), not a bare
+    // string: a hand-edited or stale-deploy value would otherwise flow straight
+    // into <Select value={taxYear}> (rendering empty) and on to /api/leads.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), taxYear: "1999/00" }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("rejects figures that aren't strings", () => {
+    // Money stays a string all the way through, exactly as the form holds it.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({
+        ...storedState(),
+        figures: { ...storedState().figures, total: 42000 },
+      }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("clears on demand", () => {
+    writeResumeState(storedState());
+    clearResumeState();
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("returns null when getItem throws (private mode)", () => {
+    // Safari private mode and some other browsers throw SecurityError on storage access.
+    const spy = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+
+    expect(readResumeState(SLUG)).toBeNull();
+
+    spy.mockRestore();
+  });
+
+  it("does not throw when setItem throws (quota or private mode)", () => {
+    // Resume is a convenience, never a requirement. Quota exhaustion or private mode
+    // must not break the calculator flow.
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+
+    // Should not throw; should silently degrade.
+    expect(() => {
+      writeResumeState(storedState());
+    }).not.toThrow();
+
+    spy.mockRestore();
+  });
+});
+
+describe("estimateFrom", () => {
+  const opts = { trade: "plumber", expenseRate: 0.25 };
+
+  /** Only the figures matter here, so start from a blank set and fill what's needed. */
+  function figures(overrides: Partial<ResumeFigures> = {}): ResumeFigures {
+    return {
+      total: "",
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+      assetDisposals: "",
+      ...overrides,
+    };
+  }
+
+  it("produces the same estimate the live calculate produces", () => {
+    // The whole point of the shared helper: a restored result is byte-identical
+    // to the one the subbie saw, because both go through this call.
+    const stored = figures({
+      total: "42,000",
+      cis: "8,400",
+      expenses: "3,500",
+    });
+    const outcome = estimateFrom(stored, opts);
+    expect(outcome.kind).toBe("estimate");
+    if (outcome.kind !== "estimate") return;
+    expect(outcome.estimate).toEqual(
+      calculateRefund({
+        totalPaidBeforeDeductions: 42000,
+        cisDeducted: 8400,
+        materials: undefined,
+        annualExpenses: 3500,
+        expenseRate: 0.25,
+        trade: "plumber",
+      }),
+    );
+  });
+
+  it("reports the VAT gate instead of an estimate at the threshold", () => {
+    // At/above the threshold the live flow never ran the engine, so a restore
+    // must not manufacture an estimate the subbie was never shown.
+    expect(
+      estimateFrom(
+        figures({ total: String(VAT_REGISTRATION_THRESHOLD) }),
+        opts,
+      ),
+    ).toEqual({
+      kind: "vat",
+    });
+    expect(estimateFrom(figures({ total: "120000" }), opts)).toEqual({
+      kind: "vat",
+    });
+  });
+
+  it("estimates just below the threshold", () => {
+    const outcome = estimateFrom(
+      figures({ total: String(VAT_REGISTRATION_THRESHOLD - 1) }),
+      opts,
+    );
+    expect(outcome.kind).toBe("estimate");
+  });
+
+  it("reports nothing for figures that can't support a calculation", () => {
+    for (const total of ["", "0", "-100", "abc", "£"]) {
+      expect(estimateFrom(figures({ total }), opts)).toEqual({ kind: "none" });
+    }
+  });
+
+  it("treats blank optional fields as absent, not as zero", () => {
+    // A blank expenses field must fall back to the trade default, exactly as it
+    // does on the live path — not pin expenses to £0 and inflate the refund.
+    const outcome = estimateFrom(figures({ total: "42,000" }), opts);
+    expect(outcome.kind).toBe("estimate");
+    if (outcome.kind !== "estimate") return;
+    expect(outcome.estimate.expensesWereDefaulted).toBe(true);
+    expect(outcome.estimate.cisWasDefaulted).toBe(true);
+  });
+});

@@ -1,0 +1,279 @@
+/**
+ * Resume state for the calculator journey.
+ *
+ * The URL carries only a coarse step token; the figures behind it live here, in
+ * sessionStorage. That split is deliberate and load-bearing: `fbq` sends the full
+ * document URL in its PageView payload, and app/cookie-policy/page.tsx promises
+ * Meta never receives a subbie's income, CIS deductions or refund estimate — so a
+ * money figure in the query string would silently falsify published copy.
+ *
+ * sessionStorage (not localStorage) mirrors the qb_sid session cookie in
+ * lib/session.ts: it survives reloads within the browser session and is gone when
+ * the tab closes.
+ *
+ * WHAT IS PERSISTED IS AN ALLOW-LIST, AND IT CONTAINS NO PII. No name, mobile,
+ * email, UTR, NI, address or bank details — ever. resume.test.ts asserts the
+ * written key set, so adding one fails CI rather than shipping quietly.
+ */
+
+import { z } from "zod";
+
+import {
+  TAX_YEAR_OPTIONS,
+  VAT_REGISTRATION_THRESHOLD,
+} from "@/config/tax-rates";
+import type { Step } from "@/lib/calculator/steps";
+import { calculateRefund } from "@/lib/engine/calculator";
+import type { RefundEstimate } from "@/lib/engine/types";
+import { parseMoney } from "@/lib/format";
+
+/** Versioned so a shape change can't half-restore an older payload. */
+export const RESUME_STORAGE_KEY = "qb_calc_v1";
+
+/**
+ * The money fields exactly as the input form holds them — strings, because that's
+ * what the user typed ("42,000", "£8,400") and parseMoney is the single source of
+ * truth for what a valid figure is. Mirrors the shape of `InputValues` in
+ * components/Calculator.tsx.
+ */
+const figuresSchema = z.strictObject({
+  total: z.string(),
+  cis: z.string(),
+  materials: z.string(),
+  expenses: z.string(),
+  assetPurchases: z.string(),
+  assetDisposals: z.string(),
+});
+
+const resumeStateSchema = z.strictObject({
+  v: z.literal(1),
+  /** The trade (or trade/town) page that wrote this — see readResumeState. */
+  slug: z.string(),
+  figures: figuresSchema,
+  // Constrained to the years the UI actually offers (config/tax-rates.ts), not a
+  // bare string: a hand-edited storage value would otherwise flow straight into
+  // <Select value={taxYear}> (which renders empty for an unknown value) and on
+  // to /api/leads. A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
+  // keeps the inferred TS type as `string` (matching the `taxYear` state in
+  // Calculator.tsx, a plain useState<string>) while still rejecting a foreign
+  // value at runtime — TAX_YEAR_OPTIONS is the single source for both the UI and
+  // this validation, so the two can't drift apart.
+  taxYear: z
+    .string()
+    .refine((v) => (TAX_YEAR_OPTIONS as readonly string[]).includes(v), {
+      message: "taxYear must be one of the years the calculator offers",
+    }),
+  showAdvanced: z.boolean(),
+  /** A lead was captured in this session. */
+  captured: z.boolean(),
+  /** Present only when the capture returned an id; needed to bind the upload step. */
+  leadId: z.string().optional(),
+});
+
+export type ResumeFigures = z.infer<typeof figuresSchema>;
+export type ResumeState = z.infer<typeof resumeStateSchema>;
+
+/**
+ * Read the stored state for `slug`, or null.
+ *
+ * Every failure mode degrades to null: no storage (SSR), storage that throws
+ * (Safari private mode), nothing stored, malformed JSON, a payload from another
+ * version, an unknown key, or a payload written by a different page. A corrupt or
+ * stale payload is also deleted, so the browser self-heals on the next load.
+ *
+ * A slug mismatch does NOT delete: the other page's session is still valid if the
+ * subbie navigates back to it. There is one slot, so the next write there wins.
+ */
+export function readResumeState(slug: string): ResumeState | null {
+  if (typeof window === "undefined") return null;
+
+  let raw: string | null;
+  try {
+    raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY);
+  } catch {
+    // Private-mode browsers throw on any storage access. Resume is a
+    // convenience, never a requirement.
+    return null;
+  }
+  if (!raw) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    clearResumeState();
+    return null;
+  }
+
+  const result = resumeStateSchema.safeParse(parsed);
+  if (!result.success) {
+    clearResumeState();
+    return null;
+  }
+
+  return result.data.slug === slug ? result.data : null;
+}
+
+/** Persist the resumable slice. Silently a no-op if storage is unavailable. */
+export function writeResumeState(state: ResumeState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Private mode or quota exhaustion — never break the flow over resume.
+    return;
+  }
+}
+
+/** Drop the stored state (used on a corrupt or out-of-version payload). */
+export function clearResumeState(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(RESUME_STORAGE_KEY);
+  } catch {
+    // As above.
+    return;
+  }
+}
+
+/**
+ * What a set of figures supports: nothing at all, the out-of-scope VAT gate, or a
+ * real estimate. A discriminated union rather than `RefundEstimate | null` so the
+ * caller cannot confuse "no figures" with "figures we refuse to estimate on".
+ */
+export type EstimateOutcome =
+  | { kind: "none" }
+  | { kind: "vat" }
+  | { kind: "estimate"; estimate: RefundEstimate };
+
+/**
+ * Derive the estimate from raw figure strings.
+ *
+ * THE single path from figures to an estimate — the live calculate and the
+ * post-reload restore both call this, which is what guarantees a restored result
+ * can't drift from the one the subbie actually saw. Pure and deterministic.
+ *
+ * Capital items (assetPurchases/assetDisposals) are deliberately absent: they are
+ * capture-only and never enter the engine, because capital assets have no single
+ * tax treatment. See the note in Calculator.onCalculate.
+ */
+export function estimateFrom(
+  figures: ResumeFigures,
+  opts: { trade: string; expenseRate?: number },
+): EstimateOutcome {
+  const total = parseMoney(figures.total);
+  if (total === null || total <= 0) return { kind: "none" };
+
+  // VAT gate: at or above the registration threshold the subbie is out of scope
+  // for a self-serve estimate, so the engine is never run (this mirrors
+  // Calculator.onCalculate, and stays out of calculateRefund, a pure calculator).
+  if (total >= VAT_REGISTRATION_THRESHOLD) return { kind: "vat" };
+
+  return {
+    kind: "estimate",
+    estimate: calculateRefund({
+      totalPaidBeforeDeductions: total,
+      // Blank optional fields mean "not entered", so the engine applies its own
+      // defaults — never 0, which would inflate the refund.
+      cisDeducted: parseMoney(figures.cis) ?? undefined,
+      materials: parseMoney(figures.materials) ?? undefined,
+      annualExpenses: parseMoney(figures.expenses) ?? undefined,
+      expenseRate: opts.expenseRate,
+      trade: opts.trade,
+    }),
+  };
+}
+
+/**
+ * What a rehydrated session can actually support. Rebuilt from storage before the
+ * clamp runs, never read from the URL.
+ *
+ * `outcome` carries the SAME union `estimateFrom` returns, rather than flattening
+ * it into an `estimate: RefundEstimate | null` + `vatGated: boolean` pair. Two
+ * booleans-and-a-nullable would let a future context builder recompute `vatGated`
+ * independently of `estimate` and land on an illegal fourth state (gated AND
+ * holding an estimate) — silently rendering a refund figure to a subbie the
+ * product refuses to estimate for. Carrying the union makes that state
+ * unrepresentable instead of relying on a comment.
+ */
+export interface ResumeContext {
+  /** What the stored figures support: nothing, the VAT gate, or a real estimate. */
+  outcome: EstimateOutcome;
+  /** A lead was captured in this session. */
+  captured: boolean;
+  /** We hold the lead id, so the bank-statement upload step can bind to it. */
+  hasLeadId: boolean;
+  /** The paper-post flow is enabled on this page (server-derived prop). */
+  paperPostEnabled: boolean;
+}
+
+/**
+ * Reduce a requested step to the deepest step the restored session can legitimately
+ * show.
+ *
+ * Every screen past "input" is guarded on state the URL doesn't carry, so an
+ * unclamped token renders an empty card at best. Two properties hold (both tested
+ * in clamp-step.test.ts): the function is IDEMPOTENT, so rewriting the URL to its
+ * result can't oscillate; and its output is always a step the live flow could have
+ * reached with the same context ("restore ⊆ reachable").
+ */
+export function clampStep(requested: Step, ctx: ResumeContext): Step {
+  // Always legitimate: it's where the flow starts and where "edit my numbers"
+  // returns to, whatever was stored.
+  if (requested === "input") return "input";
+
+  // The floor. With no rebuildable estimate the only screens the live flow could
+  // be showing are the VAT gate (total at/above the threshold) or the input form.
+  const floor: Step = ctx.outcome.kind === "vat" ? "vat" : "input";
+  // A "vat" token is only honest when the figures really were gated; otherwise
+  // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
+  // "vat" token in a context that DOES hold an estimate still floors to "input"
+  // rather than falling through to the paper-post tail.
+  if (requested === "vat") return floor;
+  if (ctx.outcome.kind !== "estimate") return floor;
+  const { estimate } = ctx.outcome;
+
+  // From here an estimate exists, so "result" is the shallowest legitimate screen
+  // and the fallback for every deeper step whose preconditions aren't met.
+  if (requested === "result") return "result";
+
+  // Pre-capture, "capture" is exactly what's being asked for — honour it. This
+  // has to be checked before the `!ctx.captured` floor below, which would
+  // otherwise flatten every deeper step (including a legitimate "capture") to
+  // "result".
+  if (requested === "capture" && !ctx.captured) return "capture";
+  if (!ctx.captured) return "result";
+
+  // The upload has to bind to a lead; a capture that returned no id went straight
+  // to "done" on the live path, so a restore does the same. A POST-capture
+  // "capture" request resolves here too, deliberately NOT re-entering the
+  // capture form: onCaptured (Calculator.tsx) pushes "upload"/"done" rather than
+  // replacing the "capture" history entry, so the Back button can still land on
+  // a "capture" URL after a successful capture. Re-showing the blank form there
+  // would let a second submit create a duplicate `leads` row (app/api/leads/
+  // route.ts has no dedupe), a duplicate `lead_captured` event, and a duplicate
+  // Meta Pixel Lead conversion — corrupting ad-bid optimisation and reported
+  // CPA — and would overwrite the stored leadId, orphaning the first lead from
+  // any later statement upload. So a captured "capture" request is mapped onto
+  // the same step the live flow actually went to next, exactly like "upload".
+  if (requested === "upload" || requested === "capture") {
+    return ctx.hasLeadId ? "upload" : "done";
+  }
+  if (
+    requested === "done" ||
+    requested === "file_help" ||
+    requested === "box_guide"
+  ) {
+    return requested;
+  }
+
+  // "declaration" | "prepare_return" — and this NEVER returns prepare_return.
+  // PrepareReturnForm hard-codes all four declaration confirmations to true on the
+  // strength of having been reached through DeclarationGate, and
+  // /api/prepared-return can only re-validate what the client sends. Mounting that
+  // form from a URL would therefore assert a declaration the subbie never made, so
+  // a restore lands on the gate and asks again.
+  const paperPostReachable =
+    ctx.paperPostEnabled && !estimate.expensesWereDefaulted;
+  return paperPostReachable ? "declaration" : "file_help";
+}

@@ -34,6 +34,22 @@ export interface TaxBand {
 export const TAX_YEAR = "2025/26";
 
 /**
+ * Tax years the subbie can say they're claiming for, most recent first (a subbie
+ * can claim four years back). CAPTURE-ONLY: components/Calculator.tsx stores the
+ * choice on the lead but never feeds it to the engine — calculateRefund always
+ * uses the signed-off TAX_YEAR rates above. Exported here (not kept local to the
+ * client component) so lib/calculator/resume.ts can validate a restored
+ * sessionStorage `taxYear` against the same list the UI offers, without
+ * importing from a "use client" module or duplicating the year list.
+ */
+export const TAX_YEAR_OPTIONS = [
+  TAX_YEAR,
+  "2024/25",
+  "2023/24",
+  "2022/23",
+] as const;
+
+/**
  * Personal allowance — the slice of profit taxed at 0% before income tax bands
  * apply. (Note: in reality this tapers away above £100k of income; the engine
  * treats it as flat because our users are well below that threshold.)
