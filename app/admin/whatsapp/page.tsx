@@ -9,9 +9,11 @@
  * getInbox() server-side through the service-role client.
  */
 
+import { MessageCircle } from "lucide-react";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
@@ -32,10 +34,14 @@ export default async function WhatsAppPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">WhatsApp</h1>
-        <AutoRefresh />
-      </div>
+      {/* AutoRefresh belongs in the actions slot — it's a status affordance for this
+          page, not part of the title. */}
+      <PageHeader
+        title="WhatsApp"
+        description="Inbound and outbound customer messages. Replies are limited to Twilio's 24-hour window."
+        icon={MessageCircle}
+        actions={<AutoRefresh />}
+      />
       <div className="grid h-[calc(100svh-10rem)] gap-4 md:grid-cols-[320px_1fr]">
         <ConversationList
           conversations={conversations.map((c) => ({
