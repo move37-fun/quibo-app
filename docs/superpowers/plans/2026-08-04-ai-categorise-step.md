@@ -342,14 +342,14 @@ export function expenseCategoryById(id: string): ExpenseCategory | undefined {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npx vitest run config/expense-categories.test.ts`
-Expected: PASS (7 tests).
+Expected: PASS (8 tests).
 
 - [ ] **Step 5: Run the full checks**
 
 ```bash
 npm test && npm run typecheck && npm run lint
 ```
-Expected: all pass. Test count rises by 7 from the 1171 baseline.
+Expected: all pass. Test count rises by 8 from the 1171 baseline.
 
 - [ ] **Step 6: Commit**
 
