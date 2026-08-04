@@ -15,14 +15,27 @@ import { z } from "zod";
 import type { ParseResult, UnreadableNote } from "./types";
 
 /**
- * Sampling temperature for every parse call.
+ * NO SAMPLING PARAMETER IS SENT WITH A PARSE CALL. Deliberately absent, not
+ * forgotten — do not reintroduce one.
  *
- * Zero, but do not mistake that for determinism: batching and hardware
- * nondeterminism mean identical input can still yield different output. The
- * temperature only narrows variance — the RECONCILIATION GATE is the guarantee.
- * No part of this design may rest on temp 0 being reproducible.
+ * This module used to export `PARSE_TEMPERATURE = 0`, on the reasoning that a
+ * temperature of zero narrows output variance. That reasoning was always
+ * secondary (the RECONCILIATION GATE is the guarantee, never the temperature),
+ * and the parameter is now actively harmful: `temperature`, `top_p` and `top_k`
+ * were REMOVED from the Messages API on every current model. A request carrying
+ * one is rejected with a 400 on Opus 5, Opus 4.8/4.7 and Fable 5, and on
+ * Sonnet 5 any non-default value is rejected — which `0` is.
+ *
+ * The trap this leaves behind is worth spelling out, because nothing in this
+ * directory would have caught it: an exported constant named "sampling
+ * temperature for every parse call" reads as a setting the transport is
+ * supposed to pass. The first author to wire the transport would have passed
+ * it and had EVERY parse request fail — at runtime in a Worker, against real
+ * customer statements, not in CI. Removing the constant removes the invitation.
+ *
+ * Control output variance through the prompt and `output_config.effort`
+ * instead, and keep trusting the gate rather than the sampler.
  */
-export const PARSE_TEMPERATURE = 0;
 
 /**
  * Phrases that must NEVER appear in a parse prompt.

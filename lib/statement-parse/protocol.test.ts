@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
+import * as protocol from "./protocol";
 import {
   buildPrompt,
   extractJsonObject,
   isIsoDate,
   isoDateToUtcDays,
-  PARSE_TEMPERATURE,
   RECONCILIATION_LEAK_MARKERS,
 } from "./protocol";
 
-describe("PARSE_TEMPERATURE", () => {
-  it("is zero", () => {
-    // Variance reduction only — the gate, not the temperature, is what makes the
-    // output trustworthy. See the note on the constant.
-    expect(PARSE_TEMPERATURE).toBe(0);
+describe("sampling parameters", () => {
+  it("are not exported for a transport to pass", () => {
+    // Regression guard for the removed PARSE_TEMPERATURE. `temperature`,
+    // `top_p` and `top_k` were removed from the Messages API on every current
+    // model — a request carrying one is rejected with a 400 (the parameter at
+    // all on Opus 5, Opus 4.8/4.7 and Fable 5; any non-default value on
+    // Sonnet 5, which `0` is). An exported constant here reads as a setting the
+    // transport is meant to pass, so reintroducing one would fail at runtime
+    // against real statements rather than in CI. Keep the surface clean.
+    const offenders = Object.keys(protocol).filter((name) =>
+      /temperature|top_?p|top_?k/i.test(name),
+    );
+    expect(offenders).toEqual([]);
   });
 });
 
