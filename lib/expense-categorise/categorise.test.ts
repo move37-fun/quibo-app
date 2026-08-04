@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { categoriseGroups, matchNeverAllowable } from "./categorise";
 import type { MerchantGroup } from "./types";
 
@@ -96,6 +96,11 @@ describe("categoriseGroups", () => {
   });
 
   it("rejects a response that omits a merchant it was given", () => {
+    // The error must report POSITION, never the merchant key itself: a
+    // merchantKey is transcribed narrative (it falls back to the raw
+    // description when normalisation would empty it — see merchant.ts), so
+    // interpolating it into an error string bound for a log would leak
+    // customer narrative through the one channel meant to carry none of it.
     const result = categoriseGroups(
       [group("screwfix"), group("shell")],
       response([
@@ -110,11 +115,17 @@ describe("categoriseGroups", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("shell");
+    expect(result.error).toContain("index 1 of 2");
+    expect(result.error).not.toContain("shell");
+    expect(result.error).not.toContain("SHELL");
   });
 
   it("rejects a merchantKey that was never sent", () => {
     // An invented key means the model was not answering the question asked.
+    // The invented text is unvalidated model output with no length or
+    // character limit, so the error reports only a COUNT, never the key
+    // itself — interpolating it would let the model write arbitrary text
+    // (including a forged log line) into an operator-facing string.
     const result = categoriseGroups(
       [group("screwfix")],
       response([
@@ -135,7 +146,8 @@ describe("categoriseGroups", () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toContain("invented");
+    expect(result.error).toContain("1 merchantKey");
+    expect(result.error).not.toContain("invented");
   });
 
   it("rejects a duplicate merchantKey", () => {
@@ -204,6 +216,14 @@ describe("the deny list", () => {
       >("@/config/expense-categories");
       return { ...actual, NEVER_ALLOWABLE: ["parking fine"] };
     });
+    // Registered immediately after the mock, so cleanup is UNCONDITIONAL —
+    // it runs whether the test passes, fails an assertion, or returns early,
+    // rather than sitting after assertions where a failure would skip it and
+    // leak the stub into every later test in the file.
+    onTestFinished(() => {
+      vi.doUnmock("@/config/expense-categories");
+      vi.resetModules();
+    });
 
     const { categoriseGroups: withDenyList } = await import("./categorise");
     const result = withDenyList(
@@ -224,8 +244,5 @@ describe("the deny list", () => {
       kind: "never_allowable",
       matched: "parking fine",
     });
-
-    vi.doUnmock("@/config/expense-categories");
-    vi.resetModules();
   });
 });

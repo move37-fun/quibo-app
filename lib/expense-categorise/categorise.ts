@@ -86,34 +86,41 @@ export function categoriseGroups(
     return { ok: false, error: describeSchemaError(parsed.error) };
   }
 
+  // Structural errors below name a POSITION and/or a COUNT, never a merchant
+  // key, description, or amount. A merchantKey is transcribed narrative (it
+  // falls back to the raw description when normalisation would empty it — see
+  // merchant.ts), and an invented key is unvalidated model output with no
+  // length or character limit, so interpolating either into an error string
+  // headed for a log would smuggle customer narrative (or a forged log line)
+  // out through the one channel meant to carry none of it. The caller already
+  // holds `groups`, so a position is enough to find the actual merchant.
   const byKey = new Map<string, (typeof parsed.data.assignments)[number]>();
-  for (const assignment of parsed.data.assignments) {
+  for (const [index, assignment] of parsed.data.assignments.entries()) {
     if (byKey.has(assignment.merchantKey)) {
       return {
         ok: false,
-        error: `duplicate merchantKey: ${assignment.merchantKey}`,
+        error: `response repeated the merchant at index ${index} of ${parsed.data.assignments.length}`,
       };
     }
     byKey.set(assignment.merchantKey, assignment);
   }
 
   const asked = new Set(groups.map((group) => group.merchantKey));
-  for (const key of byKey.keys()) {
-    if (!asked.has(key)) {
-      return {
-        ok: false,
-        error: `response named a merchantKey that was not sent: ${key}`,
-      };
-    }
+  const invented = [...byKey.keys()].filter((key) => !asked.has(key));
+  if (invented.length > 0) {
+    return {
+      ok: false,
+      error: `response named ${invented.length} merchantKey(s) that were not sent`,
+    };
   }
 
   const proposals: Proposal[] = [];
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     const assignment = byKey.get(group.merchantKey);
     if (!assignment) {
       return {
         ok: false,
-        error: `response omitted merchantKey: ${group.merchantKey}`,
+        error: `response omitted the merchant at index ${index} of ${groups.length}`,
       };
     }
 
