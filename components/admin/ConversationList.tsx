@@ -11,7 +11,7 @@
  * Row treatment adapted from the AdminCN free template's mail item
  * (https://github.com/shadcnstudio/shadcn-nextjs-admincn-admin-template-free,
  * src/views/apps/mail/mail-item.tsx) — MIT licensed, Copyright (c) shadcn/studio.
- * Permission notice retained per the licence.
+ * Full licence text: THIRD-PARTY-NOTICES.md at the repo root.
  */
 
 import { UserRound } from "lucide-react";
@@ -109,10 +109,12 @@ export function ConversationList({
                       {label}
                     </span>
                     {c.awaitingReply ? (
-                      // role="img" gives this bare span a role that supports aria-label —
-                      // without it, Biome's a11y rule flags the label as unsupported.
+                      // role="status": same pattern as NavCountBadge's unanswered-count pill
+                      // for the same underlying signal. Also satisfies Biome's a11y rule
+                      // (aria-label needs a role that supports it) — role="img" would too,
+                      // but a coloured status dot isn't semantically an image.
                       <span
-                        role="img"
+                        role="status"
                         aria-label="Awaiting a reply"
                         title="Awaiting a reply"
                         className="size-2 shrink-0 rounded-full bg-primary"
