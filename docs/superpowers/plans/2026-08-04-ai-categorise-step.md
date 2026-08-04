@@ -119,9 +119,16 @@ describe("the sign-off gate", () => {
     // Signing off while it is empty would ship a taxonomy with no backstop, so
     // a parking fine could be classified into a plausible category and carried
     // onto a return. Flipping the gate must be blocked until the list exists.
-    if (EXPENSE_TAXONOMY_SIGNED_OFF) {
-      expect(NEVER_ALLOWABLE.length).toBeGreaterThan(0);
-    }
+    //
+    // Written as ONE UNCONDITIONAL assertion rather than the obvious
+    // `if (EXPENSE_TAXONOMY_SIGNED_OFF) { expect(...) }`. A conditional body
+    // asserts nothing while the flag is false — so the guard would report green
+    // for its whole useful life and only begin doing work on the very commit
+    // that needs it to already be trustworthy. This form always evaluates, and
+    // fails exactly when the gate is open with no backstop behind it.
+    const signedOffWithNoBackstop =
+      EXPENSE_TAXONOMY_SIGNED_OFF && NEVER_ALLOWABLE.length === 0;
+    expect(signedOffWithNoBackstop).toBe(false);
   });
 
   it("keeps deny-list entries lowercase so matching is predictable", () => {
