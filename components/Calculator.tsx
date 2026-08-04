@@ -30,7 +30,11 @@ import {
 } from "@/components/ui/select";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
-import { TAX_YEAR, VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import {
+  TAX_YEAR,
+  TAX_YEAR_OPTIONS,
+  VAT_REGISTRATION_THRESHOLD,
+} from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import {
@@ -55,12 +59,6 @@ const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
 // Muted, dotted-underline text link used for the secondary "back"/"edit" actions.
 const linkClass =
   "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
-// Tax years the subbie can say they're claiming for, most recent first. This is
-// CAPTURE-ONLY: it's stored on the lead but never changes the estimate — the engine
-// always uses the signed-off current-year (2025/26) rates from config/tax-rates.ts.
-// TAX_YEAR (the current, signed-off year) is the first option and the default.
-const TAX_YEAR_OPTIONS = [TAX_YEAR, "2024/25", "2023/24", "2022/23"] as const;
 
 /* ------------------------------------------------------------------ */
 /* Validation schemas                                                  */

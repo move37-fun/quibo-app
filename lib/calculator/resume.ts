@@ -18,7 +18,10 @@
 
 import { z } from "zod";
 
-import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import {
+  TAX_YEAR_OPTIONS,
+  VAT_REGISTRATION_THRESHOLD,
+} from "@/config/tax-rates";
 import type { Step } from "@/lib/calculator/steps";
 import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
@@ -47,7 +50,19 @@ const resumeStateSchema = z.strictObject({
   /** The trade (or trade/town) page that wrote this — see readResumeState. */
   slug: z.string(),
   figures: figuresSchema,
-  taxYear: z.string(),
+  // Constrained to the years the UI actually offers (config/tax-rates.ts), not a
+  // bare string: a hand-edited storage value would otherwise flow straight into
+  // <Select value={taxYear}> (which renders empty for an unknown value) and on
+  // to /api/leads. A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
+  // keeps the inferred TS type as `string` (matching the `taxYear` state in
+  // Calculator.tsx, a plain useState<string>) while still rejecting a foreign
+  // value at runtime — TAX_YEAR_OPTIONS is the single source for both the UI and
+  // this validation, so the two can't drift apart.
+  taxYear: z
+    .string()
+    .refine((v) => (TAX_YEAR_OPTIONS as readonly string[]).includes(v), {
+      message: "taxYear must be one of the years the calculator offers",
+    }),
   showAdvanced: z.boolean(),
   /** A lead was captured in this session. */
   captured: z.boolean(),

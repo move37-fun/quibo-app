@@ -143,6 +143,17 @@ describe("writeResumeState / readResumeState", () => {
     expect(readResumeState(SLUG)).toBeNull();
   });
 
+  it("rejects a taxYear the calculator doesn't offer", () => {
+    // taxYear is constrained to TAX_YEAR_OPTIONS (config/tax-rates.ts), not a bare
+    // string: a hand-edited or stale-deploy value would otherwise flow straight
+    // into <Select value={taxYear}> (rendering empty) and on to /api/leads.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), taxYear: "1999/00" }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
   it("rejects figures that aren't strings", () => {
     // Money stays a string all the way through, exactly as the form holds it.
     window.sessionStorage.setItem(
