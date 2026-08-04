@@ -14,7 +14,7 @@ not retyped from memory.
 | Our file | Adapted from (upstream) |
 | --- | --- |
 | [`components/admin/ConversationList.tsx`](components/admin/ConversationList.tsx) | `src/views/apps/mail/mail-item.tsx` |
-| `components/admin/ChatThread.tsx` (pending — a later task) | `src/views/apps/mail/mail-item.tsx` |
+| [`components/admin/ChatThread.tsx`](components/admin/ChatThread.tsx) | `src/views/apps/mail/mail-display/mail-thread-message.tsx`, `mail-display/index.tsx` |
 
 Each adapting file's header comment names its specific upstream source and points back to
 this notice for the licence text, rather than repeating the full licence inline per file.

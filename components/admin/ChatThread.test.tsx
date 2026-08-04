@@ -134,3 +134,74 @@ describe("optimistic rows the server will never have", () => {
     expect(screen.getByText("sent but unrecorded")).toBeTruthy();
   });
 });
+
+describe("thread header", () => {
+  it("names the person when the thread is matched to a lead", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        leadName="Andrew Blake"
+        leadId="11111111-1111-4111-8111-111111111111"
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={true}
+      />,
+    );
+    expect(screen.getByText("Andrew Blake")).toBeTruthy();
+    // The number stays visible — it identifies the thread.
+    expect(screen.getByText(CONTACT)).toBeTruthy();
+  });
+
+  it("falls back to the number when there is no lead name", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={true}
+      />,
+    );
+    expect(screen.getByText(CONTACT)).toBeTruthy();
+  });
+
+  it("links to the lead only when there is a leadId", () => {
+    const { unmount } = render(
+      <ChatThread
+        contact={CONTACT}
+        leadName="Andrew Blake"
+        leadId="11111111-1111-4111-8111-111111111111"
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={true}
+      />,
+    );
+    const link = screen.getByRole("link", { name: /view lead/i });
+    expect(link.getAttribute("href")).toBe(
+      "/admin/leads/11111111-1111-4111-8111-111111111111",
+    );
+    unmount();
+
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={true}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+  });
+
+  it("shows a day separator once per calendar day", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[
+          msg({ id: "a", sent_at: "2026-07-28T09:00:00.000Z" }),
+          msg({ id: "b", sent_at: "2026-07-28T10:00:00.000Z" }),
+          msg({ id: "c", sent_at: "2026-07-29T09:00:00.000Z" }),
+        ]}
+        windowOpen={true}
+      />,
+    );
+    // Two messages on the 28th share one separator.
+    expect(screen.getAllByText("Tue 28 Jul")).toHaveLength(1);
+    expect(screen.getAllByText("Wed 29 Jul")).toHaveLength(1);
+  });
+});

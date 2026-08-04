@@ -56,6 +56,9 @@ export default async function WhatsAppPage({
             <ChatThread
               contact={selected}
               leadId={active.leadId}
+              leadName={
+                active.leadId ? (leadNames[active.leadId] ?? null) : null
+              }
               windowOpen={active.windowOpen}
               smsConfigured={smsConfigured}
               initialMessages={thread.map((m) => ({
