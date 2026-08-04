@@ -236,9 +236,16 @@ export function chainClient(queue: ChainResult[], calls: ChainCall[]) {
       calls.push(record);
       const result = queue.shift() ?? { data: [], error: null };
       const chain: Record<string, unknown> = {
-        then: (resolve: (value: ChainResult) => unknown) =>
+        // `await thenable` calls `then(resolve, reject)` and only settles once one of
+        // them is invoked — the return value of `then` itself is discarded. So the
+        // throws branch must call `reject`, not merely return a rejected promise.
+        // biome-ignore lint/suspicious/noThenProperty: intentional thenable, mirrors Supabase's builder.
+        then: (
+          resolve: (value: ChainResult) => unknown,
+          reject: (reason: unknown) => unknown,
+        ) =>
           result.throws
-            ? Promise.reject(new Error("supabase stub: forced failure"))
+            ? reject(new Error("supabase stub: forced failure"))
             : Promise.resolve(result).then(resolve),
       };
       for (const name of METHODS) {
