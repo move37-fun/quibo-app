@@ -17,6 +17,17 @@ export const CONSENT = {
   VERSION: 1,
 
   /**
+   * Routes where the consent layer does not apply: internal staff surfaces
+   * rather than public pages with a data subject on them. On these paths the
+   * banner never renders and analytics is never granted, whatever the stored
+   * cookie says.
+   *
+   * Deliberately mirrors the `middleware.ts` matcher, minus `/api/admin` (which
+   * renders no client components) — keep the two in lockstep.
+   */
+  INTERNAL_ROUTE_PREFIXES: ["/admin", "/login", "/dashboard"],
+
+  /**
    * Categories. `necessary` is always on and shown locked (no toggle);
    * `analytics_ads` is the single opt-in that gates the Meta Pixel.
    */
