@@ -150,7 +150,14 @@ That is the pull-and-adapt base. **MIT requires the copyright and permission not
 retained**, so each adapted file carries a header comment naming the source repository and
 its MIT licence.
 
-`@ss-blocks/empty-state-0N` does resolve and is used for the two zero states.
+`@ss-blocks/empty-state-0N` resolves, but on inspection during planning it is **not used**.
+`empty-state-01` is a *statistics-card* empty state — a `Card` reading "Total API requests /
+0" around a dashed inner box — not an inbox one. Worse, it is a `registry:block`, so
+installing it writes a stray demo route at `app/empty-state-01/page.tsx` and a
+`components/shadcn-studio/blocks/…` tree, and its component imports
+`@/registry/icons/icon-placeholder`, which does not exist in this repo — an immediately
+broken build. All of that to obtain roughly six lines of dashed-border markup we would have
+to rewrite anyway. The two zero states are therefore hand-written to match the treatment.
 
 **Registry facts to correct in the docs.** `.claude/rules/design-system.md` states that
 Studio's registry requires `style: "new-york-v4"`. It does not — the repo's current
