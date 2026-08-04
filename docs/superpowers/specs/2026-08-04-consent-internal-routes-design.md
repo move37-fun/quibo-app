@@ -231,8 +231,16 @@ and break an established convention.
 | `lib/consent/context.tsx` + `.test.tsx` | `usePathname`, force both flags off, expose `suppressed` |
 | `components/blocks/cookie-consent.tsx` + `.test.tsx` | `if (suppressed) return null` |
 | `components/consent/MetaPixel.tsx` + `.test.tsx` | docblock only; test is new |
+| `vitest.config.ts` | + `test.env` pixel ID — see note below |
 | `.claude/rules/consent.md` | new |
 | `CLAUDE.md` | one pointer line |
+
+`vitest.config.ts` needs one addition, found while planning: `MetaPixel` captures
+`NEXT_PUBLIC_META_PIXEL_ID` at **module scope**, so it is fixed at import time and
+`vi.stubEnv` cannot reach it. With no ID the component returns `null` on every
+route and the route-gating test would pass vacuously. A dummy ID in `test.env`
+keeps the gate exercisable. The alternative — moving the constant inside the
+component — was rejected as an unnecessary change to production code.
 
 Reused, not rebuilt: `useConsent()`, the existing `analyticsGranted` gate, and
 the `config/consent.ts` single-source-of-truth pattern.
