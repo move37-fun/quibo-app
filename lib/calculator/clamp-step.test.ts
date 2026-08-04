@@ -174,6 +174,20 @@ describe("clampStep", () => {
       expect(clampStep("box_guide", CAPTURED)).toBe("box_guide");
     });
 
+    // "capture" is NOT re-enterable once captured — see the comment on
+    // clampStep. History after a successful capture is
+    // [.../result, .../capture, .../upload], because onCaptured pushes "upload"
+    // rather than replacing "capture"; without this the browser Back button
+    // could reopen a blank capture form and trigger a second lead submission
+    // (a second `leads` row, `lead_captured` event, and Meta Pixel Lead
+    // conversion — app/api/leads/route.ts has no dedupe). A captured request
+    // for "capture" therefore clamps to whatever "upload" resolves to: "upload"
+    // when the lead id is held, "done" when it isn't.
+    it("clamps a post-capture 'capture' request to where the live flow went next", () => {
+      expect(clampStep("capture", CAPTURED)).toBe("upload");
+      expect(clampStep("capture", CAPTURED_NO_ID)).toBe("done");
+    });
+
     // Explicit rows for the steps that, before this, were only bounded by the
     // reachable-set `toContain` check below — which would pass even if the
     // clamp swapped "result" and "capture" for each other.
@@ -182,7 +196,7 @@ describe("clampStep", () => {
         // "vat" is unreachable once an estimate exists, same as under ESTIMATED.
         ["vat", "input"],
         ["result", "result"],
-        ["capture", "capture"],
+        // "capture" is covered by the dedicated test above, not repeated here.
       ];
       for (const [requested, expected] of cases) {
         it(`clamps ${requested} to ${expected}`, () => {
@@ -246,27 +260,16 @@ describe("clampStep", () => {
       EMPTY: ["input"],
       VAT_GATED: ["input", "vat"],
       ESTIMATED: ["input", "result", "capture"],
-      CAPTURED_NO_ID: [
-        "input",
-        "result",
-        "capture",
-        "done",
-        "file_help",
-        "box_guide",
-      ],
-      CAPTURED: [
-        "input",
-        "result",
-        "capture",
-        "upload",
-        "done",
-        "file_help",
-        "box_guide",
-      ],
+      // "capture" is absent from every captured-context list below: once
+      // captured, clampStep never returns "capture" (see the post-capture rule
+      // above) — the live flow has no path back into the capture form either,
+      // only forward to upload/done. Listing it here would loosen this property
+      // to something clampStep no longer does.
+      CAPTURED_NO_ID: ["input", "result", "done", "file_help", "box_guide"],
+      CAPTURED: ["input", "result", "upload", "done", "file_help", "box_guide"],
       PAPER_POST: [
         "input",
         "result",
-        "capture",
         "upload",
         "done",
         "file_help",
@@ -276,7 +279,6 @@ describe("clampStep", () => {
       PAPER_POST_DEFAULTED: [
         "input",
         "result",
-        "capture",
         "upload",
         "done",
         "file_help",

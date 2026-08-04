@@ -220,12 +220,30 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
 
   // From here an estimate exists, so "result" is the shallowest legitimate screen
   // and the fallback for every deeper step whose preconditions aren't met.
-  if (requested === "result" || requested === "capture") return requested;
+  if (requested === "result") return "result";
+
+  // Pre-capture, "capture" is exactly what's being asked for — honour it. This
+  // has to be checked before the `!ctx.captured` floor below, which would
+  // otherwise flatten every deeper step (including a legitimate "capture") to
+  // "result".
+  if (requested === "capture" && !ctx.captured) return "capture";
   if (!ctx.captured) return "result";
 
   // The upload has to bind to a lead; a capture that returned no id went straight
-  // to "done" on the live path, so a restore does the same.
-  if (requested === "upload") return ctx.hasLeadId ? "upload" : "done";
+  // to "done" on the live path, so a restore does the same. A POST-capture
+  // "capture" request resolves here too, deliberately NOT re-entering the
+  // capture form: onCaptured (Calculator.tsx) pushes "upload"/"done" rather than
+  // replacing the "capture" history entry, so the Back button can still land on
+  // a "capture" URL after a successful capture. Re-showing the blank form there
+  // would let a second submit create a duplicate `leads` row (app/api/leads/
+  // route.ts has no dedupe), a duplicate `lead_captured` event, and a duplicate
+  // Meta Pixel Lead conversion — corrupting ad-bid optimisation and reported
+  // CPA — and would overwrite the stored leadId, orphaning the first lead from
+  // any later statement upload. So a captured "capture" request is mapped onto
+  // the same step the live flow actually went to next, exactly like "upload".
+  if (requested === "upload" || requested === "capture") {
+    return ctx.hasLeadId ? "upload" : "done";
+  }
   if (
     requested === "done" ||
     requested === "file_help" ||
