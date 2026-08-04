@@ -123,11 +123,36 @@ describe("getInbox lead names", () => {
     expect(calls.map((c) => c.table)).toEqual(["whatsapp_messages"]);
   });
 
-  it("asks for each lead id once, however many messages carry it", async () => {
+  it("collapses repeated messages on one thread into a single id", async () => {
+    // Both rows share a contact number, so buildConversations() groups them into ONE
+    // Conversation before getInbox() ever sees a leadId — this pins that a repeated
+    // thread doesn't multiply the query, but (being already-length-1 going into the
+    // Set) it does NOT exercise de-duplication itself. See the next test for that.
     queue.push(
       ok([
         waRow({ id: "a", lead_id: "L1", from_number: "+4477001" }),
         waRow({ id: "b", lead_id: "L1", from_number: "+4477001" }),
+      ]),
+    );
+    queue.push(ok([{ id: "L1", name: "Andrew" }]));
+    await getInbox();
+    const leadsCall = calls.find((c) => c.table === "leads");
+    expect(leadsCall?.methods.find((m) => m.name === "in")?.args).toEqual([
+      "id",
+      ["L1"],
+    ]);
+  });
+
+  it("de-duplicates one lead id shared across two distinct contacts", async () => {
+    // Real-world case this test actually exercises: the SAME lead linked to two
+    // different threads (e.g. messaging from two numbers). Distinct from_numbers force
+    // buildConversations() to emit TWO Conversation objects, both carrying leadId "L1" —
+    // so the array feeding new Set(...) is genuinely length 2 here, and the Set is what
+    // collapses it to one id before the query goes out.
+    queue.push(
+      ok([
+        waRow({ id: "a", lead_id: "L1", from_number: "+4477001" }),
+        waRow({ id: "b", lead_id: "L1", from_number: "+4477002" }),
       ]),
     );
     queue.push(ok([{ id: "L1", name: "Andrew" }]));
