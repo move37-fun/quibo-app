@@ -153,6 +153,19 @@ export function ChatThread({
   // The person, or the number when the thread isn't matched to a lead.
   const headerLabel = conversationLabel({ leadName, contact: contact ?? "" });
 
+  // One separator flag per message, computed against the last day actually SHOWN — not
+  // simply the previous message's day. A message with a null sent_at (Twilio never
+  // timestamped it) sitting between two same-day messages must not reset the "day so
+  // far" to null, or the next message would spuriously re-show a day that never changed.
+  const dayFlags: { day: string | null; showDay: boolean }[] = [];
+  let lastDayShown: string | null = null;
+  for (const m of messages) {
+    const day = dayLabel(m.sent_at);
+    const showDay = day !== null && day !== lastDayShown;
+    if (showDay) lastDayShown = day;
+    dayFlags.push({ day, showDay });
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Who you're talking to. Before this the pane opened straight into the bubbles, so
@@ -168,7 +181,11 @@ export function ChatThread({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-semibold">{headerLabel}</span>
+            {/* role="status": this flips on an AutoRefresh tick when the 24h window
+                closes/opens, so a screen-reader user needs the same live announcement
+                sighted colour gives. */}
             <Badge
+              role="status"
               variant={windowOpen ? "secondary" : "outline"}
               className="shrink-0 px-1.5 py-0 text-[10px]"
             >
@@ -204,10 +221,9 @@ export function ChatThread({
             const at = m.sent_at ? new Date(m.sent_at) : null;
             // A separator whenever the calendar day changes, and before the first
             // message. dayLabel pins Europe/London, so server and browser agree on
-            // which day a late-evening message belongs to.
-            const day = dayLabel(m.sent_at);
-            const prevDay = i === 0 ? null : dayLabel(messages[i - 1].sent_at);
-            const showDay = day !== null && day !== prevDay;
+            // which day a late-evening message belongs to. Precomputed in dayFlags
+            // (see above) so a null-sent_at message doesn't cause a spurious repeat.
+            const { day, showDay } = dayFlags[i];
             return (
               <React.Fragment key={m.id}>
                 {showDay ? (
@@ -247,9 +263,13 @@ export function ChatThread({
                     </span>
                     {/* Labelled rather than a bare "· queued": a delivery failure is how
                         a UK SMS geo-permission block becomes visible, so it has to read
-                        as a state and not as debug output. */}
+                        as a state and not as debug output. role="status" (same pattern as
+                        LoginForm/UploadLinkButton) makes that transition — e.g. queued to
+                        failed after the mergeThreadMessages re-sync — reach a screen-reader
+                        user too, not just sighted colour/weight. */}
                     {m.status ? (
                       <span
+                        role="status"
                         className={cn(
                           "capitalize",
                           m.status === "failed" && "text-destructive",

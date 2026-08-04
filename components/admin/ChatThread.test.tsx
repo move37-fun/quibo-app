@@ -204,4 +204,22 @@ describe("thread header", () => {
     expect(screen.getAllByText("Tue 28 Jul")).toHaveLength(1);
     expect(screen.getAllByText("Wed 29 Jul")).toHaveLength(1);
   });
+
+  it("does not repeat a day separator across a message with no timestamp", () => {
+    // A server row Twilio never timestamped sits between two same-day messages — it must
+    // not reset "the day so far" to null and cause the next message to re-show a
+    // separator for a day that never changed.
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[
+          msg({ id: "a", sent_at: "2026-07-28T09:00:00.000Z" }),
+          msg({ id: "b", sent_at: null }),
+          msg({ id: "c", sent_at: "2026-07-28T10:00:00.000Z" }),
+        ]}
+        windowOpen={true}
+      />,
+    );
+    expect(screen.getAllByText("Tue 28 Jul")).toHaveLength(1);
+  });
 });
