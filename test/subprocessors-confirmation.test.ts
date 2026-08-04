@@ -3,52 +3,53 @@ import { SUBPROCESSORS } from "../config/subprocessors";
 
 /**
  * ============================================================================
- *  THE CONFIRM GATE — DELIBERATELY RED UNTIL THE FACTS ARE VERIFIED
+ *  THE CONFIRM GATE — NO UNVERIFIED VENDOR FACT REACHES THE PRIVACY POLICY
  * ============================================================================
  *
- *  THIS TEST IS SUPPOSED TO FAIL RIGHT NOW. That is not a mistake, and the
- *  correct response to seeing it red in CI is NOT to delete it, skip it, or
- *  soften its assertion — see "if this test is failing" at the bottom.
- *
  *  WHY THIS EXISTS: config/subprocessors.ts carries a `confirmed: boolean` on
- *  every entry (see that file's own header comment for the full rationale).
- *  `confirmed` is separate from `status` — an entry can be entirely honest
- *  about being `planned` and still assert an unverified identity fact. Three
- *  entries are `confirmed: false` as of this writing:
+ *  every entry (see that file's own header for the full rationale). `confirmed`
+ *  is separate from `status` — an entry can be entirely honest about being
+ *  `planned` and still assert an unverified identity fact, because
+ *  app/privacy/page.tsx names a legal entity and a processing country for
+ *  planned vendors too. So this gate does NOT filter by status the way
+ *  test/subprocessors-gate.test.ts does.
  *
- *    - Supabase, Inc.    — the LIVE project's region is unread off the
- *                          Supabase dashboard; app/privacy/page.tsx renders
- *                          `location` as a present-tense processing country,
- *                          so a wrong guess here is a false statement to
- *                          every data subject who reads the page.
- *    - Anthropic PBC     — which Anthropic entity executed the Commercial
- *                          Terms is unverified, and that fact decides whether
- *                          the UK IDTA or the bare EU SCCs is the operative
- *                          transfer route (docs/anthropic-dpa.md's CONFIRM
- *                          list).
- *    - Stripe Payments UK, Ltd. — the contracting entity for a UK business is
- *                          unverified; the name is a tentative draft, not a
- *                          confirmed fact.
+ *  This test was written deliberately RED, as the mechanism that kept an
+ *  unverified claim from merging. All four entries it originally named have
+ *  since been resolved against a live source, and it now passes:
  *
- *  All three publish a string to data subjects regardless of `status`
- *  (Supabase is `active`; Anthropic and Stripe are `planned` but still name
- *  a legal entity on the page), which is why this gate does not filter by
- *  status the way test/subprocessors-gate.test.ts does.
+ *    - Supabase, Inc.            — live project region read off the dashboard
+ *                                  (eu-west-1). Still `third-country`: the
+ *                                  region says where data sits, not that a
+ *                                  US-incorporated provider lacks access.
+ *    - Anthropic Ireland, Limited — the Commercial Terms make the counterparty
+ *                                  depend on the customer's residence, and a
+ *                                  UK customer gets the Irish entity. The plan
+ *                                  had assumed "Anthropic PBC" and was wrong.
+ *    - Plaid Financial Ltd       — SCCs, per its privacy policy, with
+ *                                  processing in US AWS regions. Its
+ *                                  "adequacy decisions" wording made this look
+ *                                  settled early: no general UK adequacy
+ *                                  decision covers the US.
+ *    - Stripe Payments UK Limited — UK IDTA, per its privacy policy, also
+ *                                  processing in US AWS regions.
  *
- *  A doc note asking someone to check would not stop a merge. This failing
- *  assertion is the mechanism that does: it is meant to keep this PR (and any
- *  later one, until the facts land) out of a clean `npm test` run.
+ *  Its job now is forward-looking: any vendor ADDED to that list, or any entry
+ *  whose facts are reopened, lands here as a failure until someone verifies it.
+ *  That is the point — the expensive lesson behind this file was that flipping
+ *  `confirmed` on four entries would have turned CI green while publishing
+ *  "processed in United Kingdom", no safeguard named, for two US processors.
+ *  Internal consistency is not accuracy, and the equivalence check in
+ *  config/subprocessors.test.ts cannot tell the difference.
  *
- *  IF THIS TEST IS FAILING: that means at least one entry in
- *  config/subprocessors.ts still has `confirmed: false`. The fix is to read
- *  the real value from the source named in the failure message below, update
- *  the entry's `name`/`location`/`jurisdiction` if what you find differs from
- *  what is currently written, and only then flip `confirmed` to `true`. The
- *  fix is never to delete this test, weaken this assertion, or set
- *  `confirmed: true` without having actually checked the source — doing so
- *  would let an unverified claim (e.g. the wrong country, the wrong legal
- *  entity) reach the published privacy policy, which is the exact failure
- *  this file exists to block.
+ *  IF THIS TEST IS FAILING: at least one entry has `confirmed: false`. Read the
+ *  real value from the source named in the failure message, correct that
+ *  entry's `name`/`location`/`jurisdiction` if what you find differs from what
+ *  is written, and only then flip `confirmed` to `true`. The fix is never to
+ *  delete this test, weaken the assertion, or flip the flag without having
+ *  checked — and note that an access-control or security commitment is an
+ *  Art. 32 measure, not an Art. 44 transfer safeguard, so it cannot settle
+ *  `transferMechanism` no matter how reassuring it reads.
  */
 
 /**
@@ -62,10 +63,13 @@ import { SUBPROCESSORS } from "../config/subprocessors";
 const WHERE_TO_VERIFY: Record<string, string> = {
   "Supabase, Inc.":
     "the Supabase dashboard for the LIVE project (Project Settings → General → Region)",
-  "Anthropic PBC":
-    "the Anthropic Console (Settings → Organization, or the accepted Commercial " +
-    "Terms' signature block) — see docs/anthropic-dpa.md's CONFIRM list for what " +
-    "the contracting entity decides",
+  // Keyed to the resolved Irish entity, not "Anthropic PBC" — a stale key here
+  // would silently fall through to the generic message if this entry ever went
+  // back to unconfirmed.
+  "Anthropic Ireland, Limited":
+    "the Anthropic Console (Settings → Organization) — the Commercial Terms make the " +
+    "counterparty depend on where the customer resides, so this only needs re-checking " +
+    "if the account was created under a non-UK address",
   // US processing is now established from Plaid's own privacy policy, so the
   // open question is no longer WHERE the data goes but WHICH Art. 44 instrument
   // carries it. "Adequacy" is not available: the UK has no general US adequacy

@@ -101,8 +101,15 @@ export type Subprocessor = {
 /**
  * Exported so the CI gate matches on a constant rather than a second copy of
  * the string. A rename that missed the gate would disarm it silently.
+ *
+ * Anthropic **Ireland**, not PBC, because the Commercial Terms define the
+ * counterparty by where the customer resides: "'Anthropic' means Anthropic
+ * Ireland, Limited if Customer resides in the European Economic Area ('EEA'),
+ * Switzerland or UK, and Anthropic, PBC if Customer resides anywhere else."
+ * Allen Living Limited is registered in England & Wales, so it is the Irish
+ * entity. PBC was the plan's assumption and it was wrong.
  */
-export const ANTHROPIC_NAME = "Anthropic PBC";
+export const ANTHROPIC_NAME = "Anthropic Ireland, Limited";
 
 /** The standard safeguard for our US recipients: EU SCCs plus the UK addendum. */
 const SCCS_PLUS_UK_ADDENDUM =
@@ -151,21 +158,29 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   {
     name: ANTHROPIC_NAME,
     purpose: "Reading your bank and CIS statements to draft your claim",
-    location: "United States",
+    // Two legs, and the customer only cares where it ends up: the counterparty
+    // is Irish, the processing is Anthropic's US infrastructure.
+    location: "United States (contracting entity in Ireland)",
     jurisdiction: "third-country",
-    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    // Deliberately NOT the SCCS_PLUS_UK_ADDENDUM constant the other entries use.
+    // Contracting with the Irish entity splits the chain: our own transfer is
+    // UK -> EEA, which UK adequacy for the EEA covers without an IDTA, and it is
+    // the onward Ireland -> US leg that needs the SCCs. Naming the UK IDTA as
+    // OUR safeguard would misdescribe which instrument does the work — which is
+    // precisely what docs/anthropic-dpa.md warned the entity question decides.
+    // The two-leg characterisation is worth the solicitor's eye at review.
+    transferMechanism:
+      "Standard Contractual Clauses covering the onward transfer to the United States",
     status: "planned",
     registrationNumber: null,
-    // STILL UNCONFIRMED, deliberately. The transfer ROUTE has been asserted as
-    // the UK IDTA, which is consistent with what this entry already publishes —
-    // but the open question was never the route, it is WHICH ANTHROPIC ENTITY
-    // executed the agreement, and that is the string in `name` above, published
-    // to data subjects. Anthropic Ireland Limited serves the EU, so "Anthropic
-    // PBC" is an assumption until the Console or the accepted Commercial Terms
-    // say otherwise. Naming the wrong legal person is a defective disclosure
-    // even when the safeguard is right.
-    confirmed: false,
-    verifiedAgainst: null,
+    confirmed: true,
+    verifiedAgainst:
+      'Anthropic Commercial Terms (eff. 17 Jun 2025), definition of "Anthropic": ' +
+      "\"Anthropic Ireland, Limited if Customer resides in the European Economic Area ('EEA'), " +
+      'Switzerland or UK, and Anthropic, PBC if Customer resides anywhere else." ' +
+      "Allen Living Limited is registered in England & Wales, so the counterparty is the Irish entity. " +
+      "Derived from the governing terms rather than read off the Console — if the account was ever " +
+      "created under a non-UK address, re-check, because that would change the answer.",
   },
   {
     name: "Plaid Financial Ltd",

@@ -27,7 +27,7 @@ does not exist.
 | --- | --- |
 | Terms accepted | Anthropic Commercial Terms of Service, effective 17 Jun 2025 |
 | DPA | Anthropic DPA, effective 24 Feb 2025 — incorporated by reference, no separate signature |
-| Transfer mechanism | The DPA contains **both** EU SCCs (Module Two/Three) and the UK IDTA (ICO template v B.1.0, DPA Schedule 3 §B) — which one governs Quibo's transfers depends on the contracting entity (CONFIRM, see Account evidence below) |
+| Transfer mechanism | The DPA contains **both** EU SCCs (Module Two/Three) and the UK IDTA (ICO template v B.1.0, DPA Schedule 3 §B). Which one does the work follows from the contracting entity, now resolved as **Anthropic Ireland, Limited**: our own leg is UK → EEA (adequacy, no IDTA), and the **EU SCCs** carry the onward Ireland → US transfer. See Account evidence below |
 | Training | Commercial Terms §C: "Anthropic may not train models on Customer Content from Services" |
 | API retention | 30 days by default, auto-deleted; ZDR available on request |
 | Post-termination | Deletion or return within 30 days (DPA §H.1) |
@@ -51,14 +51,29 @@ recorded fact.
   piece of work fails** — the statement-parse transport would need a different agreement
   before it could ever be wired, and everything below this line would need to be redone
   against that agreement instead.
-- **Which Anthropic entity the agreement is with:** CONFIRM: read from the Anthropic
-  Console → Settings → Organization (or the accepted Commercial Terms' signature block, if
-  the console doesn't show it directly). The DPA defines the importer as "the Anthropic
-  entity that executed the Agreement", and Anthropic Ireland Limited is known to serve the
-  EU — but for a **UK** controller, which entity actually contracted decides whether the UK
-  IDTA or the bare EU SCCs is the operative transfer route (DPA Schedule 3 §B is the UK
-  addendum; it only applies if the contracting entity's export triggers it). Do not assume
-  Ireland — confirm it.
+- **Which Anthropic entity the agreement is with: RESOLVED — Anthropic Ireland, Limited.**
+  The Commercial Terms define the counterparty by the customer's residence rather than
+  leaving it to a signature block:
+
+  > "'Anthropic' means Anthropic Ireland, Limited if Customer resides in the European
+  > Economic Area ('EEA'), Switzerland or UK, and Anthropic, PBC if Customer resides
+  > anywhere else."
+
+  Allen Living Limited is registered in England & Wales, so the counterparty is the **Irish**
+  entity. This was worth confirming rather than assuming: the plan had written "Anthropic
+  PBC" throughout, and that was wrong.
+
+  **What it changes.** The transfer splits into two legs. Quibo → Anthropic Ireland is
+  UK → EEA, which UK adequacy for the EEA covers **without** the IDTA; the onward
+  Anthropic Ireland → US leg is what the EU SCCs carry. So the UK IDTA (DPA Schedule 3 §B) is
+  *not* the instrument doing the work for our own export, and
+  [config/subprocessors.ts](../config/subprocessors.ts) names the SCCs on the onward transfer
+  instead. That two-leg characterisation is a legal reading, not a fact off a page — flag it
+  for the solicitor at the `/privacy` review.
+
+  One residual: this is derived from the governing terms, not read off the Console. If the
+  account was ever created under a non-UK address, the definition lands on Anthropic, PBC
+  instead and this must be redone.
 
 ### The two source documents
 
@@ -102,8 +117,8 @@ wired (it is written now while the constraints are fresh, not once the deadline 
 | --- | --- |
 | Purpose | Parsing bank and CIS statements to prepare a CIS refund claim |
 | Categories of data | Financial transaction data only — deliberately **no** identity fields (no UTR, NI number, name or address; see the reconciliation-gate design in `lib/statement-parse/`) |
-| Recipient | Anthropic — CONFIRM: name the exact contracting entity once confirmed above (Account evidence) |
-| Transfer safeguard | EU SCCs (Module Two/Three) and the UK IDTA (ICO template v B.1.0), per the DPA table above |
+| Recipient | **Anthropic Ireland, Limited** (the counterparty under the Commercial Terms' residence-based definition), with processing on Anthropic's US infrastructure |
+| Transfer safeguard | **EU SCCs (Module Two/Three)** on the onward Ireland → US transfer. Our own Quibo → Anthropic Ireland leg is UK → EEA and rests on UK adequacy for the EEA, so the UK IDTA in DPA Schedule 3 §B is not the operative instrument here — see the entity note under Account evidence |
 | Retention | 30 days by default (Anthropic auto-deletes); tightened to Zero Data Retention if/when requested — see below |
 
 ## Retention, and the ZDR follow-up
@@ -137,21 +152,30 @@ Every `CONFIRM` marker above, collected in one place so nothing gets missed:
 2. The account email that accepted the Commercial Terms.
 3. That the plan is Commercial, not Consumer — **and if it is Consumer, stop: the DPA is not
    incorporated and this whole document's premise fails.**
-4. Which Anthropic entity the agreement is with.
+4. ~~Which Anthropic entity the agreement is with.~~ **RESOLVED: Anthropic Ireland, Limited**,
+   per the Commercial Terms' residence-based definition (see above). Re-check only if the
+   account was created under a non-UK address.
 5. The effective dates actually shown on the archived Commercial Terms / DPA PDFs, checked
    against 17 Jun 2025 / 24 Feb 2025.
 6. Where the archived PDF copies are stored.
 7. A named owner for the monthly sub-processor-list check.
-8. The Supabase live project's region — session memory says `eu-west-1`/Ireland;
-   CONFIRM: read from the Supabase dashboard → Project Settings → General, because a
-   country claim on a legal page must come from the dashboard, not recall. (Supabase, Inc.
-   is US-incorporated regardless of storage region — storage in Ireland does not by itself
-   rule out a transfer, because support and administrative access can still reach the data
-   from the US.)
-9. Stripe's contracting entity for a UK business — CONFIRM: read from the Stripe Dashboard
-   → Settings → Business details, or the merchant agreement Quibo accepted (Stripe operates
-   through jurisdiction-specific entities, e.g. a UK entity for UK merchants, and this has
-   not been read off either source yet).
+8. ~~The Supabase live project's region.~~ **RESOLVED: `eu-west-1` (Ireland)**, read off the
+   live project's dashboard. Note it stays a `third-country` entry regardless: Supabase, Inc.
+   is US-incorporated, and storage in Ireland does not by itself rule out a transfer, because
+   support and administrative access can still reach the data from the US.
+9. ~~Stripe's contracting entity for a UK business.~~ **RESOLVED: Stripe Payments UK Limited**,
+   Companies House 08480771, relying on the **UK IDTA** for UK transfers with processing in US
+   AWS regions. Recorded from Stripe's privacy policy (International Data Transfers, and the
+   US Consumer Privacy Notice). The EU–US DPF also cited there reaches a UK controller only via
+   the UK Extension and only while the receiving entity stays certified, so the IDTA is what
+   [config/subprocessors.ts](../config/subprocessors.ts) publishes as the safeguard.
+10. ~~Plaid's Art. 44 instrument.~~ **RESOLVED: Standard Contractual Clauses**, per Plaid's
+    privacy policy: it transfers EEA/UK data to the US and stores it "in AWS regions located in
+    the United States", relying on "EU Commission- or UK Secretary of State-approved (as
+    applicable) mechanisms … including standard contractual clauses", available on request,
+    with transfer impact assessments carried out first. The same policy names **Plaid Financial
+    Ltd** (London) as the responsible UK entity. Its "adequacy decisions" wording, listed first,
+    is what made this look settled prematurely — no general UK adequacy decision covers the US.
 
 Facts already confirmed and safe to reuse as literal strings (not `CONFIRM`, because they
 are backed by an existing source in this repo or given directly, not recalled):
