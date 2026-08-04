@@ -623,19 +623,57 @@ Add to the props type, alongside `userRole`:
 
 …and to the destructured parameter list: `awaitingReplyCount = 0,`.
 
-Then in the `ADMIN_NAV_MAIN.map(...)` block, inside `<SidebarMenuButton>` after `<span>{item.label}</span>`, add the badge for the WhatsApp item only. `SidebarMenuItem` is already `relative`-positioned by the primitive's `group/menu-item relative` class, so the absolutely-positioned pill anchors to the item:
+Then in the `ADMIN_NAV_MAIN.map(...)` block, add the badge for the WhatsApp item only — as a **sibling of `SidebarMenuButton`, immediately after its closing tag** and still inside `<SidebarMenuItem>`.
+
+Placement matters and is not arbitrary. `SidebarMenuItem` is `relative` (the primitive's `group/menu-item relative` at `components/ui/sidebar.tsx:470`), so an absolutely-positioned child anchors to the item — that is what the pill needs. `SidebarMenuButton` is **not** positioned but **is** `overflow-hidden` (see `sidebarMenuButtonVariants`), and it gets `size-8! p-2!` when collapsed. Putting the badge inside the button would therefore have it anchor to the item while being clipped by the button's box — it works today but only by luck. As a sibling it is unclipped, and it mirrors how the stock `SidebarMenuBadge` is meant to be used (a sibling relying on `peer-*` selectors that reference the button).
+
+Find this block:
 
 ```tsx
-                  {item.href === "/admin/whatsapp" ? (
-                    <NavCountBadge
-                      count={awaitingReplyCount}
-                      label={
-                        awaitingReplyCount === 1
-                          ? "1 thread awaiting a reply"
-                          : `${awaitingReplyCount} threads awaiting a reply`
-                      }
-                    />
-                  ) : null}
+            {ADMIN_NAV_MAIN.map((item) => (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
+                  tooltip={item.label}
+                  isActive={navIsActive(pathname, item.href)}
+                  render={<Link href={item.href} />}
+                >
+                  <item.icon />
+                  <span>{item.label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+```
+
+…and replace it with:
+
+```tsx
+            {ADMIN_NAV_MAIN.map((item) => (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  className={ACTIVE_ACCENT}
+                  tooltip={item.label}
+                  isActive={navIsActive(pathname, item.href)}
+                  render={<Link href={item.href} />}
+                >
+                  <item.icon />
+                  <span>{item.label}</span>
+                </SidebarMenuButton>
+                {/* Sibling, not a child: the button is overflow-hidden and unpositioned,
+                    so the pill anchors to this relative <li> and stays unclipped when the
+                    sidebar collapses to icons. */}
+                {item.href === "/admin/whatsapp" ? (
+                  <NavCountBadge
+                    count={awaitingReplyCount}
+                    label={
+                      awaitingReplyCount === 1
+                        ? "1 thread awaiting a reply"
+                        : `${awaitingReplyCount} threads awaiting a reply`
+                    }
+                  />
+                ) : null}
+              </SidebarMenuItem>
+            ))}
 ```
 
 - [ ] **Step 2: Resolve the count in the layout**
@@ -1100,6 +1138,13 @@ Add to the props type and destructuring, next to `leadId`:
   leadName?: string | null;
 ```
 
+Derive the header label once, next to the existing `channelLabel` / `canSendOnChannel` consts just above the `return (`:
+
+```tsx
+  // The person, or the number when the thread isn't matched to a lead.
+  const headerLabel = conversationLabel({ leadName, contact: contact ?? "" });
+```
+
 Immediately inside the returned `<div className="flex h-full min-h-0 flex-col">`, **above** the message-list div, insert the header:
 
 ```tsx
@@ -1116,7 +1161,7 @@ Immediately inside the returned `<div className="flex h-full min-h-0 flex-col">`
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate font-semibold">
-              {conversationLabel({ leadName, contact: contact ?? "" })}
+              {headerLabel}
             </span>
             <Badge
               variant={windowOpen ? "secondary" : "outline"}
@@ -1125,7 +1170,9 @@ Immediately inside the returned `<div className="flex h-full min-h-0 flex-col">`
               {windowOpen ? "24h window open" : "24h window closed"}
             </Badge>
           </div>
-          {contact ? (
+          {/* Suppressed when the number IS the label, so an unmatched thread doesn't
+              print it twice — same rule as the conversation list. */}
+          {contact && headerLabel !== contact ? (
             <div className="truncate text-xs text-muted-foreground tabular-nums">
               {contact}
             </div>
@@ -1413,8 +1460,8 @@ Keep the existing "Re-theme anything you pull to the brand" sentence — it stil
 
 - [ ] **Step 3: Verify**
 
-Run: `npm run lint`
-Expected: PASS. Biome does not format Markdown, so this only confirms nothing else broke. Re-read both edited bullets to check the relative link depths resolve from `.claude/rules/` (i.e. `../../` reaches the repo root).
+Run: `npm test && npm run typecheck && npm run lint`
+Expected: PASS. This task changes only Markdown, so nothing should move — but the Global Constraint is "every commit runs all three", and a docs commit is not an exception worth carving out. Then re-read both edited bullets to check the relative link depths resolve from `.claude/rules/` (i.e. `../../` reaches the repo root).
 
 - [ ] **Step 4: Commit**
 
