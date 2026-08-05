@@ -189,6 +189,7 @@ end-to-end (`npm run probe:plaid`):**
 | Trading name / product | **Quibo** |
 | Jurisdiction | England & Wales |
 | Companies House number | **14787139** |
+| VAT registration number | **GB522631322** |
 | Date of incorporation | **8 April 2023** |
 | Registered office | **C/O Ablm Associates Ltd, Regus Stuart House, St Johns Street, Peterborough, Cambridgeshire, PE1 5DD** |
 | Trading address | **Smallburn House, Smallburn, Ponteland, NE20 0AD** |
@@ -230,6 +231,45 @@ volunteering it is cheaper than having it queried later.
 > If any change, change them there too.
 >
 > **Diary the ICO expiry — 17 June 2027.** A lapsed ICO registration will fail a periodic KYB review.
+
+> **Never invent or substitute a VAT number.** Providers verify it — HMRC's public checker
+> ([check-vat-number](https://www.tax.service.gov.uk/check-vat-number/enter-vat-details)) returns the
+> registered name and address in seconds, so a wrong digit or another group company's number reads as
+> a KYB discrepancy rather than a clerical slip. Putting the **CRN** in a field labelled VAT is the
+> same failure with better intentions. Plaid's own KYB step makes the field mandatory because it is
+> US-shaped (an EIN, which every US company has) — if a provider demands one from an unregistered
+> entity, `N/A` is accepted as free text there.
+
+### SIC code — a standing KYB discrepancy
+
+Companies House lists **one** SIC code for Allen Living Limited: **68209, "Other letting and
+operating of own or leased real estate."** Nothing about tax services or software. A KYB reviewer
+sees that before reading a word of the product description, and it cannot be explained away on the
+form — TrueLayer's unexplained refusal is at least consistent with it, though nothing confirms that.
+
+Cheap to fix at the next confirmation statement (**due 28 November 2026**) by adding a code that
+matches what the company actually does — e.g. **69201** (tax consultancy) or **62012** (business
+software development). Until then, expect it to be raised and be ready to explain the pivot.
+
+### App details (public — registered with OAuth institutions)
+
+Plaid registers these with the banks and shows them to customers in Plaid Portal when they manage
+their connections, so they must match the customer-facing brand exactly.
+
+| Field | Value |
+| --- | --- |
+| Application name | **Quibo** |
+| Icon | [public/brandmark-1024.png](../public/brandmark-1024.png) — 1024×1024 PNG, Plaid's required size (max 4MB), squared from [public/brandmark.svg](../public/brandmark.svg) whose viewBox is portrait |
+| Brand colour | `#F7B135` — the primary amber in [config/theme.ts](../config/theme.ts) |
+| Support email | `hello@quibo.co.uk` |
+
+> ⚠ **Do not enable Co-branded Consent until the agent-vs-data-recipient boundary is answered in
+> writing** (Step 3, question 2). The brand colour is used *only* if co-branding is on, and how much
+> of the consent journey may carry Quibo's branding is precisely what decides whether we stay a data
+> recipient. Supplying the colour is harmless; switching co-branding on pre-empts the answer.
+
+> The support email goes to **banks**, not only Plaid — OAuth institutions use it to raise data
+> privacy and security questions, so it has to be monitored.
 
 ## Step 3 — Regulatory model (the important one)
 
