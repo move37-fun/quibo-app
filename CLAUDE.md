@@ -166,6 +166,11 @@ through a script that **refuses to run without the provenance arguments**. **Not
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/lead-capture.md](.claude/rules/lead-capture.md) — loaded automatically when you work in these files.
 
+> Cookie consent + the Meta Pixel (the `quibo_consent` cookie, the opt-in analytics
+> category, and the **route gate that keeps both off `/admin`, `/login` and
+> `/dashboard`**) → [.claude/rules/consent.md](.claude/rules/consent.md) — loaded
+> automatically when you work in these files.
+
 ## Document Intake
 
 Two upload paths — an optional bank-statement step inside [components/Calculator.tsx](components/Calculator.tsx) and a tokenised CIS-document page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) — hand source documents over as **files + metadata only**: nothing in the running app parses, recomputes, or feeds back into the estimate. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). A return-declaration gate is built but **not mounted**.

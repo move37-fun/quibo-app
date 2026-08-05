@@ -20,6 +20,7 @@ vi.mock("next/navigation", () => ({
 /** Write a valid, current-version "analytics granted" cookie. */
 function grantConsentCookie() {
   const value = { v: CONSENT.VERSION, analytics_ads: true, ts: 0 };
+  // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
   document.cookie = `${CONSENT.COOKIE_NAME}=${encodeURIComponent(
     JSON.stringify(value),
   )}; Path=/`;
@@ -55,6 +56,7 @@ describe("CookieConsentProvider route gating", () => {
   });
 
   afterEach(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
     document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0`;
     // RTL's auto-cleanup only runs with `globals: true`, which this repo doesn't
     // set (see components/admin/AutoRefresh.test.tsx) — without this, each `it`
