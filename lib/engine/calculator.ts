@@ -9,12 +9,14 @@
  */
 
 import {
+  CIS_UNVERIFIED_RATE,
   CLASS4_NIC_BANDS,
   DEFAULT_CIS_RATE,
   DEFAULT_EXPENSE_RATE,
   ESTIMATE_RANGE_SPREAD,
   INCOME_TAX_BANDS,
   lowFigureNudge,
+  MAX_DEFAULT_EXPENSE_RATE,
   multiYearBand,
   PERSONAL_ALLOWANCE,
   type TaxBand,
@@ -107,12 +109,18 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
     input.cisDeducted === undefined || input.cisDeducted === null;
   // When CIS is given explicitly it comes off a real statement, which already
   // excludes materials — so we don't re-subtract them in that branch. We clamp a
-  // user-entered figure to [0, 30% of the labour base]: registered subbies are
-  // withheld 20%, unverified 30%, and nothing above 30% is plausible — an inflated
-  // entry would otherwise inflate the refund.
+  // user-entered figure to [0, the unverified rate × the labour base]: registered
+  // subbies are withheld DEFAULT_CIS_RATE, unverified CIS_UNVERIFIED_RATE, and
+  // nothing above the unverified rate is plausible — an inflated entry would
+  // otherwise inflate the refund. The cap reads the rate from tax-rates.ts rather
+  // than repeating it as a literal, so it cannot drift from the figure the CIS
+  // statement gate checks against.
   const cisDeducted = cisWasDefaulted
     ? labourBase * DEFAULT_CIS_RATE
-    : Math.min(Math.max(0, input.cisDeducted as number), 0.3 * labourBase);
+    : Math.min(
+        Math.max(0, input.cisDeducted as number),
+        CIS_UNVERIFIED_RATE * labourBase,
+      );
 
   const expensesWereDefaulted =
     input.annualExpenses === undefined || input.annualExpenses === null;
@@ -125,7 +133,16 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   // from config/trade-rates.ts behind its sign-off gate) overrides the engine's
   // own per-trade table; otherwise we fall back to TRADE_EXPENSE_RATES. Either
   // way the rate is labour-only and applies to the labour base.
-  const defaultRate = input.expenseRate ?? expenseRateForTrade(input.trade);
+  //
+  // Both sources are clamped to MAX_DEFAULT_EXPENSE_RATE — the ceiling on what
+  // we'll assume on a subbie's behalf. One clamp here rather than one per source:
+  // this is the single point where a defaulted rate is resolved, so nothing can
+  // reach the maths above the ceiling. Only DEFAULTED rates are capped; the
+  // user-entered `annualExpenses` branch below is untouched.
+  const defaultRate = Math.min(
+    input.expenseRate ?? expenseRateForTrade(input.trade),
+    MAX_DEFAULT_EXPENSE_RATE,
+  );
   const rawExpenses = expensesWereDefaulted
     ? labourBase * defaultRate
     : Math.max(0, input.annualExpenses as number);

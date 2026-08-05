@@ -23,6 +23,7 @@ import {
   fetchTransactions,
 } from "./truelayer-transport";
 import type {
+  AuthSession,
   BankAccount,
   BankFeedProvider,
   BankTransaction,
@@ -73,16 +74,29 @@ export function createTrueLayerProvider(): BankFeedProvider {
   return {
     id: "truelayer",
 
-    buildAuthUrl({ redirectUri, state }) {
-      return buildAuthUrl({
-        clientId: creds.clientId,
-        redirectUri,
-        state,
-        sandbox: creds.sandbox,
-      });
+    // Resolves immediately: TrueLayer's consent link is pure URL construction,
+    // with no session to mint server-side and so nothing to hand to the
+    // callback beyond the `state` already on the URL.
+    async beginAuth({ redirectUri, state }): Promise<AuthSession> {
+      return {
+        url: buildAuthUrl({
+          clientId: creds.clientId,
+          redirectUri,
+          state,
+          sandbox: creds.sandbox,
+        }),
+      };
     },
 
-    async exchangeCode({ code, redirectUri }): Promise<TokenSet> {
+    async completeAuth({ code, redirectUri }): Promise<TokenSet> {
+      // The callback carries a one-time `code`; without it there is nothing to
+      // exchange. Throwing here (rather than passing undefined to the transport)
+      // keeps the failure attributable to the provider that needed it.
+      if (!code) {
+        throw new Error(
+          "TrueLayer callback did not carry an authorization code.",
+        );
+      }
       return exchangeAuthorizationCode({
         sandbox: creds.sandbox,
         clientId: creds.clientId,
@@ -103,5 +117,12 @@ export function createTrueLayerProvider(): BankFeedProvider {
     ): Promise<BankTransaction[]> {
       return fetchTransactions(creds.sandbox, accessToken, accountId, window);
     },
+
+    // Nothing to tear down. `offline_access` is deliberately not requested
+    // (truelayer-protocol.ts), so there is no refresh token and no durable
+    // grant — the access token expires on its own and the consent lapses with
+    // it. Kept as an explicit no-op rather than an optional method so the
+    // callback can call teardown unconditionally.
+    async teardown(): Promise<void> {},
   };
 }

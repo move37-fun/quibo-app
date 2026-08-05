@@ -1,4 +1,5 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -30,6 +31,45 @@ const FILENAME_PATTERN = /^(\d{14})_(.+)\.sql$/;
 const filenames = readdirSync(MIGRATIONS_DIR)
   .filter((name) => name.endsWith(".sql"))
   .sort();
+
+/** Every migration's SQL, in version order — `filenames` is sorted, so index order is age. */
+const migrations = filenames.map((name) => ({
+  name,
+  sql: readFileSync(join(MIGRATIONS_DIR, name), "utf8"),
+}));
+
+/**
+ * `create [or replace] function public.<name>(…)` occurrences in one migration, each paired
+ * with the SQL from that point to the next such declaration — enough to tell whether THAT
+ * function is the one marked `security definer`, without parsing SQL properly.
+ */
+function functionDeclarations(sql: string): { name: string; body: string }[] {
+  const starts = [
+    ...sql.matchAll(
+      /create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\(/gi,
+    ),
+  ].map((match) => ({ name: match[1], index: match.index ?? 0 }));
+
+  return starts.map(({ name, index }, i) => ({
+    name,
+    body: sql.slice(index, starts[i + 1]?.index ?? sql.length),
+  }));
+}
+
+/** True when this migration revokes `fn` from BOTH API roles (order within the list is free). */
+function revokesFromApiRoles(sql: string, fn: string): boolean {
+  const revokes = sql.matchAll(
+    new RegExp(
+      `revoke\\s+[\\s\\S]*?on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*from\\s+([^;]+);`,
+      "gi",
+    ),
+  );
+
+  return [...revokes].some(
+    (match) =>
+      /\banon\b/i.test(match[1]) && /\bauthenticated\b/i.test(match[1]),
+  );
+}
 
 describe("supabase/migrations", () => {
   it("has migrations to check", () => {
@@ -68,5 +108,43 @@ describe("supabase/migrations", () => {
     );
 
     expect(duplicates).toEqual({});
+  });
+
+  it("revokes execute from anon + authenticated on every SECURITY DEFINER function", () => {
+    // A SECURITY DEFINER function runs as its OWNER, so it bypasses the revokes on the tables
+    // it touches — leaving it callable by `anon` hands an unauthenticated caller a hole
+    // straight through them via /rest/v1/rpc/<name>.
+    //
+    // The trap: `revoke all on function … from public` does NOT close it. Supabase grants
+    // EXECUTE on new functions in `public` to `anon` and `authenticated` EXPLICITLY (ALTER
+    // DEFAULT PRIVILEGES), and revoking the PUBLIC pseudo-role leaves an explicit per-role
+    // grant intact. So the migration reads as if it locked the function down while the
+    // advisor (0028/0029) says otherwise. 20260703080845 fixed exactly this for the CIS PII
+    // functions; claim_bank_feed_state then shipped with the broken form twice.
+    //
+    // Version order matters, which is the part a "some migration revokes it" check misses: a
+    // `drop`+recreate RESETS the function's grants, so a revoke in an EARLIER migration stops
+    // protecting it. That is how 20260801090000 regressed a function already revoked in
+    // 20260728170000. Hence: the newest api-role revoke must not predate the newest create.
+    const offenders: Record<string, string> = {};
+
+    for (const [i, { name, sql }] of migrations.entries()) {
+      for (const declaration of functionDeclarations(sql)) {
+        if (!/security\s+definer/i.test(declaration.body)) continue;
+
+        // Only migrations from this one onward can protect this (re)creation.
+        const covered = migrations
+          .slice(i)
+          .some((later) => revokesFromApiRoles(later.sql, declaration.name));
+
+        if (!covered) {
+          offenders[declaration.name] =
+            `created SECURITY DEFINER in ${name} with no later ` +
+            "`revoke … from public, anon, authenticated`";
+        }
+      }
+    }
+
+    expect(offenders).toEqual({});
   });
 });

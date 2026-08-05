@@ -49,10 +49,16 @@ environment in `wrangler.jsonc`:
   and production** as of Aaron's sign-off, 24 Jul 2026.
 - **`FILE_HELP_PREVIEW_ENABLED`** — `GET /api/file-help/preview`, a no-PII sample of the
   filled SA100 + SA103S built from fabricated figures. **Staging only.** It is the surface
-  Aaron reviews to sign off the SA103S comb coordinates
-  (`SA103S_PDF_LAYOUT_SIGNED_OFF` in `config/hmrc-pdf-layout.ts`, still `false`) — while
-  that flag is `false` the customer-facing route serves a *blank* SA103S, so leaving this
-  var unset means the sign-off has nowhere to happen.
+  Aaron reviews to sign off the coordinate layout
+  (`SA103S_PDF_LAYOUT_SIGNED_OFF` in `config/hmrc-pdf-layout.ts`, now **`true`**). The
+  preview always draws the overlay and stamps it "DRAFT" while that flag is `false`; now
+  that it is `true`, the preview and the customer PDF show the same thing.
+
+`SA103S_PDF_LAYOUT_SIGNED_OFF` is a **code constant, not an env var** — it gates every
+coordinate overlay on both forms (the SA103S figures and header, plus the SA100 date of
+birth, office address, box 2 / box 21 ticks and repayment boxes). Flipping it back to
+`false` is the safe response to any doubt about placement: the subbie then receives the
+official forms with only HMRC's own named AcroForm fields filled.
 
 For local dev, copy [.dev.vars.example](../.dev.vars.example) → `.dev.vars`
 (gitignored) and point it at the **test** project.

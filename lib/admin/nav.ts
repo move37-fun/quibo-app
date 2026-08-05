@@ -33,11 +33,18 @@ export interface NavGroup {
   items: { label: string; href: string; icon: LucideIcon }[];
 }
 
+/**
+ * The WhatsApp inbox's href, exported so AppSidebar's awaiting-reply badge condition
+ * (`item.href === WHATSAPP_NAV_HREF`) can't drift from the entry below — a renamed route
+ * would otherwise silently stop matching and the badge would just disappear.
+ */
+export const WHATSAPP_NAV_HREF = "/admin/whatsapp";
+
 /** Primary links, shown above the Records group. */
 export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
   { label: "Leads", href: "/admin/leads", icon: Users },
-  { label: "WhatsApp", href: "/admin/whatsapp", icon: MessageCircle },
+  { label: "WhatsApp", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
 ];
 
 /** Collapsible group of read-only record tables. */

@@ -10,7 +10,6 @@
  * which is identity verification and returns no transactions.
  */
 
-import { TRANSACTION_LOOKBACK_MONTHS } from "@/config/bank-feed";
 import type { BankAccount, BankTransaction, DateWindow } from "./types";
 
 /**
@@ -75,28 +74,6 @@ export function buildAuthUrl(params: {
   return url.toString();
 }
 
-/**
- * Path the customer is redirected back to after consenting.
- *
- * TrueLayer matches `redirect_uri` EXACTLY against the URI registered in
- * Console, and it must be byte-identical between the consent link and the token
- * exchange or the exchange fails. So it is one constant here rather than a
- * string typed twice — the same reason lib/whatsapp/webhook-url.ts exists.
- *
- * The sandbox probe (scripts/truelayer-sandbox-probe.mts) serves this path
- * locally, so the URI registered for local work is also the one the eventual
- * app route will use — no second Console registration.
- */
-export const BANK_FEED_CALLBACK_PATH = "/api/bank-feed/callback";
-
-/**
- * Absolute redirect URI for an origin, e.g. "http://localhost:3000" or
- * BASE_URL. Tolerates a trailing slash on `origin`.
- */
-export function bankFeedRedirectUri(origin: string): string {
-  return new URL(BANK_FEED_CALLBACK_PATH, origin).toString();
-}
-
 /** Token endpoint — POSTed as form-encoded, per TrueLayer's docs. */
 export function tokenUrl(sandbox: boolean): string {
   return `${authHost(sandbox)}/connect/token`;
@@ -125,33 +102,6 @@ export function transactionsUrl(
   url.searchParams.set("from", window.from.toISOString());
   url.searchParams.set("to", window.to.toISOString());
   return url.toString();
-}
-
-/**
- * The lookback window ending at `now`, spanning TRANSACTION_LOOKBACK_MONTHS.
- *
- * Uses UTC month arithmetic. Note the day-clamping case: going back 24 months
- * from 31 March would overflow into a short month, so the day is clamped to the
- * last valid day of the target month rather than silently rolling forward.
- */
-export function lookbackWindow(
-  now: Date,
-  months: number = TRANSACTION_LOOKBACK_MONTHS,
-): DateWindow {
-  const from = new Date(now.getTime());
-  const targetMonth = from.getUTCMonth() - months;
-  const day = from.getUTCDate();
-
-  // Move to the 1st before shifting the month, so an out-of-range day cannot
-  // roll the date into the following month, then restore a clamped day.
-  from.setUTCDate(1);
-  from.setUTCMonth(targetMonth);
-  const lastDayOfTargetMonth = new Date(
-    Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  from.setUTCDate(Math.min(day, lastDayOfTargetMonth));
-
-  return { from, to: new Date(now.getTime()) };
 }
 
 /** Shape of one account in TrueLayer's `/data/v1/accounts` response. */

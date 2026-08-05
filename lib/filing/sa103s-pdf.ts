@@ -2,10 +2,11 @@
  * SA100 + SA103S official-PDF FILLER (engine only).
  *
  * Takes a prepared return (from lib/filing/sa103s-return.ts) plus the bytes of the two
- * official HMRC templates, and returns ONE combined, print-ready PDF: the SA100 with the
- * taxpayer's Name/UTR/NINO filled in, followed by the SA103S. This is the "actual PDF of
- * the forms to post" step — the subbie prints it, checks it, signs it and posts it. We
- * never file. Software-not-agent, same as the HTML generator it complements.
+ * official HMRC templates, and returns ONE combined, print-ready PDF: a keep-back cover sheet,
+ * then the SA100 (TR1–TR8) with the taxpayer's details filled in, then the SA103S with its
+ * figures. This is the "actual PDF of the forms to post" step — the subbie prints it, checks
+ * it, SIGNS it and posts it. We never file. Software-not-agent, same as the HTML generator it
+ * complements.
  *
  * ── Hard constraints this module upholds ──────────────────────────────────────────────
  * - PURE + side-effect-free: no Supabase, no env, no network, no `Date.now()`. The template
@@ -13,25 +14,57 @@
  *   module stays deterministic and unit-testable.
  * - COMPUTES NO FIGURE: every value comes from `prepared` (ultimately `computeSa103sBoxes`
  *   in config/hmrc-boxes.ts). This module only POSITIONS values onto the page.
- * - PLACEMENT is regulated + Aaron-owned (config/hmrc-pdf-layout.ts). The SA103S coordinate
- *   overlay is gated: the caller passes `overlaySa103s` (the customer route passes
- *   SA103S_PDF_LAYOUT_SIGNED_OFF; the staging preview passes true to let Aaron sign it off).
+ * - PLACEMENT is regulated + Aaron-owned (config/hmrc-pdf-layout.ts). Every coordinate
+ *   overlay is gated behind the caller's `overlayCoordinates` flag; only HMRC's own named
+ *   AcroForm fields are filled unconditionally.
+ * - NEVER signs or dates the return. The box 22 signature and its date are the taxpayer's
+ *   act; the cover sheet reminds them instead.
  *
- * Engine: @libpdf/core (pure-JS, Workers-compatible). SA100 has interactive AcroForm fields
- * (Name/UTR/NINO) which we fill then flatten; SA103S is a FLAT PDF so its figures are drawn
- * as coordinate overlays.
+ * Engine: @libpdf/core (pure-JS, Workers-compatible — needs the `enable_weak_ref` compat flag,
+ * see wrangler.jsonc). SA100 exposes four AcroForm fields (`Name`/`UTR`/`NINO`/`Ref`) which we
+ * fill then flatten; everything else on SA100, and ALL of SA103S, is a flat page needing a
+ * coordinate overlay.
  */
 
-import { PDF, rgb, StandardFonts } from "@libpdf/core";
+import {
+  type FontInput,
+  PDF,
+  type PDFPage,
+  rgb,
+  StandardFonts,
+} from "@libpdf/core";
 import { SA103S_BOX_MAP } from "@/config/hmrc-boxes";
 import {
+  HMRC_CELL_DIGIT_DX,
+  HMRC_CELL_DIGIT_SIZE,
+  HMRC_OFFICE_ADDRESS,
+  type HmrcCombField,
+  type HmrcTextField,
+  SA100_ACCOUNT_HOLDER_FIELD,
+  SA100_ACCOUNT_NUMBER_COMB,
+  SA100_BANK_NAME_FIELD,
+  SA100_DOB_COMB,
   SA100_FIELD_NAMES,
+  SA100_HMRC_OFFICE_ADDRESS_FIELD,
+  SA100_RETURN_FIRST_PAGE,
+  SA100_SELF_EMPLOYMENT_COUNT_CELL,
+  SA100_SELF_EMPLOYMENT_YES_TICK,
+  SA100_SORT_CODE_COMB,
+  SA100_SUPPLEMENTARY_PAGES_TICK,
   SA103S_BOX_COMBS,
-  SA103S_CELL_DIGIT_DX,
-  SA103S_CELL_DIGIT_SIZE,
-  type Sa103sBoxComb,
+  SA103S_BUSINESS_CEASED_DATE_COMB,
+  SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_STARTED_DATE_COMB,
+  SA103S_BUSINESS_STARTED_TICKS,
+  SA103S_DESCRIPTION_FIELD,
+  SA103S_NAME_FIELD,
+  SA103S_UTR_COMB,
 } from "@/config/hmrc-pdf-layout";
-import type { PreparedReturn } from "@/lib/filing/sa103s-return";
+import {
+  POST_CHECKLIST,
+  PREPARE_AND_POST_NOTICE,
+  type PreparedReturn,
+} from "@/lib/filing/sa103s-return";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
 export interface FilingTemplates {
@@ -43,14 +76,15 @@ export interface FilingTemplates {
 
 export interface FillPdfOptions {
   /**
-   * Overlay the SA103S figures at their coordinates. GATED BY THE CALLER: pass
-   * SA103S_PDF_LAYOUT_SIGNED_OFF for the customer flow (dark until Aaron signs) or `true`
-   * for the staging preview. When false, the SA103S is left blank for the subbie to fill
-   * from the on-screen box guide, so no unverified placement is presented as final.
+   * Draw the coordinate overlays — the SA103S figures and header, and the SA100 fields HMRC
+   * leaves flat (date of birth, office address, the box 2 / box 21 ticks, the repayment
+   * boxes). GATED BY THE CALLER: pass SA103S_PDF_LAYOUT_SIGNED_OFF for the customer flow or
+   * `true` for the staging preview. When false the subbie gets the official forms with only
+   * HMRC's own named fields filled, so no unverified placement is presented as final.
    */
-  overlaySa103s: boolean;
+  overlayCoordinates: boolean;
   /**
-   * Stamp "DRAFT — layout pending sign-off" across the SA103S pages. Used by the preview
+   * Stamp "DRAFT — layout pending sign-off" across the overlaid pages. Used by the preview
    * while the coordinates are unsigned, so a draft can never be mistaken for a final layout.
    */
   draftStamp?: boolean;
@@ -62,7 +96,7 @@ function wholePoundDigits(value: number): string {
   return String(Math.round(value));
 }
 
-/** One digit placed at an absolute page coordinate (PDF points, origin bottom-left). */
+/** One character placed at an absolute page coordinate (PDF points, origin bottom-left). */
 export interface DigitPlacement {
   digit: string;
   x: number;
@@ -70,29 +104,222 @@ export interface DigitPlacement {
 }
 
 /**
- * Compute where each whole-pound digit of `value` is drawn in a box's comb — the pure,
- * unit-tested geometry behind the SA103S overlay. Digits are RIGHT-ALIGNED: the units digit
- * lands in the rightmost pound cell (flush to the pence point) and fills leftward; leading
- * cells stay empty. No thousands separator, no £, no pence. Throws (fail loud) if the value
- * has more digits than the box has pound cells, rather than overflowing the grid.
+ * Compute where each character of `chars` is drawn in a comb — the pure, unit-tested geometry
+ * behind every overlay. Characters are RIGHT-ALIGNED: the last one lands in the rightmost cell
+ * and fills leftward, leaving any leading cells empty. Throws (fail loud) if there are more
+ * characters than cells, rather than overflowing the grid.
+ *
+ * Takes a STRING, not a number, so fixed-width fields keep their leading zeros — a sort code
+ * of "004455" or account number "01234567" would be mangled by any numeric round-trip. For
+ * those, pass exactly `cellXs.length` characters so right-alignment fills the grid exactly.
  */
-export function placeCombDigits(
-  value: number,
-  comb: Sa103sBoxComb,
+export function placeCombChars(
+  chars: string,
+  comb: HmrcCombField,
 ): DigitPlacement[] {
-  const digits = wholePoundDigits(value);
-  if (digits.length > comb.cellXs.length) {
+  if (chars.length > comb.cellXs.length) {
     throw new Error(
-      `SA103S comb overflow: value ${value} needs ${digits.length} digit cells but the comb ` +
+      `HMRC comb overflow: "${chars}" needs ${chars.length} cells but the comb ` +
         `has only ${comb.cellXs.length}.`,
     );
   }
-  const startCell = comb.cellXs.length - digits.length; // right-align
-  return [...digits].map((digit, i) => ({
+  const startCell = comb.cellXs.length - chars.length; // right-align
+  return [...chars].map((digit, i) => ({
     digit,
-    x: comb.cellXs[startCell + i] + SA103S_CELL_DIGIT_DX,
+    x: comb.cellXs[startCell + i] + HMRC_CELL_DIGIT_DX,
     y: comb.baselineY,
   }));
+}
+
+/**
+ * Comb placement for a whole-pound money value — the SA103S figures. Thin wrapper over
+ * `placeCombChars` so money and fixed-width fields share one geometry implementation.
+ */
+export function placeCombDigits(
+  value: number,
+  comb: HmrcCombField,
+): DigitPlacement[] {
+  return placeCombChars(wholePoundDigits(value), comb);
+}
+
+/**
+ * Reformat an ISO "YYYY-MM-DD" date into the 8 characters a DD MM YYYY comb expects. Used for
+ * SA100 box 1 (date of birth) and SA103S boxes 5 and 6 (business started / ceased), which all
+ * share the same 8-cell layout. Fails loud on anything that isn't a well-formed ISO date,
+ * because a silently mis-parsed date would be drawn into the boxes looking perfectly plausible.
+ */
+export function dateCombDigits(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) throw new Error(`Date must be ISO YYYY-MM-DD, got "${iso}".`);
+  const [, year, month, day] = m;
+  return `${day}${month}${year}`;
+}
+
+/** Draw one comb's characters at their cell coordinates, in the form's cell font/size. */
+function drawComb(
+  page: { drawText: (text: string, options: object) => unknown },
+  chars: string,
+  comb: HmrcCombField,
+): void {
+  for (const placement of placeCombChars(chars, comb)) {
+    page.drawText(placement.digit, {
+      x: placement.x,
+      y: placement.y,
+      size: HMRC_CELL_DIGIT_SIZE,
+      font: StandardFonts.Helvetica,
+      color: rgb(0, 0, 0),
+    });
+  }
+}
+
+/**
+ * Draw free text into a flat ruled box. `field.x` is the box's own left edge, so the same
+ * HMRC_CELL_DIGIT_DX inset used for comb cells is applied here too — that keeps the config
+ * values directly comparable to the template's measured rectangles.
+ */
+function drawTextField(
+  page: { drawText: (text: string, options: object) => unknown },
+  lines: readonly string[],
+  field: HmrcTextField,
+): void {
+  const size = field.size ?? HMRC_CELL_DIGIT_SIZE;
+  const lineHeight = field.lineHeight ?? size * 1.2;
+  lines.forEach((line, i) => {
+    if (!line) return;
+    page.drawText(line, {
+      x: field.x + HMRC_CELL_DIGIT_DX,
+      y: field.baselineY - i * lineHeight,
+      size,
+      font: StandardFonts.Helvetica,
+      color: rgb(0, 0, 0),
+      ...(field.maxWidth ? { maxWidth: field.maxWidth } : {}),
+    });
+  });
+}
+
+/** The taxpayer's address as printable lines, blanks dropped. */
+function addressLines(prepared: PreparedReturn): string[] {
+  const { address } = prepared.sa100;
+  return [address.line1, address.line2, address.town, address.postcode].filter(
+    (line): line is string => Boolean(line?.trim()),
+  );
+}
+
+/**
+ * The value written into the SA100's multiline `Name` field — HMRC's *Issue address* block, so
+ * it carries the taxpayer's name followed by their address, one per line. Exported for test:
+ * a flattened field's appearance is a Form XObject that text extraction can't see, so the
+ * composition is asserted here rather than by reading it back off the page.
+ */
+export function issueAddressValue(prepared: PreparedReturn): string {
+  return [prepared.sa100.fullName, ...addressLines(prepared)].join("\n");
+}
+
+/**
+ * Draw the keep-back cover sheet: what Quibo prepared, and the steps only the subbie can do
+ * (check, sign box 22, date it). Headed "DO NOT POST THIS PAGE" because it is ours, not
+ * HMRC's — it must not end up in the envelope, and HMRC's own guidance sheet is dropped from
+ * the return pages so this is the only instruction sheet they get.
+ *
+ * Drawn onto a page INSERTED INTO the SA100 document rather than a standalone `PDF.create()`
+ * doc: a fresh document is stamped with a wall-clock /CreationDate and a random /ID, which
+ * would make the output non-deterministic (and smuggle a clock into a module that promises not
+ * to read one). Borrowing the template's document keeps the bytes reproducible.
+ */
+function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
+  const left = 56;
+  const width = 483; // A4 (595.28) less the 56pt margins
+  let y = 780;
+
+  const line = (
+    text: string,
+    size: number,
+    font: FontInput,
+    gap: number,
+    color = rgb(0, 0, 0),
+  ) => {
+    page.drawText(text, { x: left, y, size, font, color, maxWidth: width });
+    y -= gap;
+  };
+
+  line(
+    "Your tax return is ready to print and post",
+    17,
+    StandardFonts.HelveticaBold,
+    26,
+  );
+  line(
+    `SA100 with SA103S (Self-employment, short) — tax year ${prepared.sa100.taxYear}`,
+    11,
+    StandardFonts.Helvetica,
+    30,
+  );
+  line(
+    "DO NOT POST THIS PAGE",
+    13,
+    StandardFonts.HelveticaBold,
+    16,
+    rgb(0.7, 0.1, 0.1),
+  );
+  line(
+    "This page is from Quibo, not HMRC. Keep it — post only the SA100 and SA103S pages that follow.",
+    10,
+    StandardFonts.Helvetica,
+    34,
+  );
+
+  line("Before you post it", 13, StandardFonts.HelveticaBold, 20);
+  for (const item of POST_CHECKLIST) {
+    // Two lines' worth of gap: `maxWidth` wraps longer items, so leave room for the wrap.
+    page.drawText(`•  ${item}`, {
+      x: left,
+      y,
+      size: 11,
+      font: StandardFonts.Helvetica,
+      color: rgb(0, 0, 0),
+      maxWidth: width,
+      lineHeight: 14,
+    });
+    y -= 30;
+  }
+
+  y -= 10;
+  line("What we filled in for you", 13, StandardFonts.HelveticaBold, 20);
+  page.drawText(PREPARE_AND_POST_NOTICE, {
+    x: left,
+    y,
+    size: 10,
+    font: StandardFonts.Helvetica,
+    color: rgb(0.2, 0.2, 0.2),
+    maxWidth: width,
+    lineHeight: 13,
+  });
+  y -= 60;
+
+  const boxSummary = prepared.sa103s
+    .map((b) => `Box ${b.box}: ${b.value}`)
+    .join("    ");
+  page.drawText(`SA103S figures — ${boxSummary}`, {
+    x: left,
+    y,
+    size: 10,
+    font: StandardFonts.Helvetica,
+    color: rgb(0.2, 0.2, 0.2),
+    maxWidth: width,
+  });
+
+  page.drawText(
+    `Prepared by Quibo for you to check, sign and post yourself. Declaration wording version ${prepared.declarationVersion}.`,
+    {
+      x: left,
+      y: 60,
+      size: 9,
+      font: StandardFonts.Helvetica,
+      color: rgb(0.45, 0.45, 0.45),
+      maxWidth: width,
+      lineHeight: 12,
+    },
+  );
 }
 
 /**
@@ -104,74 +331,182 @@ export async function fillPreparedReturnPdf(
   templates: FilingTemplates,
   options: FillPdfOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  // ── SA100: fill the interactive Name/UTR/NINO fields (HMRC's own field names), then
-  // flatten so the values become permanent page content. Address has no field and is left
-  // for the subbie. ──────────────────────────────────────────────────────────────────
+  // ── SA100 ────────────────────────────────────────────────────────────────────────────
+  // Fill HMRC's own named fields first, then flatten so the values become permanent page
+  // content. `Name` is the multiline Issue address block, so the taxpayer's name AND address
+  // go in it, one per line — which is why SA100 box 2 ("your name and address, if different
+  // from the front of this form") is correctly left blank.
   const sa100 = await PDF.load(templates.sa100);
   const form = sa100.getForm();
   if (form) {
     form.fill({
-      [SA100_FIELD_NAMES.fullName]: prepared.sa100.fullName,
+      [SA100_FIELD_NAMES.fullName]: issueAddressValue(prepared),
       [SA100_FIELD_NAMES.utr]: prepared.sa100.utr,
       [SA100_FIELD_NAMES.nino]: prepared.sa100.nino,
     });
     form.flatten();
   }
+
+  // Coordinate overlays onto the flat parts of the SA100. Page indices are ORIGINAL template
+  // indices — the guidance pages are trimmed AFTER drawing, below.
+  if (options.overlayCoordinates) {
+    const pages = sa100.getPages();
+
+    // Box 1 — date of birth, into its DD MM YYYY comb (exactly 8 characters, so the comb is
+    // filled edge to edge and leading zeros survive).
+    const dobPage = pages[SA100_DOB_COMB.page];
+    if (dobPage) {
+      drawComb(
+        dobPage,
+        dateCombDigits(prepared.sa100.dateOfBirth),
+        SA100_DOB_COMB,
+      );
+    }
+
+    // "HM Revenue and Customs office address" — where the return is posted. HMRC leaves this
+    // block empty on the gov.uk download.
+    const officePage = pages[SA100_HMRC_OFFICE_ADDRESS_FIELD.page];
+    if (officePage) {
+      drawTextField(
+        officePage,
+        HMRC_OFFICE_ADDRESS,
+        SA100_HMRC_OFFICE_ADDRESS_FIELD,
+      );
+    }
+
+    // TR2 box 2 — tick Self-employment "Yes" and say how many businesses. Always exactly one
+    // here: this flow encloses exactly one SA103S.
+    const tr2 = pages[SA100_SELF_EMPLOYMENT_YES_TICK.page];
+    if (tr2) {
+      drawComb(tr2, "X", SA100_SELF_EMPLOYMENT_YES_TICK);
+      drawComb(tr2, "1", SA100_SELF_EMPLOYMENT_COUNT_CELL);
+    }
+
+    // TR8 box 21 — "enclosing separate supplementary pages". `sa103sEnclosed` is typed `true`,
+    // so this is unconditional; box 22's signature and date are deliberately left blank.
+    const tr8 = pages[SA100_SUPPLEMENTARY_PAGES_TICK.page];
+    if (tr8 && prepared.sa100.sa103sEnclosed) {
+      drawComb(tr8, "X", SA100_SUPPLEMENTARY_PAGES_TICK);
+    }
+
+    // TR6 boxes 4–7 — repayment destination. Entirely optional: with no bank details these
+    // boxes stay untouched and HMRC repays another way.
+    const bank = prepared.sa100.bankDetails;
+    const tr6 = pages[SA100_BANK_NAME_FIELD.page];
+    if (bank && tr6) {
+      drawTextField(tr6, [bank.bankName], SA100_BANK_NAME_FIELD);
+      drawTextField(tr6, [bank.accountHolder], SA100_ACCOUNT_HOLDER_FIELD);
+      drawComb(tr6, bank.sortCode, SA100_SORT_CODE_COMB);
+      drawComb(tr6, bank.accountNumber, SA100_ACCOUNT_NUMBER_COMB);
+    }
+
+    if (options.draftStamp) stampDraft(pages);
+  }
+
+  // Drop HMRC's guidance sheet + its blank back (pages 0–1): they are not part of the return
+  // and must not be posted back. Removed in DESCENDING order so earlier indices stay valid,
+  // and only after every overlay above has been drawn at its original-page coordinate.
+  for (let i = SA100_RETURN_FIRST_PAGE - 1; i >= 0; i--) sa100.removePage(i);
+
+  // Our keep-back cover sheet goes in front, in this same document (see drawCoverSheet).
+  drawCoverSheet(sa100.addPage({ size: "a4", insertAt: 0 }), prepared);
   const sa100Bytes = await sa100.save();
 
-  // ── SA103S: flat PDF, so figures are drawn per-digit into the printed comb cells (only
-  // when the caller opted in via the sign-off gate). Values are looked up by box number from
-  // `prepared`, linked to their comb geometry by key through SA103S_BOX_MAP (the SSOT for
-  // key↔box). Each whole-pound value is drawn RIGHT-ALIGNED — one digit per cell, units in
-  // the rightmost pound cell (flush to the pence point) — with no separator/£/pence. ──────
+  // ── SA103S ───────────────────────────────────────────────────────────────────────────
+  // A FLAT PDF (zero AcroForm fields), so even the identity header is a coordinate overlay.
+  // Figures are drawn per-digit into the printed comb cells, looked up by box number from
+  // `prepared` and linked to their geometry by key through SA103S_BOX_MAP (the SSOT for
+  // key↔box). Each whole-pound value is RIGHT-ALIGNED — units in the rightmost pound cell,
+  // flush to the pence point — with no separator, £ or pence.
   const sa103s = await PDF.load(templates.sa103s);
-  if (options.overlaySa103s) {
+  if (options.overlayCoordinates) {
     const pages = sa103s.getPages();
-    const font = StandardFonts.Helvetica;
-    const valueByBox = new Map(prepared.sa103s.map((b) => [b.box, b.value]));
 
+    // Header block: without name + UTR the supplementary pages reach HMRC unattributed.
+    const headerPage = pages[SA103S_NAME_FIELD.page];
+    if (headerPage) {
+      drawTextField(headerPage, [prepared.sa100.fullName], SA103S_NAME_FIELD);
+      drawComb(headerPage, prepared.sa100.utr, SA103S_UTR_COMB);
+      drawTextField(
+        headerPage,
+        [prepared.sa100.businessDescription],
+        SA103S_DESCRIPTION_FIELD,
+      );
+
+      // Boxes 5Q and 6Q — the form says "you must put 'X' in one box" for each, so both are
+      // answered unconditionally (the answer is a required field, never inferred). Exactly one
+      // cell of each pair is touched. A Yes additionally needs its date, in box 5 / box 6;
+      // a No leaves that date row untouched, which is the common whole-year case.
+      const { trading } = prepared.sa100;
+      drawComb(
+        headerPage,
+        "X",
+        trading.startedInYear
+          ? SA103S_BUSINESS_STARTED_TICKS.yes
+          : SA103S_BUSINESS_STARTED_TICKS.no,
+      );
+      if (trading.startedInYear && trading.startDate) {
+        drawComb(
+          headerPage,
+          dateCombDigits(trading.startDate),
+          SA103S_BUSINESS_STARTED_DATE_COMB,
+        );
+      }
+      drawComb(
+        headerPage,
+        "X",
+        trading.ceasedInYear
+          ? SA103S_BUSINESS_CEASED_TICKS.yes
+          : SA103S_BUSINESS_CEASED_TICKS.no,
+      );
+      if (trading.ceasedInYear && trading.ceaseDate) {
+        drawComb(
+          headerPage,
+          dateCombDigits(trading.ceaseDate),
+          SA103S_BUSINESS_CEASED_DATE_COMB,
+        );
+      }
+    }
+
+    const valueByBox = new Map(prepared.sa103s.map((b) => [b.box, b.value]));
     for (const entry of SA103S_BOX_MAP) {
       const comb = SA103S_BOX_COMBS[entry.key];
       const value = valueByBox.get(entry.box);
       if (value === undefined) continue; // box present in map but absent from prepared — skip
       const page = pages[comb.page];
       if (!page) continue;
-
-      // placeCombDigits does the right-align + fail-loud-on-overflow (unit-tested); we just
-      // draw each returned digit at its cell coordinate.
-      for (const placement of placeCombDigits(value, comb)) {
-        page.drawText(placement.digit, {
-          x: placement.x,
-          y: placement.y,
-          size: SA103S_CELL_DIGIT_SIZE,
-          font,
-          color: rgb(0, 0, 0),
-        });
-      }
+      drawComb(page, wholePoundDigits(value), comb);
     }
 
-    // Draft stamp (preview only, while coordinates are unsigned) — a light red diagonal
-    // notice on each page so a draft layout can never be mistaken for a signed-off one.
-    if (options.draftStamp) {
-      for (const page of pages) {
-        page.drawText("DRAFT — layout pending sign-off", {
-          x: 60,
-          y: 500,
-          size: 22,
-          font: StandardFonts.HelveticaBold,
-          color: rgb(0.85, 0.1, 0.1),
-          opacity: 0.25,
-          rotate: { angle: 45 },
-        });
-      }
-    }
+    if (options.draftStamp) stampDraft(pages);
   }
   const sa103sBytes = await sa103s.save();
 
-  // ── Combine: SA100 (10pp) followed by SA103S (2pp) into one document to print + post. ──
+  // ── Combine: [cover sheet + SA100 TR1–TR8] + SA103S (SES1–2) = 11 pages to print. ──────
   const combined = await PDF.merge([sa100Bytes, sa103sBytes]);
   // Copy into a fresh ArrayBuffer-backed Uint8Array so the result is a well-typed BodyInit
   // (LibPDF's save() is typed Uint8Array<ArrayBufferLike>, which the Response/Blob types
   // reject over the SharedArrayBuffer possibility).
   return new Uint8Array(await combined.save());
+}
+
+/**
+ * Light red diagonal "DRAFT" notice on every page, so an unsigned-off layout can never be
+ * mistaken for a final one. Hoisted out of the overlay loops (it used to be nested inside the
+ * SA103S branch, which meant a draft stamp could never be drawn without the figures).
+ */
+function stampDraft(
+  pages: { drawText: (text: string, options: object) => unknown }[],
+): void {
+  for (const page of pages) {
+    page.drawText("DRAFT — layout pending sign-off", {
+      x: 60,
+      y: 500,
+      size: 22,
+      font: StandardFonts.HelveticaBold,
+      color: rgb(0.85, 0.1, 0.1),
+      opacity: 0.25,
+      rotate: { angle: 45 },
+    });
+  }
 }

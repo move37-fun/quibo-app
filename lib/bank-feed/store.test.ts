@@ -6,6 +6,7 @@ import type { BankTransaction } from "./types";
 async function mintLink(): Promise<string> {
   const result = await memoryBankFeedStore.createConnectLink(
     crypto.randomUUID(),
+    "truelayer",
   );
   if (!result.ok || !result.link) throw new Error("mint failed");
   return result.link.split("/connect/")[1];
@@ -25,14 +26,21 @@ const sensitiveTxn = (id: string): BankTransaction => ({
 
 describe("createConnectLink", () => {
   it("returns an absolute /connect/<token> link", async () => {
-    const result = await memoryBankFeedStore.createConnectLink("lead-1");
+    const result = await memoryBankFeedStore.createConnectLink(
+      "lead-1",
+      "truelayer",
+    );
     expect(result.ok).toBe(true);
     expect(result.link).toMatch(/\/connect\/[0-9a-f-]{36}$/);
   });
 
   it("refuses a blank lead id", async () => {
-    expect((await memoryBankFeedStore.createConnectLink("")).ok).toBe(false);
-    expect((await memoryBankFeedStore.createConnectLink("   ")).ok).toBe(false);
+    expect(
+      (await memoryBankFeedStore.createConnectLink("", "truelayer")).ok,
+    ).toBe(false);
+    expect(
+      (await memoryBankFeedStore.createConnectLink("   ", "truelayer")).ok,
+    ).toBe(false);
   });
 
   it("mints a distinct token each time", async () => {
@@ -83,6 +91,41 @@ describe("startConnection", () => {
     const first = await memoryBankFeedStore.startConnection(token);
     await memoryBankFeedStore.claimState(first.state as string);
     expect((await memoryBankFeedStore.startConnection(token)).ok).toBe(false);
+  });
+});
+
+describe("attachProviderSession", () => {
+  it("hands the stored session handle back at claim time", async () => {
+    // Plaid's whole callback depends on this round-trip: it returns no code, so
+    // the link_token stored here is the only way to recover the session.
+    const token = await mintLink();
+    const { state } = await memoryBankFeedStore.startConnection(token);
+    expect(
+      await memoryBankFeedStore.attachProviderSession(
+        state as string,
+        "link-sandbox-abc",
+      ),
+    ).toBe(true);
+
+    const claimed = await memoryBankFeedStore.claimState(state as string);
+    expect(claimed.providerSessionRef).toBe("link-sandbox-abc");
+  });
+
+  it("reports failure when no connection matches, rather than silently writing nothing", async () => {
+    // A no-op UPDATE is not an error in Postgres. If this returned true the
+    // caller would redirect the customer into a callback that can never finish.
+    expect(
+      await memoryBankFeedStore.attachProviderSession("forged", "link-x"),
+    ).toBe(false);
+  });
+
+  it("leaves the handle undefined for a provider that never attached one", async () => {
+    // TrueLayer's path: no session handle, and that is not an error.
+    const token = await mintLink();
+    const { state } = await memoryBankFeedStore.startConnection(token);
+    const claimed = await memoryBankFeedStore.claimState(state as string);
+    expect(claimed.ok).toBe(true);
+    expect(claimed.providerSessionRef).toBeUndefined();
   });
 });
 

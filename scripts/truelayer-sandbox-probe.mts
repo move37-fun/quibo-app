@@ -29,9 +29,9 @@ import { TRANSACTION_LOOKBACK_MONTHS } from "@/config/bank-feed";
 import {
   BANK_FEED_CALLBACK_PATH,
   bankFeedRedirectUri,
-  buildAuthUrl,
   lookbackWindow,
-} from "@/lib/bank-feed/truelayer-protocol";
+} from "@/lib/bank-feed/protocol";
+import { buildAuthUrl } from "@/lib/bank-feed/truelayer-protocol";
 import {
   exchangeAuthorizationCode,
   fetchAccounts,

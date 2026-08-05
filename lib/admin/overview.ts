@@ -32,7 +32,7 @@ import {
   FILED_LEAD_STATUSES,
   type FunnelStage,
 } from "@/lib/admin/funnel";
-import type { WaMessage } from "@/lib/whatsapp/thread";
+import { newestMessages } from "@/lib/whatsapp/conversations";
 
 /** Tables surfaced as counts on the overview (label + link live in the page). */
 export const OVERVIEW_TABLES = [
@@ -288,27 +288,6 @@ async function failedPayments(): Promise<QueuePaymentRow[]> {
   }
 }
 
-/**
- * Newest messages, for thread grouping. Newest-first + capped: the queue only needs
- * the LAST message per contact, so the newest window is exact for every contact
- * appearing in it.
- */
-async function queueMessages(): Promise<WaMessage[]> {
-  try {
-    const { data, error } = await getAdminSupabase()
-      .from("whatsapp_messages")
-      .select(
-        "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at",
-      )
-      .order("sent_at", { ascending: false })
-      .range(0, DEFAULT_ROW_CAP - 1);
-    if (error || !data) return [];
-    return data as unknown as WaMessage[];
-  } catch {
-    return [];
-  }
-}
-
 /** Fetch everything the overview needs, in parallel. */
 export async function getOverview(): Promise<Overview> {
   const now = Date.now();
@@ -346,7 +325,7 @@ export async function getOverview(): Promise<Overview> {
     paidLeadIds(),
     queueLeads(),
     failedPayments(),
-    queueMessages(),
+    newestMessages(),
   ]);
 
   const counts = Object.fromEntries(

@@ -19,7 +19,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,15 +27,58 @@ import {
   FormControl,
   FormField,
   FormItem,
+  FormLabel,
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import {
+  SA103S_TAX_YEAR_END,
+  SA103S_TAX_YEAR_START,
+} from "@/config/hmrc-boxes";
+import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
+
+/** The optional repayment block (SA100 boxes 4–7) — all four, or none. */
+const BANK_FIELDS = [
+  "bankName",
+  "accountHolder",
+  "sortCode",
+  "accountNumber",
+] as const;
+
+/** Longest business description that still fits SA103S box 1 (mirrors the route's limit). */
+const MAX_BUSINESS_DESCRIPTION = 60;
+
+/** Strip the spaces/dashes people type into sort codes before counting digits. */
+const digitsOnly = (v: string) => v.replace(/[\s-]/g, "");
+
+/**
+ * A date inside the tax year the form covers — mirrors the route's `asTradingDate` so the
+ * client and server agree on what SA103S boxes 5 and 6 will accept. ISO dates compare as
+ * strings, and `<input type="date">` already gives us the ISO shape.
+ */
+const isTradingDate = (v: string | undefined): boolean =>
+  Boolean(
+    v &&
+      /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+      v >= SA103S_TAX_YEAR_START &&
+      v <= SA103S_TAX_YEAR_END,
+  );
+
+/** An unanswered Yes/No question. Never a default — see the trading questions below. */
+const UNANSWERED = "";
 
 // Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
 const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
@@ -45,34 +88,217 @@ const linkClass =
 // SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
 // (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
 // optional; everything else is required for a postable return.
-const prepareSchema = z.object({
-  fullName: z.string().trim().min(1, "Please enter your full name."),
-  utr: z.string().trim().refine(isValidUtr, {
-    message: "That UTR doesn't look right — it should be 10 digits.",
-  }),
-  nino: z.string().trim().refine(isValidNino, {
-    message: "That National Insurance number doesn't look right.",
-  }),
-  addressLine1: z
-    .string()
-    .trim()
-    .min(1, "Please enter the first line of your address."),
-  addressLine2: z.string().trim().max(120).optional(),
-  town: z.string().trim().min(1, "Please enter your town or city."),
-  postcode: z.string().trim().min(1, "Please enter your postcode."),
-});
+const prepareSchema = z
+  .object({
+    fullName: z.string().trim().min(1, "Please enter your full name."),
+    utr: z.string().trim().refine(isValidUtr, {
+      message: "That UTR doesn't look right — it should be 10 digits.",
+    }),
+    nino: z.string().trim().refine(isValidNino, {
+      message: "That National Insurance number doesn't look right.",
+    }),
+    // <input type="date"> gives us ISO "YYYY-MM-DD" already; the route re-checks it is a real
+    // calendar date and a plausible age.
+    dateOfBirth: z
+      .string()
+      .refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v.trim()), {
+        message: "Please enter your date of birth.",
+      }),
+    addressLine1: z
+      .string()
+      .trim()
+      .min(1, "Please enter the first line of your address."),
+    addressLine2: z.string().trim().max(120).optional(),
+    town: z.string().trim().min(1, "Please enter your town or city."),
+    postcode: z.string().trim().min(1, "Please enter your postcode."),
+    businessDescription: z
+      .string()
+      .trim()
+      .min(1, "Please say what work you do.")
+      .max(
+        MAX_BUSINESS_DESCRIPTION,
+        `Please keep this under ${MAX_BUSINESS_DESCRIPTION} characters.`,
+      ),
+    // SA103S 5Q/6Q — "yes" | "no", REQUIRED, and their dates (boxes 5/6) required only when the
+    // answer is Yes. All four are checked in the superRefine below rather than with field-level
+    // refinements: a `.refine` here would narrow the inferred value type to "yes" | "no", which
+    // the empty (deliberately unanswered) default then can't satisfy.
+    startedInYear: z.string(),
+    ceasedInYear: z.string(),
+    startDate: z.string().trim().optional(),
+    ceaseDate: z.string().trim().optional(),
+    // Repayment block — optional, but all-or-nothing (see the superRefine below).
+    bankName: z.string().trim().max(80).optional(),
+    accountHolder: z.string().trim().max(80).optional(),
+    sortCode: z.string().trim().optional(),
+    accountNumber: z.string().trim().optional(),
+  })
+  .superRefine((v, ctx) => {
+    // SA103S 5Q/6Q must each be answered — the form prints "you must put 'X' in one box" — and
+    // a Yes must carry its date (box 5 / box 6), inside the tax year the question is about.
+    for (const [answer, date, dateLabel] of [
+      ["startedInYear", "startDate", "the date your business started"],
+      ["ceasedInYear", "ceaseDate", "your final date of trading"],
+    ] as const) {
+      if (v[answer] !== "yes" && v[answer] !== "no") {
+        ctx.addIssue({
+          code: "custom",
+          path: [answer],
+          message: "Please answer Yes or No.",
+        });
+        continue;
+      }
+      if (v[answer] === "yes" && !isTradingDate(v[date])) {
+        ctx.addIssue({
+          code: "custom",
+          path: [date],
+          message: `Please give ${dateLabel}, between 6 April 2025 and 5 April 2026.`,
+        });
+      }
+    }
+    // Started AND ceased in the same year is legitimate, but only in that order.
+    if (
+      v.startedInYear === "yes" &&
+      v.ceasedInYear === "yes" &&
+      isTradingDate(v.startDate) &&
+      isTradingDate(v.ceaseDate) &&
+      (v.ceaseDate as string) < (v.startDate as string)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ceaseDate"],
+        message: "This is before the date your business started.",
+      });
+    }
+
+    // All four blank is the supported "don't fill boxes 4–7" case. Once ANY is filled we
+    // require the rest, because a half-filled sort code on a posted return is worse than none.
+    const filled = BANK_FIELDS.filter((k) => (v[k] ?? "").trim().length > 0);
+    if (filled.length === 0) return;
+    for (const k of BANK_FIELDS) {
+      if (!(v[k] ?? "").trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: [k],
+          message: "Fill in all your bank details, or leave them all blank.",
+        });
+      }
+    }
+    if (v.sortCode && !/^\d{6}$/.test(digitsOnly(v.sortCode))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sortCode"],
+        message: "A sort code is 6 digits.",
+      });
+    }
+    if (v.accountNumber && !/^\d{8}$/.test(digitsOnly(v.accountNumber))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["accountNumber"],
+        message: "An account number is 8 digits.",
+      });
+    }
+  });
 
 type PrepareValues = z.infer<typeof prepareSchema>;
+
+/**
+ * One of the form's Yes/No questions (SA103S 5Q, 6Q). Renders the question in HMRC's own words
+ * with a Select whose placeholder shows until the subbie picks — so "not answered yet" is
+ * visibly distinct from "No", and validation can insist on a real choice.
+ */
+function YesNoField({
+  control,
+  name,
+  question,
+}: {
+  control: Control<PrepareValues>;
+  name: "startedInYear" | "ceasedInYear";
+  question: string;
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="text-muted-foreground text-sm">
+            {question}
+          </FormLabel>
+          <FormControl>
+            <Select
+              value={field.value || null}
+              // Base UI clears to null; the schema works in strings, so map it back.
+              onValueChange={(value) => field.onChange(value ?? UNANSWERED)}
+            >
+              <SelectTrigger className="h-11 w-full" aria-label={question}>
+                <SelectValue placeholder="Choose Yes or No" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="no">No</SelectItem>
+                <SelectItem value="yes">Yes</SelectItem>
+              </SelectContent>
+            </Select>
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+/**
+ * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
+ * the picker to the tax year the question is about, so the common mistake (a date from a
+ * different year) is hard to make before validation has to catch it.
+ */
+function TradingDateField({
+  control,
+  name,
+  label,
+}: {
+  control: Control<PrepareValues>;
+  name: "startDate" | "ceaseDate";
+  label: string;
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel className="text-muted-foreground text-sm">
+            {label}
+          </FormLabel>
+          <FormControl>
+            <Input
+              type="date"
+              min={SA103S_TAX_YEAR_START}
+              max={SA103S_TAX_YEAR_END}
+              className="h-11"
+              aria-label={label}
+              {...field}
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
 
 export function PrepareReturnForm({
   figures,
   taxYear,
+  businessDescription,
   onBack,
 }: {
   /** The filing figures derived from the estimate in the parent (real expenses only). */
   figures: FilingFigures;
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
+  /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
+  businessDescription: string;
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
 }) {
@@ -82,10 +308,21 @@ export function PrepareReturnForm({
       fullName: "",
       utr: "",
       nino: "",
+      dateOfBirth: "",
       addressLine1: "",
       addressLine2: "",
       town: "",
       postcode: "",
+      businessDescription,
+      // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
+      startedInYear: UNANSWERED,
+      ceasedInYear: UNANSWERED,
+      startDate: "",
+      ceaseDate: "",
+      bankName: "",
+      accountHolder: "",
+      sortCode: "",
+      accountNumber: "",
     },
   });
   // Server/network failures aren't field-level — surfaced above the button (mirrors CaptureForm).
@@ -106,6 +343,7 @@ export function PrepareReturnForm({
             fullName: values.fullName,
             utr: values.utr,
             nino: values.nino,
+            dateOfBirth: values.dateOfBirth,
             address: {
               line1: values.addressLine1,
               // Omit line2 from the payload when blank so the generator skips the line.
@@ -115,7 +353,33 @@ export function PrepareReturnForm({
               town: values.town,
               postcode: values.postcode,
             },
+            businessDescription: values.businessDescription,
             taxYear,
+            // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
+            // carries a valid in-year date; a date typed then switched back to "no" is dropped
+            // rather than sent, so it can never reach box 5 / box 6.
+            trading: {
+              startedInYear: values.startedInYear === "yes",
+              ceasedInYear: values.ceasedInYear === "yes",
+              ...(values.startedInYear === "yes"
+                ? { startDate: values.startDate }
+                : {}),
+              ...(values.ceasedInYear === "yes"
+                ? { ceaseDate: values.ceaseDate }
+                : {}),
+            },
+            // Omit the whole block unless they filled it in — the schema already guarantees
+            // it's either all present or all blank, so testing one field is enough.
+            ...(values.sortCode?.trim()
+              ? {
+                  bankDetails: {
+                    bankName: values.bankName,
+                    accountHolder: values.accountHolder,
+                    sortCode: digitsOnly(values.sortCode),
+                    accountNumber: digitsOnly(values.accountNumber ?? ""),
+                  },
+                }
+              : {}),
           },
           figures,
           // The declaration was already confirmed on the preceding step (the calculator
@@ -154,12 +418,41 @@ export function PrepareReturnForm({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `prepared-tax-return-${taxYear}.pdf`;
+    // Hyphenated: taxYear is "2025/26" and a "/" in a download filename is a path separator.
+    a.download = `prepared-tax-return-${taxYear.replace(/\//g, "-")}.pdf`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     // Revoke shortly after so the download has started (immediate revoke can race it).
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  // We hold one year of official templates and one signed-off box map, so any other year can't
+  // be prepared. Say so BEFORE they fill anything in, rather than letting the route 400 them
+  // after the work. Normalised because the selector uses "2025/26" and the form year "2025-26".
+  if (taxYear.replace(/\//g, "-") !== SA_PDF_TEMPLATE_VERSION) {
+    const supported = SA_PDF_TEMPLATE_VERSION.replace("-", "/");
+    return (
+      <div>
+        <h2 className="text-2xl font-bold">
+          We can&apos;t prepare that year yet
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          You chose the {taxYear} tax year, but we can only prepare the official
+          SA100 and SA103S for {supported} at the moment — those are the forms
+          we hold. For {taxYear} you can file free at gov.uk, or ask an
+          accountant.
+        </p>
+        <Button
+          type="button"
+          variant="link"
+          onClick={onBack}
+          className={linkClass}
+        >
+          Back
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -221,6 +514,29 @@ export function PrepareReturnForm({
                     autoComplete="off"
                     className="h-11"
                     aria-label="National Insurance number"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
+              already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
+          <FormField
+            control={form.control}
+            name="dateOfBirth"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-muted-foreground text-sm">
+                  Date of birth
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    autoComplete="bday"
+                    className="h-11"
+                    aria-label="Date of birth"
                     {...field}
                   />
                 </FormControl>
@@ -300,6 +616,159 @@ export function PrepareReturnForm({
               </FormItem>
             )}
           />
+          {/* SA103S box 1. Pre-filled from the trade they picked, but editable — the generic
+              "other" trade would otherwise describe everyone as "Subcontractor". */}
+          <FormField
+            control={form.control}
+            name="businessDescription"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-muted-foreground text-sm">
+                  What work do you do?
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="e.g. Plumber"
+                    autoComplete="off"
+                    className="h-11"
+                    aria-label="What work do you do"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
+
+        {/* SA103S 5Q/6Q and their dates (boxes 5/6). The form's own wording is used verbatim,
+            because these are tax questions and paraphrasing risks changing what they ask. Both
+            are required with nothing pre-selected: the form says "you must put 'X' in one box",
+            and answering for the subbie would put a statement they never made on a return they
+            sign. Most traded all year and answer No to both, which leaves boxes 5/6 blank. */}
+        <div className="mt-6">
+          <h3 className="text-base font-bold">When did you trade?</h3>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The form asks these two questions about the {taxYear} tax year (6
+            April 2025 to 5 April 2026). If you were working as a subcontractor
+            for the whole year, the answer is No to both.
+          </p>
+          <div className="mt-3 grid gap-3">
+            <YesNoField
+              control={form.control}
+              name="startedInYear"
+              question="Did this business start after 5 April 2025?"
+            />
+            {form.watch("startedInYear") === "yes" && (
+              <TradingDateField
+                control={form.control}
+                name="startDate"
+                label="Date your business started"
+              />
+            )}
+            <YesNoField
+              control={form.control}
+              name="ceasedInYear"
+              question="Did this business cease before 6 April 2026?"
+            />
+            {form.watch("ceasedInYear") === "yes" && (
+              <TradingDateField
+                control={form.control}
+                name="ceaseDate"
+                label="Your final date of trading"
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
+            produces a valid, postable return, so we say so rather than implying they're
+            required. Nothing here is stored; it goes straight onto the PDF. */}
+        <div className="mt-6">
+          <h3 className="text-base font-bold">
+            Where should HMRC send your refund?
+          </h3>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Optional. Fill this in and we&apos;ll complete the bank boxes on
+            your return. Leave it blank and HMRC will arrange your refund
+            another way — you can also write it on by hand later.
+          </p>
+          <div className="mt-3 grid gap-3">
+            <FormField
+              control={form.control}
+              name="bankName"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Input
+                      placeholder="Name of bank or building society"
+                      autoComplete="off"
+                      className="h-11"
+                      aria-label="Name of bank or building society"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="accountHolder"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Input
+                      placeholder="Name of account holder"
+                      autoComplete="off"
+                      className="h-11"
+                      aria-label="Name of account holder"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="sortCode"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Input
+                      placeholder="Sort code (6 digits)"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="h-11"
+                      aria-label="Branch sort code"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="accountNumber"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Input
+                      placeholder="Account number (8 digits)"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="h-11"
+                      aria-label="Account number"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
         </div>
 
         {serverError && (

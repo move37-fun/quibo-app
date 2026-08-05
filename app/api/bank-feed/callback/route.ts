@@ -1,18 +1,26 @@
 /**
- * GET /api/bank-feed/callback?code=…&state=… — finish the consent round-trip.
+ * GET /api/bank-feed/callback?state=…[&code=…] — finish the consent round-trip.
  *
- * TrueLayer redirects the customer here after they authenticate with their bank. This
- * route does the whole attended pull inline:
+ * The provider redirects the customer here after they authenticate with their bank.
+ * This route does the whole attended pull inline:
  *
- *   claim state (atomic, in SQL) → exchange code → list accounts
- *     → list transactions per account over the lookback window → persist
+ *   claim state (atomic, in SQL) → complete auth → list accounts
+ *     → list transactions per account over the lookback window → persist → teardown
+ *
+ * PROVIDER-NEUTRAL: `state` always comes back, `code` only from TrueLayer. Plaid's
+ * Hosted Link returns neither a code nor anything else of its own, so the session is
+ * recovered from the handle stored at /start (claimed.providerSessionRef).
  *
  * ── WHY INLINE ────────────────────────────────────────────────────────────────
- * A typical customer is ~5 subrequests (1 token + 1 accounts + N transactions), well
- * inside Workers' limits, and the access token must be used while the customer is present
- * — this is the ONE attended moment when >90 days of history is available. Deferring the
- * pull to a background job would mean keeping the token somewhere, which is exactly what
- * this design avoids.
+ * A typical customer is a handful of subrequests, well inside Workers' limits, and the
+ * access token must be used while the customer is present — this is the ONE attended
+ * moment when >90 days of history is available. Deferring the pull to a background job
+ * would mean keeping the token somewhere, which is exactly what this design avoids.
+ *
+ * That constraint is why Plaid's PRODUCT_NOT_READY is handled by a BOUNDED WAIT here
+ * rather than by its documented HISTORICAL_UPDATE webhook: acting on a webhook means
+ * storing the access token, which the schema forbids outright. If that wait ever stops
+ * being enough, re-open this decision — do not quietly lengthen the timeout.
  *
  * ── SECURITY INVARIANTS ───────────────────────────────────────────────────────
  *  - The `state` is verified and consumed by public.claim_bank_feed_state (a single
@@ -20,7 +28,8 @@
  *    NOT re-implemented in TypeScript on purpose: a read-then-write here would let two
  *    concurrent callbacks both through.
  *  - The access token lives only in this function's scope. Never persisted, never logged.
- *  - The `code` is never logged either — it is a one-time bearer of bank access.
+ *  - The `code` / session handle is never logged either — each is a one-time bearer
+ *    of bank access.
  *  - Failures redirect to a generic result page with a short machine code; no provider
  *    message or stack trace reaches the customer.
  *
@@ -29,9 +38,10 @@
  */
 
 import { NextResponse } from "next/server";
+import { isTransactionsNotReady } from "@/lib/bank-feed/errors";
+import { lookbackWindow } from "@/lib/bank-feed/protocol";
 import { getBankFeedProviderForRoutes } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
-import { lookbackWindow } from "@/lib/bank-feed/truelayer-protocol";
 import type { BankTransaction } from "@/lib/bank-feed/types";
 import { readEnv } from "@/lib/env";
 import { callbackUrl } from "../start/route";
@@ -59,14 +69,18 @@ export async function GET(request: Request) {
   const state = params.get("state") ?? "";
   const store = getBankFeedStore();
 
-  // The customer declined at the bank, or TrueLayer reported a problem. There is no
+  // The customer declined at the bank, or the provider reported a problem. There is no
   // connection id yet (the state is unclaimed), so there is nothing to mark failed.
   if (params.get("error")) {
     console.warn("[bank-feed] provider returned an error at callback");
     return resultRedirect(baseUrl, "failed");
   }
 
-  if (!code || !state) {
+  // `state` is required from every provider — it is the CSRF defence. `code` is NOT:
+  // TrueLayer returns one, Plaid's Hosted Link returns none (the session is recovered
+  // from the stored link_token instead). So each provider's completeAuth validates its
+  // own input rather than this route guessing which one is in play.
+  if (!state) {
     return resultRedirect(baseUrl, "failed");
   }
 
@@ -85,9 +99,18 @@ export async function GET(request: Request) {
     return resultRedirect(baseUrl, "failed");
   }
 
+  // Held outside the try so the finally can tear the connection down on every path.
+  let accessToken: string | undefined;
+
   try {
     // The token exchange requires the SAME redirect_uri that was sent to the auth link.
-    const tokens = await provider.exchangeCode({ code, redirectUri });
+    // `sessionRef` is the handle stored at /start — Plaid needs it, TrueLayer ignores it.
+    const tokens = await provider.completeAuth({
+      code,
+      redirectUri,
+      sessionRef: claimed.providerSessionRef,
+    });
+    accessToken = tokens.accessToken;
 
     const accounts = await provider.listAccounts(tokens.accessToken);
     const window = lookbackWindow(new Date());
@@ -123,11 +146,38 @@ export async function GET(request: Request) {
       transactions: transactions.length,
     });
     return resultRedirect(baseUrl, "connected");
-  } catch {
-    // Deliberately swallow the error object: it can carry provider payloads. The store
-    // records a short code; the customer sees a generic failure.
-    await store.markFailed(connectionId, "provider_pull_failed");
-    console.error("[bank-feed] attended pull failed", { connectionId });
+  } catch (error) {
+    // Deliberately swallow the error OBJECT: it can carry provider payloads. Only the
+    // error's own type is inspected, and only a short machine code is stored.
+    //
+    // "not ready" is separated from a real fault because the operational response
+    // differs: the provider was still indexing, so re-minting a link usually works,
+    // whereas provider_pull_failed wants a human to look.
+    const errorCode = isTransactionsNotReady(error)
+      ? "transactions_not_ready"
+      : "provider_pull_failed";
+    await store.markFailed(connectionId, errorCode);
+    console.error("[bank-feed] attended pull failed", {
+      connectionId,
+      errorCode,
+    });
     return resultRedirect(baseUrl, "failed");
+  } finally {
+    // Tear the connection down on BOTH paths. Plaid's Item keeps a live consent (and
+    // stays billable) until /item/remove; TrueLayer's teardown is a no-op. Failure here
+    // must NOT change the outcome of a pull that already succeeded — the transactions
+    // are persisted and the customer is done — so it is logged and swallowed.
+    if (accessToken) {
+      try {
+        await provider.teardown(accessToken);
+      } catch {
+        console.warn(
+          "[bank-feed] teardown failed; connection may persist at the provider",
+          {
+            connectionId,
+          },
+        );
+      }
+    }
   }
 }

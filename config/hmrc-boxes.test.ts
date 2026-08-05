@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeSa103sBoxes,
   deriveSa103sValues,
   HMRC_BOXES_SIGNED_OFF,
   SA103S_BOX_MAP,
   SA103S_FORM_VERSION,
+  SA103S_SHORT_FORM_TURNOVER_LIMIT,
+  SA103S_TAX_YEAR_END,
+  SA103S_TAX_YEAR_START,
   type Sa103sBoxKey,
 } from "@/config/hmrc-boxes";
 import type { RefundBreakdown, RefundEstimate } from "@/lib/engine/types";
@@ -42,12 +46,21 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 38 in reading order", () => {
-    expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual(["9", "20", "21", "38"]);
+  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 28, 31, 38 in reading order", () => {
+    expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
+      "9",
+      "20",
+      "21",
+      "28",
+      "31",
+      "38",
+    ]);
     expect(SA103S_BOX_MAP.map((b) => b.key)).toEqual([
       "turnover",
       "totalAllowableExpenses",
       "netProfit",
+      "netBusinessProfit",
+      "totalTaxableProfits",
       "cisDeducted",
     ] satisfies Sa103sBoxKey[]);
   });
@@ -67,6 +80,53 @@ describe("SA103S_BOX_MAP", () => {
 
   it("pins the confirmed form version", () => {
     expect(SA103S_FORM_VERSION).toBe("2025-26");
+  });
+
+  it("pins the tax-year bounds and turnover ceiling to that form year", () => {
+    // Both taken from the form's own printed wording; the route validates against them.
+    expect(SA103S_TAX_YEAR_START).toBe("2025-04-06");
+    expect(SA103S_TAX_YEAR_END).toBe("2026-04-05");
+    expect(SA103S_SHORT_FORM_TURNOVER_LIMIT).toBe(90_000);
+  });
+});
+
+describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
+  const figures = {
+    turnover: 42_000,
+    totalAllowableExpenses: 9_000,
+    cisDeducted: 8_400,
+  };
+
+  it("sets box 28 = box 21 and box 31 = box 28", () => {
+    // On this simplified route boxes 22–27 and 29/30 are all empty, so the form's own sums
+    // collapse to box 21. Asserted as a relationship, not a literal, so the identity is what
+    // is being tested.
+    const b = computeSa103sBoxes(figures);
+    expect(b.box21).toBe(33_000);
+    expect(b.box28).toBe(b.box21);
+    expect(b.box31).toBe(b.box28);
+  });
+
+  it("leaves both blank when the net profit is nil — the form says 'if positive'", () => {
+    // Expenses exactly equal to turnover is allowed (it is not a loss), but zero is not
+    // POSITIVE, so 28/31 must be null rather than a printed 0.
+    const b = computeSa103sBoxes({
+      ...figures,
+      totalAllowableExpenses: 42_000,
+    });
+    expect(b.box21).toBe(0);
+    expect(b.box28).toBeNull();
+    expect(b.box31).toBeNull();
+  });
+
+  it("leaves both blank on a negative net profit too", () => {
+    const b = computeSa103sBoxes({
+      ...figures,
+      totalAllowableExpenses: 50_000,
+    });
+    expect(b.box21).toBeLessThan(0);
+    expect(b.box28).toBeNull();
+    expect(b.box31).toBeNull();
   });
 });
 
@@ -145,6 +205,15 @@ describe("deriveSa103sValues", () => {
       );
       expect(v.netProfit.value).toBeNull();
       expect(v.netProfit.unavailableReason).toBe("needsRealExpenses");
+    });
+
+    it("withholds boxes 28 and 31 too — they are box 21, so they inherit its fate", () => {
+      // Showing a figure here while box 21 is withheld would put the trade average back into
+      // a filing figure by the back door.
+      for (const box of [v.netBusinessProfit, v.totalTaxableProfits]) {
+        expect(box.value).toBeNull();
+        expect(box.unavailableReason).toBe("needsRealExpenses");
+      }
     });
 
     it("still supplies the always-real boxes 9 and 38", () => {

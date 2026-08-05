@@ -11,6 +11,11 @@
  *  Provider decision, rationale and the application pack live in
  *  docs/bank-feed-aggregator.md and docs/bank-feed-application-pack.md.
  *
+ *  NB the lookback below is load-bearing for Plaid in a way it was not for
+ *  TrueLayer: Plaid fixes history depth at Item creation (`days_requested`) and
+ *  will not widen it afterwards, so TRANSACTION_LOOKBACK_MONTHS is decided ONCE
+ *  per connection and cannot be corrected later.
+ *
  *  ----------------------------------------------------------------------------
  *  THE ACCESS PATTERN THAT SHAPES EVERYTHING HERE:
  *
@@ -34,21 +39,41 @@
  * fetched — the one-line flip to `true` (with TrueLayer credentials wired) is
  * the deliberate go-live change. Mirrors BILLING_ENABLED in config/billing.ts.
  *
- * Stays `false` until TrueLayer confirms, in writing, (a) the data-recipient
- * model for this use case and (b) per-bank transaction-history depth. See
+ * Stays `false` until Plaid confirms, in writing, (a) the data-recipient model
+ * for this use case and (b) per-bank transaction-history depth. See
  * docs/bank-feed-application-pack.md, Steps 3 and 6.
  */
 export const BANK_FEED_ENABLED = false;
 
 /**
- * The chosen provider. TrueLayer — FCA-authorised AISP, FRN 901096. Chosen over
- * EU-licensed providers because an EU AISP licence does not passport into the
- * UK post-Brexit, and the marketing copy promises "FCA-regulated".
+ * The chosen provider. Plaid — Plaid Financial Ltd, FCA-authorised AISP + PISP,
+ * FRN 804718. Directly UK-authorised, not EU-passported: post-Brexit an EU AISP
+ * licence does not passport into the UK, and the marketing copy promises
+ * "FCA-regulated".
  *
- * Plaid is the documented fallback; swapping means implementing
- * BankFeedProvider again, not rewriting call sites.
+ * TrueLayer was the original choice and DECLINED Quibo's application in July
+ * 2026 without giving a reason (docs/bank-feed-aggregator.md). Its
+ * implementation is kept and still works — it is the fallback, and flipping back
+ * is a one-line change here.
  */
-export const BANK_FEED_PROVIDER = "truelayer" as const;
+export const BANK_FEED_PROVIDER = "plaid" as const;
+
+/**
+ * How the provider is named to the CUSTOMER, on app/connect/[token].
+ *
+ * Derived from BANK_FEED_PROVIDER rather than typed into the page, so switching
+ * providers cannot leave the consent screen promising to hand someone to a firm
+ * they will not actually be sent to. That screen exists to be accurate about who
+ * receives the bank consent, so a stale name there is a compliance problem, not
+ * a cosmetic one.
+ */
+const PROVIDER_DISPLAY_NAMES = {
+  plaid: "Plaid",
+  truelayer: "TrueLayer",
+} as const;
+
+export const BANK_FEED_PROVIDER_NAME: string =
+  PROVIDER_DISPLAY_NAMES[BANK_FEED_PROVIDER];
 
 /**
  * How far back to read, in months.
@@ -84,14 +109,20 @@ export const CONNECT_LINK_TTL_HOURS = 168;
 export const OAUTH_STATE_TTL_MINUTES = 15;
 
 /**
- * Whether the environment targets TrueLayer's sandbox rather than live.
+ * Whether the environment targets the provider's sandbox rather than real banks.
  *
  * Defaults to sandbox: getting this wrong in the safe direction costs a failed
  * request, getting it wrong the other way points test code at real customer
- * bank data. Only an explicit "live" opts out.
+ * bank data. Only an explicit opt-out counts.
+ *
+ * BOTH vocabularies are accepted because the two providers disagree: TrueLayer
+ * calls it "live", Plaid calls it "production". Matching only one would mean
+ * PLAID_ENVIRONMENT="production" silently resolving to SANDBOX — which fails in
+ * the safe direction, but presents as "my live credentials are being rejected"
+ * and costs an afternoon to find.
  */
 export function isSandbox(environment: string | undefined | null): boolean {
-  return environment !== "live";
+  return environment !== "live" && environment !== "production";
 }
 
 /**

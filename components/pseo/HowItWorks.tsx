@@ -14,7 +14,9 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    body: "Send us your bank statements and our software reads every transaction to find the expenses you can claim. A one-tap UK Open Banking connection is coming soon.",
+    // Future tense: statement parsing isn't wired yet (lib/statement-parse/
+    // has no transport) — matches the wording on app/page.tsx:49.
+    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap UK Open Banking connection are coming soon.",
   },
   {
     title: "Refund to your account",

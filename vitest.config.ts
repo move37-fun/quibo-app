@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
@@ -15,5 +15,16 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.{ts,tsx}"],
+    // `.claude/worktrees/` holds throwaway git worktrees of THIS repo (created by the
+    // agent workflow), so without this every test file exists two or three times over.
+    // Those checkouts have no node_modules of their own, so React resolves to null and
+    // the component tests die with `Cannot read properties of null (reading 'useContext')`
+    // — which reads like a bug in our code rather than a stray directory. Vite's glob
+    // descends into dot-directories; tsc skips them from wildcard `include` automatically
+    // and biome.json lists `!.claude`, which is why only Vitest needs this.
+    //
+    // Spreading configDefaults.exclude is REQUIRED: setting `exclude` REPLACES Vitest's
+    // defaults, so a bare pattern here would silently re-enable **/node_modules/**.
+    exclude: [...configDefaults.exclude, "**/.claude/worktrees/**"],
   },
 });
