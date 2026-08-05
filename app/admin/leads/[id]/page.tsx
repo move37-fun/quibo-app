@@ -553,6 +553,12 @@ export default async function LeadDetailPage({
               <ChatThread
                 contact={waContact}
                 leadId={String(lead.id)}
+                // narrowed from `unknown` — `lead` is a Record<string, unknown>
+                leadName={typeof lead.name === "string" ? lead.name : null}
+                // No leadHref: this card lives ON the lead's own page, so a "View
+                // lead" link back to it would be self-referential. ChatThread's
+                // header itself is gated on `contact` being non-null, which is
+                // false for every lead with no WhatsApp thread — the common case.
                 windowOpen={waWindowOpen}
                 canReply={Boolean(waContact)}
                 initialMessages={messages.map((m) => ({

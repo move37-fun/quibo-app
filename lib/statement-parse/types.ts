@@ -1,0 +1,213 @@
+/**
+ * Domain types for statement parsing and the reconciliation gate.
+ *
+ * Two document families, two gates, one shared vocabulary:
+ *   - a BANK statement reconciles on its running balance;
+ *   - a CIS payment-and-deduction statement has no running balance, so it
+ *     reconciles on the two arithmetic identities printed on its face.
+ *
+ * Every money field is `Pence` (exact integer) — see money.ts for why nothing
+ * here is a pounds-and-pence float.
+ *
+ * Pure types plus one brand helper. No runtime behaviour beyond the brand.
+ */
+
+import type { Pence } from "./money";
+
+/**
+ * A place the model could not read, and why.
+ *
+ * This is the load-bearing half of "flag, never invent". A model instructed to
+ * produce a complete transaction list from a cropped photo faces two
+ * contradictory instructions — be complete, and do not guess — and completeness
+ * wins. Giving it a legitimate way to report a gap is what makes the
+ * prohibition followable rather than aspirational.
+ */
+export interface UnreadableNote {
+  /** Where on the document, in the model's own words, e.g. "row 14, money out". */
+  where: string;
+  /** Why it could not be read, e.g. "digit obscured by a fold". */
+  reason: string;
+}
+
+/**
+ * One transcribed transaction line.
+ *
+ * Money in and money out are SEPARATE and UNSIGNED, mirroring the two columns
+ * printed on a UK statement. Asking a model for one signed figure invites it to
+ * guess a sign convention, and this repo already carries that scar — see the
+ * warning on `BankTransaction` in lib/bank-feed/types.ts: "PROVIDERS DISAGREE ON
+ * THE SIGN… A field-for-field copy of a Plaid payload would flip every expense
+ * on a tax return." The sign is derived in exactly one place, by us, downstream.
+ *
+ * Exactly one of the two is non-null; the validator rejects a line with both or
+ * neither.
+ */
+export interface ParsedBankTransaction {
+  /** ISO date (YYYY-MM-DD) as printed. Never inferred — an unprinted year is an UnreadableNote. */
+  date: string;
+  /** Narrative exactly as printed. */
+  description: string;
+  /** Money paid IN, unsigned, or null when this line is money out. */
+  moneyInPence: Pence | null;
+  /** Money paid OUT, unsigned, or null when this line is money in. */
+  moneyOutPence: Pence | null;
+}
+
+/** One bank statement, transcribed. Nothing here is computed. */
+export interface ParsedBankStatement {
+  /** Account label as printed, e.g. "Current Account". */
+  accountLabel: string | null;
+  /** Last four digits of the account number, when printed. Never the full number. */
+  accountNumberLast4: string | null;
+  /** Statement period, ISO dates. Needed to order a batch — see reconcileBankBatch. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** Balance brought forward, signed (an overdrawn account opens negative). */
+  openingBalancePence: Pence | null;
+  /** Balance carried forward, signed. */
+  closingBalancePence: Pence | null;
+  transactions: ParsedBankTransaction[];
+  unreadable: UnreadableNote[];
+}
+
+/**
+ * One CIS payment-and-deduction statement, transcribed.
+ *
+ * DATA MINIMISATION, deliberate: this carries NO identity fields — no
+ * subcontractor UTR, National Insurance number, name or address — even though
+ * they are printed on the document. Two reasons. The subbie already gives us
+ * UTR/NI directly through the CIS upload form, where they are stored as pgcrypto
+ * ciphertext, so re-deriving them from the document adds nothing. And every
+ * field named here is a field sent to a third-party model: a tax identifier is a
+ * materially bigger disclosure than a payment figure, for no gain (UK GDPR Art.
+ * 5(1)(c)). The prompt instructs the model not to transcribe them.
+ *
+ * All figures are VAT-EXCLUSIVE, as a CIS statement prints them.
+ */
+export interface ParsedCisStatement {
+  /** The paying contractor's name — not the subcontractor's, so not our customer's PII. */
+  contractorName: string | null;
+  /** The contractor's PAYE employer reference, when printed. */
+  employerRef: string | null;
+  /** End of the tax month the payment falls in, ISO date. */
+  periodEnd: string | null;
+  /** Gross amount paid, excluding VAT. */
+  grossPence: Pence | null;
+  /** Cost of materials, excluding VAT. "0.00" when the statement shows none. */
+  materialsPence: Pence | null;
+  /** Amount liable to deduction, as printed (NOT derived here). */
+  liablePence: Pence | null;
+  /** Amount actually deducted, as printed. The authoritative figure — never overwritten. */
+  deductedPence: Pence | null;
+  /** Deduction rate as printed, in basis points (20% → 2000). */
+  deductionRateBasisPoints: number | null;
+  unreadable: UnreadableNote[];
+}
+
+/* ────────────────────────── the reconciliation brand ────────────────────────── */
+
+declare const reconciledBrand: unique symbol;
+
+/**
+ * A statement that PASSED its gate.
+ *
+ * The agreed rule is that unreconciled figures must never reach the categorise
+ * or recompute steps. A brand makes that a COMPILE ERROR rather than a
+ * convention someone has to remember: only the `reconcile*` functions in this
+ * directory can produce a `Reconciled<T>`, so a downstream signature that asks
+ * for one cannot be handed raw parse output.
+ *
+ * Same default-closed instinct as the fail-closed admin audit routes and the
+ * `BANK_FEED_ENABLED` gate — make the unsafe path unrepresentable rather than
+ * merely discouraged.
+ */
+export type Reconciled<T> = T & { readonly [reconciledBrand]: true };
+
+/** Why a bank statement failed its own balance gate. */
+export type BankReconCode =
+  /** opening + money in − money out ≠ closing. Carries the signed discrepancy. */
+  | "balance_mismatch"
+  /** The model declared a gap. Fails even if the arithmetic happens to close. */
+  | "declared_unreadable"
+  /** No opening and/or closing balance printed — "cannot reconcile", not "failed". */
+  | "missing_balances";
+
+/** Why a batch of bank statements failed to chain into one continuous run. */
+export type BatchReconCode =
+  /** Nothing was supplied. Fails closed — an empty batch is not a reconciled year. */
+  | "empty_batch"
+  /** A member statement did not pass its own gate. */
+  | "statement_unreconciled"
+  /** A statement lacks the period dates needed to order and chain it. */
+  | "missing_period"
+  /** One statement's closing balance ≠ the next one's opening balance. */
+  | "chain_break"
+  /** Calendar days are missing between two statements — the missing-month case. */
+  | "period_gap"
+  /** Two statements cover overlapping days, so transactions may be double-counted. */
+  | "period_overlap";
+
+/** Why a CIS statement failed its deduction gate. */
+export type CisReconCode =
+  /** liable ≠ gross − materials. */
+  | "liable_mismatch"
+  /** deducted ≠ liable × rate, beyond the 1p rounding allowance. */
+  | "deduction_mismatch"
+  /** The printed rate is neither the registered nor the unverified CIS rate. */
+  | "implausible_rate"
+  /** Materials exceed the gross payment, so the liable amount cannot be right. */
+  | "materials_exceed_gross"
+  /** A figure the gate needs was not transcribed. */
+  | "missing_figures"
+  /** The model declared a gap. */
+  | "declared_unreadable";
+
+/** One reason a gate failed, with a human-readable detail and, where meaningful, the gap. */
+export interface ReconIssue<Code extends string> {
+  code: Code;
+  /** Diagnostic text safe to show an operator. Never contains file contents. */
+  detail: string;
+  /**
+   * Signed pence discrepancy, where this code carries one; null otherwise.
+   *
+   * Worth keeping rather than reducing to a boolean: the discrepancy is very
+   * often the missing transaction's exact value, which is what lets an operator
+   * find it. That is the argument for storing a failed parse instead of
+   * discarding it.
+   */
+  discrepancyPence: Pence | null;
+}
+
+/**
+ * The result of running a gate: either a branded, trustworthy statement, or the
+ * original statement plus every reason it cannot be trusted.
+ *
+ * A discriminated union, so `status === "reconciled"` narrows to the branded
+ * form and there is no way to read a `Reconciled<T>` off a failure.
+ */
+export type ReconOutcome<T, Code extends string> =
+  | { status: "reconciled"; statement: Reconciled<T>; issues: readonly [] }
+  | {
+      status: "unreconciled";
+      statement: T;
+      issues: readonly ReconIssue<Code>[];
+    };
+
+/** Outcome of chaining a whole batch, carrying the statements in period order. */
+export type BatchReconOutcome =
+  | {
+      status: "reconciled";
+      statements: readonly Reconciled<ParsedBankStatement>[];
+      issues: readonly [];
+    }
+  | {
+      status: "unreconciled";
+      statements: readonly ParsedBankStatement[];
+      issues: readonly ReconIssue<BatchReconCode>[];
+    };
+
+/** Result of validating raw model output. Failure is a message, never a throw. */
+export type ParseResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string };

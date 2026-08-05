@@ -9,12 +9,26 @@
  * `initialMessages` is re-synced whenever the parent re-renders, which is what lets the
  * inbox update live (AutoRefresh re-renders the page on a timer). The re-sync goes through
  * mergeThreadMessages so a sent-but-unpersisted message isn't erased by the next tick.
+ *
+ * The header AND message-bubble treatment are both adapted from the AdminCN free
+ * template's mail display (https://github.com/shadcnstudio/shadcn-nextjs-admincn-admin-template-free,
+ * src/views/apps/mail/mail-display/index.tsx for the header, mail-display/mail-thread-message.tsx
+ * for the bubble) — MIT licensed, Copyright (c) shadcn/studio. Full licence text:
+ * THIRD-PARTY-NOTICES.md at the repo root.
  */
 
+import { UserRound } from "lucide-react";
+import Link from "next/link";
 import * as React from "react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  conversationLabel,
+  dayLabel,
+  initialsFor,
+} from "@/lib/whatsapp/labels";
 import { LOCAL_ID_PREFIX, mergeThreadMessages } from "@/lib/whatsapp/thread";
 
 export interface ChatMessage {
@@ -41,13 +55,25 @@ type Channel = "whatsapp" | "sms";
 export function ChatThread({
   contact,
   leadId,
+  leadName,
+  leadHref,
   initialMessages,
   windowOpen,
   smsConfigured = false,
   canReply = true,
 }: {
   contact: string | null;
+  /** Still used only in the send payload — see send() below. Not used for navigation. */
   leadId?: string | null;
+  /** The matched lead's name, when there is one. Null keeps the number as the label. */
+  leadName?: string | null;
+  /**
+   * "View lead" target. Explicit rather than derived from `leadId`, so a self-referential
+   * link (the lead-detail page's own WhatsApp card) is impossible by construction: that
+   * call site has a `leadId` but no reason to link to the page it's already on, so it
+   * simply omits this prop instead of having to remember to suppress a derived link.
+   */
+  leadHref?: string | null;
   initialMessages: ChatMessage[];
   windowOpen: boolean;
   /** Whether TWILIO_SMS_FROM is set — enables the SMS channel option. */
@@ -133,44 +159,110 @@ export function ChatThread({
   // WhatsApp can only send inside its 24h window; SMS has no such window.
   const canSendOnChannel = channel === "sms" ? smsConfigured : windowOpen;
 
+  // One separator flag per message, computed against the last day actually SHOWN — not
+  // simply the previous message's day. A message with a null sent_at (Twilio never
+  // timestamped it) sitting between two same-day messages must not reset the "day so
+  // far" to null, or the next message would spuriously re-show a day that never changed.
+  // Memoised: this ran on every render otherwise, including every composer keystroke,
+  // reformatting every message's day via dayFmt.format() for nothing.
+  const dayFlags = React.useMemo(() => {
+    const flags: { day: string | null; showDay: boolean }[] = [];
+    let lastDayShown: string | null = null;
+    for (const m of messages) {
+      const day = dayLabel(m.sent_at);
+      const showDay = day !== null && day !== lastDayShown;
+      if (showDay) lastDayShown = day;
+      flags.push({ day, showDay });
+    }
+    return flags;
+  }, [messages]);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* Who you're talking to. Before this the pane opened straight into the bubbles, so
+          a thread identified nobody and offered no route to the lead. Gated on `contact`:
+          with no contact there is no thread, so a header asserting a 24h-window state (or
+          a name) would be a claim about something that doesn't exist. */}
+      {contact ? (
+        <ChatThreadHeader
+          contact={contact}
+          leadName={leadName}
+          leadHref={leadHref}
+          windowOpen={windowOpen}
+        />
+      ) : null}
+
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1">
         {messages.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No messages.</p>
+          <p className="text-sm text-muted-foreground">
+            No messages in this thread yet.
+          </p>
         ) : (
-          messages.map((m) => {
+          messages.map((m, i) => {
             const outbound = m.direction === "outbound";
             const at = m.sent_at ? new Date(m.sent_at) : null;
+            // A separator whenever the calendar day changes, and before the first
+            // message. dayLabel pins Europe/London, so server and browser agree on
+            // which day a late-evening message belongs to. Precomputed in dayFlags
+            // (see above) so a null-sent_at message doesn't cause a spurious repeat.
+            const { day, showDay } = dayFlags[i];
             return (
-              <div
-                key={m.id}
-                className={cn(
-                  "flex flex-col gap-1",
-                  outbound ? "items-end" : "items-start",
-                )}
-              >
+              <React.Fragment key={m.id}>
+                {showDay ? (
+                  <div className="flex items-center gap-2 py-1">
+                    <span className="h-px flex-1 bg-border" />
+                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                      {day}
+                    </span>
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+                ) : null}
                 <div
                   className={cn(
-                    "max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                    outbound
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-foreground",
+                    "flex flex-col gap-1",
+                    outbound ? "items-end" : "items-start",
                   )}
                 >
-                  {m.body}
-                </div>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Badge
-                    variant="secondary"
-                    className="px-1.5 py-0 text-[10px]"
+                  <div
+                    className={cn(
+                      "max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
+                      outbound
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-foreground",
+                    )}
                   >
-                    {m.channel ?? "whatsapp"}
-                  </Badge>
-                  <span>{at ? timeFmt.format(at) : "—"}</span>
-                  {m.status ? <span>· {m.status}</span> : null}
+                    {m.body}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Badge
+                      variant="secondary"
+                      className="px-1.5 py-0 text-[10px]"
+                    >
+                      {m.channel ?? "whatsapp"}
+                    </Badge>
+                    <span className="tabular-nums">
+                      {at ? timeFmt.format(at) : "—"}
+                    </span>
+                    {/* Labelled rather than a bare "· queued": a delivery failure is how
+                        a UK SMS geo-permission block becomes visible, so it has to read
+                        as a state and not as debug output. role="status" (same pattern as
+                        LoginForm/UploadLinkButton) makes that transition — e.g. queued to
+                        failed after the mergeThreadMessages re-sync — reach a screen-reader
+                        user too, not just sighted colour/weight. */}
+                    {m.status ? (
+                      <span
+                        role="status"
+                        className={cn(
+                          "capitalize",
+                          m.status === "failed" && "text-destructive",
+                        )}
+                      >
+                        · {m.status}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
+              </React.Fragment>
             );
           })
         )}
@@ -249,6 +341,68 @@ export function ChatThread({
             </p>
           )}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Thread header: avatar + name/number, the 24h-window badge, and an optional "View lead"
+ * link. Pure — no state — so the caller decides entirely via props whether there is
+ * anything to identify (this only renders when ChatThread has a non-null `contact`) and
+ * whether a lead link makes sense (`leadHref`, never derived here from a bare `leadId`).
+ */
+function ChatThreadHeader({
+  contact,
+  leadName,
+  leadHref,
+  windowOpen,
+}: {
+  contact: string;
+  leadName?: string | null;
+  leadHref?: string | null;
+  windowOpen: boolean;
+}) {
+  // The person, or the number when the thread isn't matched to a lead.
+  const headerLabel = conversationLabel({ leadName, contact });
+  return (
+    <div className="mb-3 flex items-start gap-3 border-b border-border pb-3">
+      <Avatar size="lg">
+        <AvatarFallback>
+          {initialsFor(leadName) ?? (
+            <UserRound className="size-4" aria-hidden="true" />
+          )}
+        </AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-semibold">{headerLabel}</span>
+          {/* role="status": this flips on an AutoRefresh tick when the 24h window
+              closes/opens, so a screen-reader user needs the same live announcement
+              sighted colour gives. */}
+          <Badge
+            role="status"
+            variant={windowOpen ? "secondary" : "outline"}
+            className="shrink-0 px-1.5 py-0 text-[10px]"
+          >
+            {windowOpen ? "24h window open" : "24h window closed"}
+          </Badge>
+        </div>
+        {/* Suppressed when the number IS the label, so an unmatched thread doesn't
+            print it twice — same rule as the conversation list. */}
+        {headerLabel !== contact ? (
+          <div className="truncate text-xs text-muted-foreground tabular-nums">
+            {contact}
+          </div>
+        ) : null}
+      </div>
+      {leadHref ? (
+        <Link
+          href={leadHref}
+          className="shrink-0 text-xs text-primary underline-offset-4 hover:underline"
+        >
+          View lead
+        </Link>
       ) : null}
     </div>
   );

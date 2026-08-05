@@ -9,9 +9,11 @@
  * getInbox() server-side through the service-role client.
  */
 
+import { MessageCircle } from "lucide-react";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
@@ -23,7 +25,7 @@ export default async function WhatsAppPage({
   searchParams: Promise<{ c?: string }>;
 }) {
   const sp = await searchParams;
-  const { messages: all, conversations } = await getInbox();
+  const { messages: all, conversations, leadNames } = await getInbox();
   // Whether the SMS channel is available (drives the composer's SMS toggle).
   const smsConfigured = isSmsConfigured();
   const selected = sp.c ?? conversations[0]?.contact ?? null;
@@ -32,19 +34,31 @@ export default async function WhatsAppPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">WhatsApp</h1>
-        <AutoRefresh />
-      </div>
+      {/* AutoRefresh belongs in the actions slot — it's a status affordance for this
+          page, not part of the title. */}
+      <PageHeader
+        title="WhatsApp"
+        description="Inbound and outbound customer messages. Replies are limited to Twilio's 24-hour window."
+        icon={MessageCircle}
+        actions={<AutoRefresh />}
+      />
       <div className="grid h-[calc(100svh-10rem)] gap-4 md:grid-cols-[320px_1fr]">
         <ConversationList
           conversations={conversations.map((c) => ({
             contact: c.contact,
+            leadName: c.leadId ? (leadNames[c.leadId] ?? null) : null,
             lastBody: c.lastBody,
             lastAt: c.lastAt,
             count: c.count,
             windowOpen: c.windowOpen,
             leadId: c.leadId,
+            // Same PER-CONTACT rule the sidebar badge counts (lastDirection ===
+            // "inbound"), so a dot and the badge can't disagree about one contact. Not
+            // the same READ, though: dots come from getAllMessages() (uncapped, this
+            // page's own read), while the badge comes from newestMessages() (capped at
+            // DEFAULT_ROW_CAP) — so past that many messages the badge can undercount
+            // while a dot still shows for a contact outside its window.
+            awaitingReply: c.lastDirection === "inbound",
           }))}
           selected={selected}
         />
@@ -53,6 +67,12 @@ export default async function WhatsAppPage({
             <ChatThread
               contact={selected}
               leadId={active.leadId}
+              leadName={
+                active.leadId ? (leadNames[active.leadId] ?? null) : null
+              }
+              // Explicit navigation target — see ChatThread's leadHref doc comment. This
+              // is the one call site where linking to the lead is genuine navigation.
+              leadHref={active.leadId ? `/admin/leads/${active.leadId}` : null}
               windowOpen={active.windowOpen}
               smsConfigured={smsConfigured}
               initialMessages={thread.map((m) => ({

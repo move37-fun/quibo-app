@@ -16,8 +16,10 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ADMIN_DASHBOARD_ENABLED } from "@/config/admin";
+import { awaitingReplyCount } from "@/lib/admin/action-queue";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireAdmin } from "@/lib/admin/session";
+import { newestMessages } from "@/lib/whatsapp/conversations";
 
 // Admin views read live data per request — never statically cache.
 export const dynamic = "force-dynamic";
@@ -29,6 +31,9 @@ export default async function AdminLayout({
 }) {
   if (!ADMIN_DASHBOARD_ENABLED) notFound();
   const session = await requireAdmin();
+  // Resolved here, not in AppSidebar (a client component). `now` is read in this server
+  // function and passed in, so nothing downstream reads the clock during render.
+  const waiting = awaitingReplyCount(await newestMessages(), Date.now());
 
   return (
     <AdminThemeProvider>
@@ -40,6 +45,7 @@ export default async function AdminLayout({
           userEmail={session.profile.email ?? session.userId}
           userAvatarUrl={session.profile.avatar_url}
           userRole={session.profile.role}
+          awaitingReplyCount={waiting}
         />
         <SidebarInset>
           {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the

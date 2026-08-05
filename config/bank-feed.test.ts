@@ -64,8 +64,12 @@ describe("areBankFeedRoutesEnabled", () => {
 });
 
 describe("isSandbox", () => {
-  it('treats only an explicit "live" as production', () => {
+  it("accepts BOTH providers' words for the real environment", () => {
+    // TrueLayer says "live", Plaid says "production". Recognising only one would
+    // make PLAID_ENVIRONMENT="production" resolve to sandbox — safe, but it
+    // presents as "my live credentials are rejected" and wastes an afternoon.
     expect(isSandbox("live")).toBe(false);
+    expect(isSandbox("production")).toBe(false);
   });
 
   it("defaults to sandbox when unset, so a misconfiguration cannot reach real bank data", () => {
@@ -75,8 +79,12 @@ describe("isSandbox", () => {
   });
 
   it("treats an unrecognised value as sandbox rather than guessing", () => {
-    expect(isSandbox("production")).toBe(true);
+    // Case-sensitive on purpose: an exact match is the only opt-out, so a typo
+    // fails towards the sandbox instead of towards real customer bank data.
     expect(isSandbox("LIVE")).toBe(true);
+    expect(isSandbox("Production")).toBe(true);
+    expect(isSandbox("prod")).toBe(true);
+    expect(isSandbox("staging")).toBe(true);
   });
 });
 

@@ -46,7 +46,8 @@ function isAuthorised(request: Request): boolean {
 
 export async function POST(request: Request) {
   // Gate first: while the feed is off this endpoint should not exist at all.
-  if (!getBankFeedProviderForRoutes()) {
+  const provider = getBankFeedProviderForRoutes();
+  if (!provider) {
     return new NextResponse(null, { status: 404 });
   }
 
@@ -74,8 +75,11 @@ export async function POST(request: Request) {
     );
   }
 
+  // Stamp the row with the provider that will actually serve the connection, rather
+  // than letting the column default decide — see createConnectLink in the store.
   const result = await getBankFeedStore().createConnectLink(
     body.lead_id.trim(),
+    provider.id,
   );
   return NextResponse.json(result, { status: result.ok ? 201 : 400 });
 }

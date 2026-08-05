@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_DEFAULT_EXPENSE_RATE } from "./tax-rates";
 import {
   avgExpensePct,
   avgExpensePctFor,
@@ -35,7 +36,13 @@ describe("trade-rates sign-off gate", () => {
         expect(pct === undefined || pct !== UNSIGNED_PLACEHOLDER).toBe(true);
         if (pct !== undefined) {
           expect(pct).toBeGreaterThan(0);
-          expect(pct).toBeLessThan(1);
+          // The engine clamps a supplied expenseRate to the ceiling, so an
+          // over-ceiling figure here would be silently ignored rather than
+          // rejected. Fail it at source instead.
+          expect(
+            pct,
+            `${trade.id} exceeds MAX_DEFAULT_EXPENSE_RATE`,
+          ).toBeLessThanOrEqual(MAX_DEFAULT_EXPENSE_RATE);
         }
       }
     }

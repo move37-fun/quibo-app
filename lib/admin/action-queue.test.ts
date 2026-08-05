@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WaMessage } from "@/lib/whatsapp/thread";
 import {
+  awaitingReplyCount,
   buildActionQueue,
   buildFailedPayments,
   buildStaleNoDocs,
@@ -381,5 +382,65 @@ describe("buildActionQueue", () => {
     });
     expect(q.groups.map((g) => g.key)).toEqual(["drift"]);
     expect(q.total).toBe(1);
+  });
+});
+
+describe("awaitingReplyCount", () => {
+  /** An action-queue input with only the messages populated. */
+  function queueInput(messages: WaMessage[]) {
+    return {
+      leads: [],
+      docsLeadIds: new Set<string>(),
+      declarationLeadIds: new Set<string>(),
+      payments: [],
+      messages,
+      now: NOW,
+    };
+  }
+
+  const oneWaiting = [
+    // Waiting: the customer spoke last.
+    msg({ id: "1", from_number: "+4477001", sent_at: daysAgo(2) }),
+    // Answered: outbound came after the inbound.
+    msg({ id: "2", from_number: "+4477002", sent_at: daysAgo(3) }),
+    msg({
+      id: "3",
+      direction: "outbound",
+      to_number: "+4477002",
+      sent_at: daysAgo(1),
+    }),
+  ];
+
+  it("counts exactly what buildUnansweredInbound lists", () => {
+    expect(awaitingReplyCount(oneWaiting, NOW)).toBe(1);
+    expect(awaitingReplyCount(oneWaiting, NOW)).toBe(
+      buildUnansweredInbound(oneWaiting, NOW).length,
+    );
+  });
+
+  it("agrees with the action queue's unanswered group", () => {
+    const queue = buildActionQueue(queueInput(oneWaiting));
+    const group = queue.groups.find((g) => g.key === "unanswered");
+    expect(awaitingReplyCount(oneWaiting, NOW)).toBe(group?.items.length ?? 0);
+  });
+
+  it("is 0 when every thread is answered — the group is dropped entirely", () => {
+    const allAnswered = [
+      msg({ id: "1", from_number: "+4477002", sent_at: daysAgo(3) }),
+      msg({
+        id: "2",
+        direction: "outbound",
+        to_number: "+4477002",
+        sent_at: daysAgo(1),
+      }),
+    ];
+    const queue = buildActionQueue(queueInput(allAnswered));
+    // Empty groups are dropped, so there is no group to read a length off.
+    expect(queue.groups.find((g) => g.key === "unanswered")).toBeUndefined();
+    expect(awaitingReplyCount(allAnswered, NOW)).toBe(0);
+  });
+
+  it("is 0 for no messages at all", () => {
+    expect(awaitingReplyCount([], NOW)).toBe(0);
   });
 });

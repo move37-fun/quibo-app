@@ -46,6 +46,11 @@ export interface StartResult {
 export interface ClaimStateResult {
   ok: boolean;
   connectionId?: string;
+  /**
+   * The provider session handle stored at /start, if the provider needed one.
+   * Plaid's link_token comes back here; TrueLayer leaves it undefined.
+   */
+  providerSessionRef?: string;
   error?: string;
 }
 
@@ -56,12 +61,32 @@ export interface RecordResult {
 }
 
 export interface BankFeedStore {
-  /** Mint a single-use, expiring connect link for an existing lead. */
-  createConnectLink(leadId: string): Promise<CreateLinkResult>;
+  /**
+   * Mint a single-use, expiring connect link for an existing lead.
+   *
+   * `providerId` is written to the row explicitly. It used to rely on the
+   * column's `default 'truelayer'`, which was silently wrong the moment a
+   * second provider existed — the default has been dropped.
+   */
+  createConnectLink(
+    leadId: string,
+    providerId: string,
+  ): Promise<CreateLinkResult>;
   /** Classify a connect-link token for the landing page. */
   resolveLink(linkToken: string): Promise<ResolveLinkResult>;
   /** Mint + store a short-lived OAuth state against a valid, unconsumed link. */
   startConnection(linkToken: string): Promise<StartResult>;
+  /**
+   * Store the provider's session handle against a freshly minted state, before
+   * the customer is redirected.
+   *
+   * Separate from startConnection because the provider needs the `state` to
+   * build its session (Plaid puts it on the completion redirect URI), so the
+   * state must exist first. Returns false when the write failed — the caller
+   * must then abort rather than redirect, because a callback that cannot find
+   * its session handle has no way to finish.
+   */
+  attachProviderSession(state: string, sessionRef: string): Promise<boolean>;
   /** Atomically verify + consume an OAuth state. The authoritative replay guard. */
   claimState(state: string): Promise<ClaimStateResult>;
   /** Store the pulled transactions and mark the connection connected. */
@@ -101,9 +126,12 @@ class MemoryBankFeedStore implements BankFeedStore {
     string,
     {
       id: string;
+      providerId: string;
       linkExpiresAt: number;
       state?: string;
       stateExpiresAt?: number;
+      /** Provider session handle attached at /start (Plaid's link_token). */
+      providerSessionRef?: string;
       consumed: boolean;
       status: "pending" | "connected" | "failed";
       transactions: number;
@@ -112,13 +140,17 @@ class MemoryBankFeedStore implements BankFeedStore {
   /** state -> linkToken, so claimState can find its connection. */
   private statesToLink = new Map<string, string>();
 
-  async createConnectLink(leadId: string): Promise<CreateLinkResult> {
+  async createConnectLink(
+    leadId: string,
+    providerId: string,
+  ): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
       return { ok: false, error: "A lead id is required." };
     }
     const linkToken = crypto.randomUUID();
     this.connections.set(linkToken, {
       id: crypto.randomUUID(),
+      providerId,
       linkExpiresAt: linkExpiryFrom(Date.now()).getTime(),
       consumed: false,
       status: "pending",
@@ -154,6 +186,17 @@ class MemoryBankFeedStore implements BankFeedStore {
     return { ok: true, state };
   }
 
+  async attachProviderSession(
+    state: string,
+    sessionRef: string,
+  ): Promise<boolean> {
+    const linkToken = this.statesToLink.get(state);
+    const row = linkToken ? this.connections.get(linkToken) : undefined;
+    if (!row) return false;
+    row.providerSessionRef = sessionRef;
+    return true;
+  }
+
   async claimState(state: string): Promise<ClaimStateResult> {
     const linkToken = this.statesToLink.get(state);
     const row = linkToken ? this.connections.get(linkToken) : undefined;
@@ -167,7 +210,11 @@ class MemoryBankFeedStore implements BankFeedStore {
       return { ok: false, error: INVALID_LINK_MESSAGE };
     }
     row.consumed = true;
-    return { ok: true, connectionId: row.id };
+    return {
+      ok: true,
+      connectionId: row.id,
+      providerSessionRef: row.providerSessionRef,
+    };
   }
 
   async recordTransactions(
@@ -219,7 +266,10 @@ export const memoryBankFeedStore: BankFeedStore = new MemoryBankFeedStore();
 export class SupabaseBankFeedStore implements BankFeedStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async createConnectLink(leadId: string): Promise<CreateLinkResult> {
+  async createConnectLink(
+    leadId: string,
+    providerId: string,
+  ): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
       return { ok: false, error: "A lead id is required." };
     }
@@ -258,6 +308,10 @@ export class SupabaseBankFeedStore implements BankFeedStore {
         lead_id: leadId,
         link_token: linkToken,
         link_expires_at: linkExpiryFrom(Date.now()).toISOString(),
+        // Written explicitly. The column's `default 'truelayer'` was dropped in
+        // 20260801090000 — a default is a lie once a second provider exists,
+        // and a mislabelled row misattributes where a customer's data came from.
+        provider: providerId,
       });
     if (insertError) {
       console.error("[bank-feed] link insert failed", insertError.message);
@@ -315,6 +369,41 @@ export class SupabaseBankFeedStore implements BankFeedStore {
     return { ok: true, state };
   }
 
+  async attachProviderSession(
+    state: string,
+    sessionRef: string,
+  ): Promise<boolean> {
+    // Scoped by `consumed_at is null` so a session handle can never be written
+    // onto an already-claimed connection.
+    //
+    // `.select()` is not decoration: an UPDATE that matches NO rows is not an
+    // error in Postgres, so without reading back the affected rows this would
+    // report success having written nothing — and the caller would redirect the
+    // customer into a callback that can never find its session handle.
+    const { data, error } = await this.client
+      .from("bank_feed_connections")
+      .update({ provider_session_ref: sessionRef })
+      .eq("state", state)
+      .is("consumed_at", null)
+      .select("id");
+
+    if (error) {
+      // Message only — never the state or the handle.
+      console.error(
+        "[bank-feed] provider session attach failed",
+        error.message,
+      );
+      return false;
+    }
+    if (!data || data.length === 0) {
+      console.error(
+        "[bank-feed] provider session attach matched no connection",
+      );
+      return false;
+    }
+    return true;
+  }
+
   async claimState(state: string): Promise<ClaimStateResult> {
     if (!state) return { ok: false, error: INVALID_LINK_MESSAGE };
 
@@ -332,9 +421,20 @@ export class SupabaseBankFeedStore implements BankFeedStore {
       return { ok: false, error: "Could not complete the connection." };
     }
 
-    const connectionId = typeof data === "string" ? data : undefined;
-    if (!connectionId) return { ok: false, error: INVALID_LINK_MESSAGE };
-    return { ok: true, connectionId };
+    // The RPC returns a one-row TABLE (it hands back the provider session handle
+    // alongside the id), so supabase-js gives an array here — not the bare uuid
+    // the pre-Plaid version returned.
+    const row = Array.isArray(data)
+      ? (data[0] as
+          | { connection_id?: string; provider_session_ref?: string | null }
+          | undefined)
+      : undefined;
+    if (!row?.connection_id) return { ok: false, error: INVALID_LINK_MESSAGE };
+    return {
+      ok: true,
+      connectionId: row.connection_id,
+      providerSessionRef: row.provider_session_ref ?? undefined,
+    };
   }
 
   async recordTransactions(

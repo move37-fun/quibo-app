@@ -1,23 +1,57 @@
 /**
  * Tests for the official-PDF filler (lib/filing/sa103s-pdf.ts). These load the REAL
  * committed templates (public/hmrc) and a fabricated sample return, so they exercise the
- * actual HMRC form structure — SA100 AcroForm fields + SA103S flat overlay — end to end.
+ * actual HMRC form structure — SA100 AcroForm fields + flat coordinate overlays — end to end.
  * No PII, no network, no store: the filler is pure.
+ *
+ * The load-bearing suite here is "every placement is re-derived from the template": it parses
+ * each page's own vector cell rectangles out of the content stream and checks every configured
+ * coordinate against them. That is what makes the placements verifiable in CI rather than
+ * eyeballed — a coordinate typo, or a template swapped for a new form year, fails here instead
+ * of silently printing a figure into the wrong box on someone's tax return.
  */
 
 import { readFileSync } from "node:fs";
 import { PDF } from "@libpdf/core";
 import { describe, expect, it } from "vitest";
 import {
+  HMRC_CELL_BASELINE_DY,
+  HMRC_CELL_DIGIT_DX,
+  HMRC_OFFICE_ADDRESS,
+  type HmrcCombField,
+  type HmrcTextField,
+  SA100_ACCOUNT_HOLDER_FIELD,
+  SA100_ACCOUNT_NUMBER_COMB,
+  SA100_BANK_NAME_FIELD,
+  SA100_DOB_COMB,
+  SA100_HMRC_OFFICE_ADDRESS_FIELD,
+  SA100_RETURN_FIRST_PAGE,
+  SA100_SELF_EMPLOYMENT_COUNT_CELL,
+  SA100_SELF_EMPLOYMENT_YES_TICK,
+  SA100_SORT_CODE_COMB,
+  SA100_SUPPLEMENTARY_PAGES_TICK,
   SA103S_BOX_COMBS,
-  SA103S_CELL_DIGIT_DX,
+  SA103S_BUSINESS_CEASED_DATE_COMB,
+  SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_STARTED_DATE_COMB,
+  SA103S_BUSINESS_STARTED_TICKS,
+  SA103S_DESCRIPTION_FIELD,
+  SA103S_NAME_FIELD,
+  SA103S_PDF_LAYOUT_SIGNED_OFF,
+  SA103S_UTR_COMB,
 } from "@/config/hmrc-pdf-layout";
 import {
+  dateCombDigits,
   type FilingTemplates,
   fillPreparedReturnPdf,
+  issueAddressValue,
+  placeCombChars,
   placeCombDigits,
 } from "@/lib/filing/sa103s-pdf";
-import { prepareSa103sReturn } from "@/lib/filing/sa103s-return";
+import {
+  POST_CHECKLIST,
+  prepareSa103sReturn,
+} from "@/lib/filing/sa103s-return";
 import { SAMPLE_RETURN_INPUT } from "@/lib/filing/sample-return";
 
 const templates: FilingTemplates = {
@@ -31,48 +65,218 @@ const templates: FilingTemplates = {
 
 const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
 
+/** The same sample with no bank details — the supported "leave boxes 4–7 blank" case. */
+const preparedNoBank = prepareSa103sReturn({
+  ...SAMPLE_RETURN_INPUT,
+  personal: { ...SAMPLE_RETURN_INPUT.personal, bankDetails: undefined },
+});
+
 /** A PDF byte stream always begins with the "%PDF" magic. */
 function isPdf(bytes: Uint8Array): boolean {
   return String.fromCharCode(...bytes.slice(0, 4)) === "%PDF";
 }
 
+/** Flattened text of one page of a rendered document. */
+async function pageText(bytes: Uint8Array, index: number): Promise<string> {
+  const doc = await PDF.load(bytes);
+  return doc
+    .getPages()
+    [index].extractText()
+    .lines.map((l) =>
+      l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
+    )
+    .join(" ")
+    .replace(/\s+/g, " ");
+}
+
+/* ------------------------------------------------------------------ */
+/* Template-derived geometry (the drift-proof machinery)               */
+/* ------------------------------------------------------------------ */
+
+interface MeasuredRect {
+  x: number;
+  bottom: number;
+  top: number;
+  width: number;
+}
+
+/**
+ * LibPDF marks `getContentBytes` private in its typings, but it is the direct way to read a
+ * page's content stream — and reading the TEMPLATE's own geometry is the entire point of these
+ * tests. Narrowly cast rather than walking the object model by hand; if a future LibPDF removes
+ * it, these tests fail loudly instead of quietly stopping checking anything.
+ */
+type ContentReadable = { getContentBytes(): Uint8Array };
+
+/**
+ * Every vector rectangle on a page, read from its own content stream (`x y w h re`). Heights
+ * are often negative (the form draws downward), so each is normalised to bottom/top.
+ */
+function pageRects(doc: PDF, pageIndex: number): MeasuredRect[] {
+  const page = doc.getPages()[pageIndex] as unknown as ContentReadable;
+  const src = new TextDecoder("latin1").decode(page.getContentBytes());
+  const N = "(-?\\d*\\.?\\d+)";
+  const re = new RegExp(`${N}\\s+${N}\\s+${N}\\s+${N}\\s+re\\b`, "g");
+  const out: MeasuredRect[] = [];
+  for (const m of src.matchAll(re)) {
+    const [x, y, w, h] = m.slice(1, 5).map(Number);
+    out.push({
+      x,
+      bottom: Math.min(y, y + h),
+      top: Math.max(y, y + h),
+      width: w,
+    });
+  }
+  return out;
+}
+
+/** HMRC draws one comb grid across both forms: every single-character cell is 13.7pt wide. */
+const CELL_WIDTH = 13.7;
+const isCell = (r: MeasuredRect) =>
+  r.width > CELL_WIDTH - 0.7 && r.width < CELL_WIDTH + 0.8;
+
+/**
+ * Does the template really have a comb cell at every one of `comb.cellXs`, on the row whose
+ * bottom edge is exactly where `baselineY` implies?
+ *
+ * Deliberately NOT "find the nearest matching row": the expected bottom is derived from the
+ * CONFIG (baselineY − HMRC_CELL_BASELINE_DY) and the assertion is that the TEMPLATE has cells
+ * there. A wrong coordinate therefore finds nothing, instead of snapping to a neighbouring
+ * row — which matters because a single-cell tick's x is shared by every question on the page.
+ */
+function combMatchesTemplate(
+  rects: MeasuredRect[],
+  comb: HmrcCombField,
+): boolean {
+  const expectedBottom = comb.baselineY - HMRC_CELL_BASELINE_DY;
+  const row = rects.filter(
+    (r) => isCell(r) && Math.abs(r.bottom - expectedBottom) <= 0.6,
+  );
+  return comb.cellXs.every((x) => row.some((r) => Math.abs(r.x - x) <= 0.6));
+}
+
+/** The template box whose left edge is `field.x` and whose span contains its baseline. */
+function measuredTextBox(
+  rects: MeasuredRect[],
+  field: HmrcTextField,
+): MeasuredRect | null {
+  return (
+    rects.find(
+      (r) =>
+        Math.abs(r.x - field.x) <= 0.6 &&
+        r.width > 100 && // a ruled writing box, not a single cell
+        field.baselineY > r.bottom &&
+        field.baselineY < r.top,
+    ) ?? null
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Output shape                                                        */
+/* ------------------------------------------------------------------ */
+
 describe("fillPreparedReturnPdf", () => {
-  it("returns one combined, valid PDF of the SA100 (10pp) + SA103S (2pp)", async () => {
+  it("returns one valid PDF: cover sheet + SA100 TR1–TR8 + SA103S SES1–2 = 11 pages", async () => {
     const out = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: true,
+      overlayCoordinates: true,
     });
     expect(isPdf(out)).toBe(true);
     const doc = await PDF.load(out);
-    expect(doc.getPageCount()).toBe(12);
+    // 1 cover + 8 return pages (10 in the template less the 2 guidance pages) + 2 SES pages.
+    expect(doc.getPageCount()).toBe(1 + (10 - SA100_RETURN_FIRST_PAGE) + 2);
+    expect(doc.getPageCount()).toBe(11);
+  });
+
+  it("DROPS HMRC's guidance sheet — the return starts at TR 1, which must not be posted back", async () => {
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+    });
+    // Page 0 is our cover sheet; page 1 must be the real first page of the return.
+    expect(await pageText(out, 1)).toContain("Page TR 1");
+    // The guidance sheet's own opening line must appear nowhere in the output.
+    const doc = await PDF.load(out);
+    for (let i = 0; i < doc.getPageCount(); i++) {
+      expect(await pageText(out, i)).not.toContain(
+        "Important information to include on your tax return",
+      );
+    }
+  });
+
+  it("opens with a keep-back cover sheet telling them to sign and date it", async () => {
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+    });
+    const cover = await pageText(out, 0);
+    expect(cover).toContain("DO NOT POST THIS PAGE");
+    // Signing and dating are the subbie's job — the reminder has to travel with the paper.
+    expect(cover).toMatch(/sign/i);
+    expect(cover).toContain("box 22");
+    for (const item of POST_CHECKLIST) {
+      // Compare on the first few words: drawText wraps long lines at maxWidth.
+      expect(cover).toContain(item.split(" ").slice(0, 4).join(" "));
+    }
   });
 
   it("fills and FLATTENS the SA100 fields (no interactive fields remain)", async () => {
     const out = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: false,
+      overlayCoordinates: false,
     });
     const doc = await PDF.load(out);
-    const form = doc.getForm();
-    // After flatten, the Name/UTR/NINO fields are baked into page content, not live fields.
-    expect(form?.getFields().length ?? 0).toBe(0);
+    // After flatten, the Name/UTR/NINO values are baked into page content, not live fields.
+    expect(form(doc)).toBe(0);
   });
 
-  it("draws the SA103S overlay only when opted in (gated by the caller)", async () => {
+  it("writes the name AND address into the multiline Issue address field", () => {
+    // The `Name` AcroForm field IS the Issue address block, so it must carry both. Asserted on
+    // the composed value: once flattened, a field's appearance is a Form XObject that
+    // extractText() does not recurse into (it can't even see the UTR), so reading it back off
+    // the page would silently assert nothing.
+    const value = issueAddressValue(prepared);
+    expect(value.split("\n")).toEqual([
+      "Sample Subbie",
+      "1 Example Street",
+      "Newcastle",
+      "NE1 1AA",
+    ]);
+  });
+
+  it("omits a blank address line rather than leaving a gap", () => {
+    // line2 is optional; the sample has none, so it must not appear as an empty line.
+    expect(issueAddressValue(prepared)).not.toMatch(/\n\n/);
+  });
+
+  it("draws the coordinate overlays only when opted in (gated by the caller)", async () => {
     const withOverlay = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: true,
+      overlayCoordinates: true,
     });
     const withoutOverlay = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: false,
+      overlayCoordinates: false,
     });
-    // Overlaying four figures adds page content, so the byte streams must differ.
     expect(withOverlay.length).not.toBe(withoutOverlay.length);
+    // The SA103S identity header only exists via the overlay, so it proves the gate bites.
+    const sesWith = await pageText(withOverlay, 9);
+    expect(sesWith).toContain(SAMPLE_RETURN_INPUT.personal.businessDescription);
+  });
+
+  it("leaves the repayment boxes untouched when no bank details are given", async () => {
+    const withBank = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+    });
+    const noBank = await fillPreparedReturnPdf(preparedNoBank, templates, {
+      overlayCoordinates: true,
+    });
+    expect(noBank.length).toBeLessThan(withBank.length);
+    // TR6 is template page 7, i.e. output page 7 - 2 + 1 (cover) = 6.
+    const tr6 = await pageText(noBank, 6);
+    expect(tr6).not.toContain("Example Bank plc");
   });
 
   it("is deterministic — same input, same output bytes", async () => {
     const a = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: true,
+      overlayCoordinates: true,
     });
     const b = await fillPreparedReturnPdf(prepared, templates, {
-      overlaySa103s: true,
+      overlayCoordinates: true,
     });
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
@@ -84,13 +288,232 @@ describe("fillPreparedReturnPdf", () => {
       figures: { ...SAMPLE_RETURN_INPUT.figures, turnover: 12_345_678 },
     });
     await expect(
-      fillPreparedReturnPdf(huge, templates, { overlaySa103s: true }),
+      fillPreparedReturnPdf(huge, templates, { overlayCoordinates: true }),
     ).rejects.toThrow(/overflow/i);
   });
 });
 
+/** Live interactive field count (0 once flattened). */
+function form(doc: PDF): number {
+  return doc.getForm()?.getFields().length ?? 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Every placement is re-derived from the template                     */
+/* ------------------------------------------------------------------ */
+
+describe("comb placements match the template's own cell grid (drift-proof)", () => {
+  const sa100Combs = [
+    { label: "SA100 box 1 date of birth", comb: SA100_DOB_COMB },
+    {
+      label: "SA100 TR2 box 2 self-employment Yes",
+      comb: SA100_SELF_EMPLOYMENT_YES_TICK,
+    },
+    {
+      label: "SA100 TR2 box 2 number of businesses",
+      comb: SA100_SELF_EMPLOYMENT_COUNT_CELL,
+    },
+    {
+      label: "SA100 TR8 box 21 supplementary pages",
+      comb: SA100_SUPPLEMENTARY_PAGES_TICK,
+    },
+    { label: "SA100 box 6 sort code", comb: SA100_SORT_CODE_COMB },
+    { label: "SA100 box 7 account number", comb: SA100_ACCOUNT_NUMBER_COMB },
+  ] as const;
+
+  const sa103sCombs = [
+    { label: "SA103S UTR", comb: SA103S_UTR_COMB },
+    { label: "SA103S box 9 turnover", comb: SA103S_BOX_COMBS.turnover },
+    {
+      label: "SA103S box 20 expenses",
+      comb: SA103S_BOX_COMBS.totalAllowableExpenses,
+    },
+    { label: "SA103S box 21 net profit", comb: SA103S_BOX_COMBS.netProfit },
+    {
+      label: "SA103S box 28 net business profit",
+      comb: SA103S_BOX_COMBS.netBusinessProfit,
+    },
+    {
+      label: "SA103S box 31 total taxable profits",
+      comb: SA103S_BOX_COMBS.totalTaxableProfits,
+    },
+    { label: "SA103S box 38 CIS", comb: SA103S_BOX_COMBS.cisDeducted },
+    { label: "SA103S 5Q Yes", comb: SA103S_BUSINESS_STARTED_TICKS.yes },
+    { label: "SA103S 5Q No", comb: SA103S_BUSINESS_STARTED_TICKS.no },
+    { label: "SA103S 6Q Yes", comb: SA103S_BUSINESS_CEASED_TICKS.yes },
+    { label: "SA103S 6Q No", comb: SA103S_BUSINESS_CEASED_TICKS.no },
+    {
+      label: "SA103S box 5 date started",
+      comb: SA103S_BUSINESS_STARTED_DATE_COMB,
+    },
+    {
+      label: "SA103S box 6 final date of trading",
+      comb: SA103S_BUSINESS_CEASED_DATE_COMB,
+    },
+  ] as const;
+
+  it.each(sa100Combs)(
+    "$label: the template has cells at exactly these coordinates",
+    async ({ comb }) => {
+      const doc = await PDF.load(templates.sa100);
+      expect(
+        combMatchesTemplate(pageRects(doc, comb.page), comb),
+        `SA100 page ${comb.page} has no comb cells at x=[${comb.cellXs.join(",")}] with bottom ${comb.baselineY - HMRC_CELL_BASELINE_DY}`,
+      ).toBe(true);
+    },
+  );
+
+  it.each(sa103sCombs)(
+    "$label: the template has cells at exactly these coordinates",
+    async ({ comb }) => {
+      const doc = await PDF.load(templates.sa103s);
+      expect(
+        combMatchesTemplate(pageRects(doc, comb.page), comb),
+        `SA103S page ${comb.page} has no comb cells at x=[${comb.cellXs.join(",")}] with bottom ${comb.baselineY - HMRC_CELL_BASELINE_DY}`,
+      ).toBe(true);
+    },
+  );
+
+  it("would catch a shifted coordinate (the check is not vacuous)", async () => {
+    // Guards the guard: nudge a baseline off its cell row and the matcher must reject it,
+    // otherwise every assertion above would pass no matter what the config said.
+    const doc = await PDF.load(templates.sa103s);
+    const rects = pageRects(doc, 0);
+    const good = SA103S_BOX_COMBS.turnover;
+    expect(combMatchesTemplate(rects, good)).toBe(true);
+    expect(
+      combMatchesTemplate(rects, { ...good, baselineY: good.baselineY + 5 }),
+    ).toBe(false);
+    expect(
+      combMatchesTemplate(rects, {
+        ...good,
+        cellXs: good.cellXs.map((x) => x + 5),
+      }),
+    ).toBe(false);
+  });
+
+  it("records the measured cell counts, which differ per field", () => {
+    // Pound cells only — the leading £ cell is excluded from every money comb, which is why
+    // box 9 has 5 (max £99,999, matching the form's "turnover below £90,000") and the rest 6.
+    expect(SA103S_BOX_COMBS.turnover.cellXs).toHaveLength(5);
+    expect(SA103S_BOX_COMBS.totalAllowableExpenses.cellXs).toHaveLength(6);
+    expect(SA103S_BOX_COMBS.netProfit.cellXs).toHaveLength(6);
+    expect(SA103S_BOX_COMBS.netBusinessProfit.cellXs).toHaveLength(6);
+    expect(SA103S_BOX_COMBS.totalTaxableProfits.cellXs).toHaveLength(6);
+    expect(SA103S_BOX_COMBS.cisDeducted.cellXs).toHaveLength(6);
+    expect(SA100_DOB_COMB.cellXs).toHaveLength(8); // DDMMYYYY
+    expect(SA103S_BUSINESS_STARTED_DATE_COMB.cellXs).toHaveLength(8);
+    expect(SA103S_BUSINESS_CEASED_DATE_COMB.cellXs).toHaveLength(8);
+    expect(SA100_SORT_CODE_COMB.cellXs).toHaveLength(6);
+    expect(SA100_ACCOUNT_NUMBER_COMB.cellXs).toHaveLength(8);
+    expect(SA103S_UTR_COMB.cellXs).toHaveLength(10);
+    // Ticks are single cells — one "X", nothing else.
+    expect(SA100_SELF_EMPLOYMENT_YES_TICK.cellXs).toHaveLength(1);
+    expect(SA100_SUPPLEMENTARY_PAGES_TICK.cellXs).toHaveLength(1);
+    for (const tick of [
+      SA103S_BUSINESS_STARTED_TICKS,
+      SA103S_BUSINESS_CEASED_TICKS,
+    ]) {
+      expect(tick.yes.cellXs).toHaveLength(1);
+      expect(tick.no.cellXs).toHaveLength(1);
+      // Yes and No share a row but never a cell — otherwise both answers would coincide.
+      expect(tick.yes.baselineY).toBe(tick.no.baselineY);
+      expect(tick.yes.cellXs[0]).not.toBe(tick.no.cellXs[0]);
+    }
+  });
+
+  it("no pound cell overlaps HMRC's pre-printed £ (the £ cell is excluded)", async () => {
+    // The load-bearing guard for the money-comb grids. HMRC prints its £ INSIDE the row's
+    // leftmost 13.7pt cell, so counting that cell as a digit cell lets a long figure draw a
+    // digit on top of the £ instead of failing loud. Re-derived from the template's own glyphs
+    // rather than asserted as a coordinate, so a new form year re-checks it.
+    const doc = await PDF.load(templates.sa103s);
+    const pages = doc.extractText();
+    for (const comb of Object.values(SA103S_BOX_COMBS)) {
+      const poundGlyphs = pages[comb.page].lines
+        .flatMap((l) => l.spans.flatMap((s) => s.chars))
+        .filter(
+          (c) => c.char === "£" && Math.abs(c.baseline - comb.baselineY) < 0.5,
+        );
+      // Every money row prints a £ on its baseline — if none is found the row was misidentified.
+      expect(poundGlyphs.length).toBeGreaterThan(0);
+      for (const cellX of comb.cellXs) {
+        for (const glyph of poundGlyphs) {
+          const insideCell =
+            glyph.bbox.x >= cellX && glyph.bbox.x < cellX + CELL_WIDTH;
+          expect(
+            insideCell,
+            `a £ at x=${glyph.bbox.x.toFixed(1)} sits inside the pound cell at x=${cellX}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe("free-text placements sit inside the template's own ruled boxes", () => {
+  const sa100Fields = [
+    { label: "SA100 box 4 bank name", field: SA100_BANK_NAME_FIELD },
+    { label: "SA100 box 5 account holder", field: SA100_ACCOUNT_HOLDER_FIELD },
+  ] as const;
+
+  const sa103sFields = [
+    { label: "SA103S your name", field: SA103S_NAME_FIELD },
+    { label: "SA103S box 1 description", field: SA103S_DESCRIPTION_FIELD },
+  ] as const;
+
+  it.each(sa100Fields)("$label", async ({ field }) => {
+    const doc = await PDF.load(templates.sa100);
+    expect(
+      measuredTextBox(pageRects(doc, field.page), field),
+      `no ruled box at x=${field.x} containing baseline ${field.baselineY}`,
+    ).not.toBeNull();
+  });
+
+  it.each(sa103sFields)("$label", async ({ field }) => {
+    const doc = await PDF.load(templates.sa103s);
+    expect(
+      measuredTextBox(pageRects(doc, field.page), field),
+      `no ruled box at x=${field.x} containing baseline ${field.baselineY}`,
+    ).not.toBeNull();
+  });
+
+  it("the HMRC office address block sits between its label and the next one", async () => {
+    // This block is the one placement with NO ruled box — HMRC prints it empty — so it is
+    // pinned to the printed labels above and below it instead.
+    const doc = await PDF.load(templates.sa100);
+    const lines = doc
+      .getPages()
+      [SA100_HMRC_OFFICE_ADDRESS_FIELD.page].extractText().lines;
+    const baselineOf = (needle: string): number | null => {
+      for (const l of lines) {
+        const text = l.spans
+          .map((s) => s.chars.map((c) => c.char).join(""))
+          .join("");
+        if (text.includes(needle)) return l.spans[0].chars[0].baseline;
+      }
+      return null;
+    };
+    const label = baselineOf("HM Revenue and Customs office address");
+    const below = baselineOf("Telephone Reference");
+    expect(label).not.toBeNull();
+    expect(below).not.toBeNull();
+    const lastLine =
+      SA100_HMRC_OFFICE_ADDRESS_FIELD.baselineY -
+      (HMRC_OFFICE_ADDRESS.length - 1) *
+        (SA100_HMRC_OFFICE_ADDRESS_FIELD.lineHeight ?? 12);
+    expect(SA100_HMRC_OFFICE_ADDRESS_FIELD.baselineY).toBeLessThan(
+      label as number,
+    );
+    expect(lastLine).toBeGreaterThan(below as number);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Geometry helpers                                                    */
+/* ------------------------------------------------------------------ */
+
 describe("placeCombDigits — per-cell, right-aligned, no separator", () => {
-  // Known case from the brief: turnover→9, expenses→20, net profit→21, CIS→38.
   const cases = [
     { label: "box 9 turnover", key: "turnover", value: 48000 },
     { label: "box 20 expenses", key: "totalAllowableExpenses", value: 12000 },
@@ -112,96 +535,252 @@ describe("placeCombDigits — per-cell, right-aligned, no separator", () => {
         ),
       ).toBe(false);
 
-      // One placement per digit, never more than the box has pound cells.
       expect(placements).toHaveLength(String(value).length);
       expect(placements.length).toBeLessThanOrEqual(comb.cellXs.length);
 
-      // Right-aligned: the units digit lands in the RIGHTMOST pound cell (flush to the point).
+      // Right-aligned: the units digit lands in the RIGHTMOST pound cell.
       const units = placements[placements.length - 1];
       expect(units.x).toBe(
-        comb.cellXs[comb.cellXs.length - 1] + SA103S_CELL_DIGIT_DX,
+        comb.cellXs[comb.cellXs.length - 1] + HMRC_CELL_DIGIT_DX,
       );
 
-      // Each digit maps to consecutive cells ending at the rightmost; all share the baseline.
       const startCell = comb.cellXs.length - placements.length;
       placements.forEach((p, i) => {
-        expect(p.x).toBe(comb.cellXs[startCell + i] + SA103S_CELL_DIGIT_DX);
+        expect(p.x).toBe(comb.cellXs[startCell + i] + HMRC_CELL_DIGIT_DX);
         expect(p.y).toBe(comb.baselineY);
       });
     },
   );
 
   it("leaves leading cells empty when the value is shorter than the cell count", () => {
-    const comb = SA103S_BOX_COMBS.cisDeducted; // 7 pound cells
+    const comb = SA103S_BOX_COMBS.cisDeducted;
     const placements = placeCombDigits(9600, comb); // 4 digits → last 4 cells only
     expect(placements).toHaveLength(4);
-    expect(placements[0].x).toBe(comb.cellXs[3] + SA103S_CELL_DIGIT_DX); // starts at cell index 3
+    // Derived from the cell count, not hard-coded: the grids shrank by one when the £ cell was
+    // excluded, and a literal index would have silently started asserting the wrong cell.
+    expect(placements[0].x).toBe(
+      comb.cellXs[comb.cellXs.length - 4] + HMRC_CELL_DIGIT_DX,
+    );
   });
 
   it("throws (fail loud) when the value needs more cells than the box has", () => {
     const comb = SA103S_BOX_COMBS.turnover; // 6 pound cells
-    expect(() => placeCombDigits(1_234_567, comb)).toThrow(/overflow/i); // 7 digits > 6 cells
-  });
-
-  it("records the measured per-box cell counts (box 9 = 6; boxes 20/21/38 = 7)", () => {
-    expect(SA103S_BOX_COMBS.turnover.cellXs).toHaveLength(6);
-    expect(SA103S_BOX_COMBS.totalAllowableExpenses.cellXs).toHaveLength(7);
-    expect(SA103S_BOX_COMBS.netProfit.cellXs).toHaveLength(7);
-    expect(SA103S_BOX_COMBS.cisDeducted.cellXs).toHaveLength(7);
+    expect(() => placeCombDigits(1_234_567, comb)).toThrow(/overflow/i);
   });
 });
 
-describe("baselineY is tied to each field's printed £ baseline (drift-proof)", () => {
-  // Derive the reference baseline from the TEMPLATE's own pre-printed £ glyph for each field
-  // and assert baselineY matches it — so drawn digits share the printed baseline, and any
-  // future drift (or a template swap) fails here rather than shipping mis-aligned digits.
-  // LibPDF reports char.baseline in bottom-left points, the same space as drawText/baselineY
-  // (verified: box 9 £ baseline ≈ 323).
-  const cases = [
-    { label: "box 9 turnover", key: "turnover" },
-    { label: "box 20 expenses", key: "totalAllowableExpenses" },
-    { label: "box 21 net profit", key: "netProfit" },
-    { label: "box 38 CIS", key: "cisDeducted" },
-  ] as const;
+describe("fixed-width fields keep their leading zeros", () => {
+  it("a sort code beginning 00 fills all six cells, zeros included", () => {
+    const placements = placeCombChars("004455", SA100_SORT_CODE_COMB);
+    expect(placements.map((p) => p.digit).join("")).toBe("004455");
+    // Exactly one character per cell — nothing dropped, nothing shifted right.
+    expect(placements).toHaveLength(SA100_SORT_CODE_COMB.cellXs.length);
+    expect(placements[0].x).toBe(
+      SA100_SORT_CODE_COMB.cellXs[0] + HMRC_CELL_DIGIT_DX,
+    );
+  });
 
-  /** The printed £ baseline for a box's field: the £ glyph in that column nearest the row. */
-  async function referenceBaseline(
-    key: (typeof cases)[number]["key"],
-  ): Promise<number | null> {
-    const comb = SA103S_BOX_COMBS[key];
-    const doc = await PDF.load(templates.sa103s);
-    const pageText = doc.getPages()[comb.page].extractText();
-    const targetX = comb.cellXs[0];
-    let ref: number | null = null;
-    let best = Infinity;
-    for (const line of pageText.lines) {
-      for (const span of line.spans) {
-        for (const ch of span.chars) {
-          if (ch.char !== "£") continue;
-          if (Math.abs(ch.bbox.x - targetX) > 12) continue; // same column as this box
-          const dist = Math.abs(ch.baseline - comb.baselineY);
-          if (dist < best) {
-            best = dist;
-            ref = ch.baseline;
-          }
-        }
-      }
+  it("an account number beginning 0 fills all eight cells", () => {
+    const placements = placeCombChars("01234567", SA100_ACCOUNT_NUMBER_COMB);
+    expect(placements.map((p) => p.digit).join("")).toBe("01234567");
+    expect(placements).toHaveLength(8);
+  });
+
+  it("would have been destroyed by a numeric round-trip (why these are strings)", () => {
+    // Guards the design decision: placeCombDigits takes a number, so "004455" via that path
+    // becomes 4455 and right-aligns two cells too far. This asserts the difference is real.
+    expect(placeCombDigits(4455, SA100_SORT_CODE_COMB)).toHaveLength(4);
+    expect(placeCombChars("004455", SA100_SORT_CODE_COMB)).toHaveLength(6);
+  });
+});
+
+describe("dateCombDigits", () => {
+  it("reorders ISO YYYY-MM-DD into the form's DDMMYYYY cells", () => {
+    expect(dateCombDigits("1985-03-07")).toBe("07031985");
+  });
+
+  it("always produces exactly the 8 characters every date comb has cells for", () => {
+    // SA100 box 1 and SA103S boxes 5/6 all use the same 8-cell DD MM YYYY grid.
+    for (const comb of [
+      SA100_DOB_COMB,
+      SA103S_BUSINESS_STARTED_DATE_COMB,
+      SA103S_BUSINESS_CEASED_DATE_COMB,
+    ]) {
+      expect(dateCombDigits("2000-01-01")).toHaveLength(comb.cellXs.length);
     }
-    return ref;
-  }
+  });
 
-  it.each(cases)(
-    "$label: baselineY sits on the field's printed £ baseline",
-    async ({ key }) => {
-      const comb = SA103S_BOX_COMBS[key];
-      const ref = await referenceBaseline(key);
-      expect(
-        ref,
-        `no £ glyph found near x=${comb.cellXs[0]} on page ${comb.page}`,
-      ).not.toBeNull();
-      // Digits are placed from their baseline, so matching baselineY to the £ baseline makes
-      // them share a baseline regardless of font metrics. Small tolerance for rounding.
-      expect(Math.abs(comb.baselineY - (ref as number))).toBeLessThan(1.5);
-    },
-  );
+  it("throws on anything that isn't a well-formed ISO date", () => {
+    // A silently mis-parsed date would be drawn looking perfectly plausible.
+    expect(() => dateCombDigits("07/03/1985")).toThrow(/ISO/i);
+    expect(() => dateCombDigits("1985-3-7")).toThrow(/ISO/i);
+    expect(() => dateCombDigits("")).toThrow(/ISO/i);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* SA103S 5Q/6Q ticks, their dates, and boxes 28/31                     */
+/* ------------------------------------------------------------------ */
+
+/** SES 1 is output page 9: cover (0) + SA100 TR1–TR8 (1–8), then SES 1, then SES 2. */
+const SES1_OUTPUT_PAGE = 9;
+const SES2_OUTPUT_PAGE = 10;
+
+/** Every character drawn on one page of a RENDERED document, with its position. */
+async function drawnChars(
+  bytes: Uint8Array,
+  pageIndex: number,
+): Promise<{ char: string; x: number; baseline: number }[]> {
+  const doc = await PDF.load(bytes);
+  return doc
+    .getPages()
+    [pageIndex].extractText()
+    .lines.flatMap((l) =>
+      l.spans.flatMap((s) =>
+        s.chars.map((c) => ({
+          char: c.char,
+          x: c.bbox.x,
+          baseline: c.baseline,
+        })),
+      ),
+    );
+}
+
+/**
+ * The characters sitting INSIDE this comb's own cells, left to right.
+ *
+ * Restricted to `comb.cellXs` on purpose, not just to the baseline: a money row shares its
+ * baseline with HMRC's pre-printed pence `0 0` (and with the whole facing column's box), so a
+ * baseline-only filter would read "36000" as "360000000".
+ *
+ * Whitespace is dropped because each cell is its own `drawText` call, so text extraction infers
+ * a gap between them and reports "3 6 0 0 0" for the digits of 36000.
+ */
+function combChars(
+  chars: { char: string; x: number; baseline: number }[],
+  comb: HmrcCombField,
+): string {
+  return chars
+    .filter(
+      (c) =>
+        !/\s/.test(c.char) &&
+        Math.abs(c.baseline - comb.baselineY) < 0.5 &&
+        comb.cellXs.some((x) => c.x >= x && c.x < x + CELL_WIDTH),
+    )
+    .sort((a, b) => a.x - b.x)
+    .map((c) => c.char)
+    .join("");
+}
+
+/** Prepare the sample return with a different set of 5Q/6Q answers. */
+function preparedWithTrading(trading: {
+  startedInYear: boolean;
+  startDate?: string;
+  ceasedInYear: boolean;
+  ceaseDate?: string;
+}) {
+  return prepareSa103sReturn({
+    ...SAMPLE_RETURN_INPUT,
+    personal: { ...SAMPLE_RETURN_INPUT.personal, trading },
+  });
+}
+
+const fill = (p: ReturnType<typeof prepareSa103sReturn>) =>
+  fillPreparedReturnPdf(p, templates, { overlayCoordinates: true });
+
+describe("SA103S boxes 5Q/6Q — exactly one X per question", () => {
+  it("ticks No to both for a subbie who traded all year, and leaves boxes 5/6 empty", async () => {
+    const chars = await drawnChars(
+      await fill(
+        preparedWithTrading({ startedInYear: false, ceasedInYear: false }),
+      ),
+      SES1_OUTPUT_PAGE,
+    );
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_TICKS.no)).toBe("X");
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_TICKS.no)).toBe("X");
+    // The other cell of each pair must be untouched — two X's is not an answer.
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_TICKS.yes)).toBe("");
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_TICKS.yes)).toBe("");
+    // Neither date row is written to: those boxes only apply to a "Yes".
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_DATE_COMB)).toBe("");
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_DATE_COMB)).toBe("");
+  });
+
+  it("ticks Yes and fills the date when the business started mid-year", async () => {
+    const chars = await drawnChars(
+      await fill(
+        preparedWithTrading({
+          startedInYear: true,
+          startDate: "2025-06-01",
+          ceasedInYear: false,
+        }),
+      ),
+      SES1_OUTPUT_PAGE,
+    );
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_TICKS.yes)).toBe("X");
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_TICKS.no)).toBe("");
+    // Box 5 carries the date as DD MM YYYY — the form's order, not ISO.
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_DATE_COMB)).toBe(
+      "01062025",
+    );
+    // 6Q was No, so box 6 stays empty.
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_TICKS.no)).toBe("X");
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_DATE_COMB)).toBe("");
+  });
+
+  it("handles a business that both started and ceased inside the year", async () => {
+    const chars = await drawnChars(
+      await fill(
+        preparedWithTrading({
+          startedInYear: true,
+          startDate: "2025-06-01",
+          ceasedInYear: true,
+          ceaseDate: "2026-02-28",
+        }),
+      ),
+      SES1_OUTPUT_PAGE,
+    );
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_TICKS.yes)).toBe("X");
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_TICKS.yes)).toBe("X");
+    expect(combChars(chars, SA103S_BUSINESS_STARTED_DATE_COMB)).toBe(
+      "01062025",
+    );
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_DATE_COMB)).toBe("28022026");
+  });
+});
+
+describe("SA103S boxes 28 and 31 — Aaron's totals", () => {
+  it("prints the same figure as box 21 into both", async () => {
+    // Sample: turnover 48,000 − expenses 12,000 = 36,000.
+    const chars = await drawnChars(await fill(prepared), SES2_OUTPUT_PAGE);
+    expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("36000");
+    expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("36000");
+    expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe(
+      "36000",
+    );
+  });
+
+  it("leaves both blank when there is no profit — the form says 'if positive'", async () => {
+    const nilProfit = prepareSa103sReturn({
+      ...SAMPLE_RETURN_INPUT,
+      figures: {
+        ...SAMPLE_RETURN_INPUT.figures,
+        totalAllowableExpenses: SAMPLE_RETURN_INPUT.figures.turnover,
+      },
+    });
+    const chars = await drawnChars(await fill(nilProfit), SES2_OUTPUT_PAGE);
+    // Box 21 still shows the 0 it computes; 28 and 31 must be untouched, not zeroed.
+    expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("0");
+    expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("");
+    expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe("");
+  });
+});
+
+describe("sign-off gate", () => {
+  it("is signed off, so the customer PDF carries the figures", () => {
+    // Mirrors the HMRC_BOXES_SIGNED_OFF assertion in config/hmrc-boxes.test.ts. If this is
+    // ever flipped back to false, the customer receives blank boxes again — which must be a
+    // deliberate, visible change rather than a silent regression.
+    expect(SA103S_PDF_LAYOUT_SIGNED_OFF).toBe(true);
+  });
 });

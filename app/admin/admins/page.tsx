@@ -7,8 +7,10 @@
  * setProfileRole enforces them server-side regardless (see lib/admin/role-change.ts).
  */
 
+import { ShieldCheck } from "lucide-react";
 import { InviteAdminForm } from "@/components/admin/InviteAdminForm";
 import { LoginLinkButton } from "@/components/admin/LoginLinkButton";
+import { PageHeader } from "@/components/admin/PageHeader";
 import { RoleActionButton } from "@/components/admin/RoleActionButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,7 +59,11 @@ export default async function AdminsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Admins</h1>
+      <PageHeader
+        title="Admins"
+        description="Who can reach the dashboard. Invites collect an email only — names are self-serve."
+        icon={ShieldCheck}
+      />
 
       <Card>
         <CardHeader>

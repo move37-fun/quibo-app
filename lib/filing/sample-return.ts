@@ -21,11 +21,26 @@ export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
     fullName: "Sample Subbie",
     utr: "1234567890",
     nino: "QQ123456C",
+    dateOfBirth: "1985-03-07",
     address: {
       line1: "1 Example Street",
       town: "Newcastle",
       postcode: "NE1 1AA",
     },
+    businessDescription: "Plumber",
     taxYear: "2025-26",
+    // SA103S 5Q/6Q. "No" to both is the common case Aaron describes (traded the whole year),
+    // so the preview shows the two `No` ticks and leaves boxes 5 and 6 empty. The Yes+date
+    // paths are exercised by lib/filing/sa103s-pdf.test.ts rather than by changing the sample.
+    trading: { startedInYear: false, ceasedInYear: false },
+    // Populated so the staging preview exercises SA100 boxes 4–7 and Aaron can sign off the
+    // repayment-box placement too. Deliberately obvious dummy values, and note the leading
+    // zeros — they are exactly what a numeric type would silently destroy.
+    bankDetails: {
+      bankName: "Example Bank plc",
+      accountHolder: "Sample Subbie",
+      sortCode: "004455",
+      accountNumber: "01234567",
+    },
   },
 };
