@@ -16,6 +16,10 @@
  *
  * All copy lives in config/consent.ts. The Meta Pixel is gated separately in
  * components/consent/MetaPixel.tsx off the same consent state.
+ *
+ * The banner is route-scoped: it renders nothing on internal staff routes
+ * (the provider's suppressed flag), because staff are not the data subjects
+ * being asked to consent to marketing analytics.
  */
 
 import { Cookie, Lock } from "lucide-react";
@@ -43,6 +47,7 @@ export function CookieConsent() {
     acceptAll,
     rejectAll,
     savePreferences,
+    suppressed,
   } = useConsent();
   // Local visual open state drives the slide/opacity transition (the reference's
   // approach); it trails `bannerOpen` by a frame so the entry animation runs.
@@ -60,6 +65,12 @@ export function CookieConsent() {
     }
     setIsOpen(false);
   }, [bannerOpen, analyticsGranted]);
+
+  // Internal staff route: render nothing. This sits AFTER every hook on
+  // purpose — an early return above them would be a conditional hook call.
+  // The effect above still runs and harmlessly takes its setIsOpen(false)
+  // branch, since the provider forces bannerOpen false when suppressed.
+  if (suppressed) return null;
 
   // Kept mounted (rather than unmounted) so reopening from the footer re-runs the
   // slide-up animation. When closed it's parked off-screen and non-interactive.
