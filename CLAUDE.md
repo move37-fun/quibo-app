@@ -117,6 +117,7 @@ code belongs, so only that table is kept here.
 | Reusable UI (widget, form, placeholder…)   | `components/`       |
 | A new trade                                | `config/trades.ts`  |
 | A tax figure, band, rate, or per-trade %   | `config/tax-rates.ts` |
+| An expense category or allowability rule  | `config/expense-categories.ts` |
 | A brand colour / token                     | `config/theme.ts` + `app/globals.css` |
 | Pure domain logic (calculation, parsing)   | `lib/`              |
 
@@ -172,7 +173,9 @@ Two upload paths — an optional bank-statement step inside [components/Calculat
 
 **Statement parsing exists as a pure library but is UNWIRED** — [lib/statement-parse/](lib/statement-parse/) holds the prompt contracts, strict response validation and the reconciliation gates for both bank and CIS statements. It has **no transport, table, route or flag**: nothing imports it, so no document is sent anywhere and no figure reaches a customer surface. The gate is what makes parsed output trustworthy (never the temperature), and an unreconciled statement is blocked from downstream steps by the `Reconciled<T>` brand — a compile error, not a convention. **Do not wire the transport until Anthropic is covered by a DPA and named as a sub-processor in [app/privacy/page.tsx](app/privacy/page.tsx)** — sending a customer's statements to a third-party model makes that vendor a processor of their financial data.
 
-**Still not built:** no categorise / recompute / second-check pass, and no export to Aaron.
+**Categorisation exists as a pure library but is UNWIRED** — [lib/expense-categorise/](lib/expense-categorise/) proposes an HMRC trade-expense category per merchant, with the taxonomy in [config/expense-categories.ts](config/expense-categories.ts) behind `EXPENSE_TAXONOMY_SIGNED_OFF` (default **false**). Same posture as `lib/statement-parse/`: no transport, table, route or flag, so nothing is sent anywhere and no figure reaches a customer surface. It consumes `Reconciled<ParsedBankStatement>`, so unreconciled figures cannot reach it — a compile error, not a convention. It emits `Proposal` values and **never** a claim: only the (unbuilt) live-questions step can produce `Confirmed`, which is what stops an AI-suggested category landing on a return unconfirmed. The never-allowable deny list is **empty pending Aaron**, so there is currently no backstop against a fine or client entertaining.
+
+**Still not built:** no recompute / second-check pass, no live-questions flow, and no export to Aaron.
 
 > Full flows, endpoints, stores, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
 

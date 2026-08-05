@@ -60,5 +60,26 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 > that entry to `active` in the same change — [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts)
 > fails CI if you don't. Optional but recommended first: zero data retention (see the doc; note a
 > ZDR org must parse with an Opus- or Sonnet-tier model, as Fable 5 requires 30-day retention).
+> This applies equally to categorisation below — it is the same one-model-vendor posture, not a
+> second thing to track.
 
-> **Still not built (and not needed for the First-20 launch):** no categorise / recompute / second-check pass, and no handoff/export to Aaron.
+## Expense categorisation — built as a pure library, UNWIRED
+
+[lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the money-out lines of a reconciled bank statement. Same posture as statement parsing: **pure**, no network, no secrets, and **nothing imports it** — no transport, table, route or feature flag, so no narrative is sent anywhere and no category reaches a customer surface.
+
+| Module | Responsibility |
+| --- | --- |
+| [types.ts](../../lib/expense-categorise/types.ts) | Domain types; the `Proposal`/`Confirmed` brands |
+| [merchant.ts](../../lib/expense-categorise/merchant.ts) | `normaliseNarrative` + `groupMoneyOut` — deterministic, model-free grouping |
+| [protocol.ts](../../lib/expense-categorise/protocol.ts) | Prompt contract (the cacheable-prefix/variable-batch split), leak markers, response JSON schema |
+| [categorise.ts](../../lib/expense-categorise/categorise.ts) | Response validation, deny-list enforcement, proposal assembly |
+
+**Three stages.** `groupMoneyOut` takes `Reconciled<ParsedBankStatement>[]` — so an unreconciled statement cannot reach this library, a compile error rather than a convention — and deterministically buckets every money-out line by normalised merchant key, largest spend first; no model involved. `buildCategorisePrompt`/`renderGroupsForPrompt` then ask a model which of the nine `config/expense-categories.ts` kinds each merchant represents, sending only the merchant key, one example narrative and a transaction count — never an amount, and never Aaron's allowability wording (that lives in each category's `rule` field, explicitly kept out of the prompt; the model sees only `hint`). `categoriseGroups` validates the response and applies `NEVER_ALLOWABLE` **before** honouring the model's answer, so no confidence level can talk spend past the deny list.
+
+**`Proposal`, never a claim.** Mirrors `Reconciled<T>`: `asProposal` is the only function that can produce a `Proposal`, and `Confirmed` — a proposal the customer has approved — is declared in `types.ts` but **unconstructible in this library**; nothing here returns one. Only the (unbuilt) live-questions step owns that constructor. That is what makes "no AI-suggested category reaches a return unconfirmed" a compile-time guarantee rather than a rule someone has to remember.
+
+> ⛔ **`NEVER_ALLOWABLE` is empty — a known, named gap, not an oversight.** [config/expense-categories.ts](../../config/expense-categories.ts) gates the whole taxonomy behind `EXPENSE_TAXONOMY_SIGNED_OFF` (currently **`false`**), but asked for a never-allowable list on 30 Jul 2026, Aaron could not name one off the top of his head. Until he does, **there is no backstop stopping a fine or client entertaining from being proposed as an allowable category** — the deny list is checked first in `categoriseGroups`, but checking an empty list is a no-op. A test forbids flipping the sign-off flag while the list stays empty, but that only blocks *sign-off*; it does not add the missing entries.
+
+**Bank statements only.** CIS statements are out of scope for this library — it consumes `ParsedBankStatement`, not `ParsedCisStatement`. That leaves a **double-count risk** for the (unbuilt) recompute step to resolve: a CIS statement's `materialsPence` and a bank-statement payment to the same builders' merchant can be the same spend counted twice. Each `Proposal` retains its group's underlying transaction lines precisely so a future recompute step has what it needs to detect the overlap.
+
+> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass, no live-questions flow (the only place a `Confirmed` can be minted), and no handoff/export to Aaron.

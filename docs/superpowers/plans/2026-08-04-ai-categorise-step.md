@@ -119,9 +119,16 @@ describe("the sign-off gate", () => {
     // Signing off while it is empty would ship a taxonomy with no backstop, so
     // a parking fine could be classified into a plausible category and carried
     // onto a return. Flipping the gate must be blocked until the list exists.
-    if (EXPENSE_TAXONOMY_SIGNED_OFF) {
-      expect(NEVER_ALLOWABLE.length).toBeGreaterThan(0);
-    }
+    //
+    // Written as ONE UNCONDITIONAL assertion rather than the obvious
+    // `if (EXPENSE_TAXONOMY_SIGNED_OFF) { expect(...) }`. A conditional body
+    // asserts nothing while the flag is false — so the guard would report green
+    // for its whole useful life and only begin doing work on the very commit
+    // that needs it to already be trustworthy. This form always evaluates, and
+    // fails exactly when the gate is open with no backstop behind it.
+    const signedOffWithNoBackstop =
+      EXPENSE_TAXONOMY_SIGNED_OFF && NEVER_ALLOWABLE.length === 0;
+    expect(signedOffWithNoBackstop).toBe(false);
   });
 
   it("keeps deny-list entries lowercase so matching is predictable", () => {
@@ -335,14 +342,14 @@ export function expenseCategoryById(id: string): ExpenseCategory | undefined {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npx vitest run config/expense-categories.test.ts`
-Expected: PASS (7 tests).
+Expected: PASS (8 tests).
 
 - [ ] **Step 5: Run the full checks**
 
 ```bash
 npm test && npm run typecheck && npm run lint
 ```
-Expected: all pass. Test count rises by 7 from the 1171 baseline.
+Expected: all pass. Test count rises by 8 from the 1171 baseline.
 
 - [ ] **Step 6: Commit**
 
