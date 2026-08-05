@@ -15,7 +15,8 @@ describe("isInternalRoute", () => {
     expect(isInternalRoute("/")).toBe(false);
     expect(isInternalRoute("/privacy")).toBe(false);
     expect(isInternalRoute("/cookie-policy")).toBe(false);
-    // A token upload flow has a real data subject on it — consent applies.
+    // A public, token-gated customer route has a real data subject on it —
+    // consent applies. (/connect is the bank-feed handoff, not document upload.)
     expect(isInternalRoute("/connect/tok123")).toBe(false);
   });
 

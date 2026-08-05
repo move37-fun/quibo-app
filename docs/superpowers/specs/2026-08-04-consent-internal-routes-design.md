@@ -79,9 +79,11 @@ This file already declares itself "the single source of truth for the consent
 layer" and instructs callers to change consent behaviour there rather than in the
 components, so the list belongs here rather than in a new module.
 
-`/api/admin` is excluded because it renders no client components. `/connect/[token]`
-is deliberately **not** internal — it is a customer-facing upload flow reached by
-token, with a real data subject on it, so consent applies there normally.
+`/api/admin` is excluded because it renders no client components. `/upload/[token]`
+(CIS document upload) and `/connect/[token]` (the bank-feed handoff, dark by
+default — `BANK_FEED_ENABLED` is false) are deliberately **not** internal — both
+are public, token-gated customer routes with a real data subject on them, so
+consent applies there normally.
 
 ### Pure matcher — `lib/consent/routes.ts` (new)
 

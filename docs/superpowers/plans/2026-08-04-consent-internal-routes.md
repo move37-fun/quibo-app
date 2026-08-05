@@ -81,7 +81,8 @@ describe("isInternalRoute", () => {
     expect(isInternalRoute("/")).toBe(false);
     expect(isInternalRoute("/privacy")).toBe(false);
     expect(isInternalRoute("/cookie-policy")).toBe(false);
-    // A token upload flow has a real data subject on it — consent applies.
+    // A public, token-gated customer route has a real data subject on it —
+    // consent applies. (/connect is the bank-feed handoff, not document upload.)
     expect(isInternalRoute("/connect/tok123")).toBe(false);
   });
 
@@ -677,8 +678,10 @@ decide. That is why `MetaPixel` contains no route logic.
   subjects being asked to consent to marketing analytics on an internal tool.
 - **Keep the prefix list in lockstep with the `middleware.ts` matcher** (which is
   `/admin`, `/login`, `/dashboard`, `/api/admin`). `/api/admin` is omitted here because it
-  renders no client components. `/connect/[token]` is deliberately **public** — a real
-  data subject uploads their documents there, so consent applies normally.
+  renders no client components. `/upload/[token]` (a subbie uploads CIS documents) and
+  `/connect/[token]` (the bank-feed handoff, currently dark — `BANK_FEED_ENABLED`
+  defaults false) are deliberately **public**, not internal — a real data subject is
+  present at each, so consent applies normally.
 - **The matcher is segment-aware and case-sensitive** ([lib/consent/routes.ts](../../lib/consent/routes.ts),
   pure + tested). A bare `startsWith` would swallow a future `/admin-guide` marketing page
   and suppress its banner. A falsy pathname is treated as **public**: wrongly showing the
