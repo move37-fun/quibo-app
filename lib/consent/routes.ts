@@ -20,8 +20,13 @@ import { CONSENT } from "@/config/consent";
  * A falsy pathname returns false (treated as public) for the same asymmetry:
  * wrongly showing the banner on an internal page is the cosmetic bug this fixes,
  * whereas wrongly hiding it on a public page breaks consent collection.
+ *
+ * Accepts `null`/`undefined` (not just `""`) so the fail-open contract this
+ * file already tests is expressible in the signature — `usePathname()` itself
+ * returns `string`, but a future caller with a nullable pathname shouldn't
+ * need a cast to satisfy this function.
  */
-export function isInternalRoute(pathname: string): boolean {
+export function isInternalRoute(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return CONSENT.INTERNAL_ROUTE_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),

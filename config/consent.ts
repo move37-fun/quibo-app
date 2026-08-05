@@ -17,13 +17,24 @@ export const CONSENT = {
   VERSION: 1,
 
   /**
-   * Routes where the consent layer does not apply: internal staff surfaces
-   * rather than public pages with a data subject on them. On these paths the
-   * banner never renders and analytics is never granted, whatever the stored
-   * cookie says.
+   * Routes where the consent layer does not apply. On these paths the banner
+   * never renders and analytics is never granted, whatever the stored cookie
+   * says.
    *
-   * Deliberately mirrors the `middleware.ts` matcher, minus `/api/admin` (which
-   * renders no client components) — keep the two in lockstep.
+   * Only `/admin` is unambiguously an internal staff surface. `/login` is a
+   * *shared* sign-in page (any role lands there) and `/dashboard` is where a
+   * signed-in **customer** lands (app/dashboard/page.tsx) — both are
+   * suppressed here only because they are currently placeholders behind
+   * `ADMIN_DASHBOARD_ENABLED` (default false), with no real data subject able
+   * to reach them yet. REVISIT WHEN THE CUSTOMER DASHBOARD SHIPS: from that
+   * point `/dashboard` has a real customer on it and needs the banner (and a
+   * working "Cookie settings" control) back — see .claude/rules/consent.md.
+   *
+   * Roughly mirrors the `middleware.ts` matcher (`/admin`, `/login`,
+   * `/dashboard`, minus `/api/admin`, which renders no client components) —
+   * keep the two in step, though they aren't byte-identical: the matcher's
+   * `/login` entry matches only the exact path, while this list's
+   * segment-aware match (lib/consent/routes.ts) also covers `/login/*`.
    */
   INTERNAL_ROUTE_PREFIXES: ["/admin", "/login", "/dashboard"],
 
