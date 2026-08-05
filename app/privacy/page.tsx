@@ -157,12 +157,23 @@ export default function Privacy() {
           only with your explicit consent. You give that consent through your
           own bank, and you can withdraw it at any time.
         </p>
+        {/*
+          Describes a SINGLE ATTENDED PULL, which is what the bank feed actually
+          does: one read at connect time, then `/item/remove` on both the success
+          and failure paths (app/api/bank-feed/callback/route.ts). Do NOT restore
+          the "consent is re-confirmed every 90 days" wording this replaced — the
+          90-day rule governs UNATTENDED refresh, which we deliberately never do,
+          so it described continuing access we do not have and overstated our
+          reach into someone's account.
+        */}
         <p className="text-muted-foreground mt-4 max-w-xl">
-          Under Open Banking rules your consent is re-confirmed every 90 days,
-          so access doesn&apos;t continue indefinitely without you renewing it.
-          Your bank data is encrypted at rest and we keep it to the minimum
-          needed to prepare your claim — we don&apos;t pull in more than the
-          work requires.
+          We read your transactions once, at the moment you connect, and close
+          the connection straight away. There is no ongoing access to your
+          account and nothing keeps running in the background afterwards — if we
+          ever need to look again, we have to ask you to connect again. We never
+          see or store your bank login details. Your bank data is encrypted at
+          rest and we keep it to the minimum needed to prepare your claim — we
+          don&apos;t pull in more than the work requires.
         </p>
       </section>
 
