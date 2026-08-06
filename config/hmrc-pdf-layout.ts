@@ -303,6 +303,51 @@ export const SA100_SELF_EMPLOYMENT_COUNT_CELL: HmrcCombField = {
 };
 
 /**
+ * TR2 questions 1 and 3–9 — the "No" cell of each.
+ *
+ * PROVENANCE, and it matters that this reads as AARON'S CALL rather than ours. He reviewed the
+ * generated return on 5 Aug 2026 and instructed: "TR2 — only question 2 is answered. Questions 1
+ * and 3 to 9 are all blank, and the form requires an X in Yes or No for every one of them. A
+ * paper return with these blank risks being rejected or queried. Please tick 'No' on each
+ * question that doesn't apply — for this route that's everything except question 2."
+ *
+ * ⚠️ THIS IS A BLANKET ANSWER, NOT A PER-SUBBIE ONE, and the limit is recorded rather than
+ * hidden. A subbie with a PAYE job alongside CIS work would truthfully answer YES to question 1
+ * (Employment) and would need SA102 Employment pages, which this flow does not produce — so for
+ * them these eight ticks are a false statement on a return they sign, and it renders perfectly.
+ * That is the same shape as the 5Q/6Q trap in CLAUDE.md's corrections list. It was raised with
+ * Gabriel on 6 Aug 2026 and the decision was to implement Aaron's instruction literally, since
+ * regulated judgement is his lane. Two mitigations went in with it: this comment, and a
+ * POST_CHECKLIST line telling the subbie we answered "No" to everything but Self-employment so
+ * they can check it. Raising the ceiling means ASKING the nine questions — a product decision,
+ * not a layout one.
+ *
+ * GEOMETRY. Every question on TR2 answers on a shared per-column grid, so only the row's y
+ * differs. Left column (Q1, Q3–Q6): Yes 89.4 / No 140.4 / Number 210.7. Right column (Q7–Q9):
+ * Yes 348.4 / No 399.3. Q9's row measures 0.1pt left of its neighbours (348.3 / 399.2) — that is
+ * the template's own value, not a rounding slip, so it is recorded as measured.
+ *
+ * Q2's own row (bottom 461.9) is absent by construction: it is answered YES by
+ * SA100_SELF_EMPLOYMENT_YES_TICK, and a test asserts no entry here shares its baseline, so the
+ * two can never both be drawn.
+ *
+ * ⚠️ NOT INCLUDED: the further question below Q9 — "Do you need to get and fill in separate
+ * supplementary pages?" (measured cell bottom 139.3, baseline 143.7). Aaron said "Q1 and Q3 to 9"
+ * and did not mention it, and answering it either way is a statement about the COMPLETENESS of
+ * the return. It stays blank until he answers. Do not add it by pattern-matching the rest.
+ */
+export const SA100_TR2_NO_TICKS: readonly HmrcCombField[] = [
+  { page: 3, baselineY: 622.4, cellXs: [140.4] }, // Q1 Employment
+  { page: 3, baselineY: 390.4, cellXs: [140.4] }, // Q3 Partnership
+  { page: 3, baselineY: 290.8, cellXs: [140.4] }, // Q4 UK property
+  { page: 3, baselineY: 140.0, cellXs: [140.4] }, // Q5 Foreign
+  { page: 3, baselineY: 43.5, cellXs: [140.4] }, // Q6 Trusts etc
+  { page: 3, baselineY: 627.8, cellXs: [399.3] }, // Q7 Capital Gains Tax summary
+  { page: 3, baselineY: 369.6, cellXs: [399.3] }, // Q8 Residence and foreign income (FIG)
+  { page: 3, baselineY: 255.3, cellXs: [399.2] }, // Q9 Additional information
+];
+
+/**
  * TR8 box 21 — "If you're enclosing separate supplementary pages, put 'X' in the box".
  * Always ticked: this flow always encloses the SA103S (`PreparedSa100.sa103sEnclosed` is
  * typed `true`). Single cell at x 65.9; measured cell bottom 618.2.

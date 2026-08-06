@@ -30,6 +30,7 @@ import {
   SA100_SELF_EMPLOYMENT_YES_TICK,
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
+  SA100_TR2_NO_TICKS,
   SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
@@ -826,6 +827,86 @@ describe("SA103S boxes 28 and 31 — Aaron's totals", () => {
     expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("0");
     expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("");
     expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe("");
+  });
+});
+
+describe("TR2 — every question answered", () => {
+  /** TR2 is output page 2: cover (0) + TR1 (1), then TR2. */
+  const TR2_OUTPUT_PAGE = 2;
+
+  it("answers all nine questions, not just Self-employment", async () => {
+    // Aaron, 5 Aug 2026: "the form requires an X in Yes or No for every one of
+    // them. A paper return with these blank risks being rejected or queried."
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, TR2_OUTPUT_PAGE);
+
+    // Q2's Yes, plus one No per remaining question.
+    expect(combChars(chars, SA100_SELF_EMPLOYMENT_YES_TICK)).toBe("X");
+    for (const tick of SA100_TR2_NO_TICKS) {
+      expect(combChars(chars, tick)).toBe("X");
+    }
+  });
+
+  it("places every No tick in a cell the template actually has", async () => {
+    // DRIFT GUARD, and this is the page most exposed to getting it wrong: a
+    // single-cell tick's x is shared by every question in the column, so a
+    // "nearest matching row" check would snap to a neighbour and pass no matter
+    // what the coordinate said. Each is matched at the EXPECTED bottom edge
+    // derived from its own config entry instead.
+    const doc = await PDF.load(templates.sa100);
+    const rects = pageRects(doc, 3);
+    for (const tick of SA100_TR2_NO_TICKS) {
+      expect(combMatchesTemplate(rects, tick)).toBe(true);
+    }
+  });
+
+  it("never ticks both Yes and No on the Self-employment question", () => {
+    // Q2 is answered Yes; no No tick may share its row, or the return would
+    // contradict itself on the one question that governs this whole flow.
+    for (const tick of SA100_TR2_NO_TICKS) {
+      expect(tick.baselineY).not.toBe(SA100_SELF_EMPLOYMENT_YES_TICK.baselineY);
+    }
+  });
+
+  it("covers exactly eight questions — Q1 and Q3 to Q9", () => {
+    // A count assertion so a future edit cannot quietly add a ninth tick. The
+    // question below Q9 ("separate supplementary pages") is deliberately absent:
+    // Aaron did not mention it, and answering it is a statement about the
+    // completeness of the return.
+    expect(SA100_TR2_NO_TICKS).toHaveLength(8);
+  });
+
+  it("tells the subbie on the cover sheet that TR2 arrives pre-answered", async () => {
+    // The mitigation that ships WITH the blanket "No". Those eight ticks are
+    // answers we gave on their behalf, and for anyone with a PAYE job alongside
+    // their CIS work question 1 is truthfully Yes — so they have to be told to
+    // check. On-screen copy is gone when the tab closes and HMRC's own guidance
+    // sheet is dropped from the PDF, so it has to travel with the paper.
+    expect(POST_CHECKLIST.some((item) => item.includes("TR 2"))).toBe(true);
+
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    // Cover sheet is output page 0.
+    const cover = await pageText(bytes, 0);
+    expect(cover).toContain("TR 2");
+  });
+
+  it("leaves the 'separate supplementary pages' question blank", async () => {
+    // Asserted positively rather than trusted to omission: its row is at
+    // baseline 143.7, and nothing may be drawn in either of its cells.
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, TR2_OUTPUT_PAGE);
+    const morePagesRow = { page: 3, baselineY: 143.7, cellXs: [348.4, 399.3] };
+
+    expect(combChars(chars, morePagesRow)).toBe("");
   });
 });
 
