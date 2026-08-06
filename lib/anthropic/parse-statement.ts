@@ -1,0 +1,164 @@
+/**
+ * The statement-parse transport — the one place a customer's financial document
+ * leaves this system.
+ *
+ * Deliberately thin. It assembles a request, sends it, and hands the raw text back;
+ * every judgement about whether that text is trustworthy stays in lib/statement-parse/,
+ * which is pure and independently tested. Nothing here interprets a figure.
+ *
+ * ⛔ NEVER SEND A SAMPLING PARAMETER. temperature, top_p and top_k are removed on
+ * Opus 5 and any of them returns a 400. The parse library once exported
+ * PARSE_TEMPERATURE = 0 described as "sampling temperature for every parse call";
+ * passing it when wiring this transport would have failed EVERY request at runtime,
+ * in a Worker, against real statements, with nothing in CI catching it (PR #200
+ * removed it). A test asserts the request body carries none of the three.
+ *
+ * Control variance through the prompt and output_config.effort, and trust the
+ * reconciliation gate rather than the sampler.
+ */
+
+import Anthropic from "@anthropic-ai/sdk";
+import { buildStatementBlock } from "@/lib/anthropic/document-block";
+import { buildBankStatementPrompt } from "@/lib/statement-parse/bank-statement";
+import { BANK_RESPONSE_JSON_SCHEMA } from "@/lib/statement-parse/response-schema";
+
+/** Pinned model. Opus-tier is also what a zero-data-retention org requires. */
+export const PARSE_MODEL = "claude-opus-5" as const;
+
+/**
+ * Output ceiling. Generous on purpose: thinking is ON BY DEFAULT on Opus 5, and
+ * max_tokens caps thinking PLUS response text together, so a statement with a couple
+ * of hundred transactions needs real headroom or it truncates mid-array.
+ */
+const MAX_TOKENS = 64000;
+
+/**
+ * Effort. Starting at the API default and swept downward empirically — this is a rare
+ * case with a hard automated correctness oracle (the reconciliation gate), so if a
+ * corpus of real statements still reconciles at a lower level, the cheaper setting is
+ * demonstrably safe rather than merely plausible. Record the corpus when you change it.
+ */
+const EFFORT = "high" as const;
+
+/** The seam tests inject in place of the SDK. */
+export type MessageCreator = (
+  params: Record<string, unknown>,
+) => Promise<unknown>;
+
+export type TransportResult =
+  | {
+      ok: true;
+      text: string;
+      usage: { inputTokens: number; outputTokens: number };
+    }
+  | { ok: false; error: string };
+
+interface SendInput {
+  bytes: Uint8Array;
+  mime: string;
+  apiKey: string;
+  /** Injected in tests; production uses the SDK. */
+  client?: MessageCreator;
+}
+
+/** Shape we read off the final message, whether from the SDK or a stub. */
+interface FinalMessage {
+  stop_reason?: string;
+  stop_details?: { type?: string; category?: string | null } | null;
+  content?: { type: string; text?: string }[];
+  usage?: { input_tokens?: number; output_tokens?: number };
+}
+
+function defaultClient(apiKey: string): MessageCreator {
+  const anthropic = new Anthropic({ apiKey });
+  // Streaming, not create(): at a 64000-token ceiling a non-streaming request risks an
+  // HTTP timeout, and finalMessage() gives us the assembled message either way.
+  return async (params) => {
+    const stream = anthropic.messages.stream(
+      params as Parameters<typeof anthropic.messages.stream>[0],
+    );
+    return await stream.finalMessage();
+  };
+}
+
+/**
+ * Send one statement for transcription. Returns raw model text — NOT a parsed or
+ * reconciled statement. The caller passes the text to parseBankStatementResponse.
+ *
+ * Every error string is an operator-facing diagnostic and never contains file
+ * contents, the encoded payload, or any transcribed figure.
+ */
+export async function sendStatementForParse(
+  input: SendInput,
+): Promise<TransportResult> {
+  const block = buildStatementBlock(input.bytes, input.mime);
+  if (!block.ok) return { ok: false, error: block.error };
+
+  const create = input.client ?? defaultClient(input.apiKey);
+
+  let message: FinalMessage;
+  try {
+    message = (await create({
+      model: PARSE_MODEL,
+      max_tokens: MAX_TOKENS,
+      output_config: {
+        effort: EFFORT,
+        format: {
+          type: "json_schema",
+          schema: BANK_RESPONSE_JSON_SCHEMA,
+        },
+      },
+      messages: [
+        {
+          role: "user",
+          content: [
+            // Document first, instruction second — the documented ordering.
+            block.block,
+            { type: "text", text: buildBankStatementPrompt() },
+          ],
+        },
+      ],
+      // NO temperature / top_p / top_k. See the file header.
+    })) as FinalMessage;
+  } catch (error) {
+    // Message only. An SDK error can echo request context, so do not spread it.
+    const detail = error instanceof Error ? error.message : "unknown error";
+    return { ok: false, error: `Parse request failed: ${detail}` };
+  }
+
+  // Check stop_reason BEFORE touching content. On a refusal the array is empty or
+  // partial, so an unconditional content[0] read throws.
+  if (message.stop_reason === "refusal") {
+    const category = message.stop_details?.category ?? "unspecified";
+    return {
+      ok: false,
+      error: `The model refused to process this document (category: ${category}).`,
+    };
+  }
+
+  if (message.stop_reason === "max_tokens") {
+    return {
+      ok: false,
+      error:
+        "The response was truncated by the token ceiling (max_tokens) — the statement may have more transactions than one request can return.",
+    };
+  }
+
+  const text = (message.content ?? [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text ?? "")
+    .join("");
+
+  if (text.length === 0) {
+    return { ok: false, error: "The model returned no text content." };
+  }
+
+  return {
+    ok: true,
+    text,
+    usage: {
+      inputTokens: message.usage?.input_tokens ?? 0,
+      outputTokens: message.usage?.output_tokens ?? 0,
+    },
+  };
+}
