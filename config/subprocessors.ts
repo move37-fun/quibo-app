@@ -171,7 +171,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // The two-leg characterisation is worth the solicitor's eye at review.
     transferMechanism:
       "Standard Contractual Clauses covering the onward transfer to the United States",
-    status: "planned",
+    status: "active",
     registrationNumber: null,
     confirmed: true,
     verifiedAgainst:

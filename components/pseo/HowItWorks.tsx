@@ -14,9 +14,9 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    // Future tense: statement parsing isn't wired yet (lib/statement-parse/
-    // has no transport) — matches the wording on app/page.tsx:49.
-    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap UK Open Banking connection are coming soon.",
+    // See the note in app/page.tsx: the AI review is live, the bank connection is not.
+    // This copy renders on every pSEO trade and town page, so an over-claim is wide.
+    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. A one-tap UK Open Banking connection is coming soon.",
   },
   {
     title: "Refund to your account",

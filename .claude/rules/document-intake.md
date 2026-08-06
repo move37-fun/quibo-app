@@ -27,9 +27,9 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 - **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](../../app/upload/%5Btoken%5D/page.tsx). Links are minted two ways, both calling the same `createUploadLink()`: normally from the **admin lead detail page** (the CIS documents card → `POST /api/admin/cis-documents/link`, session-gated and audited `upload_link_generated`, fail-closed — see CLAUDE.md's *Upload links* bullet), or by an ops caller via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`), which stays as the break-glass path for when the dashboard is dark. The page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket: `cis-statements`.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **merged but not mounted**: nothing in the app imports the component, so nothing is written to `return_declarations` until it's wired into a flow. The endpoint requires **all four** confirmations to be true.
 
-## Statement parsing — built as a pure library, UNWIRED
+## Statement parsing — wired behind AI_PARSE_ENABLED
 
-[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. It is **pure** — no network, no secrets, no `server-only` — and **nothing imports it**, so no document is sent anywhere and no parsed figure can reach a customer surface. There is no transport, table, route or feature flag; the transport is a later PR.
+[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), is reached only through the admin route `POST /api/admin/bank-statements/[batchId]/parse`, and is gated by `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default. Parsed output lands in `parsed_statements`. No customer surface renders a parsed figure.
 
 | Module | Responsibility |
 | --- | --- |
@@ -52,13 +52,12 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
-> ⛔ **The DPA is in place; the transport is still deliberately unwired.** Anthropic's DPA is
+> ⛔ **The DPA is in place; the bank-statement transport is wired; **categorisation is still unwired**.** Anthropic's DPA is
 > incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
 > evidence and the recurring sub-processor check live in [docs/anthropic-dpa.md](../../docs/anthropic-dpa.md).
-> Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`planned`**,
-> which is accurate only while nothing here transmits. Wiring a transport therefore means flipping
-> that entry to `active` in the same change — [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts)
-> fails CI if you don't. Optional but recommended first: zero data retention (see the doc; note a
+> Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`active`**.
+> That entry is now `active` — [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts)
+> enforces that it stays in sync with whatever transport exists. Optional but recommended first: zero data retention (see the doc; note a
 > ZDR org must parse with an Opus- or Sonnet-tier model, as Fable 5 requires 30-day retention).
 > This applies equally to categorisation below — it is the same one-model-vendor posture, not a
 > second thing to track.

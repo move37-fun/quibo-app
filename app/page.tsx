@@ -46,7 +46,10 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap bank connection via UK Open Banking are coming soon.",
+    // The AI review is live (admin-triggered parse, config/ai-parse.ts). The bank
+    // connection is NOT — it is still blocked on the provider's commercial terms, so
+    // these two claims were split rather than flipped together. Do not re-merge them.
+    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. A one-tap bank connection via UK Open Banking is coming soon.",
   },
   {
     title: "Answer a few quick questions",

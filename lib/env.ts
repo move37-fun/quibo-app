@@ -154,6 +154,19 @@ export interface AppEnv {
    * is inert.
    */
   BANK_FEED_SANDBOX_ROUTES_ENABLED?: string;
+  /**
+   * Anthropic API key — SERVER-ONLY secret. Used by the statement-parse transport
+   * (lib/anthropic/parse-statement.ts) to send a customer's bank statement for
+   * transcription. Absent ⇒ the transport is unconfigured and the parse route
+   * fails closed, mirroring STRIPE_SECRET_KEY / PLAID_SECRET. Set per environment
+   * with `npx wrangler secret put ANTHROPIC_API_KEY --env preview`.
+   */
+  ANTHROPIC_API_KEY?: string;
+  /**
+   * Gate for the admin statement-parse route (config/ai-parse.ts). Unset/absent ⇒ off.
+   * NON-secret. Staging only at first.
+   */
+  AI_PARSE_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
