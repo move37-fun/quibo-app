@@ -86,8 +86,16 @@ const responseSchema = z.object({
  * Checks the normalised key and every line's description, case-insensitively,
  * so an entry catches spend however the narrative was printed.
  *
- * Returns `null` for everything today because `NEVER_ALLOWABLE` is empty
- * pending Aaron — see the note on that constant.
+ * The list Aaron confirmed on 5 Aug 2026 covers fines and penalties, the trader's
+ * own drawings or wages, and their personal tax and National Insurance. It is
+ * deliberately narrow, because `includes` is blunt — see the constant's own note.
+ *
+ * WHAT THIS DOES NOT CATCH, so a caller never mistakes a `null` for "allowable":
+ * client entertaining (indistinguishable from allowable subsistence by narrative),
+ * ordinary non-protective clothing and non-business food (both judgements about
+ * what the spend was FOR — handled by customer confirmation instead), and capital
+ * items (deliberately excluded, because denying them would discard a legitimate
+ * AIA/WDA claim — see the `capital_item` outcome in ./types).
  */
 export function matchNeverAllowable(group: MerchantGroup): string | null {
   const haystacks = [

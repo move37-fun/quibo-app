@@ -58,7 +58,7 @@ export interface MerchantGroup {
 }
 
 /**
- * What we concluded about a group. Three outcomes, and only one of them is a
+ * What we concluded about a group. Four outcomes, and only one of them is a
  * category.
  *
  * `unplaceable` is the load-bearing one, and it exists for the same reason
@@ -68,6 +68,27 @@ export interface MerchantGroup {
  * makes "ask, don't guess" followable rather than aspirational. Aaron confirmed
  * that default explicitly: when the AI cannot tell, do not claim it, ask the
  * customer. "Agreed."
+ *
+ * `capital_item` exists because of Aaron's 5 Aug 2026 caveat — "for assets we
+ * need to remember to claim capital allowances". Capital spend is therefore kept
+ * OFF the never-allowable list in config/expense-categories.ts: denying it would
+ * silently discard a legitimate AIA/WDA claim, which is the mirror image of
+ * over-claiming and just as invisible on the page.
+ *
+ * DELIBERATELY UNCONSTRUCTIBLE IN THIS LIBRARY, exactly like `Confirmed` below.
+ * Nothing here returns one, and that is not an omission: the classifier is
+ * amount-blind by design (`renderGroupsForPrompt` sends the merchant key, one
+ * example narrative and a count — never an amount), while capital-versus-revenue
+ * turns largely on amount. A £30 drill is revenue; a £3,000 mini-digger is not.
+ * Any threshold dividing them would be a new regulated figure Aaron has not
+ * given, so inventing one here is precisely what the sign-off gates exist to
+ * stop. The AIA/WDA engine work owns the constructor — see the Things task
+ * "Build Aaron's AIA/WDA asset-treatment rule into the engine", which carries its
+ * own traps (no AIA on cars; the £12,570 floor cap).
+ *
+ * Declaring it here still earns its place: every consumer that switches on `kind`
+ * is a compile error until it decides what a capital item means, which is how
+ * this repo already forces `Reconciled<T>` and `Proposal`/`Confirmed` decisions.
  */
 export type ProposalOutcome =
   | {
@@ -82,6 +103,11 @@ export type ProposalOutcome =
       kind: "never_allowable";
       /** The deny-list entry that matched. */
       matched: string;
+    }
+  | {
+      kind: "capital_item";
+      /** One short sentence, safe to show a customer. */
+      reason: string;
     };
 
 /** The data half of a proposal, before branding. */
