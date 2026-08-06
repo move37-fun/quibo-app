@@ -46,10 +46,11 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    // The AI review is live (admin-triggered parse, config/ai-parse.ts). The bank
-    // connection is NOT — it is still blocked on the provider's commercial terms, so
-    // these two claims were split rather than flipped together. Do not re-merge them.
-    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. A one-tap bank connection via UK Open Banking is coming soon.",
+    // Both claims are "coming soon": AI_PARSE_ENABLED ships off in production (so the
+    // review claim isn't true at merge), and "find the expenses you can claim" describes
+    // categorisation, which lib/expense-categorise/ is unwired (see CLAUDE.md). Re-split
+    // only alongside the PR that turns the flag on in production.
+    body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap bank connection via UK Open Banking are coming soon.",
   },
   {
     title: "Answer a few quick questions",
