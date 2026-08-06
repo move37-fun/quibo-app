@@ -227,8 +227,13 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
  * HMRC_CELL_BASELINE_DY (see the proof above). Page indices are ORIGINAL template indices
  * (TR1 = 2, TR2 = 3, TR6 = 7, TR8 = 9) — see SA100_RETURN_FIRST_PAGE.
  *
- * TODO(aaron): confirm each value lands in the right box, then flip
- * SA103S_PDF_LAYOUT_SIGNED_OFF.
+ * CONFIRMED. Aaron checked the generated return field by field against his own on 3 and 5 Aug
+ * 2026 and SA103S_PDF_LAYOUT_SIGNED_OFF is already true, so there is nothing outstanding here.
+ * Note what his review could NOT see, in case it is raised again: the SA100 identity values are
+ * filled through HMRC's AcroForm fields and then flattened, which puts them in a Form XObject
+ * appearance stream that text extraction does not recurse into, and every comb is drawn one
+ * character per cell. Read the rendered page, not extracted text, before concluding a box is
+ * blank.
  */
 
 /** Box 1 — date of birth, TR1. Eight cells as DD MM YYYY (note the group gaps in the x-grid,
@@ -258,11 +263,16 @@ export const SA100_HMRC_OFFICE_ADDRESS_FIELD: HmrcTextField = {
  * Where a paper Self Assessment return is posted. Printed into the "HM Revenue and Customs
  * office address" block above so the subbie can see where it goes.
  *
- * TODO(aaron): CONFIRM OR REMOVE — this value is the one thing in this file that Aaron's own
- * test return ("Test pdf of tax return", 31 Jul 2026) does NOT corroborate: his TaxCalc output
- * leaves that block empty. His checklist asked for it to be filled, so it is filled here with
- * the standard Self Assessment postal address, but the wording is OUR choice, not his. Every
- * other placement in this file matches his return field for field.
+ * CONFIRMED BY AARON, 5 Aug 2026 — this was the one value in this file his own test return did
+ * not corroborate, because his TaxCalc output leaves the block empty. Asked directly, he kept
+ * ours: "your wording is fine, keep it. Self Assessment, HM Revenue and Customs, BX9 1AS,
+ * United Kingdom is the correct postal address for SA returns, and printing it is more useful
+ * than leaving it blank because it tells the subcontractor where to post the return."
+ *
+ * Why his was blank, in his words: "My own copy only left it blank because that block is
+ * pre-printed on HMRC-issued forms." We generate from the gov.uk download, which has no such
+ * pre-print — so filling it is not a departure from his return, it is the same outcome by a
+ * different route. Do not "tidy" this back to empty by comparing against his PDF again.
  */
 export const HMRC_OFFICE_ADDRESS: readonly string[] = [
   "Self Assessment",
@@ -417,6 +427,42 @@ export const SA103S_BUSINESS_CEASED_DATE_COMB: HmrcCombField = {
   page: 0,
   baselineY: 516.7,
   cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+
+/**
+ * SES 1 box 7 — "Date your books or accounts are made up to". Measured cell bottom 454.2, and
+ * it shares the right column's 8-cell DD MM YYYY grid with boxes 5 and 6 exactly.
+ *
+ * ANSWERED BY AARON, 5 Aug 2026, and it is derived rather than asked: "fill it automatically as
+ * 05/04/2026. On the cash basis with tax-year reporting it's 5 April for these returns (31 March
+ * to 5 April are treated the same), so no need to ask the subcontractor." The value itself comes
+ * from `accountingDateFor` in lib/filing/sa103s-return.ts, which also handles his exception — a
+ * business that ceased in the year makes its accounts up to the box 6 date, not to 5 April.
+ */
+export const SA103S_ACCOUNTING_DATE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 458.6,
+  cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+
+/**
+ * SES 1 box 2 — "Postcode of your business address". Measured cell bottom 565.1.
+ *
+ * EIGHT cells in TWO GROUPS OF FOUR: the x-pitch is 15.6pt within a group and there is a 22.7pt
+ * gap between cell 4 (112.7) and cell 5 (135.4). That grouping is why the value is not simply
+ * right-aligned like every other comb here — a UK postcode is an outcode of 2–4 characters plus
+ * an incode of exactly 3, and right-aligning "NE11AA" across all eight cells would straddle the
+ * gap and print the outcode's last character inside the incode group. `postcodeCombChars` in
+ * lib/filing/sa103s-pdf.ts pads each group instead, so the outcode sits left-aligned in cells
+ * 1–4 and the incode in cells 5–7, exactly as the form's own grouping implies.
+ *
+ * Added at Aaron's request, 5 Aug 2026: "SA103S box 2 (postcode of the business address) is
+ * blank — please add that as a question too."
+ */
+export const SA103S_BUSINESS_POSTCODE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 569.5,
+  cellXs: [65.9, 81.5, 97.1, 112.7, 135.4, 151.0, 166.6, 182.2],
 };
 
 /**

@@ -27,6 +27,7 @@ import { DECLARATION_VERSION } from "@/config/declaration";
 import {
   computeSa103sBoxes,
   SA103S_BOX_MAP,
+  SA103S_TAX_YEAR_END,
   type Sa103sBoxKey,
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
@@ -104,6 +105,16 @@ export interface FilingPersonalDetails {
   /** Correspondence address. */
   address: FilingAddress;
   /**
+   * SA103S box 2 — "Postcode of your business address". REQUIRED: the form prints the box and
+   * HMRC expects it, so an omission is an incomplete return.
+   *
+   * Collected as its own question rather than copied from `address.postcode`, because Aaron
+   * asked for it as one ("please add that as a question too") and a subbie's business address
+   * is not necessarily their home. The UI prefills it from the correspondence postcode, which
+   * keeps it one keystroke for the common case while still making it an answer they gave.
+   */
+  businessPostcode: string;
+  /**
    * What the subbie does, for SA103S box 1 "Description of business" (e.g. "Plumber").
    * Defaults from the calculator's trade and is editable, because the generic "other" trade
    * would otherwise describe every subbie as "Subcontractor".
@@ -142,10 +153,17 @@ export interface PreparedSa100 {
   /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
   dateOfBirth: string;
   address: FilingAddress;
+  /** SA103S box 2 "Postcode of your business address". */
+  businessPostcode: string;
   /** SA103S box 1 "Description of business". */
   businessDescription: string;
   /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
   trading: FilingTradingPeriod;
+  /**
+   * SA103S box 7, ISO "YYYY-MM-DD" — derived by `accountingDateFor`, never asked. The tax year
+   * end normally; the box 6 final date of trading when the business ceased in the year.
+   */
+  accountingDate: string;
   /** Repayment destination, when the subbie chose to give one. */
   bankDetails?: FilingBankDetails;
   /** SA103S supplementary pages accompany this SA100. Always true for this flow. */
@@ -199,6 +217,35 @@ export const POST_CHECKLIST: readonly string[] = [
 ];
 
 /**
+ * SA103S box 7 — "Date your books or accounts are made up to".
+ *
+ * DERIVED, never asked. Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash
+ * basis with tax-year reporting it's 5 April for these returns (31 March to 5 April are treated
+ * the same), so no need to ask the subcontractor."
+ *
+ * THE EXCEPTION IS WHY THIS IS A FUNCTION AND NOT A CONSTANT, in his words: "if 6Q is ever
+ * answered 'Yes', box 7 should show the final date of trading (the box 6 date) instead of 5
+ * April." A business that ceased in November made its accounts up to November, and printing
+ * 5 April for it is a wrong date on a signed return that renders perfectly and would pass every
+ * other test in this file.
+ *
+ * `taxYearEnd` is a PARAMETER (the caller passes SA103S_TAX_YEAR_END) rather than read here, so
+ * the form year and this date cannot drift apart, and the function stays pure.
+ *
+ * The `ceaseDate` guard is belt-and-braces: `FilingTradingPeriod` types the date as present iff
+ * `ceasedInYear`, and the route enforces it. Falling back to the year end rather than returning
+ * `undefined` keeps a malformed input from throwing inside a date comb at draw time.
+ */
+export function accountingDateFor(
+  trading: FilingTradingPeriod,
+  taxYearEnd: string,
+): string {
+  return trading.ceasedInYear && trading.ceaseDate
+    ? trading.ceaseDate
+    : taxYearEnd;
+}
+
+/**
  * Prepare a SA100 + SA103S return from real figures and the taxpayer's details.
  *
  * Box values come entirely from `computeSa103sBoxes` (the SSOT arithmetic: box 9 = turnover,
@@ -238,8 +285,12 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       nino: personal.nino,
       dateOfBirth: personal.dateOfBirth,
       address: personal.address,
+      businessPostcode: personal.businessPostcode,
       businessDescription: personal.businessDescription,
       trading: personal.trading,
+      // Box 7 — derived, not collected. A ceased business gets its final date of trading here
+      // rather than 5 April; see accountingDateFor.
+      accountingDate: accountingDateFor(personal.trading, SA103S_TAX_YEAR_END),
       // Passed through only when supplied — an absent key must stay absent so the PDF filler
       // leaves the repayment boxes blank rather than drawing empty strings.
       ...(personal.bankDetails ? { bankDetails: personal.bankDetails } : {}),

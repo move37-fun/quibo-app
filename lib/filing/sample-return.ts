@@ -27,6 +27,9 @@ export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
       town: "Newcastle",
       postcode: "NE1 1AA",
     },
+    // SA103S box 2. Same as the correspondence postcode here, which is the common case for a
+    // subbie working out of their home — but it is a separate answer, not a copy.
+    businessPostcode: "NE1 1AA",
     businessDescription: "Plumber",
     taxYear: "2025-26",
     // SA103S 5Q/6Q. "No" to both is the common case Aaron describes (traded the whole year),

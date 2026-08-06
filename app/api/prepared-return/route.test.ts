@@ -65,6 +65,7 @@ function validBody() {
         town: "Newcastle",
         postcode: "NE1 1AA",
       },
+      businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
       taxYear: "2025/26",
       // SA103S 5Q/6Q — both required. "No" to both is the whole-year case.
@@ -224,6 +225,24 @@ describe("POST /api/prepared-return — fail-closed guards", () => {
     const body = validBody();
     body.personal.businessDescription = "   ";
     expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a missing business postcode with 400", async () => {
+    // SA103S box 2. The form prints the box and HMRC expects it, so a blank is an
+    // incomplete return — Aaron asked for it as its own question on 5 Aug 2026.
+    state.flag = true;
+    const body = validBody();
+    body.personal.businessPostcode = "   ";
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("accepts a business postcode that differs from the correspondence address", async () => {
+    // The whole reason it is a separate question rather than a copy of
+    // `address.postcode`: a subbie's business address need not be their home.
+    state.flag = true;
+    const body = validBody();
+    body.personal.businessPostcode = "SW1A 1AA";
+    expect((await POST(post(body))).status).toBe(200);
   });
 
   it("accepts a complete bank block, stripping the sort-code separators", async () => {

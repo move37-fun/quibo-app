@@ -185,6 +185,7 @@ export async function POST(request: Request) {
   const line1 = asRequired(addr.line1);
   const town = asRequired(addr.town);
   const postcode = asRequired(addr.postcode);
+  const businessPostcode = asRequired(p.businessPostcode);
   const taxYear = asRequired(p.taxYear);
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
@@ -220,6 +221,17 @@ export async function POST(request: Request) {
       {
         ok: false,
         error: "Please enter your address (street, town and postcode).",
+      },
+      { status: 400 },
+    );
+  }
+  // SA103S box 2, its own question rather than a copy of the correspondence postcode — Aaron
+  // asked for it as one, and a subbie's business address need not be their home.
+  if (!businessPostcode) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Please enter the postcode of your business address.",
       },
       { status: 400 },
     );
@@ -461,6 +473,7 @@ export async function POST(request: Request) {
     nino,
     dateOfBirth,
     address: { line1, line2, town, postcode },
+    businessPostcode,
     businessDescription,
     taxYear,
     trading,
