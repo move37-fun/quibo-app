@@ -40,9 +40,17 @@ const MAX_TOKENS = 64000;
  */
 const EFFORT = "high" as const;
 
-/** The seam tests inject in place of the SDK. */
+/**
+ * The seam tests inject in place of the SDK.
+ *
+ * Typed as the SDK's own streaming-request shape (not Record<string, unknown>) so the
+ * request literal built below is checked at compile time — a renamed or misspelled
+ * field (output_config -> output_configs, max_tokens -> maxTokens, a format shape the
+ * SDK no longer accepts) now fails `tsc`, rather than compiling clean, passing every
+ * test, and 400ing on the first real statement in a Worker.
+ */
 export type MessageCreator = (
-  params: Record<string, unknown>,
+  params: Anthropic.MessageStreamParams,
 ) => Promise<unknown>;
 
 export type TransportResult =
@@ -69,14 +77,26 @@ interface FinalMessage {
   usage?: { input_tokens?: number; output_tokens?: number };
 }
 
+/**
+ * Runs of 16+ base64-alphabet characters, optionally padded, get replaced before an
+ * upstream error message is surfaced to an operator. A real encoded statement is at
+ * minimum many kilobytes, so this threshold only ever strips something that looks
+ * like an encoded blob — normal prose, request IDs, and short tokens pass through.
+ */
+const BASE64_BLOB = /[A-Za-z0-9+/]{16,}={0,2}/g;
+
+function redactBase64Blobs(message: string): string {
+  return message.replace(BASE64_BLOB, "[redacted]");
+}
+
 function defaultClient(apiKey: string): MessageCreator {
   const anthropic = new Anthropic({ apiKey });
   // Streaming, not create(): at a 64000-token ceiling a non-streaming request risks an
   // HTTP timeout, and finalMessage() gives us the assembled message either way.
+  // `params` is already Anthropic.MessageStreamParams, so this passes straight
+  // through to messages.stream() with no assertion.
   return async (params) => {
-    const stream = anthropic.messages.stream(
-      params as Parameters<typeof anthropic.messages.stream>[0],
-    );
+    const stream = anthropic.messages.stream(params);
     return await stream.finalMessage();
   };
 }
@@ -122,12 +142,21 @@ export async function sendStatementForParse(
     })) as FinalMessage;
   } catch (error) {
     // Message only. An SDK error can echo request context, so do not spread it.
-    const detail = error instanceof Error ? error.message : "unknown error";
+    // Beyond that, redact anything message-shaped like a base64 blob before it
+    // reaches an operator-facing string: nothing guarantees a network/SDK error's
+    // .message field is always a short diagnostic, and if one ever echoed request
+    // content back, this is the last line of defense against it leaving as text.
+    const raw = error instanceof Error ? error.message : "unknown error";
+    const detail = redactBase64Blobs(raw);
     return { ok: false, error: `Parse request failed: ${detail}` };
   }
 
   // Check stop_reason BEFORE touching content. On a refusal the array is empty or
-  // partial, so an unconditional content[0] read throws.
+  // partial, so an unconditional content[0] read throws. Anything other than
+  // end_turn is treated as a failure — including reasons this transport never asks
+  // for (stop_sequence, tool_use, pause_turn) and model_context_window_exceeded,
+  // which would otherwise fall through with partial text and reach the validator
+  // as an opaque parse error instead of naming the real cause.
   if (message.stop_reason === "refusal") {
     const category = message.stop_details?.category ?? "unspecified";
     return {
@@ -141,6 +170,13 @@ export async function sendStatementForParse(
       ok: false,
       error:
         "The response was truncated by the token ceiling (max_tokens) — the statement may have more transactions than one request can return.",
+    };
+  }
+
+  if (message.stop_reason !== "end_turn") {
+    return {
+      ok: false,
+      error: `The model stopped unexpectedly (stop_reason: ${message.stop_reason ?? "unknown"}) before returning a usable response.`,
     };
   }
 

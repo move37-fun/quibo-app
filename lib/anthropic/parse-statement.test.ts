@@ -31,7 +31,11 @@ describe("sendStatementForParse", () => {
     // temperature/top_p/top_k are REMOVED on Opus 5 and return 400. The library
     // already had PARSE_TEMPERATURE = 0 exported and it would have failed every
     // request at runtime, in a Worker, against real statements (PR #200). This is
-    // the request-side half of that guard.
+    // the request-side half of that guard. It proves the request LITERAL this
+    // module builds carries none of the three — it cannot see a parameter added
+    // inside defaultClient, which is why that path is typed against the SDK's own
+    // Anthropic.MessageStreamParams (via MessageCreator) instead of a
+    // Record<string, unknown>, so tsc catches a rename or a dropped field there.
     const { create, calls } = stubClient(okMessage);
     await sendStatementForParse({
       bytes,
@@ -141,6 +145,27 @@ describe("sendStatementForParse", () => {
     expect(result.error).toMatch(/too long|max_tokens|truncat/i);
   });
 
+  it("treats any other non-success stop_reason as a failure, naming it", async () => {
+    // stop_reason has more values than refusal/max_tokens — e.g.
+    // model_context_window_exceeded. Falling through on those would return ok:true
+    // with partial text, which then reaches the validator as an opaque parse error
+    // instead of naming the real cause.
+    const { create } = stubClient({
+      stop_reason: "model_context_window_exceeded",
+      content: [{ type: "text", text: '{"transactions":[' }],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    });
+    const result = await sendStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: create,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/model_context_window_exceeded/);
+  });
+
   it("refuses an oversize file without calling the API at all", async () => {
     const create = vi.fn();
     const result = await sendStatementForParse({
@@ -153,7 +178,10 @@ describe("sendStatementForParse", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("never puts file bytes in an error message", async () => {
+  it("never puts file bytes in an error message from an unsupported MIME type", async () => {
+    // This exercises buildStatementBlock's rejection path (Task 2), not the transport's
+    // own error handling — the client is never invoked. Kept alongside the catch-branch
+    // case below, which is the path that actually interpolates foreign text.
     const result = await sendStatementForParse({
       bytes,
       mime: "text/html",
@@ -162,6 +190,29 @@ describe("sendStatementForParse", () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
+    expect(result.error).not.toContain("AQIDBA==");
+  });
+
+  it("redacts a base64-looking payload out of an SDK error message", async () => {
+    // The branch that actually interpolates foreign text into a returned string is
+    // the catch — an SDK/network error's .message is not something this module
+    // controls. Simulate the worst case: a message that itself carries something
+    // that looks like an encoded blob, and confirm it never reaches the caller,
+    // alongside the real (short) encoding of this test's own bytes.
+    const leakedPayload =
+      "eyJhbGciOiJIUzI1NiJ9aGVsbG8gd29ybGQgdGhpcyBpcyBhIHRlc3Q==";
+    const create: MessageCreator = async () => {
+      throw new Error(`upstream 400: request body was ${leakedPayload}`);
+    };
+    const result = await sendStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: create,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).not.toContain(leakedPayload);
     expect(result.error).not.toContain("AQIDBA==");
   });
 });
