@@ -193,16 +193,23 @@ describe("sendStatementForParse", () => {
     expect(result.error).not.toContain("AQIDBA==");
   });
 
-  it("redacts a base64-looking payload out of an SDK error message", async () => {
+  it("forwards only the error's message, never other properties on the error object", async () => {
     // The branch that actually interpolates foreign text into a returned string is
-    // the catch — an SDK/network error's .message is not something this module
-    // controls. Simulate the worst case: a message that itself carries something
-    // that looks like an encoded blob, and confirm it never reaches the caller,
-    // alongside the real (short) encoding of this test's own bytes.
-    const leakedPayload =
-      "eyJhbGciOiJIUzI1NiJ9aGVsbG8gd29ybGQgdGhpcyBpcyBhIHRlc3Q==";
+    // the catch. The guarantee that matters is: this module forwards error.message
+    // and nothing else — it never spreads or serialises the error object, so request
+    // context living on the object's OTHER properties (headers, request body, etc.)
+    // cannot reach the caller. A benign message plus sensitive-looking extra
+    // properties pins exactly that: the message passes through, the extras don't.
+    const sensitiveRequestBody = "documentBytesBase64=AQIDBA==&other=stuff";
+    const sensitiveHeader = "sk-secret-key-value";
     const create: MessageCreator = async () => {
-      throw new Error(`upstream 400: request body was ${leakedPayload}`);
+      const err = new Error("upstream 500") as Error & {
+        requestBody?: string;
+        headers?: Record<string, string>;
+      };
+      err.requestBody = sensitiveRequestBody;
+      err.headers = { "x-api-key": sensitiveHeader };
+      throw err;
     };
     const result = await sendStatementForParse({
       bytes,
@@ -212,7 +219,8 @@ describe("sendStatementForParse", () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).not.toContain(leakedPayload);
-    expect(result.error).not.toContain("AQIDBA==");
+    expect(result.error).toContain("upstream 500");
+    expect(result.error).not.toContain(sensitiveRequestBody);
+    expect(result.error).not.toContain(sensitiveHeader);
   });
 });

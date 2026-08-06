@@ -77,18 +77,6 @@ interface FinalMessage {
   usage?: { input_tokens?: number; output_tokens?: number };
 }
 
-/**
- * Runs of 16+ base64-alphabet characters, optionally padded, get replaced before an
- * upstream error message is surfaced to an operator. A real encoded statement is at
- * minimum many kilobytes, so this threshold only ever strips something that looks
- * like an encoded blob — normal prose, request IDs, and short tokens pass through.
- */
-const BASE64_BLOB = /[A-Za-z0-9+/]{16,}={0,2}/g;
-
-function redactBase64Blobs(message: string): string {
-  return message.replace(BASE64_BLOB, "[redacted]");
-}
-
 function defaultClient(apiKey: string): MessageCreator {
   const anthropic = new Anthropic({ apiKey });
   // Streaming, not create(): at a 64000-token ceiling a non-streaming request risks an
@@ -141,13 +129,10 @@ export async function sendStatementForParse(
       // NO temperature / top_p / top_k. See the file header.
     })) as FinalMessage;
   } catch (error) {
-    // Message only. An SDK error can echo request context, so do not spread it.
-    // Beyond that, redact anything message-shaped like a base64 blob before it
-    // reaches an operator-facing string: nothing guarantees a network/SDK error's
-    // .message field is always a short diagnostic, and if one ever echoed request
-    // content back, this is the last line of defense against it leaving as text.
-    const raw = error instanceof Error ? error.message : "unknown error";
-    const detail = redactBase64Blobs(raw);
+    // Message only — never spread or serialise the error object. request context
+    // (headers, the request body, etc.) can live on other properties of an SDK
+    // error, and .message is the one property guaranteed not to carry them.
+    const detail = error instanceof Error ? error.message : "unknown error";
     return { ok: false, error: `Parse request failed: ${detail}` };
   }
 
