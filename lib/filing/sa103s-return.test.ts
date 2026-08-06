@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DECLARATION_VERSION } from "@/config/declaration";
+import { SA103S_TAX_YEAR_END } from "@/config/hmrc-boxes";
 import { formatGBP } from "@/lib/format";
 import {
+  accountingDateFor,
+  type FilingTradingPeriod,
   PREPARE_AND_POST_NOTICE,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
@@ -203,5 +206,62 @@ describe("purity — no PII collection / no side effects", () => {
     expect(code).not.toMatch(/\bfetch\s*\(/);
     expect(code).not.toMatch(/\bDate\.now\s*\(/);
     expect(code).not.toMatch(/new Date\s*\(/);
+  });
+});
+
+describe("accountingDateFor — SA103S box 7", () => {
+  const wholeYear: FilingTradingPeriod = {
+    startedInYear: false,
+    ceasedInYear: false,
+  };
+
+  it("uses the tax year end for a business that traded all year", () => {
+    // Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash basis
+    // with tax-year reporting it's 5 April for these returns (31 March to 5 April
+    // are treated the same), so no need to ask the subcontractor."
+    expect(accountingDateFor(wholeYear, SA103S_TAX_YEAR_END)).toBe(
+      "2026-04-05",
+    );
+  });
+
+  it("uses the final date of trading when the business ceased in the year", () => {
+    // His wrinkle, and the whole reason this is a function rather than a
+    // constant: "if 6Q is ever answered 'Yes', box 7 should show the final date
+    // of trading (the box 6 date) instead of 5 April." Printing 5 April for a
+    // business that stopped in November is a wrong date that renders perfectly.
+    expect(
+      accountingDateFor(
+        { startedInYear: false, ceasedInYear: true, ceaseDate: "2025-11-14" },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2025-11-14");
+  });
+
+  it("is unaffected by a mid-year start", () => {
+    // Starting mid-year does not change the date the accounts are made up TO.
+    expect(
+      accountingDateFor(
+        { startedInYear: true, startDate: "2025-09-01", ceasedInYear: false },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2026-04-05");
+  });
+
+  it("falls back to the tax year end if a cease date is somehow absent", () => {
+    // Belt and braces: the type makes ceaseDate present iff ceasedInYear, and the
+    // route enforces it. Never return undefined into a date comb — that would
+    // throw at draw time on an otherwise valid return.
+    expect(
+      accountingDateFor(
+        { startedInYear: false, ceasedInYear: true },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2026-04-05");
+  });
+
+  it("is what the prepared return carries", () => {
+    expect(prepareSa103sReturn(fixture()).sa100.accountingDate).toBe(
+      "2026-04-05",
+    );
   });
 });
