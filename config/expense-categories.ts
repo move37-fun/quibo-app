@@ -141,7 +141,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
   {
     id: "use_of_home",
     label: "Use of home",
-    rule: "Allowable on HMRC's hours-banded simplified-expenses flat rate — Aaron, 5 Aug 2026: \"Use of home is based per hours as you suggested so go with that.\" We apply the published monthly rate to the hours the customer declares. We do NOT apportion household bills, which is the part he declined: \"We don't want to get involved in calculating this.\"",
+    rule: 'Allowable on HMRC\'s hours-banded simplified-expenses flat rate — Aaron, 5 Aug 2026: "Use of home is based per hours as you suggested so go with that." We apply the published monthly rate to the hours the customer declares. We do NOT apportion household bills, which is the part he declined: "We don\'t want to get involved in calculating this."',
     hint: "Household costs where part of the home is used for the business — a share of energy, council tax, rent or insurance.",
     // Hours, not a private-use percentage: the flat rate is banded by hours, so
     // there is nothing to apportion once the band is known.
