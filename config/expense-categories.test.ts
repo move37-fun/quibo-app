@@ -109,9 +109,11 @@ describe("use-of-home flat rate", () => {
 });
 
 describe("the sign-off gate", () => {
-  it("is closed", () => {
-    // Aaron has not signed off the taxonomy as implemented.
-    expect(EXPENSE_TAXONOMY_SIGNED_OFF).toBe(false);
+  it("is open — Aaron signed the taxonomy off on 5 Aug 2026", () => {
+    // "Agree with all" (5 Aug 2026, 20:21), on top of his 31 Jul confirmation of
+    // all nine categories and his approval of the never-allowable list. The
+    // library remains UNWIRED — this flag is about sign-off, not about wiring.
+    expect(EXPENSE_TAXONOMY_SIGNED_OFF).toBe(true);
   });
 
   it("cannot be open while the never-allowable list is empty", () => {

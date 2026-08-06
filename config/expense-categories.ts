@@ -19,10 +19,20 @@
  *  keep in sync.
  *
  *  ----------------------------------------------------------------------------
- *  GOING LIVE (both steps, in this order):
- *    1. Fill NEVER_ALLOWABLE. The gate test refuses to let step 2 happen while
- *       it is empty.
- *    2. Flip EXPENSE_TAXONOMY_SIGNED_OFF to true.
+ *  SIGNED OFF 5 Aug 2026. Both go-live steps are done: NEVER_ALLOWABLE is filled
+ *  from Aaron's confirmation, and EXPENSE_TAXONOMY_SIGNED_OFF is true.
+ *
+ *  STILL OPEN, and neither blocks the sign-off above:
+ *    - Aaron has confirmed the use-of-home METHOD but not the FIGURES. The three
+ *      bands in USE_OF_HOME_FLAT_RATE_BANDS are sourced from gov.uk and are
+ *      awaiting his explicit confirmation.
+ *    - Capital items route to the AIA/WDA relief, which is not built. See the
+ *      `capital_item` outcome in lib/expense-categorise/types.ts.
+ *    - Client entertaining has no machine-checkable backstop and never will —
+ *      see the note on NEVER_ALLOWABLE.
+ *
+ *  The library itself is still UNWIRED: nothing imports lib/expense-categorise/,
+ *  so no figure derived from this taxonomy reaches a customer surface today.
  *  ----------------------------------------------------------------------------
  */
 
@@ -231,8 +241,19 @@ export function useOfHomeMonthlyRate(hoursPerMonth: number): number | null {
  * config/trade-rates.ts and `BANK_FEED_ENABLED` in config/bank-feed.ts: the
  * dangerous path stays closed by default and opens as a deliberate, reviewable
  * one-line change.
+ *
+ * OPEN since 5 Aug 2026. Aaron replied "Agree with all" to the implementation
+ * summary put to him that morning, having already confirmed all nine categories on
+ * 31 Jul and the never-allowable list in the same reply.
+ *
+ * What this flag does and does not say. It says the TAXONOMY is signed off — the
+ * categories, their rules, and the deny list. It does NOT mean the library is
+ * wired (nothing imports lib/expense-categorise/), and it does NOT cover the
+ * use-of-home band FIGURES, which are gov.uk-sourced and still awaiting his
+ * confirmation — see USE_OF_HOME_FLAT_RATE_BANDS. Output remains an estimate and
+ * the UI must say so, which never depended on this flag.
  */
-export const EXPENSE_TAXONOMY_SIGNED_OFF = false;
+export const EXPENSE_TAXONOMY_SIGNED_OFF = true;
 
 /**
  * Spend that is NEVER allowable, whatever the classifier thinks.
