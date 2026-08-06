@@ -10,6 +10,16 @@ Worker bundle.
 | ---- | ---- | -------- | --------------- |
 | `SA100-2026.pdf` | SA100 Tax Return | 2025-26 | https://assets.publishing.service.gov.uk/media/69c14d07cfa346b9d4704a8d/SA100-2026.pdf |
 | `SA103S-2026.pdf` | SA103S Self-employment (short) | 2025-26 | https://assets.publishing.service.gov.uk/media/69c12ae013101e9908704a53/SA103S-2026.pdf |
+| `SA110-2026.pdf` | SA110 Tax calculation summary | 2025-26 | https://assets.publishing.service.gov.uk/media/69c4fc1123fcbcd838a6f6e8/SA110-2026.pdf |
+
+**SA110 is committed but NOT yet included in the output.** It is optional — HMRC calculates the
+tax itself for any paper return received by 31 October — and which of its boxes we populate is a
+tax judgement Aaron has not confirmed, so `SA110_BOXES_SIGNED_OFF` in
+[config/sa110-boxes.ts](../../config/sa110-boxes.ts) gates the pages out entirely. While that flag
+is `false` the generated PDF is 11 pages; it becomes 13 when the flag opens. Its own notes
+([SA110-Notes-2026](https://assets.publishing.service.gov.uk/media/69c4fc274a06660f0854422a/SA110-Notes-2026.pdf))
+carry the working sheet the box 1/box 2 figure comes from, and are worth reading before changing
+the selection.
 
 **Provenance / licence:** downloaded from gov.uk (Crown copyright, reusable under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)).

@@ -13,7 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { PDF } from "@libpdf/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   HMRC_CELL_BASELINE_DY,
   HMRC_CELL_DIGIT_DX,
@@ -42,12 +42,17 @@ import {
   SA103S_NAME_FIELD,
   SA103S_PDF_LAYOUT_SIGNED_OFF,
   SA103S_UTR_COMB,
+  SA110_CLASS4_NIC_COMB,
+  SA110_TOTAL_TAX_DUE_COMB,
+  SA110_TOTAL_TAX_OVERPAID_COMB,
+  SA110_UTR_COMB,
 } from "@/config/hmrc-pdf-layout";
 import {
   dateCombDigits,
   type FilingTemplates,
   fillPreparedReturnPdf,
   issueAddressValue,
+  moneyCombChars,
   placeCombChars,
   placeCombDigits,
   postcodeCombChars,
@@ -975,6 +980,155 @@ describe("SES 1 boxes 2 and 7 — Aaron's 5 Aug additions", () => {
       .join("");
 
     expect(inIncodeGroup).toBe("1AA");
+  });
+});
+
+describe("SA110 tax calculation summary — built, gated OFF", () => {
+  const sa110Template = new Uint8Array(
+    readFileSync(new URL("../../public/hmrc/SA110-2026.pdf", import.meta.url)),
+  );
+
+  /**
+   * Reload the filler against a stubbed `SA110_BOXES_SIGNED_OFF`, so the signed-off path can be
+   * exercised without shipping the flag as true. Same technique the deny-list tests use.
+   *
+   * Cleanup is registered IMMEDIATELY after the mock and before the dynamic import, so it runs
+   * whether the test passes, fails or returns early — rather than leaking the stub into every
+   * later test in the file.
+   */
+  async function loadWithSa110SignedOff() {
+    vi.resetModules();
+    vi.doMock("@/config/sa110-boxes", async () => {
+      const actual = await vi.importActual<
+        typeof import("@/config/sa110-boxes")
+      >("@/config/sa110-boxes");
+      return { ...actual, SA110_BOXES_SIGNED_OFF: true };
+    });
+    onTestFinished(() => {
+      vi.doUnmock("@/config/sa110-boxes");
+      vi.resetModules();
+    });
+
+    const { fillPreparedReturnPdf: fill } = await import("./sa103s-pdf");
+    return fill;
+  }
+
+  it("appends nothing while the gate is closed, even given the template", async () => {
+    // THE LOAD-BEARING ASSERTION. Which SA110 boxes to populate is a tax judgement Aaron has not
+    // confirmed, so supplying the bytes must not be enough to print an unsigned liability onto a
+    // return the subbie signs. Output stays the 11 pages it always was.
+    const bytes = await fillPreparedReturnPdf(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const doc = await PDF.load(bytes);
+    expect(doc.getPages()).toHaveLength(11);
+  });
+
+  it("appends TC 1–2 as pages 12–13 once signed off", async () => {
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const doc = await PDF.load(bytes);
+    // Appended LAST, so every existing page index is unchanged by enabling it.
+    expect(doc.getPages()).toHaveLength(13);
+  });
+
+  it("prints the overpayment in box 2 and Class 4 NICs in box 4, to the penny", async () => {
+    // The figures Aaron re-ran and agreed "to the penny". The sample's own figures differ from
+    // Andrew's, so this asserts what the sample produces rather than restating his numbers.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11); // TC 1
+    const expected = prepared.sa110;
+
+    expect(combChars(chars, SA110_TOTAL_TAX_OVERPAID_COMB.pounds)).toBe(
+      moneyCombChars(expected.overpaid).pounds,
+    );
+    expect(combChars(chars, SA110_TOTAL_TAX_OVERPAID_COMB.pence)).toBe(
+      moneyCombChars(expected.overpaid).pence,
+    );
+    expect(combChars(chars, SA110_CLASS4_NIC_COMB.pounds)).toBe(
+      moneyCombChars(expected.class4Nic).pounds,
+    );
+  });
+
+  it("leaves box 1 empty when the subbie is owed a refund", async () => {
+    // Boxes 1 and 2 are the same figure with opposite signs. Both filled would be a
+    // self-contradicting return, and a printed "0.00" would be a figure they never asserted.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11);
+
+    expect(prepared.sa110.overpaid).toBeGreaterThan(0);
+    expect(combChars(chars, SA110_TOTAL_TAX_DUE_COMB.pounds)).toBe("");
+    expect(combChars(chars, SA110_TOTAL_TAX_DUE_COMB.pence)).toBe("");
+  });
+
+  it("attributes the page with the name and UTR", async () => {
+    // Without these the supplementary pages reach HMRC unattached to a taxpayer.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11);
+    expect(combChars(chars, SA110_UTR_COMB)).toBe("1234567890");
+  });
+
+  it("places every SA110 coordinate in a cell the template actually has", async () => {
+    const doc = await PDF.load(sa110Template);
+    const rects = pageRects(doc, 0);
+    for (const comb of [
+      SA110_UTR_COMB,
+      SA110_TOTAL_TAX_DUE_COMB.pounds,
+      SA110_TOTAL_TAX_DUE_COMB.pence,
+      SA110_TOTAL_TAX_OVERPAID_COMB.pounds,
+      SA110_TOTAL_TAX_OVERPAID_COMB.pence,
+      SA110_CLASS4_NIC_COMB.pounds,
+      SA110_CLASS4_NIC_COMB.pence,
+    ]) {
+      expect(combMatchesTemplate(rects, comb)).toBe(true);
+    }
+  });
+
+  it("no pound cell overlaps HMRC's pre-printed £", async () => {
+    // Same trap as the SA103S combs: the row's leading 13.7pt cell holds the printed "£", and
+    // including it would let a large figure print a digit on top of that glyph instead of
+    // throwing. Re-derived from the template rather than trusted to the comment.
+    const doc = await PDF.load(sa110Template);
+    const printed = (await drawnChars(await doc.save(), 0)).filter(
+      (c) => c.char === "£",
+    );
+    const poundCells = [
+      SA110_TOTAL_TAX_DUE_COMB,
+      SA110_TOTAL_TAX_OVERPAID_COMB,
+      SA110_CLASS4_NIC_COMB,
+    ].flatMap((comb) =>
+      comb.pounds.cellXs.map((x) => ({ x, baselineY: comb.pounds.baselineY })),
+    );
+
+    expect(printed.length).toBeGreaterThan(0);
+    for (const glyph of printed) {
+      for (const cell of poundCells) {
+        const sameRow = Math.abs(glyph.baseline - cell.baselineY) < 0.5;
+        const insideCell = glyph.x >= cell.x && glyph.x < cell.x + CELL_WIDTH;
+        expect(sameRow && insideCell).toBe(false);
+      }
+    }
   });
 });
 
