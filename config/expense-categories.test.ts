@@ -78,6 +78,41 @@ describe("the sign-off gate", () => {
     expect(signedOffWithNoBackstop).toBe(false);
   });
 
+  it("carries the deny-list entries Aaron confirmed on 5 Aug 2026", () => {
+    // "Never allowable list is correct" — his reply to the list put to him on
+    // 5 Aug. He struck nothing. Only the machine-checkable items are here; see
+    // the constant's own comment for the three no substring can decide.
+    expect(NEVER_ALLOWABLE.length).toBeGreaterThan(0);
+    for (const needed of [
+      "parking fine",
+      "penalty charge notice",
+      "national insurance",
+    ]) {
+      expect(NEVER_ALLOWABLE).toContain(needed);
+    }
+  });
+
+  it("uses no entry short or generic enough to hit an ordinary merchant", () => {
+    // THE PRECISION ASSERTION. Entries are matched with `includes`, so a short
+    // generic word denies legitimate spend: "fine" hits "Fine Foods", "pcn" hits
+    // "Pcnwell Ltd", "drawings" hits the draughtsman supplier "Technical
+    // Drawings Ltd". A false positive here UNDER-claims — the safe direction,
+    // but still a wrong return, and nothing on screen looks off.
+    for (const entry of NEVER_ALLOWABLE) {
+      expect(entry.length).toBeGreaterThanOrEqual(8);
+    }
+    for (const banned of ["fine", "pcn", "drawings", "tax", "food"]) {
+      expect(NEVER_ALLOWABLE).not.toContain(banned);
+    }
+  });
+
+  it("never denies a charge that is itself allowable", () => {
+    // The congestion charge is allowable travel; only its PENALTY is not. An
+    // entry of "congestion charge" would deny the base charge too.
+    expect(NEVER_ALLOWABLE).not.toContain("congestion charge");
+    expect(NEVER_ALLOWABLE).toContain("congestion charge penalty");
+  });
+
   it("keeps deny-list entries lowercase so matching is predictable", () => {
     // Entries are matched case-insensitively against a normalised narrative,
     // which is lowercase. An uppercase entry would silently never match.

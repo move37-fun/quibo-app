@@ -155,10 +155,9 @@ export const EXPENSE_TAXONOMY_SIGNED_OFF = false;
 /**
  * Spend that is NEVER allowable, whatever the classifier thinks.
  *
- * EMPTY ON PURPOSE, AND THIS IS A KNOWN GAP. Asked for a never-allowable list
- * on 30 Jul (suggesting fines and entertaining as a start), Aaron replied
- * "Cant think of any off the top of my head." So the backstop does not exist
- * yet, and pretending otherwise would be worse than leaving it visibly empty.
+ * PROVENANCE: put to Aaron on 5 Aug 2026 as a list to strike through and add to;
+ * he replied "Never allowable list is correct" (5 Aug 2026, 20:21) and struck
+ * nothing. Regulated content — a change needs his sign-off, not a code edit.
  *
  * Why the general test is not enough on its own: Aaron gave us "wholly and
  * exclusively for business purposes", which is sufficient for a human applying
@@ -168,16 +167,49 @@ export const EXPENSE_TAXONOMY_SIGNED_OFF = false;
  * here.
  *
  * Entries are lowercase substrings matched case-insensitively against the
- * normalised merchant key and each line's description. The gate test forbids
- * flipping EXPENSE_TAXONOMY_SIGNED_OFF while this is empty.
+ * normalised merchant key and each line's description (`matchNeverAllowable`
+ * uses `text.includes(entry)`).
  *
- * Candidates to put to him (research from gov.uk first, then have him strike
- * through and add): fines and penalties, client entertaining, the trader's own
- * drawings or wages, their personal tax and National Insurance, ordinary
- * non-protective clothing, non-business food and drink, and anything capital
- * that belongs in the asset route rather than as an expense.
+ * CHOSEN FOR PRECISION, NOT COVERAGE, because `includes` is blunt. "fine" would
+ * match "Fine Foods"; "drawings" would match the draughtsman supplier "Technical
+ * Drawings Ltd"; "congestion charge" would deny the base charge, which IS
+ * allowable travel — only its penalty is not. A false positive here UNDER-claims:
+ * the safe direction, but still a wrong return, and nothing on screen looks off.
+ * So entries are specific multi-word strings and the list is deliberately narrow.
+ *
+ * THREE OF AARON'S SEVEN ITEMS ARE NOT REACHABLE THIS WAY, and this comment says
+ * so rather than letting the list imply otherwise:
+ *  - Ordinary non-protective clothing and non-business food are judgements about
+ *    what a transaction was FOR. They stay inside `protective_clothing` and
+ *    `travel_and_subsistence`, both of which force customer confirmation of
+ *    anything read off a statement — the control Aaron himself named.
+ *  - CLIENT ENTERTAINING has no mechanism at all. A restaurant line is
+ *    entertaining or subsistence depending on who was at the table, and no
+ *    narrative distinguishes them. It is a confirmation question, full stop.
+ *  - CAPITAL ITEMS ARE DELIBERATELY ABSENT. Denying them would discard a
+ *    legitimate claim: Aaron's own caveat is "for assets we need to remember to
+ *    claim capital allowances". They route to the AIA/WDA relief instead — see
+ *    the `capital_item` outcome in lib/expense-categorise/types.ts.
  */
-export const NEVER_ALLOWABLE: readonly string[] = [];
+export const NEVER_ALLOWABLE: readonly string[] = [
+  // Fines and penalties. Never allowable however the narrative is printed.
+  "parking fine",
+  "penalty charge notice",
+  "fixed penalty",
+  "late filing penalty",
+  "speeding fine",
+  "congestion charge penalty",
+  // The trader's own drawings or wages — a withdrawal, not a business expense.
+  // Qualified rather than a bare "drawings", which hits genuine suppliers.
+  "owner drawings",
+  "proprietor drawings",
+  // The trader's personal tax and National Insurance.
+  "hmrc self assessment",
+  "payment on account",
+  "national insurance",
+  "class 2 nic",
+  "class 4 nic",
+];
 
 /** The category with this id, or `undefined`. Never guesses a fallback. */
 export function expenseCategoryById(id: string): ExpenseCategory | undefined {
