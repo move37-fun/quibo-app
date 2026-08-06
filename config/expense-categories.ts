@@ -62,8 +62,22 @@ export interface ExpenseCategory {
    */
   needsCustomerApportionment: boolean;
   /**
-   * False when we must never compute the amount ourselves. Only `use_of_home`:
-   * Aaron, explicitly, "We don't want to get involved in calculating this."
+   * True when the claimable amount is derived from HOURS the customer declares
+   * rather than from any transaction. Only `use_of_home`: no bank line reveals
+   * how many hours someone worked at their kitchen table, so this is a
+   * live-questions input, not something a statement can answer.
+   */
+  needsCustomerHours: boolean;
+  /**
+   * False when we must never compute the amount ourselves.
+   *
+   * `use_of_home` was the sole `false` until 5 Aug 2026, when Aaron confirmed the
+   * hours-banded method — so we now derive that amount from HMRC's published
+   * table (see USE_OF_HOME_FLAT_RATE_BANDS) and it is `true` like the rest. What
+   * he declined is narrower than this flag once implied and is still declined: we
+   * never APPORTION HOUSEHOLD BILLS. "We don't want to get involved in
+   * calculating this" was about floor-space and room-count apportionment, not
+   * about applying a published flat rate to a figure the customer gives us.
    */
   weCalculate: boolean;
 }
@@ -75,6 +89,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Business element allowable, personal element not. Claim all and reduce by a private-use percentage the customer supplies. For a full-year vehicle, tax, MOT and insurance should appear — clients forget to include them, so their absence is a question rather than a conclusion.",
     hint: "Fuel, vehicle repairs and servicing, vehicle tax, MOT, vehicle insurance, breakdown cover, parking for a job.",
     needsCustomerApportionment: true,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -83,6 +98,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Fully allowable. Usually no adjustment.",
     hint: "Hand tools, power tools, equipment hire, blades and consumable tooling, tool storage.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -91,6 +107,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Fully allowable. Usually no adjustment.",
     hint: "Building and trade materials from merchants and suppliers — timber, pipe, cable, fixings, aggregate, paint.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -99,6 +116,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Fully allowable for safety equipment, e.g. steel toecap boots. In practice we also claim workwear such as cheap joggers or overalls. Usually no adjustment unless someone is claiming designer brands to work in.",
     hint: "Safety boots, hard hats, gloves, hi-vis, goggles, ear defenders, overalls and workwear.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -107,15 +125,19 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Allowable. Apportion a small personal-use percentage — around 10% is typical — rather than claiming all of it.",
     hint: "Mobile contracts and top-ups, broadband, landline.",
     needsCustomerApportionment: true,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
     id: "use_of_home",
     label: "Use of home",
-    rule: "Allowable. Either the HMRC flat rate or the customer supplies the business element. We do not calculate this — the customer chooses the flat rate or gives us the figure.",
+    rule: "Allowable on HMRC's hours-banded simplified-expenses flat rate — Aaron, 5 Aug 2026: \"Use of home is based per hours as you suggested so go with that.\" We apply the published monthly rate to the hours the customer declares. We do NOT apportion household bills, which is the part he declined: \"We don't want to get involved in calculating this.\"",
     hint: "Household costs where part of the home is used for the business — a share of energy, council tax, rent or insurance.",
-    needsCustomerApportionment: true,
-    weCalculate: false,
+    // Hours, not a private-use percentage: the flat rate is banded by hours, so
+    // there is nothing to apportion once the band is known.
+    needsCustomerApportionment: false,
+    needsCustomerHours: true,
+    weCalculate: true,
   },
   {
     id: "travel_and_subsistence",
@@ -123,6 +145,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Allowable, and a grey area. Where it is derived from bank statements, include it and ask the customer to confirm.",
     hint: "Train, bus, tram and taxi fares, congestion and toll charges, overnight accommodation for a job, food while working away.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -131,6 +154,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "Allowable if business related.",
     hint: "Accountancy and bookkeeping, trade body membership, public liability and trade insurance, certification and licensing, legal fees for the business.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
   {
@@ -139,9 +163,67 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
     rule: "The governing test is whether the expense is wholly and exclusively for business purposes. If it is, it is allowable; if it is not, apportion where appropriate or disallow.",
     hint: "A business cost that clearly belongs on the return but fits none of the categories above.",
     needsCustomerApportionment: false,
+    needsCustomerHours: false,
     weCalculate: true,
   },
 ];
+
+/** One row of HMRC's simplified-expenses table. `maxHours` null means open-ended. */
+export interface UseOfHomeBand {
+  minHours: number;
+  maxHours: number | null;
+  /** Whole-pound flat rate per month. */
+  monthlyRate: number;
+}
+
+/**
+ * Fewest hours of business use per month that permit ANY simplified-expenses
+ * claim. gov.uk: "You can only use simplified expenses if you work for 25 hours
+ * or more a month from home."
+ *
+ * Below this there is no flat-rate claim at all — the bands are NOT a continuous
+ * function, and treating them as one (returning £10 for 10 hours) would OVER-claim
+ * for precisely the mostly-on-site subbie this method was checked against.
+ */
+export const USE_OF_HOME_MIN_HOURS_PER_MONTH = 25;
+
+/**
+ * HMRC's flat rates for working from home under simplified expenses.
+ *
+ * METHOD signed off by Aaron on 5 Aug 2026 — hours-banded, NOT the "£6p/w" he
+ * first quoted, which is the employee working-from-home allowance rather than the
+ * sole-trader simplified rate. FIGURES sourced from gov.uk, not from him, and HIS
+ * CONFIRMATION OF THE NUMBERS IS STILL OUTSTANDING:
+ * https://www.gov.uk/simpler-income-tax-simplified-expenses/working-from-home
+ * (retrieved 2026-08-06).
+ *
+ * The rate EXCLUDES telephone and internet, which are claimed separately on their
+ * business-use proportion — hence the distinct `phone_and_internet` category.
+ * Suppressing that category when this rate is used would be a silent under-claim.
+ */
+export const USE_OF_HOME_FLAT_RATE_BANDS: readonly UseOfHomeBand[] = [
+  { minHours: 25, maxHours: 50, monthlyRate: 10 },
+  { minHours: 51, maxHours: 100, monthlyRate: 18 },
+  { minHours: 101, maxHours: null, monthlyRate: 26 },
+];
+
+/**
+ * The monthly flat rate for `hoursPerMonth`, or `null` when no flat-rate claim is
+ * permitted (below USE_OF_HOME_MIN_HOURS_PER_MONTH).
+ *
+ * Returns `null` rather than `0` for the same reason `computeSa103sBoxes` returns
+ * null for boxes 28/31: zero is a positive assertion that the claim is nil,
+ * whereas null says this method does not apply to them.
+ */
+export function useOfHomeMonthlyRate(hoursPerMonth: number): number | null {
+  if (hoursPerMonth < USE_OF_HOME_MIN_HOURS_PER_MONTH) return null;
+  const band = USE_OF_HOME_FLAT_RATE_BANDS.find(
+    (b) =>
+      hoursPerMonth >= b.minHours &&
+      (b.maxHours === null || hoursPerMonth <= b.maxHours),
+  );
+  return band?.monthlyRate ?? null;
+}
 
 /**
  * Global gate. While `false`, no figure derived from this taxonomy may reach a
