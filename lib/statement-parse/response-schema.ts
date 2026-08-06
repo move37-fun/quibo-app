@@ -40,6 +40,27 @@ function closeObjects(node: unknown): void {
   for (const value of Object.values(obj)) closeObjects(value);
 }
 
+/**
+ * Recursively freeze every object and array node, depth-first.
+ *
+ * `Object.freeze` is shallow: freezing only the root would still let a caller write
+ * `BANK_RESPONSE_JSON_SCHEMA.properties.openingBalance.type = "number"` and succeed,
+ * silently reopening the exact IEEE-754 trap this module exists to close off. Must run
+ * AFTER closeObjects — freezing first would make closeObjects' own writes (setting
+ * `additionalProperties`) fail.
+ */
+function deepFreeze(node: unknown): void {
+  if (typeof node !== "object" || node === null) return;
+  if (Array.isArray(node)) {
+    for (const item of node) deepFreeze(item);
+    Object.freeze(node);
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const value of Object.values(obj)) deepFreeze(value);
+  Object.freeze(obj);
+}
+
 function buildSchema(): Record<string, unknown> {
   // `io: "input"` emits the shape we want the MODEL to produce (pre-transform), which
   // is the shape the validator will then read. The output variant would describe the
@@ -56,10 +77,13 @@ function buildSchema(): Record<string, unknown> {
   delete schema.$schema;
 
   closeObjects(schema);
+  deepFreeze(schema);
   return schema;
 }
 
-/** The schema sent as `output_config.format`. Frozen so no caller can mutate it. */
-export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> = Object.freeze(
-  buildSchema(),
-);
+/**
+ * The schema sent as `output_config.format`. Deep-frozen — every object and array node
+ * down to the leaves, not just the root — so no caller, including a later task's request
+ * assembly, can silently reopen an amount field to `number`.
+ */
+export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> = buildSchema();

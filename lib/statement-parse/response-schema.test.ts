@@ -104,4 +104,31 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     );
     expect(leaked).toEqual([]);
   });
+
+  it("deep-freezes nested nodes, not just the root", () => {
+    // Object.freeze is shallow. Freezing only the root would leave
+    // properties.transactions.items.properties.date (and every other nested node)
+    // writable, so a caller — including the request-assembly code that consumes this
+    // constant in a later task — could silently flip an amount's "type" to "number"
+    // and reopen the exact IEEE-754 trap this module exists to close off.
+    //
+    // Verified empirically (see task-3-report.md) that vitest's module transform runs
+    // this file in strict mode, so writing to a frozen object throws rather than
+    // failing silently — hence `toThrow()` rather than an assert-on-value-after check.
+    const props = BANK_RESPONSE_JSON_SCHEMA.properties as Record<
+      string,
+      unknown
+    >;
+    const transactions = props.transactions as Record<string, unknown>;
+    const items = transactions.items as Record<string, unknown>;
+    const itemProps = items.properties as Record<string, unknown>;
+    const dateNode = itemProps.date as { type: string };
+
+    expect(Object.isFrozen(dateNode)).toBe(true);
+    expect(() => {
+      dateNode.type = "number";
+    }).toThrow();
+    // The write must not have partially landed either.
+    expect(dateNode.type).toBe("string");
+  });
 });
