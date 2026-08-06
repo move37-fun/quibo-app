@@ -62,7 +62,14 @@ import {
   SA103S_DESCRIPTION_FIELD,
   SA103S_NAME_FIELD,
   SA103S_UTR_COMB,
+  SA110_CLASS4_NIC_COMB,
+  SA110_NAME_FIELD,
+  SA110_TOTAL_TAX_DUE_COMB,
+  SA110_TOTAL_TAX_OVERPAID_COMB,
+  SA110_UTR_COMB,
+  type Sa110MoneyComb,
 } from "@/config/hmrc-pdf-layout";
+import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
 import {
   POST_CHECKLIST,
   PREPARE_AND_POST_NOTICE,
@@ -75,6 +82,12 @@ export interface FilingTemplates {
   sa100: Uint8Array;
   /** Official SA103S PDF bytes (public/hmrc/SA103S-2026.pdf). */
   sa103s: Uint8Array;
+  /**
+   * Official SA110 PDF bytes (public/hmrc/SA110-2026.pdf). OPTIONAL: the tax calculation summary
+   * is only appended while `SA110_BOXES_SIGNED_OFF` is true, so a caller that never enables it
+   * need not read the asset at all.
+   */
+  sa110?: Uint8Array;
 }
 
 export interface FillPdfOptions {
@@ -143,6 +156,26 @@ export function placeCombDigits(
   comb: HmrcCombField,
 ): DigitPlacement[] {
   return placeCombChars(wholePoundDigits(value), comb);
+}
+
+/**
+ * Split a pounds-and-pence amount into the two strings SA110's money combs expect.
+ *
+ * SA110 differs from SA103S here: HMRC pre-prints `0 0` in the SA103S pence cells, but leaves
+ * SA110's pence EDITABLE — so both halves are ours to draw. Pence are always exactly two
+ * characters, zero-padded, because "5" in a two-cell pence grid right-aligns to `_5` and reads as
+ * five pence rather than fifty.
+ *
+ * `toFixed(2)` rather than arithmetic on the fractional part: `Math.round(x * 100) % 100` is
+ * subject to the same binary-float error that makes `1152.36 * 100` come out as
+ * `115235.99999999999`, and a pence value one short is a wrong figure on a return.
+ */
+export function moneyCombChars(amount: number): {
+  pounds: string;
+  pence: string;
+} {
+  const [pounds, pence] = amount.toFixed(2).split(".");
+  return { pounds, pence };
 }
 
 /**
@@ -530,12 +563,84 @@ export async function fillPreparedReturnPdf(
   }
   const sa103sBytes = await sa103s.save();
 
-  // ── Combine: [cover sheet + SA100 TR1–TR8] + SA103S (SES1–2) = 11 pages to print. ──────
-  const combined = await PDF.merge([sa100Bytes, sa103sBytes]);
+  // ── SA110 (TC1–2) — OPTIONAL, and DEFAULT OFF ─────────────────────────────────────────
+  // HMRC calculates the tax itself for a paper return received by 31 October, so this page is
+  // never required. Which of its boxes we populate is a tax judgement Aaron has not yet
+  // confirmed, so SA110_BOXES_SIGNED_OFF gates the pages out entirely rather than printing an
+  // unsigned liability onto a return the subbie signs. While it is false the output is the same
+  // 11 pages it always was.
+  const sa110Bytes = await fillSa110(prepared, templates, options);
+
+  // ── Combine: [cover + SA100 TR1–TR8] + SA103S (SES1–2) [+ SA110 (TC1–2)] ──────────────
+  // 11 pages normally; 13 once the SA110 gate opens. SA110 is appended LAST so every existing
+  // page index — and every test that depends on one — is unaffected by enabling it.
+  const combined = await PDF.merge(
+    sa110Bytes
+      ? [sa100Bytes, sa103sBytes, sa110Bytes]
+      : [sa100Bytes, sa103sBytes],
+  );
   // Copy into a fresh ArrayBuffer-backed Uint8Array so the result is a well-typed BodyInit
   // (LibPDF's save() is typed Uint8Array<ArrayBufferLike>, which the Response/Blob types
   // reject over the SharedArrayBuffer possibility).
   return new Uint8Array(await combined.save());
+}
+
+/**
+ * Fill the SA110 "Tax calculation summary" (TC 1) and return its bytes, or `null` when the pages
+ * must not be included at all.
+ *
+ * Returns null — rather than blank pages — in three cases, each of which means "do not append":
+ *  1. `SA110_BOXES_SIGNED_OFF` is false. The box selection is regulated content Aaron has not
+ *     confirmed, and an unsigned figure on a posted return is the thing the gate exists to stop.
+ *  2. The caller supplied no `sa110` template bytes.
+ *  3. `overlayCoordinates` is off. A blank SA110 is worse than no SA110: it tells HMRC the
+ *     taxpayer chose to calculate their own tax and then declares nothing.
+ *
+ * Boxes 1 and 2 are mutually exclusive by construction — `computeSa110Figures` leaves the other
+ * at zero — and a zero is SKIPPED rather than printed, because "0.00" in box 2 is a positive
+ * assertion that nothing is owed back.
+ */
+async function fillSa110(
+  prepared: PreparedReturn,
+  templates: FilingTemplates,
+  options: FillPdfOptions,
+): Promise<Uint8Array | null> {
+  if (!SA110_BOXES_SIGNED_OFF) return null;
+  if (!templates.sa110) return null;
+  if (!options.overlayCoordinates) return null;
+
+  const doc = await PDF.load(templates.sa110);
+  const pages = doc.getPages();
+  const tc1 = pages[SA110_NAME_FIELD.page];
+  if (!tc1) return null;
+
+  // Identity header, so the supplementary pages are attributable.
+  drawTextField(tc1, [prepared.sa100.fullName], SA110_NAME_FIELD);
+  drawComb(tc1, prepared.sa100.utr, SA110_UTR_COMB);
+
+  // Box 4 — Class 4 NICs due. Always present: any profit above the Class 4 threshold produces
+  // one, and a profit below it produces zero, which is skipped like any other zero.
+  drawMoney(tc1, prepared.sa110.class4Nic, SA110_CLASS4_NIC_COMB);
+  // Boxes 1 and 2 — the same figure with opposite signs; at most one is non-zero.
+  drawMoney(tc1, prepared.sa110.stillOwed, SA110_TOTAL_TAX_DUE_COMB);
+  drawMoney(tc1, prepared.sa110.overpaid, SA110_TOTAL_TAX_OVERPAID_COMB);
+
+  if (options.draftStamp) stampDraft(pages);
+  return new Uint8Array(await doc.save());
+}
+
+/**
+ * Draw a pounds-and-pence amount into an SA110 money box, or draw NOTHING when it is zero.
+ *
+ * Skipping zero is the same discipline as `computeSa103sBoxes` returning null for boxes 28/31
+ * when there is no profit: an empty box says "this does not apply to me", whereas a printed
+ * "0.00" is a figure the subbie is asserting.
+ */
+function drawMoney(page: PDFPage, amount: number, comb: Sa110MoneyComb): void {
+  if (amount === 0) return;
+  const { pounds, pence } = moneyCombChars(amount);
+  drawComb(page, pounds, comb.pounds);
+  drawComb(page, pence, comb.pence);
 }
 
 /**

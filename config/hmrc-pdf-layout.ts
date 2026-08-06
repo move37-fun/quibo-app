@@ -23,6 +23,11 @@ export const SA_PDF_TEMPLATE_VERSION = "2025-26";
  */
 export const SA100_TEMPLATE_PATH = "/hmrc/SA100-2026.pdf";
 export const SA103S_TEMPLATE_PATH = "/hmrc/SA103S-2026.pdf";
+/**
+ * SA110 "Tax calculation summary" (TC 1–2). OPTIONAL supplementary pages — appended only when
+ * SA110_BOXES_SIGNED_OFF is true (config/sa110-boxes.ts), which it is not yet.
+ */
+export const SA110_TEMPLATE_PATH = "/hmrc/SA110-2026.pdf";
 
 /**
  * SA100 AcroForm text-field names → the personal-detail values we fill. These are HMRC's
@@ -508,6 +513,84 @@ export const SA103S_BUSINESS_POSTCODE_COMB: HmrcCombField = {
   page: 0,
   baselineY: 569.5,
   cellXs: [65.9, 81.5, 97.1, 112.7, 135.4, 151.0, 166.6, 182.2],
+};
+
+/* ---------------------------------------------------------------------------------------- */
+/* SA110 "Tax calculation summary" (TC 1) — optional, gated on SA110_BOXES_SIGNED_OFF        */
+/* ---------------------------------------------------------------------------------------- */
+
+/**
+ * One SA110 money box. UNLIKE the SA103S combs, these boxes carry EDITABLE PENCE CELLS — HMRC
+ * pre-prints `0 0` on SA103S but leaves SA110's pence blank — so pounds and pence are two combs
+ * on a shared baseline rather than one whole-pound grid.
+ *
+ * Each row measures 11 cells: the leading `£` cell, EIGHT pound cells, then two pence cells
+ * after the decimal-point gap. Only the eight pound cells are listed in `pounds`, for exactly the
+ * reason recorded on Sa103sBoxComb — the first 13.7pt cell holds the pre-printed `£`, and
+ * including it would let a large figure print a digit on top of that glyph instead of throwing.
+ */
+export interface Sa110MoneyComb {
+  pounds: HmrcCombField;
+  pence: HmrcCombField;
+}
+
+/**
+ * TC 1 identity header. Name and UTR share a baseline (the name box bottoms out at 703.8, the
+ * same row as the UTR comb), matching the SA103S header's shape. Without these the supplementary
+ * pages reach HMRC unattributed.
+ */
+export const SA110_NAME_FIELD: HmrcTextField = {
+  page: 0,
+  x: 63.1,
+  baselineY: 708.2,
+  maxWidth: 216.4,
+};
+export const SA110_UTR_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 708.2,
+  cellXs: [
+    330.5, 346.1, 361.7, 377.3, 392.8, 415.5, 431.1, 446.7, 462.3, 477.9,
+  ],
+};
+
+/**
+ * TC 1 box 1 — "Total tax … due before any payments on account". Measured cell bottom 550.5.
+ * Left column: `£` cell 63.1 excluded, eight pound cells, pence after the 22.7pt point gap.
+ *
+ * Filled ONLY when the tax due exceeds the CIS already deducted. See the form's own rule quoted
+ * on SA110_BOX_MAP: a positive result goes in box 1, a negative one in box 2 — never both.
+ */
+export const SA110_TOTAL_TAX_DUE_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 554.9,
+    cellXs: [78.7, 94.3, 109.9, 125.5, 141.1, 156.7, 172.2, 187.8],
+  },
+  pence: { page: 0, baselineY: 554.9, cellXs: [210.5, 226.1] },
+};
+
+/** TC 1 box 2 — "Total tax … overpaid". Measured cell bottom 488.0, same left-column grid. */
+export const SA110_TOTAL_TAX_OVERPAID_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 492.4,
+    cellXs: [78.7, 94.3, 109.9, 125.5, 141.1, 156.7, 172.2, 187.8],
+  },
+  pence: { page: 0, baselineY: 492.4, cellXs: [210.5, 226.1] },
+};
+
+/**
+ * TC 1 box 4 — "Class 4 NICs due". Measured cell bottom 575.5, in the RIGHT column, whose grid
+ * is its own (`£` cell 330.5 excluded). Note this row sits ABOVE box 1's: box 1's label runs to
+ * three lines and box 4's to one, so the right column's first money row is higher up the page.
+ */
+export const SA110_CLASS4_NIC_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 579.9,
+    cellXs: [346.1, 361.7, 377.3, 392.8, 408.4, 424.0, 439.6, 455.2],
+  },
+  pence: { page: 0, baselineY: 579.9, cellXs: [477.9, 493.5] },
 };
 
 /**

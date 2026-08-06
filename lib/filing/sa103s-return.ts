@@ -31,6 +31,7 @@ import {
   type Sa103sBoxKey,
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
+import { computeSa110Figures, type Sa110Figures } from "@/config/sa110-boxes";
 import { formatGBP } from "@/lib/format";
 
 /** Real filing figures for the return. Reuses the box-config figure shape (the SSOT). */
@@ -179,6 +180,15 @@ export interface PreparedReturn {
    * net profit isn't positive, because the form says to complete them only if it is.
    */
   sa103s: PreparedBox[];
+  /**
+   * SA110 "Tax calculation summary" figures, in pounds AND PENCE.
+   *
+   * Always computed — it is pure arithmetic over figures already present — but only PRINTED when
+   * `SA110_BOXES_SIGNED_OFF` is true, which gates whether the TC 1–2 pages are appended at all.
+   * `renderPreparedReturnHtml` deliberately does NOT show these: the HTML aid is a check-list of
+   * what we filled, and until Aaron confirms the box selection there is nothing to check against.
+   */
+  sa110: Sa110Figures;
   /** Plain-English notice: prepared for the subbie to check, sign and post themselves. */
   notice: string;
   /**
@@ -303,6 +313,13 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       sa103sEnclosed: true,
     },
     sa103s,
+    // SA110 summary. Computed from the same figures (net profit and CIS deducted), at full
+    // precision — SA110's boxes carry pence, unlike the whole-pound SA103S combs. Whether it is
+    // PRINTED is a separate, gated decision; see the field's comment on PreparedReturn.
+    sa110: computeSa110Figures({
+      netProfit: boxes.box21,
+      cisDeducted: boxes.box38,
+    }),
     notice: PREPARE_AND_POST_NOTICE,
     declarationVersion: DECLARATION_VERSION,
   };
