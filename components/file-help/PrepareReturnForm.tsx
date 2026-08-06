@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -111,6 +112,13 @@ const prepareSchema = z
     addressLine2: z.string().trim().max(120).optional(),
     town: z.string().trim().min(1, "Please enter your town or city."),
     postcode: z.string().trim().min(1, "Please enter your postcode."),
+    // SA103S box 2 — its own question, not a copy of `postcode`. Prefilled from the
+    // correspondence postcode in the UI so it is one keystroke for a subbie working from home,
+    // but still an answer they gave: their business address need not be their home.
+    businessPostcode: z
+      .string()
+      .trim()
+      .min(1, "Please enter the postcode of your business address."),
     businessDescription: z
       .string()
       .trim()
@@ -313,6 +321,7 @@ export function PrepareReturnForm({
       addressLine2: "",
       town: "",
       postcode: "",
+      businessPostcode: "",
       businessDescription,
       // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
       startedInYear: UNANSWERED,
@@ -353,6 +362,7 @@ export function PrepareReturnForm({
               town: values.town,
               postcode: values.postcode,
             },
+            businessPostcode: values.businessPostcode,
             businessDescription: values.businessDescription,
             taxYear,
             // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
@@ -612,6 +622,43 @@ export function PrepareReturnForm({
                     {...field}
                   />
                 </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          {/* SA103S box 2. Its OWN question, at Aaron's request ("please add that as a question
+              too"), not a silent copy of the postcode above — a subbie's business address need
+              not be their home. Prefilled from the correspondence postcode on first blur so the
+              common "I work from home" case is one keystroke, while still being an answer they
+              gave rather than one we assumed. */}
+          <FormField
+            control={form.control}
+            name="businessPostcode"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel className="text-muted-foreground text-sm">
+                  Postcode of your business address
+                </FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder="Postcode"
+                    autoComplete="off"
+                    className="h-11"
+                    aria-label="Postcode of your business address"
+                    {...field}
+                    onFocus={() => {
+                      // Only ever fills an EMPTY field, so it can never overwrite something
+                      // they typed. Leaves the value dirty and editable either way.
+                      if (!field.value.trim()) {
+                        const home = form.getValues("postcode").trim();
+                        if (home) form.setValue("businessPostcode", home);
+                      }
+                    }}
+                  />
+                </FormControl>
+                <FormDescription>
+                  If you work from home, this is your home postcode.
+                </FormDescription>
                 <FormMessage />
               </FormItem>
             )}

@@ -105,6 +105,16 @@ export interface FilingPersonalDetails {
   /** Correspondence address. */
   address: FilingAddress;
   /**
+   * SA103S box 2 — "Postcode of your business address". REQUIRED: the form prints the box and
+   * HMRC expects it, so an omission is an incomplete return.
+   *
+   * Collected as its own question rather than copied from `address.postcode`, because Aaron
+   * asked for it as one ("please add that as a question too") and a subbie's business address
+   * is not necessarily their home. The UI prefills it from the correspondence postcode, which
+   * keeps it one keystroke for the common case while still making it an answer they gave.
+   */
+  businessPostcode: string;
+  /**
    * What the subbie does, for SA103S box 1 "Description of business" (e.g. "Plumber").
    * Defaults from the calculator's trade and is editable, because the generic "other" trade
    * would otherwise describe every subbie as "Subcontractor".
@@ -143,6 +153,8 @@ export interface PreparedSa100 {
   /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
   dateOfBirth: string;
   address: FilingAddress;
+  /** SA103S box 2 "Postcode of your business address". */
+  businessPostcode: string;
   /** SA103S box 1 "Description of business". */
   businessDescription: string;
   /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
@@ -273,6 +285,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       nino: personal.nino,
       dateOfBirth: personal.dateOfBirth,
       address: personal.address,
+      businessPostcode: personal.businessPostcode,
       businessDescription: personal.businessDescription,
       trading: personal.trading,
       // Box 7 — derived, not collected. A ceased business gets its final date of trading here

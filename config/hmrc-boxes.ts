@@ -135,13 +135,22 @@ export interface Sa103sBox {
  *
  * Order is the form's own reading order: 9 → 20 (SES 1), then 21 → 28 → 31 → 38 (SES 2).
  *
- * TODO(aaron): two of the four gaps found against your test return are still open, and are
- * deliberately left blank rather than guessed — both are tax judgements, not code fixes:
- *   - SES 1 box 7 ("date your books or accounts are made up to"): yours shows 05/04/2026,
- *     ours is blank. Is it always 5 April for a cash-basis CIS case?
- *   - TR1 "HM Revenue and Customs office address": yours is blank, ours prints the standard
- *     Self Assessment address (see HMRC_OFFICE_ADDRESS in config/hmrc-pdf-layout.ts).
- * Boxes 28/31 and boxes 5Q/6Q were resolved by your email of 3 Aug 2026 and are now filled.
+ * ALL FOUR gaps found against Aaron's test return are now CLOSED. Boxes 28/31 and 5Q/6Q by his
+ * email of 3 Aug 2026; the remaining two by his review of 5 Aug 2026:
+ *   - SES 1 box 7 ("date your books or accounts are made up to") — "fill it automatically as
+ *     05/04/2026. On the cash basis with tax-year reporting it's 5 April for these returns
+ *     (31 March to 5 April are treated the same), so no need to ask the subcontractor." WITH ONE
+ *     EXCEPTION, his: when 6Q is answered Yes, box 7 carries the box 6 final date of trading
+ *     instead. Derived by `accountingDateFor` in lib/filing/sa103s-return.ts — never asked, and
+ *     never a constant, because a ceased business making its accounts up to 5 April would be a
+ *     wrong date that renders perfectly.
+ *   - TR1 "HM Revenue and Customs office address" — "your wording is fine, keep it." No code
+ *     change was needed; see HMRC_OFFICE_ADDRESS in config/hmrc-pdf-layout.ts for why his own
+ *     copy was blank.
+ * He also confirmed the same day that boxes 28/31 are "both correct at £31,776" and that 5Q/6Q
+ * are "working correctly, ticks are in the right boxes".
+ *
+ * SES 1 box 2 (postcode of the business address) was added in the same change, at his request.
  */
 export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {

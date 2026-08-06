@@ -34,6 +34,7 @@ function fixture(
         town: "Newcastle",
         postcode: "NE1 1AA",
       },
+      businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
       taxYear: "2025-26",
       // Traded the whole year — "No" to both 5Q and 6Q, the common case.
@@ -174,6 +175,7 @@ describe("renderPreparedReturnHtml", () => {
               town: "Newcastle",
               postcode: "NE1 1AA",
             },
+            businessPostcode: "NE1 1AA",
             businessDescription: "Plumber",
             taxYear: "2025-26",
             trading: { startedInYear: false, ceasedInYear: false },

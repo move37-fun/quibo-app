@@ -30,9 +30,11 @@ import {
   SA100_SELF_EMPLOYMENT_YES_TICK,
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
+  SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
   SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_POSTCODE_COMB,
   SA103S_BUSINESS_STARTED_DATE_COMB,
   SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
@@ -47,6 +49,7 @@ import {
   issueAddressValue,
   placeCombChars,
   placeCombDigits,
+  postcodeCombChars,
 } from "@/lib/filing/sa103s-pdf";
 import {
   POST_CHECKLIST,
@@ -343,6 +346,14 @@ describe("comb placements match the template's own cell grid (drift-proof)", () 
     { label: "SA103S 6Q Yes", comb: SA103S_BUSINESS_CEASED_TICKS.yes },
     { label: "SA103S 6Q No", comb: SA103S_BUSINESS_CEASED_TICKS.no },
     {
+      label: "SA103S box 2 business postcode",
+      comb: SA103S_BUSINESS_POSTCODE_COMB,
+    },
+    {
+      label: "SA103S box 7 accounting date",
+      comb: SA103S_ACCOUNTING_DATE_COMB,
+    },
+    {
       label: "SA103S box 5 date started",
       comb: SA103S_BUSINESS_STARTED_DATE_COMB,
     },
@@ -616,6 +627,48 @@ describe("dateCombDigits", () => {
     expect(() => dateCombDigits("1985-3-7")).toThrow(/ISO/i);
     expect(() => dateCombDigits("")).toThrow(/ISO/i);
   });
+
+  it("fits box 7's comb, which shares the same 8-cell grid", () => {
+    expect(dateCombDigits("2026-04-05")).toHaveLength(
+      SA103S_ACCOUNTING_DATE_COMB.cellXs.length,
+    );
+  });
+});
+
+describe("postcodeCombChars — SES 1 box 2's grouped comb", () => {
+  it("keeps the outcode and incode in their own cell groups", () => {
+    // THE POINT OF THE FUNCTION. Box 2's eight cells are two groups of four with a
+    // visible gap. Plain right-alignment would push the outcode's last character
+    // across the gap into the incode group, printing what reads as a different
+    // postcode — and it would look perfectly deliberate on the page.
+    expect(postcodeCombChars("NE1 1AA")).toBe("NE1 1AA ");
+    expect(postcodeCombChars("SW1A 1AA")).toBe("SW1A1AA ");
+    expect(postcodeCombChars("M1 1AE")).toBe("M1  1AE ");
+  });
+
+  it("normalises spacing and case, since a subbie types either", () => {
+    expect(postcodeCombChars("ne1  1aa")).toBe("NE1 1AA ");
+    expect(postcodeCombChars(" NE11AA ")).toBe("NE1 1AA ");
+  });
+
+  it("always produces exactly the cell count, so the grid fills edge to edge", () => {
+    for (const pc of ["M1 1AE", "NE1 1AA", "SW1A 1AA", "EC1A 1BB"]) {
+      expect(postcodeCombChars(pc)).toHaveLength(
+        SA103S_BUSINESS_POSTCODE_COMB.cellXs.length,
+      );
+    }
+  });
+
+  it("overflows loudly rather than silently, given an impossible outcode", () => {
+    // Not a real postcode, so this is bad input. placeCombChars throws on more
+    // characters than cells — a visible failure beats a defaced box 2.
+    expect(() =>
+      placeCombChars(
+        postcodeCombChars("ABCDE1AA"),
+        SA103S_BUSINESS_POSTCODE_COMB,
+      ),
+    ).toThrow();
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -773,6 +826,74 @@ describe("SA103S boxes 28 and 31 — Aaron's totals", () => {
     expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("0");
     expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("");
     expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe("");
+  });
+});
+
+describe("SES 1 boxes 2 and 7 — Aaron's 5 Aug additions", () => {
+  it("prints the accounting date in box 7 as the tax year end", async () => {
+    // Aaron: "fill it automatically as 05/04/2026 … no need to ask the subcontractor."
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    expect(combChars(chars, SA103S_ACCOUNTING_DATE_COMB)).toBe("05042026");
+  });
+
+  it("prints the FINAL DATE OF TRADING in box 7 when the business ceased", async () => {
+    // His wrinkle, asserted end to end on the page rather than only in the pure
+    // helper: "if 6Q is ever answered 'Yes', box 7 should show the final date of
+    // trading (the box 6 date) instead of 5 April." A business that stopped in
+    // November making its accounts up to 5 April is a wrong date that renders
+    // perfectly, so this is the assertion that would catch it.
+    const bytes = await fillPreparedReturnPdf(
+      preparedWithTrading({
+        startedInYear: false,
+        ceasedInYear: true,
+        ceaseDate: "2025-11-14",
+      }),
+      templates,
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    expect(combChars(chars, SA103S_ACCOUNTING_DATE_COMB)).toBe("14112025");
+    // And it must match box 6 exactly — the same date, not merely a plausible one.
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_DATE_COMB)).toBe("14112025");
+  });
+
+  it("prints the business postcode in box 2, grouped across the gap", async () => {
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    // Whitespace is dropped by combChars, so the padding is invisible here — what
+    // matters is that all seven characters land inside box 2's own cells.
+    expect(combChars(chars, SA103S_BUSINESS_POSTCODE_COMB)).toBe("NE11AA");
+  });
+
+  it("puts the outcode and incode either side of the comb's gap", async () => {
+    // The grouping assertion, by POSITION rather than by string: the incode must
+    // start at the first cell after the 22.7pt gap (cell index 4), never before it.
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    const incodeStart = SA103S_BUSINESS_POSTCODE_COMB.cellXs[4];
+    const inIncodeGroup = chars
+      .filter(
+        (c) =>
+          !/\s/.test(c.char) &&
+          Math.abs(c.baseline - SA103S_BUSINESS_POSTCODE_COMB.baselineY) <
+            0.5 &&
+          c.x >= incodeStart,
+      )
+      .sort((a, b) => a.x - b.x)
+      .map((c) => c.char)
+      .join("");
+
+    expect(inIncodeGroup).toBe("1AA");
   });
 });
 

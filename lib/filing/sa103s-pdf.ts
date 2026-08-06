@@ -51,9 +51,11 @@ import {
   SA100_SELF_EMPLOYMENT_YES_TICK,
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
+  SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
   SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_POSTCODE_COMB,
   SA103S_BUSINESS_STARTED_DATE_COMB,
   SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
@@ -140,6 +142,30 @@ export function placeCombDigits(
   comb: HmrcCombField,
 ): DigitPlacement[] {
   return placeCombChars(wholePoundDigits(value), comb);
+}
+
+/**
+ * Reformat a UK postcode into the 8 characters SES 1 box 2's comb expects.
+ *
+ * That comb is TWO GROUPS OF FOUR cells with a visible gap between them, so the usual
+ * right-alignment is wrong here: "NE11AA" right-aligned across eight cells would put the
+ * outcode's "1" in the incode group, straddling the gap and reading as a different postcode.
+ *
+ * A UK incode is ALWAYS the last three characters (digit + two letters) and the outcode is
+ * whatever precedes it, so the split needs no postcode grammar — just `slice(-3)`. Each group is
+ * then padded to four with trailing SPACES, which right-alignment fills exactly, one character
+ * per cell, leaving the eighth cell blank. Padding rather than adding a left-aligned code path
+ * keeps one placement implementation for every comb on both forms.
+ *
+ * An outcode longer than four characters (impossible in a real postcode, so this means bad input)
+ * produces a 9-character string, which `placeCombChars` rejects by throwing rather than
+ * overflowing the grid.
+ */
+export function postcodeCombChars(postcode: string): string {
+  const clean = postcode.replace(/\s+/g, "").toUpperCase();
+  const incode = clean.slice(-3);
+  const outcode = clean.slice(0, -3);
+  return outcode.padEnd(4, " ") + incode.padEnd(4, " ");
 }
 
 /**
@@ -431,6 +457,22 @@ export async function fillPreparedReturnPdf(
         headerPage,
         [prepared.sa100.businessDescription],
         SA103S_DESCRIPTION_FIELD,
+      );
+
+      // Box 2 — postcode of the business address. Grouped 4+4, so the value is padded per group
+      // rather than right-aligned across all eight cells; see postcodeCombChars.
+      drawComb(
+        headerPage,
+        postcodeCombChars(prepared.sa100.businessPostcode),
+        SA103S_BUSINESS_POSTCODE_COMB,
+      );
+
+      // Box 7 — date the books are made up to. Derived in sa103s-return.ts: the tax year end
+      // normally, or the box 6 final date of trading when the business ceased in the year.
+      drawComb(
+        headerPage,
+        dateCombDigits(prepared.sa100.accountingDate),
+        SA103S_ACCOUNTING_DATE_COMB,
       );
 
       // Boxes 5Q and 6Q — the form says "you must put 'X' in one box" for each, so both are
