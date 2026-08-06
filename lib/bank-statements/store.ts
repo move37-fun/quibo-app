@@ -79,13 +79,22 @@ export interface BankStatementStore {
   getBatch(uploadId: string): Promise<BatchRow | null>;
 
   /**
-   * Short-lived signed URLs for a batch's files, in the same order as `files`.
+   * Short-lived signed URLs for a batch's files, index-aligned with `files` —
+   * position i of the result is file i's URL, or null.
+   *
+   * A null slot means THAT file's URL could not be minted (object missing, storage
+   * error) — it is never dropped from the array. Compacting it out (e.g. via
+   * `.filter`) would shift every later file's URL down by one, so the parse route
+   * would fetch and transmit the WRONG file's bytes under the right file's path — a
+   * misattributed disclosure that can't be recalled. The caller (the parse route)
+   * is written to treat a null slot as "this file's URL is unavailable" and fail
+   * only that one file.
    *
    * Promoted onto the interface by the parse transport — it was written for exactly
    * this and sat unused on the concrete class. Keeps the bucket private: signed URLs
    * only, never a public bucket.
    */
-  createSignedUrls(uploadId: string): Promise<string[]>;
+  createSignedUrls(uploadId: string): Promise<(string | null)[]>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
@@ -147,7 +156,7 @@ class MemoryBankStatementStore implements BankStatementStore {
     return null;
   }
 
-  async createSignedUrls(): Promise<string[]> {
+  async createSignedUrls(): Promise<(string | null)[]> {
     return [];
   }
 }
@@ -267,7 +276,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
    * URLs only, never public). Kept here so the "signed URLs only" contract is
    * satisfiable without a public bucket.
    */
-  async createSignedUrls(uploadId: string): Promise<string[]> {
+  async createSignedUrls(uploadId: string): Promise<(string | null)[]> {
     const { data: row, error } = await this.client
       .from("bank_statement_uploads")
       .select("files")
@@ -276,7 +285,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     if (error || !row) return [];
 
     const paths = (row.files as { path: string }[]).map((f) => f.path);
-    const signed = await Promise.all(
+    // NOTE: no `.filter` here. Each slot must stay index-aligned with `paths` /
+    // `files` — a dropped null would shift every later URL down by one and pair
+    // it with the wrong file. See the interface docblock.
+    return await Promise.all(
       paths.map(async (path) => {
         const { data } = await this.client.storage
           .from(BUCKET)
@@ -284,7 +296,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         return data?.signedUrl ?? null;
       }),
     );
-    return signed.filter((u): u is string => u !== null);
   }
 }
 

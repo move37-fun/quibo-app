@@ -38,7 +38,10 @@ import { type NextRequest, NextResponse } from "next/server";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
-import { sendStatementForParse } from "@/lib/anthropic/parse-statement";
+import {
+  PARSE_MODEL,
+  sendStatementForParse,
+} from "@/lib/anthropic/parse-statement";
 import { recordParsedStatement } from "@/lib/bank-statements/parsed-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { readEnv } from "@/lib/env";
@@ -50,8 +53,6 @@ import {
 import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 
 export const dynamic = "force-dynamic";
-
-const MODEL_FOR_RECORD = "claude-opus-5";
 
 export type BatchOutcome = "reconciled" | "partial" | "failed";
 
@@ -135,7 +136,7 @@ export async function POST(
         reconCode,
         detail,
         parsed: null,
-        model: MODEL_FOR_RECORD,
+        model: PARSE_MODEL,
         usage: null,
       });
     };
@@ -160,7 +161,7 @@ export async function POST(
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
       // Metadata: size, type, model. NEVER contents or a transcribed figure.
-      metadata: { bytes: file.size, mime: file.type, model: MODEL_FOR_RECORD },
+      metadata: { bytes: file.size, mime: file.type, model: PARSE_MODEL },
     });
     if (!recorded) {
       console.error(
@@ -183,7 +184,7 @@ export async function POST(
         subjectId: `bank-statements/${file.path}`,
         leadId: batch.leadId,
         outcome: "failed",
-        metadata: { model: MODEL_FOR_RECORD },
+        metadata: { model: PARSE_MODEL },
       });
       await fail("transport_failed", sent.error);
       continue;
@@ -212,7 +213,7 @@ export async function POST(
         reconCode: first?.code ?? null,
         detail: first?.detail ?? null,
         parsed: outcome.statement,
-        model: MODEL_FOR_RECORD,
+        model: PARSE_MODEL,
         usage: sent.usage,
       });
       continue;
@@ -233,7 +234,7 @@ export async function POST(
       reconCode: null,
       detail: null,
       parsed: outcome.statement,
-      model: MODEL_FOR_RECORD,
+      model: PARSE_MODEL,
       usage: sent.usage,
     });
   }
