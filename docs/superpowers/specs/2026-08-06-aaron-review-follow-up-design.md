@@ -204,11 +204,20 @@ repo already forces `Reconciled<T>` and `Proposal`/`Confirmed` decisions. It mus
 and it belongs in a different relief". Collapsing the two would lose exactly the information the
 AIA/WDA route needs.
 
-Cross-referenced in the code to the open Things task *"Build Aaron's AIA/WDA asset-treatment rule
-into the engine"*, which is where the allowance is actually computed — and which carries its own
-traps (no AIA on cars, and the £12,570 floor cap). Until that lands, a `capital_item` is a
-flagged question and nothing more. The flag must not be mistaken for a claim: this library emits
-`Proposal` values only and never constructs `Confirmed`, and that stays true.
+**It is declared but deliberately unconstructible in this library**, exactly as `Confirmed`
+already is in the same file. That is not an omission. The classifier is **amount-blind by
+design** — `renderGroupsForPrompt` sends the merchant key, one example narrative and a
+transaction count, and never an amount — and capital-versus-revenue turns largely on amount (a
+£30 drill is revenue, a £3,000 mini-digger is not). Any threshold would be a new regulated figure
+Aaron has not given, so inventing one here would be exactly the thing this repo's sign-off gates
+exist to prevent.
+
+The constructor is therefore owned by the AIA/WDA engine work — the open Things task *"Build
+Aaron's AIA/WDA asset-treatment rule into the engine"*, which carries its own traps (no AIA on
+cars, and the £12,570 floor cap). Declaring the variant still earns its place: it records Aaron's
+caveat in the type system, and every consumer that switches on `kind` is a compile error until it
+decides what a capital item means. This library continues to emit `Proposal` values only and
+never constructs `Confirmed`.
 
 ### 4.2 Use of home
 
