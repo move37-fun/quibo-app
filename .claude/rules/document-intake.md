@@ -52,12 +52,12 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
-> ⛔ **The DPA is in place; the bank-statement transport is wired; **categorisation is still unwired**.** Anthropic's DPA is
+> ⛔ **The DPA is in place; the bank-statement transport is wired; categorisation is still unwired.** Anthropic's DPA is
 > incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
 > evidence and the recurring sub-processor check live in [docs/anthropic-dpa.md](../../docs/anthropic-dpa.md).
-> Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`active`**.
-> That entry is now `active` — [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts)
-> enforces that it stays in sync with whatever transport exists. Optional but recommended first: zero data retention (see the doc; note a
+> Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`active`** —
+> [test/subprocessors-gate.test.ts](../../test/subprocessors-gate.test.ts) enforces that it stays in
+> sync with whatever transport exists. Optional but recommended first: zero data retention (see the doc; note a
 > ZDR org must parse with an Opus- or Sonnet-tier model, as Fable 5 requires 30-day retention).
 > This applies equally to categorisation below — it is the same one-model-vendor posture, not a
 > second thing to track.
