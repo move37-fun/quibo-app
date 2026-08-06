@@ -72,10 +72,11 @@ revoke all on public.parsed_statements from anon, authenticated;
 
 -- Append-only. The service role bypasses RLS, so without this trigger the record of
 -- what was sent to a third-party processor could be rewritten after the fact.
+-- No SECURITY DEFINER: the function touches no table and needs no elevated privilege
+-- to raise, matching tg_admin_audit_log_append_only and tg_lead_import_batches_append_only.
 create or replace function public.tg_parsed_statements_append_only()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
 as $$
 begin
@@ -83,9 +84,10 @@ begin
 end;
 $$;
 
+drop trigger if exists parsed_statements_append_only on public.parsed_statements;
 create trigger parsed_statements_append_only
   before update or delete on public.parsed_statements
-  for each row execute function public.tg_parsed_statements_append_only();
+  for each statement execute function public.tg_parsed_statements_append_only();
 
 revoke all on function public.tg_parsed_statements_append_only() from anon, authenticated;
 
