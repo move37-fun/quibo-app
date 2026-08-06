@@ -55,7 +55,13 @@ export type AuditAction =
   // An admin minted a tokenised CIS upload link for a lead. Recorded because it is a
   // 14-day capability to submit that subbie's UTR, NI number and identity documents —
   // the same reason login_link_generated is here: a credential was created.
-  | "upload_link_generated";
+  | "upload_link_generated"
+  // A customer's bank statement was transmitted to Anthropic for transcription.
+  // Recorded because it is the moment financial data leaves this system for a
+  // third-party processor — a larger event than a staff member reading the file,
+  // which is already covered by file_opened. Written BEFORE the transmission and
+  // fail-closed: see the route header for why the order inverts file-url's.
+  | "statements_parsed";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =
