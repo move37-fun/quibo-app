@@ -28,6 +28,26 @@
  * A batch is 'reconciled' only when every file in it reconciles AND the chain (each
  * statement's closing balance joins the next one's opening balance, with no calendar
  * gap) holds — see classifyBatch below, carried over unchanged from the combined route.
+ *
+ * ---------------------------------------------------------------------------
+ * TWO MORE TRAPS IN THE STORED-ROW SHAPE, BOTH FOUND IN REVIEW.
+ * ---------------------------------------------------------------------------
+ * (1) `getParsedStatementsForBatch` returns `null` — not `[]` — when the read itself
+ *     fails (bad JWT, permission error), because `[]` is indistinguishable from "this
+ *     batch genuinely has no rows yet". Confusing the two would have every file in an
+ *     already-fully-parsed batch reported as unparsed during a transient DB blip,
+ *     which drives a re-parse (and a re-transmission to Anthropic) of files already
+ *     stored successfully — exactly the harm the per-file split exists to prevent,
+ *     reintroduced through the read path. So a `null` read is answered with 503
+ *     `read_failed`, never a confident "failed" or "partial" batch verdict.
+ * (2) The table is append-only and the parse route writes a `failed` row with
+ *     `parsed: null` on every failure path (including a retry that fails at the
+ *     signed-URL mint, after an EARLIER attempt already reconciled). A dedup that
+ *     just "keeps the latest row per path" would let that later null-parsed failure
+ *     erase the earlier good transcription — the file would then count as neither
+ *     reconciled nor unparsed, silently vanishing from the batch. The rule actually
+ *     needed is "keep the latest row that carries a transcription", tracked
+ *     separately from "was this file attempted at all" (for `unparsedFiles`).
  */
 
 import { NextResponse } from "next/server";
@@ -90,25 +110,33 @@ export async function POST(
   }
 
   const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    // A read FAILURE, distinct from "no rows exist yet" — see the file header (1).
+    // Reporting this as a batch outcome would be a confident wrong answer, not a
+    // degraded one, so this is the one place this route returns something other
+    // than a batch verdict.
+    return NextResponse.json({ error: "read_failed" }, { status: 503 });
+  }
 
-  // The table is append-only, so a retried file can have MORE THAN ONE row. Rows
-  // arrive oldest-first (see getParsedStatementsForBatch), so a later Map.set for the
-  // same file_path naturally overwrites an earlier one — the result holds only the
-  // LATEST row per file.
-  const latestByPath = new Map<string, (typeof rows)[number]>();
-  for (const row of rows) latestByPath.set(row.filePath, row);
+  // Track every file that was attempted at all (any row, success or failure)
+  // separately from the latest row that actually carries a transcription — see the
+  // file header (2). Rows arrive oldest-first (getParsedStatementsForBatch), so the
+  // last `.set()` for a path is always the latest ATTEMPT THAT PRODUCED ONE, never a
+  // later failure silently overwriting it with nothing.
+  const attemptedPaths = new Set<string>();
+  const latestParsedByPath = new Map<string, ParsedBankStatement>();
+  for (const row of rows) {
+    attemptedPaths.add(row.filePath);
+    if (row.parsed) latestParsedByPath.set(row.filePath, row.parsed);
+  }
 
   const reconciledStatements: ParsedBankStatement[] = [];
   let reconciledCount = 0;
-  for (const row of latestByPath.values()) {
-    // No transcription to re-check — the file failed before or during transport, or
-    // its response didn't validate. Not "reconciled", but also not "unparsed": it was
-    // attempted, so it stays out of `unparsedFiles` below.
-    if (!row.parsed) continue;
-
+  for (const parsed of latestParsedByPath.values()) {
     // Re-derive trust rather than read it off the stored `outcome` column — see the
-    // file header. `row.parsed` is plain ParsedBankStatement, never branded.
-    const outcome = reconcileBankStatement(row.parsed);
+    // file header (the brand-doesn't-survive-the-database section). `parsed` is
+    // plain ParsedBankStatement, never branded.
+    const outcome = reconcileBankStatement(parsed);
     if (outcome.status === "reconciled") {
       reconciledCount += 1;
       reconciledStatements.push(outcome.statement);
@@ -122,7 +150,6 @@ export async function POST(
       ? reconcileBankBatch(reconciledStatements).status === "reconciled"
       : false;
 
-  const attemptedPaths = new Set(latestByPath.keys());
   const unparsedFiles = batch.files
     .map((f) => f.path)
     .filter((path) => !attemptedPaths.has(path));

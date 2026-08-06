@@ -104,18 +104,30 @@ describe("getParsedStatementsForBatch", () => {
     vi.resetAllMocks();
   });
 
-  it("returns an empty array when Supabase is unconfigured", async () => {
+  it("returns null (a read FAILURE, not an empty batch) when Supabase is unconfigured", async () => {
     mockGetClient.mockReturnValue(null);
 
-    await expect(getParsedStatementsForBatch("b1")).resolves.toEqual([]);
+    await expect(getParsedStatementsForBatch("b1")).resolves.toBeNull();
   });
 
-  it("returns an empty array (never throws) when the query errors", async () => {
+  it("returns null (never throws, and never []) when the query errors", async () => {
+    // [] is reserved for "this batch genuinely has zero rows" — see the doc comment.
+    // A caller (the chain route) must be able to tell a read failure apart from that,
+    // or a transient error gets reported as "every file unparsed".
     mockGetClient.mockReturnValue(
       fakeClient({ data: null, error: { message: "JWT expired" } }),
     );
 
-    await expect(getParsedStatementsForBatch("b1")).resolves.toEqual([]);
+    await expect(getParsedStatementsForBatch("b1")).resolves.toBeNull();
+  });
+
+  it("returns an empty array (not null) when the batch genuinely has no rows yet", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ data: [], error: null }));
+
+    const rows = await getParsedStatementsForBatch("b1");
+
+    expect(rows).not.toBeNull();
+    expect(rows).toEqual([]);
   });
 
   it("maps snake_case columns to the domain shape, oldest first", async () => {
@@ -141,8 +153,9 @@ describe("getParsedStatementsForBatch", () => {
 
     const rows = await getParsedStatementsForBatch("b1");
 
+    expect(rows).not.toBeNull();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toEqual({
+    expect(rows?.[0]).toEqual({
       batchId: "b1",
       leadId: "l1",
       filePath: "l1/b1/jan.pdf",

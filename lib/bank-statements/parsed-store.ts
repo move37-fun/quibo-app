@@ -119,20 +119,31 @@ export interface ParsedStatementRecord extends ParsedStatementRow {
  * over `parsed` before trusting it; the stored `outcome` column is a snapshot from
  * whenever the row was written, not a live guarantee.
  *
- * Never throws — a read failure returns an empty array, mirroring
- * recordParsedStatement's contract. NEVER logs a row (only a message), since a row
- * carries transcribed financial data.
+ * Returns `null` when the read itself could not be performed (Supabase unconfigured,
+ * or the query errored) — NEVER an empty array in that case. This distinction is
+ * load-bearing: the batch-chain route treats "a file has zero rows" as "not yet
+ * parsed". Collapsing a transient read failure (an expired JWT, a permission blip)
+ * into the same empty array a genuinely-fresh batch would return made a chain check
+ * report EVERY file as unparsed during an outage — which, for an already-fully-parsed
+ * batch, drove a re-parse (and a re-transmission to Anthropic) of files that were
+ * already stored successfully. `null` lets the caller answer 503 instead of a
+ * confident (and wrong) "failed"/"unparsed".
+ *
+ * Never throws — a read failure returns `null` rather than a rejection, mirroring
+ * recordParsedStatement's "never throws" contract but with a value the caller can
+ * distinguish from success. NEVER logs a row (only a message), since a row carries
+ * transcribed financial data.
  */
 export async function getParsedStatementsForBatch(
   batchId: string,
-): Promise<ParsedStatementRecord[]> {
+): Promise<ParsedStatementRecord[] | null> {
   try {
     const svc = getServiceSupabase();
     if (!svc) {
       console.error(
         "[parse] Supabase not configured; cannot read parsed statements",
       );
-      return [];
+      return null;
     }
 
     const { data, error } = await svc
@@ -146,7 +157,7 @@ export async function getParsedStatementsForBatch(
     if (error) {
       // Message only — never the row.
       console.error("[parse] parsed_statements read failed", error.message);
-      return [];
+      return null;
     }
 
     return (data ?? []).map((row) => ({
@@ -168,6 +179,6 @@ export async function getParsedStatementsForBatch(
       "[parse] unexpected failure reading parsed_statements",
       err instanceof Error ? err.message : String(err),
     );
-    return [];
+    return null;
   }
 }

@@ -156,6 +156,30 @@ describe("POST /api/admin/bank-statements/[batchId]/chain", () => {
     expect(getParsedStatementsForBatch).not.toHaveBeenCalled();
   });
 
+  it("503s with a distinct error when the row read itself fails, rather than reporting a batch verdict", async () => {
+    // getParsedStatementsForBatch returns null (not []) when the read itself fails —
+    // e.g. a transient JWT/permission error on its own round trip, independent of
+    // getBatch. Before this fix, null was silently treated the same as "zero rows",
+    // which reported every already-parsed file as unparsed during the outage — the
+    // exact re-transmission-to-Anthropic harm the per-file split was built to remove.
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    getParsedStatementsForBatch.mockResolvedValue(null);
+
+    const res = await callPost();
+    const body = (await res.json()) as { error: string };
+
+    expect(res.status).toBe(503);
+    expect(body.error).toBe("read_failed");
+    // Must not fall through to the reconciliation fold over data we don't have.
+    expect(reconcileBankStatement).not.toHaveBeenCalled();
+    expect(reconcileBankBatch).not.toHaveBeenCalled();
+  });
+
   it("re-reconciles stored rows rather than trusting the stored outcome column", async () => {
     // The row was written with outcome 'reconciled', but re-running the gate now
     // disagrees (the balance rule could have tightened since, or the row could simply
@@ -226,6 +250,54 @@ describe("POST /api/admin/bank-statements/[batchId]/chain", () => {
 
     expect(reconcileBankStatement).toHaveBeenCalledTimes(1);
     expect(reconcileBankStatement).toHaveBeenCalledWith(freshStatement);
+  });
+
+  it("keeps the latest row WITH a parsed statement when a later retry failed before transcription", async () => {
+    // The table is append-only and the parse route writes `parsed: null` on every
+    // failure path. If a file reconciled successfully (row 1) and a LATER retry then
+    // failed at the signed-URL mint (row 2, parsed: null), a naive "keep the latest
+    // row" dedup would erase the earlier good transcription entirely — the file would
+    // count as neither reconciled nor unparsed. The correct rule is "keep the latest
+    // row that actually carries a transcription"; the earlier good parse is still
+    // safe to trust because it gets re-reconciled anyway.
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    const goodStatement = { accountLabel: "good" };
+    getParsedStatementsForBatch.mockResolvedValue([
+      makeRow(file.path, goodStatement, {
+        outcome: "reconciled",
+        parsedAt: "2026-01-01T00:00:00.000Z",
+      }),
+      makeRow(file.path, null, {
+        outcome: "failed",
+        parsedAt: "2026-01-02T00:00:00.000Z",
+      }),
+    ]);
+    reconcileBankStatement.mockImplementation((s: unknown) => ({
+      status: "reconciled",
+      statement: s,
+      issues: [],
+    }));
+    reconcileBankBatch.mockReturnValue({
+      status: "reconciled",
+      statements: [],
+      issues: [],
+    });
+
+    const res = await callPost();
+    const body = (await res.json()) as {
+      batch: string;
+      unparsedFiles: string[];
+    };
+
+    expect(reconcileBankStatement).toHaveBeenCalledTimes(1);
+    expect(reconcileBankStatement).toHaveBeenCalledWith(goodStatement);
+    expect(body.unparsedFiles).toEqual([]);
+    expect(body.batch).toBe("reconciled");
   });
 
   it("reports files that have no row at all as unparsed", async () => {
