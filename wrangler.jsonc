@@ -121,7 +121,17 @@
         // (SA103S_PDF_LAYOUT_SIGNED_OFF in config/hmrc-pdf-layout.ts, still false). Without
         // this var the endpoint 404s everywhere and that sign-off has nowhere to happen.
         // Deliberately NOT in the production vars block — production has no need of it.
-        "FILE_HELP_PREVIEW_ENABLED": "true"
+        "FILE_HELP_PREVIEW_ENABLED": "true",
+        // Admin-triggered AI statement parse (config/ai-parse.ts) — STAGING ONLY.
+        // Gates POST /api/admin/bank-statements/[batchId]/parse and .../chain; while
+        // unset both 404, so no customer document can reach a third-party model however
+        // the routes are reached. ALSO needs the ANTHROPIC_API_KEY secret on --env
+        // preview (`npx wrangler secret put ANTHROPIC_API_KEY --env preview`) or the
+        // parse route answers 503 not_configured — the flag alone transmits nothing.
+        // Deliberately NOT in the production vars block: production stays a separate
+        // decision, taken once the effort sweep has run against a real corpus of
+        // statements and zero data retention is confirmed on the Anthropic account.
+        "AI_PARSE_ENABLED": "true"
       }
     }
   }
