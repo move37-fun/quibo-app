@@ -210,6 +210,12 @@ export const PREPARE_AND_POST_NOTICE =
  */
 export const POST_CHECKLIST: readonly string[] = [
   "Check every figure against your own records — you are responsible for what you send.",
+  // The ONLY place the subbie is told that TR2 arrives pre-answered. Those eight "No" ticks are
+  // Aaron's instruction for this route, but they are answers we gave on their behalf — and for
+  // anyone with a PAYE job alongside their CIS work, question 1 is truthfully Yes. On-screen
+  // copy is gone when they close the tab and HMRC's own guidance sheet is dropped from the PDF,
+  // so this line has to travel with the paper.
+  "On page TR 2 we have answered 'No' to every question except Self-employment — check that is right for you.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
   "Check your name, address, UTR, National Insurance number and date of birth are right.",

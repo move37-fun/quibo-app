@@ -51,6 +51,7 @@ import {
   SA100_SELF_EMPLOYMENT_YES_TICK,
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
+  SA100_TR2_NO_TICKS,
   SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
@@ -406,6 +407,11 @@ export async function fillPreparedReturnPdf(
     if (tr2) {
       drawComb(tr2, "X", SA100_SELF_EMPLOYMENT_YES_TICK);
       drawComb(tr2, "1", SA100_SELF_EMPLOYMENT_COUNT_CELL);
+
+      // Every OTHER TR2 question answered "No". The form requires an X in one box per question
+      // and a blank risks the return being queried (Aaron, 5 Aug 2026). See SA100_TR2_NO_TICKS
+      // for the scope limit this carries — it is a blanket answer, not a per-subbie one.
+      for (const tick of SA100_TR2_NO_TICKS) drawComb(tr2, "X", tick);
     }
 
     // TR8 box 21 — "enclosing separate supplementary pages". `sa103sEnclosed` is typed `true`,
