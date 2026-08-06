@@ -60,11 +60,32 @@ export interface SubmitStatementsResult {
   error?: string;
 }
 
+export interface BatchRow {
+  id: string;
+  leadId: string | null;
+  files: { name: string; type: string; size: number; path: string }[];
+}
+
 export interface BankStatementStore {
   /** Accept one batch of statements for a lead: validate, store files, record the batch. */
   submitStatements(
     input: SubmitStatementsInput,
   ): Promise<SubmitStatementsResult>;
+
+  /**
+   * Read one batch's metadata. Used by the parse route to learn which objects to
+   * fetch. Returns null when the batch does not exist.
+   */
+  getBatch(uploadId: string): Promise<BatchRow | null>;
+
+  /**
+   * Short-lived signed URLs for a batch's files, in the same order as `files`.
+   *
+   * Promoted onto the interface by the parse transport — it was written for exactly
+   * this and sat unused on the concrete class. Keeps the bucket private: signed URLs
+   * only, never a public bucket.
+   */
+  createSignedUrls(uploadId: string): Promise<string[]>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
@@ -119,6 +140,15 @@ class MemoryBankStatementStore implements BankStatementStore {
       })),
     });
     return { ok: true, id };
+  }
+
+  async getBatch(): Promise<BatchRow | null> {
+    // The stub persists nothing across calls, so there is no batch to return.
+    return null;
+  }
+
+  async createSignedUrls(): Promise<string[]> {
+    return [];
   }
 }
 
@@ -217,11 +247,25 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     return { ok: true, id: String(row.id) };
   }
 
+  async getBatch(uploadId: string): Promise<BatchRow | null> {
+    const { data, error } = await this.client
+      .from("bank_statement_uploads")
+      .select("id, lead_id, files")
+      .eq("id", uploadId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: String(data.id),
+      leadId: data.lead_id ? String(data.lead_id) : null,
+      files: (data.files ?? []) as BatchRow["files"],
+    };
+  }
+
   /**
    * Generate short-lived signed URLs for a batch's files (server-side, service role).
-   * Not consumed by any route yet — the future parse/categorise task reads statements
-   * this way so the bucket can stay private (signed URLs only, never public). Kept here
-   * so the "signed URLs only" contract is satisfiable without a public bucket.
+   * The parse task reads statements this way so the bucket can stay private (signed
+   * URLs only, never public). Kept here so the "signed URLs only" contract is
+   * satisfiable without a public bucket.
    */
   async createSignedUrls(uploadId: string): Promise<string[]> {
     const { data: row, error } = await this.client
