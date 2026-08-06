@@ -51,7 +51,8 @@ describe("buildStatementBlock", () => {
   });
 
   it("refuses a file whose encoded payload exceeds the ceiling, rather than truncating", () => {
-    // The ceiling is on the ENCODED size, because that is what crosses the wire.
+    // The check is on RAW size (bytes.byteLength), not encoded. Raw ≤ 15MB implies
+    // encoded ≤ ~20MB (base64 inflates by ~33%), which leaves headroom below 32MB.
     const tooBig = bytes(MAX_DOCUMENT_BYTES + 1);
     const result = buildStatementBlock(tooBig, "application/pdf");
     expect(result.ok).toBe(false);

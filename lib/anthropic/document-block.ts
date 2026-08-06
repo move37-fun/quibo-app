@@ -16,17 +16,19 @@
  * is the only safe direction.
  */
 
-import { ALLOWED_STATEMENT_MIME } from "@/config/uploads";
+import {
+  ALLOWED_STATEMENT_MIME,
+  MAX_STATEMENT_FILE_MB,
+} from "@/config/uploads";
 
 /**
  * Largest RAW file we will encode and send, in bytes.
  *
- * Set from the per-file upload cap (15MB) rather than derived from the 32MB request
- * cap, because the upload flow already refuses anything larger — so this is a
- * belt-and-braces restatement, not a second, looser limit. Encoded worst case is
+ * Derived from MAX_STATEMENT_FILE_MB (config/uploads.ts) — the single source of truth
+ * for statement-file constraints, so the two can never drift. Encoded worst case is
  * ~20MB, comfortably inside 32MB with room for the prompt and schema.
  */
-export const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = MAX_STATEMENT_FILE_MB * 1024 * 1024;
 
 /** The two content-block shapes the API accepts for our three allowed MIME types. */
 export type StatementBlock =
