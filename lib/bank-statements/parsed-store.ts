@@ -1,5 +1,6 @@
 /**
- * Persistence for parsed statements.
+ * Persistence for parsed statements: append (recordParsedStatement) and read back
+ * (getParsedStatementsForBatch).
  *
  * Server-side only (service-role client). One row per FILE — see the migration
  * header for why a batch-level row would be the wrong shape.
@@ -90,5 +91,83 @@ export async function recordParsedStatement(
       err instanceof Error ? err.message : String(err),
     );
     return false;
+  }
+}
+
+/** One row read back out of `parsed_statements`, plus when it was written. */
+export interface ParsedStatementRecord extends ParsedStatementRow {
+  /**
+   * When this row was written. Needed by the batch-chain route to pick the LATEST
+   * row per file_path when a retry has appended a second row for the same file — see
+   * the table's append-only contract in the migration header.
+   */
+  parsedAt: string;
+}
+
+/**
+ * Read every parsed_statements row for a batch, oldest first.
+ *
+ * The table is append-only: a re-parsed file writes a NEW row rather than
+ * overwriting the old one, so more than one row can share a `filePath`. This function
+ * deliberately does NOT dedupe — that decision (keep only the latest per path) belongs
+ * with the caller, which also holds the batch's authoritative file list and is best
+ * placed to decide what "latest" means for its purpose.
+ *
+ * ⚠️ The rows this returns are PLAIN JSON: `parsed` is typed `ParsedBankStatement |
+ * null`, never `Reconciled<ParsedBankStatement>` — the reconciliation brand cannot
+ * survive a round trip through jsonb. A caller must re-run `reconcileBankStatement`
+ * over `parsed` before trusting it; the stored `outcome` column is a snapshot from
+ * whenever the row was written, not a live guarantee.
+ *
+ * Never throws — a read failure returns an empty array, mirroring
+ * recordParsedStatement's contract. NEVER logs a row (only a message), since a row
+ * carries transcribed financial data.
+ */
+export async function getParsedStatementsForBatch(
+  batchId: string,
+): Promise<ParsedStatementRecord[]> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) {
+      console.error(
+        "[parse] Supabase not configured; cannot read parsed statements",
+      );
+      return [];
+    }
+
+    const { data, error } = await svc
+      .from("parsed_statements")
+      .select(
+        "batch_id, lead_id, file_path, outcome, recon_code, detail, parsed, model, usage, parsed_at",
+      )
+      .eq("batch_id", batchId)
+      .order("parsed_at", { ascending: true });
+
+    if (error) {
+      // Message only — never the row.
+      console.error("[parse] parsed_statements read failed", error.message);
+      return [];
+    }
+
+    return (data ?? []).map((row) => ({
+      batchId: row.batch_id,
+      leadId: row.lead_id,
+      filePath: row.file_path,
+      outcome: row.outcome as "reconciled" | "failed",
+      reconCode: row.recon_code,
+      detail: row.detail,
+      parsed: row.parsed as ParsedBankStatement | null,
+      model: row.model,
+      usage: row.usage as { inputTokens: number; outputTokens: number } | null,
+      parsedAt: row.parsed_at,
+    }));
+  } catch (err) {
+    // Belt and braces, same contract as recordParsedStatement: never throws, never
+    // logs the caught value itself in case it carries a row.
+    console.error(
+      "[parse] unexpected failure reading parsed_statements",
+      err instanceof Error ? err.message : String(err),
+    );
+    return [];
   }
 }

@@ -2,11 +2,12 @@ import type { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Six collaborators are mocked: the gate, the flag, the env reader, the audit writer,
- * the transport, the persistence layer, the store, and the parse/reconcile library.
+ * Five collaborators are mocked: the gate, the flag, the env reader, the audit writer,
+ * the transport, the persistence layer, the store, and the parse/reconcile library
+ * (reconcileBankStatement only — reconcileBankBatch moved to the chain route's test).
  * That's the whole handler's surface — what's left under test is the route's OWN
- * ordering and fail-closed contract, which is the part with a security argument
- * behind it (the library and the transport already have their own unit tests).
+ * ordering and fail-closed contract, plus the new index-selects-one-file contract that
+ * replaced the old per-batch loop.
  *
  * The flag is mocked with a getter over `vi.hoisted` state, mirroring
  * app/api/prepared-return/route.test.ts's PAPER_POST_FLOW_ENABLED pattern: the route
@@ -68,62 +69,32 @@ vi.mock("@/lib/bank-statements/store", () => ({
 
 const parseBankStatementResponse = vi.fn();
 const reconcileBankStatement = vi.fn();
-const reconcileBankBatch = vi.fn();
 vi.mock("@/lib/statement-parse/bank-statement", () => ({
   parseBankStatementResponse: (raw: string) => parseBankStatementResponse(raw),
   reconcileBankStatement: (s: unknown) => reconcileBankStatement(s),
-  reconcileBankBatch: (s: unknown) => reconcileBankBatch(s),
 }));
 
-import {
-  classifyBatch,
-  POST,
-} from "@/app/api/admin/bank-statements/[batchId]/parse/route";
-
-describe("classifyBatch", () => {
-  it("is reconciled only when every file reconciled AND the chain held", () => {
-    expect(classifyBatch({ total: 3, reconciled: 3, chainHeld: true })).toBe(
-      "reconciled",
-    );
-  });
-
-  it("is partial when some files reconciled and some did not", () => {
-    expect(classifyBatch({ total: 4, reconciled: 3, chainHeld: false })).toBe(
-      "partial",
-    );
-  });
-
-  it("is failed when nothing reconciled", () => {
-    expect(classifyBatch({ total: 3, reconciled: 0, chainHeld: false })).toBe(
-      "failed",
-    );
-  });
-
-  it("is partial when every file reconciled but the batch chain broke", () => {
-    // A missing month leaves each statement individually valid while the run has a
-    // hole in it. Calling that "reconciled" would let a year with a gap flow onward.
-    expect(classifyBatch({ total: 3, reconciled: 3, chainHeld: false })).toBe(
-      "partial",
-    );
-  });
-
-  it("is failed for an empty batch", () => {
-    // An empty batch is not a reconciled year — the library's own empty_batch rule.
-    expect(classifyBatch({ total: 0, reconciled: 0, chainHeld: false })).toBe(
-      "failed",
-    );
-  });
-});
+import { POST } from "@/app/api/admin/bank-statements/[batchId]/parse/route";
 
 /** One batch file, defaulting to a plausible PDF unless overridden. */
 function makeFile(path: string, size = 100, type = "application/pdf") {
   return { name: path.split("/").pop() as string, type, size, path };
 }
 
-function callPost(batchId = "batch-1"): Promise<Response> {
+/** POST with `{ index }` as the JSON body — the common case for most tests. */
+function callPost(index: number, batchId = "batch-1"): Promise<Response> {
+  return callPostRaw(JSON.stringify({ index }), batchId);
+}
+
+/** POST with an arbitrary raw body, for the validation tests that need bodies
+ * callPost's signature can't express (missing key, malformed JSON, wrong type). */
+function callPostRaw(
+  body: string | undefined,
+  batchId = "batch-1",
+): Promise<Response> {
   const req = new Request(
     `http://localhost/api/admin/bank-statements/${batchId}/parse`,
-    { method: "POST" },
+    { method: "POST", body },
   ) as unknown as NextRequest;
   return POST(req, {
     params: Promise.resolve({ batchId }),
@@ -131,7 +102,7 @@ function callPost(batchId = "batch-1"): Promise<Response> {
 }
 
 /** Stub global fetch to resolve per-URL, so a test can prove WHICH file's bytes
- * were fetched for WHICH signed URL — the crux of the alignment test below. */
+ * were fetched for WHICH signed URL. */
 function stubFetch(byUrl: Record<string, Uint8Array>) {
   vi.stubGlobal(
     "fetch",
@@ -173,12 +144,6 @@ beforeEach(() => {
   reconcileBankStatement.mockImplementation((s: unknown) =>
     reconciledOutcome(s),
   );
-  reconcileBankBatch.mockReset();
-  reconcileBankBatch.mockReturnValue({
-    status: "reconciled",
-    statements: [],
-    issues: [],
-  });
   readEnvMock.mockClear();
 });
 
@@ -187,6 +152,57 @@ afterEach(() => {
 });
 
 describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
+  it("404s while AI_PARSE_ENABLED is false, without reading the batch", async () => {
+    state.aiParseEnabled = false;
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(404);
+    expect(getBatch).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("400s when the body is not valid JSON", async () => {
+    const res = await callPostRaw("not json");
+
+    expect(res.status).toBe(400);
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("400s when index is missing from the body", async () => {
+    const res = await callPostRaw(JSON.stringify({}));
+
+    expect(res.status).toBe(400);
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("400s when index is not an integer", async () => {
+    const res = await callPostRaw(JSON.stringify({ index: 1.5 }));
+
+    expect(res.status).toBe(400);
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("400s when index is negative", async () => {
+    const res = await callPost(-1);
+
+    expect(res.status).toBe(400);
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("400s when index is out of range for the batch", async () => {
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [makeFile("lead-1/batch-1/a.pdf")],
+    });
+
+    const res = await callPost(1); // only index 0 exists
+
+    expect(res.status).toBe(400);
+    expect(createSignedUrls).not.toHaveBeenCalled();
+  });
+
   it("withholds transmission when the audit row could not be written (fail-closed)", async () => {
     const file = makeFile("lead-1/batch-1/a.pdf");
     getBatch.mockResolvedValue({
@@ -198,7 +214,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
     stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
     state.recorded = false;
 
-    const res = await callPost();
+    const res = await callPost(0);
 
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "audit_unavailable" });
@@ -223,7 +239,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       usage: { inputTokens: 1, outputTokens: 1 },
     });
 
-    await callPost();
+    await callPost(0);
 
     expect(logAdminAction).toHaveBeenCalledTimes(1);
     expect(sendStatementForParse).toHaveBeenCalledTimes(1);
@@ -234,53 +250,11 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
     );
   });
 
-  it("404s while AI_PARSE_ENABLED is false, without reading the batch", async () => {
-    state.aiParseEnabled = false;
-
-    const res = await callPost();
-
-    expect(res.status).toBe(404);
-    expect(getBatch).not.toHaveBeenCalled();
-    expect(sendStatementForParse).not.toHaveBeenCalled();
-  });
-
-  it("classifies 'partial' when one file fails transport and the other reconciles, recording both", async () => {
-    const fileA = makeFile("lead-1/batch-1/a.pdf");
-    const fileB = makeFile("lead-1/batch-1/b.pdf");
-    getBatch.mockResolvedValue({
-      id: "batch-1",
-      leadId: "lead-1",
-      files: [fileA, fileB],
-    });
-    createSignedUrls.mockResolvedValue([
-      "https://signed/a.pdf",
-      "https://signed/b.pdf",
-    ]);
-    stubFetch({
-      "https://signed/a.pdf": new Uint8Array([1]),
-      "https://signed/b.pdf": new Uint8Array([2]),
-    });
-    sendStatementForParse
-      .mockResolvedValueOnce({ ok: false, error: "transport exploded" })
-      .mockResolvedValueOnce({
-        ok: true,
-        text: "raw-b",
-        usage: { inputTokens: 1, outputTokens: 1 },
-      });
-
-    const res = await callPost();
-    const body = (await res.json()) as { batch: string };
-
-    expect(body.batch).toBe("partial");
-    expect(recordParsedStatement).toHaveBeenCalledTimes(2);
-  });
-
-  it("pairs each file with its own document when a signed URL is missing mid-batch", async () => {
-    // The alignment case (the Critical fix): createSignedUrls MUST stay index-aligned
-    // with `files` — a null slot means "this file's URL is unavailable", never a
-    // dropped/compacted one. If the route paired file[i] with the wrong url, this
-    // test would catch it: b's bytes would never appear, but a's or c's document
-    // would be sent twice, or under the wrong path.
+  it("selects the requested index's file AND its signed URL — a batch's middle file", async () => {
+    // The per-file successor to the old cross-batch alignment test: with one file per
+    // request, the property to prove is that `index` selects the SAME file's path and
+    // the SAME signed URL, not just "some" file. A 3-file batch requesting the middle
+    // index (not 0, and not the last) proves the pairing isn't accidentally hard-coded.
     const fileA = makeFile("lead-1/batch-1/a.pdf");
     const fileB = makeFile("lead-1/batch-1/b.pdf");
     const fileC = makeFile("lead-1/batch-1/c.pdf");
@@ -289,44 +263,80 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [fileA, fileB, fileC],
     });
-    // b's mint failed — its slot is null, NOT dropped from the array.
     createSignedUrls.mockResolvedValue([
       "https://signed/a.pdf",
-      null,
+      "https://signed/b.pdf",
       "https://signed/c.pdf",
     ]);
-    const bytesA = new Uint8Array([0xaa]);
-    const bytesC = new Uint8Array([0xcc]);
-    stubFetch({
-      "https://signed/a.pdf": bytesA,
-      "https://signed/c.pdf": bytesC,
-    });
+    const bytesB = new Uint8Array([0xbb]);
+    // a.pdf and c.pdf deliberately have no stub — if the route ever fetched the wrong
+    // URL for the requested index, `stubFetch` would return `{ ok: false }` for it and
+    // the test would fail on the reconciled-outcome assertion below.
+    stubFetch({ "https://signed/b.pdf": bytesB });
     sendStatementForParse.mockResolvedValue({
       ok: true,
-      text: "raw",
+      text: "raw-b",
       usage: { inputTokens: 1, outputTokens: 1 },
     });
 
-    const res = await callPost();
+    const res = await callPost(1);
+    const body = (await res.json()) as { path: string; outcome: string };
+
+    expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+    const sentBytes = (
+      sendStatementForParse.mock.calls[0][0] as { bytes: Uint8Array }
+    ).bytes;
+    expect(sentBytes).toEqual(bytesB);
+    expect(body.path).toBe(fileB.path);
+    expect(body.outcome).toBe("reconciled");
+  });
+
+  it("reports file_unavailable when the requested index's signed URL is null", async () => {
+    const fileA = makeFile("lead-1/batch-1/a.pdf");
+    const fileB = makeFile("lead-1/batch-1/b.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [fileA, fileB],
+    });
+    // b's mint failed — its slot is null, NOT dropped from the array.
+    createSignedUrls.mockResolvedValue(["https://signed/a.pdf", null]);
+
+    const res = await callPost(1);
     const body = (await res.json()) as {
-      files: { path: string; outcome: string; reconCode: string | null }[];
+      path: string;
+      outcome: string;
+      reconCode: string | null;
     };
 
-    // Exactly two transmissions — b is never sent anywhere, under any path.
-    expect(sendStatementForParse).toHaveBeenCalledTimes(2);
-    const sentBytes = sendStatementForParse.mock.calls.map(
-      (call) => (call[0] as { bytes: Uint8Array }).bytes,
-    );
-    expect(sentBytes[0]).toEqual(bytesA);
-    expect(sentBytes[1]).toEqual(bytesC);
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+    expect(body.path).toBe(fileB.path);
+    expect(body.outcome).toBe("failed");
+    expect(body.reconCode).toBe("file_unavailable");
+  });
 
-    const [reportA, reportB, reportC] = body.files;
-    expect(reportA.path).toBe(fileA.path);
-    expect(reportA.outcome).toBe("reconciled");
-    expect(reportB.path).toBe(fileB.path);
-    expect(reportB.outcome).toBe("failed");
-    expect(reportB.reconCode).toBe("file_unavailable");
-    expect(reportC.path).toBe(fileC.path);
-    expect(reportC.outcome).toBe("reconciled");
+  it("records and reports a failed transport call", async () => {
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    createSignedUrls.mockResolvedValue(["https://signed/a.pdf"]);
+    stubFetch({ "https://signed/a.pdf": new Uint8Array([1]) });
+    sendStatementForParse.mockResolvedValue({
+      ok: false,
+      error: "transport exploded",
+    });
+
+    const res = await callPost(0);
+    const body = (await res.json()) as {
+      outcome: string;
+      reconCode: string | null;
+    };
+
+    expect(body.outcome).toBe("failed");
+    expect(body.reconCode).toBe("transport_failed");
+    expect(recordParsedStatement).toHaveBeenCalledTimes(1);
   });
 });
