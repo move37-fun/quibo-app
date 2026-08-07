@@ -60,11 +60,41 @@ export interface SubmitStatementsResult {
   error?: string;
 }
 
+export interface BatchRow {
+  id: string;
+  leadId: string | null;
+  files: { name: string; type: string; size: number; path: string }[];
+}
+
 export interface BankStatementStore {
   /** Accept one batch of statements for a lead: validate, store files, record the batch. */
   submitStatements(
     input: SubmitStatementsInput,
   ): Promise<SubmitStatementsResult>;
+
+  /**
+   * Read one batch's metadata. Used by the parse route to learn which objects to
+   * fetch. Returns null when the batch does not exist.
+   */
+  getBatch(uploadId: string): Promise<BatchRow | null>;
+
+  /**
+   * Short-lived signed URLs for a batch's files, index-aligned with `files` —
+   * position i of the result is file i's URL, or null.
+   *
+   * A null slot means THAT file's URL could not be minted (object missing, storage
+   * error) — it is never dropped from the array. Compacting it out (e.g. via
+   * `.filter`) would shift every later file's URL down by one, so the parse route
+   * would fetch and transmit the WRONG file's bytes under the right file's path — a
+   * misattributed disclosure that can't be recalled. The caller (the parse route)
+   * is written to treat a null slot as "this file's URL is unavailable" and fail
+   * only that one file.
+   *
+   * Promoted onto the interface by the parse transport — it was written for exactly
+   * this and sat unused on the concrete class. Keeps the bucket private: signed URLs
+   * only, never a public bucket.
+   */
+  createSignedUrls(uploadId: string): Promise<(string | null)[]>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
@@ -119,6 +149,15 @@ class MemoryBankStatementStore implements BankStatementStore {
       })),
     });
     return { ok: true, id };
+  }
+
+  async getBatch(): Promise<BatchRow | null> {
+    // The stub persists nothing across calls, so there is no batch to return.
+    return null;
+  }
+
+  async createSignedUrls(): Promise<(string | null)[]> {
+    return [];
   }
 }
 
@@ -217,13 +256,27 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     return { ok: true, id: String(row.id) };
   }
 
+  async getBatch(uploadId: string): Promise<BatchRow | null> {
+    const { data, error } = await this.client
+      .from("bank_statement_uploads")
+      .select("id, lead_id, files")
+      .eq("id", uploadId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: String(data.id),
+      leadId: data.lead_id ? String(data.lead_id) : null,
+      files: (data.files ?? []) as BatchRow["files"],
+    };
+  }
+
   /**
    * Generate short-lived signed URLs for a batch's files (server-side, service role).
-   * Not consumed by any route yet — the future parse/categorise task reads statements
-   * this way so the bucket can stay private (signed URLs only, never public). Kept here
-   * so the "signed URLs only" contract is satisfiable without a public bucket.
+   * The parse task reads statements this way so the bucket can stay private (signed
+   * URLs only, never public). Kept here so the "signed URLs only" contract is
+   * satisfiable without a public bucket.
    */
-  async createSignedUrls(uploadId: string): Promise<string[]> {
+  async createSignedUrls(uploadId: string): Promise<(string | null)[]> {
     const { data: row, error } = await this.client
       .from("bank_statement_uploads")
       .select("files")
@@ -232,7 +285,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     if (error || !row) return [];
 
     const paths = (row.files as { path: string }[]).map((f) => f.path);
-    const signed = await Promise.all(
+    // NOTE: no `.filter` here. Each slot must stay index-aligned with `paths` /
+    // `files` — a dropped null would shift every later URL down by one and pair
+    // it with the wrong file. See the interface docblock.
+    return await Promise.all(
       paths.map(async (path) => {
         const { data } = await this.client.storage
           .from(BUCKET)
@@ -240,7 +296,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         return data?.signedUrl ?? null;
       }),
     );
-    return signed.filter((u): u is string => u !== null);
   }
 }
 

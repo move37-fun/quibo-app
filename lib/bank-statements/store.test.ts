@@ -172,3 +172,70 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
     expect(res.error).toMatch(/couldn't upload/i);
   });
 });
+
+// Fake client covering exactly the `createSignedUrls` read (files select + storage
+// mint) — separate from `fakeClient` above, which shapes the submit-path queries.
+function signedUrlsFakeClient(opts: {
+  paths: string[];
+  /** Paths whose mint should fail (data: null, error set) rather than succeed. */
+  failPaths?: string[];
+}): SupabaseClient {
+  const failPaths = new Set(opts.failPaths ?? []);
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { files: opts.paths.map((path) => ({ path })) },
+            error: null,
+          }),
+        }),
+      }),
+    }),
+    storage: {
+      from: () => ({
+        createSignedUrl: async (path: string) =>
+          failPaths.has(path)
+            ? { data: null, error: { message: "object not found" } }
+            : { data: { signedUrl: `https://signed.example/${path}` } },
+      }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore.createSignedUrls (index alignment)", () => {
+  it("keeps a failed mint's slot null instead of compacting the array", async () => {
+    // The bug this pins: `.filter(u => u !== null)` used to drop a failed mint,
+    // shifting every later URL down by one so file i got file i+1's URL — the
+    // parse route would then transmit the wrong document under the right file's
+    // audit trail and storage path. The result must stay index-aligned with the
+    // batch's `files`, with a null exactly where the mint failed.
+    const paths = [
+      "lead-1/batch-1/a.pdf",
+      "lead-1/batch-1/b.pdf",
+      "lead-1/batch-1/c.pdf",
+    ];
+    const store = new SupabaseBankStatementStore(
+      signedUrlsFakeClient({ paths, failPaths: [paths[1]] }),
+    );
+
+    const urls = await store.createSignedUrls("batch-1");
+
+    expect(urls).toEqual([
+      `https://signed.example/${paths[0]}`,
+      null,
+      `https://signed.example/${paths[2]}`,
+    ]);
+  });
+
+  it("returns every URL when every mint succeeds", async () => {
+    const paths = ["lead-1/batch-1/a.pdf", "lead-1/batch-1/b.pdf"];
+    const store = new SupabaseBankStatementStore(
+      signedUrlsFakeClient({ paths }),
+    );
+
+    const urls = await store.createSignedUrls("batch-1");
+
+    expect(urls).toEqual(paths.map((path) => `https://signed.example/${path}`));
+  });
+});

@@ -12,7 +12,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import {
+  ANTHROPIC_NAME,
   requiresTransferSafeguard,
   type Subprocessor,
   subprocessorsByStatus,
@@ -31,7 +33,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "3 August 2026";
+const LAST_UPDATED = "6 August 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -44,15 +46,27 @@ const LAST_UPDATED = "3 August 2026";
  * but a reader skimming bullets can miss it, so each planned bullet also
  * carries its own conditional phrasing ("Would be processed in ...", "...
  * would be covered by ...").
+ *
+ * Anthropic is a narrower case of the same trap: it is correctly `active` (the
+ * CI gate in test/subprocessors-gate.test.ts forces that status the moment a
+ * transport exists in the tree), but AI_PARSE_ENABLED ships off in every
+ * environment, so no statement is actually being sent yet. Rather than soften
+ * the "handling your data today" heading — which would understate the three
+ * entries for which that IS true — this entry alone carries one extra clause
+ * tied to the live flag, so it corrects itself the moment the flag flips on.
  */
 function SubprocessorItem({ entry }: { entry: Subprocessor }) {
   const isPlanned = entry.status === "planned";
+  const isDormantAnthropic = entry.name === ANTHROPIC_NAME && !AI_PARSE_ENABLED;
   return (
     <li>
       <strong>{entry.name}</strong> — {entry.purpose}.{" "}
       {isPlanned ? "Would be processed" : "Processed"} in {entry.location}.
       {requiresTransferSafeguard(entry) && entry.transferMechanism
         ? ` ${isPlanned ? "Would be covered" : "Covered"} by ${entry.transferMechanism}.`
+        : null}
+      {isDormantAnthropic
+        ? " Statement transcription is not switched on yet, so no statement of yours has been sent to them."
         : null}
     </li>
   );

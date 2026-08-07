@@ -14,8 +14,9 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    // Future tense: statement parsing isn't wired yet (lib/statement-parse/
-    // has no transport) — matches the wording on app/page.tsx:49.
+    // See the note in app/page.tsx: both claims are "coming soon" until AI_PARSE_ENABLED
+    // ships on in production. Re-split only alongside that PR — this copy renders on
+    // every pSEO trade and town page, so an over-claim here is wide.
     body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap UK Open Banking connection are coming soon.",
   },
   {
