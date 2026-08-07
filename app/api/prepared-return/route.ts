@@ -468,6 +468,10 @@ export async function POST(request: Request) {
   }
 
   const personal: FilingPersonalDetails = {
+    // The customer-facing flow always PRINTS: it has just validated a real UTR and NI number,
+    // so there is nothing to leave blank. The handwritten route is an ops path for a subbie who
+    // has not given their identifiers, and is not reachable from this endpoint.
+    identifiers: "printed",
     fullName,
     utr,
     nino,

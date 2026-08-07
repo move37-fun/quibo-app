@@ -71,9 +71,9 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
 import {
-  POST_CHECKLIST,
   PREPARE_AND_POST_NOTICE,
   type PreparedReturn,
+  postChecklistFor,
 } from "@/lib/filing/sa103s-return";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
@@ -104,6 +104,46 @@ export interface FillPdfOptions {
    * while the coordinates are unsigned, so a draft can never be mistaken for a final layout.
    */
   draftStamp?: boolean;
+}
+
+/** Cover-sheet body text metrics — shared by the drawing code and the fit assertion. */
+const COVER_COLUMN_WIDTH = 483; // A4 (595.28) less the 56pt margins
+const COVER_BODY_SIZE = 11;
+const COVER_LINE_HEIGHT = 14;
+
+/**
+ * Roughly how many lines `text` wraps to in a `width`-point column at `size`.
+ *
+ * An ESTIMATE, and deliberately a cheap one: LibPDF wraps internally at draw time and does not
+ * report back how many lines it used, so the alternative is measuring every glyph. Helvetica
+ * averages about half an em per character across mixed-case prose, which is close enough to
+ * size a vertical gap. Rounding up means the estimate errs toward extra space.
+ */
+export function wrappedLineCount(
+  text: string,
+  size: number,
+  width: number,
+): number {
+  const charsPerLine = Math.max(1, Math.floor(width / (size * 0.5)));
+  return Math.max(1, Math.ceil(text.length / charsPerLine));
+}
+
+/**
+ * The vertical distance the cover sheet advances after drawing one checklist item.
+ *
+ * DERIVED from the item's own wrapped height rather than a fixed step. A fixed step was fine
+ * while every item was one or two short lines, but the handwritten checklist has items that
+ * wrap to four — and an item drawn into a gap smaller than itself OVERPRINTS the next one.
+ * Nothing catches that downstream: the page still renders, and text extraction still finds
+ * both strings, so the only symptom is an unreadable instruction sheet in the subbie's hands.
+ */
+export function checklistItemGap(item: string): number {
+  const lines = wrappedLineCount(
+    `•  ${item}`,
+    COVER_BODY_SIZE,
+    COVER_COLUMN_WIDTH,
+  );
+  return lines * COVER_LINE_HEIGHT + 16;
 }
 
 /** Whole-pound digits only — NO thousands separator, NO £, NO pence (the form pre-prints
@@ -259,6 +299,9 @@ function drawTextField(
 
 /** The taxpayer's address as printable lines, blanks dropped. */
 function addressLines(prepared: PreparedReturn): string[] {
+  // No address at all on the handwritten route, so the Issue address block reduces to the name
+  // and the subbie writes their address underneath it.
+  if (prepared.sa100.identifiers !== "printed") return [];
   const { address } = prepared.sa100;
   return [address.line1, address.line2, address.town, address.postcode].filter(
     (line): line is string => Boolean(line?.trim()),
@@ -329,18 +372,20 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
   );
 
   line("Before you post it", 13, StandardFonts.HelveticaBold, 20);
-  for (const item of POST_CHECKLIST) {
-    // Two lines' worth of gap: `maxWidth` wraps longer items, so leave room for the wrap.
+  // Which checklist depends on the route: the handwritten pack has to name every box the subbie
+  // must fill in, because those blanks are otherwise indistinguishable from a bug in our filler.
+  for (const item of postChecklistFor(prepared.sa100.identifiers)) {
     page.drawText(`•  ${item}`, {
       x: left,
       y,
-      size: 11,
+      size: COVER_BODY_SIZE,
       font: StandardFonts.Helvetica,
       color: rgb(0, 0, 0),
       maxWidth: width,
-      lineHeight: 14,
+      lineHeight: COVER_LINE_HEIGHT,
     });
-    y -= 30;
+    // Advance by THIS item's wrapped height, not a fixed step — see checklistItemGap.
+    y -= checklistItemGap(item);
   }
 
   y -= 10;
@@ -396,13 +441,26 @@ export async function fillPreparedReturnPdf(
   // content. `Name` is the multiline Issue address block, so the taxpayer's name AND address
   // go in it, one per line — which is why SA100 box 2 ("your name and address, if different
   // from the front of this form") is correctly left blank.
+  //
+  // Narrowed ONCE here rather than at each of the nine identifier sites below. `printed` is
+  // null on the handwritten route, and every site is written as an explicit null check so the
+  // blanks are visible as decisions rather than as fields somebody forgot to draw.
+  const printed =
+    prepared.sa100.identifiers === "printed" ? prepared.sa100 : null;
+
   const sa100 = await PDF.load(templates.sa100);
   const form = sa100.getForm();
   if (form) {
     form.fill({
+      // The name is filled either way — without it the return reaches HMRC unattributed. Only
+      // the UTR and NI number are withheld, and only when we do not hold them.
       [SA100_FIELD_NAMES.fullName]: issueAddressValue(prepared),
-      [SA100_FIELD_NAMES.utr]: prepared.sa100.utr,
-      [SA100_FIELD_NAMES.nino]: prepared.sa100.nino,
+      ...(printed
+        ? {
+            [SA100_FIELD_NAMES.utr]: printed.utr,
+            [SA100_FIELD_NAMES.nino]: printed.nino,
+          }
+        : {}),
     });
     form.flatten();
   }
@@ -415,12 +473,8 @@ export async function fillPreparedReturnPdf(
     // Box 1 — date of birth, into its DD MM YYYY comb (exactly 8 characters, so the comb is
     // filled edge to edge and leading zeros survive).
     const dobPage = pages[SA100_DOB_COMB.page];
-    if (dobPage) {
-      drawComb(
-        dobPage,
-        dateCombDigits(prepared.sa100.dateOfBirth),
-        SA100_DOB_COMB,
-      );
+    if (dobPage && printed) {
+      drawComb(dobPage, dateCombDigits(printed.dateOfBirth), SA100_DOB_COMB);
     }
 
     // "HM Revenue and Customs office address" — where the return is posted. HMRC leaves this
@@ -444,7 +498,16 @@ export async function fillPreparedReturnPdf(
       // Every OTHER TR2 question answered "No". The form requires an X in one box per question
       // and a blank risks the return being queried (Aaron, 5 Aug 2026). See SA100_TR2_NO_TICKS
       // for the scope limit this carries — it is a blanket answer, not a per-subbie one.
-      for (const tick of SA100_TR2_NO_TICKS) drawComb(tr2, "X", tick);
+      //
+      // PRINTED ROUTE ONLY. These eight are answers we give on the subbie's behalf, and on the
+      // handwritten route we are already asking them to complete the form by hand — so they
+      // answer these themselves rather than sign our guess. That is also the direction Aaron
+      // settled on 6 Aug 2026 for the flow as a whole: "We need to ask the client and anything
+      // other than a no at this stage we cannot proceed." Question 2 above stays ticked either
+      // way: this pack encloses exactly one SA103S, which makes it structurally true.
+      if (printed) {
+        for (const tick of SA100_TR2_NO_TICKS) drawComb(tr2, "X", tick);
+      }
     }
 
     // TR8 box 21 — "enclosing separate supplementary pages". `sa103sEnclosed` is typed `true`,
@@ -456,7 +519,7 @@ export async function fillPreparedReturnPdf(
 
     // TR6 boxes 4–7 — repayment destination. Entirely optional: with no bank details these
     // boxes stay untouched and HMRC repays another way.
-    const bank = prepared.sa100.bankDetails;
+    const bank = printed?.bankDetails;
     const tr6 = pages[SA100_BANK_NAME_FIELD.page];
     if (bank && tr6) {
       drawTextField(tr6, [bank.bankName], SA100_BANK_NAME_FIELD);
@@ -491,18 +554,24 @@ export async function fillPreparedReturnPdf(
     const headerPage = pages[SA103S_NAME_FIELD.page];
     if (headerPage) {
       drawTextField(headerPage, [prepared.sa100.fullName], SA103S_NAME_FIELD);
-      drawComb(headerPage, prepared.sa100.utr, SA103S_UTR_COMB);
       drawTextField(
         headerPage,
         [prepared.sa100.businessDescription],
         SA103S_DESCRIPTION_FIELD,
       );
+    }
+
+    // Everything else in the header is an identifier or an answer only the subbie can give, so
+    // the whole block is printed-route-only. On the handwritten route these cells stay empty and
+    // the cover sheet names each one — box 2, boxes 5Q/6Q and box 7 are all on its list.
+    if (headerPage && printed) {
+      drawComb(headerPage, printed.utr, SA103S_UTR_COMB);
 
       // Box 2 — postcode of the business address. Grouped 4+4, so the value is padded per group
       // rather than right-aligned across all eight cells; see postcodeCombChars.
       drawComb(
         headerPage,
-        postcodeCombChars(prepared.sa100.businessPostcode),
+        postcodeCombChars(printed.businessPostcode),
         SA103S_BUSINESS_POSTCODE_COMB,
       );
 
@@ -510,7 +579,7 @@ export async function fillPreparedReturnPdf(
       // normally, or the box 6 final date of trading when the business ceased in the year.
       drawComb(
         headerPage,
-        dateCombDigits(prepared.sa100.accountingDate),
+        dateCombDigits(printed.accountingDate),
         SA103S_ACCOUNTING_DATE_COMB,
       );
 
@@ -518,7 +587,7 @@ export async function fillPreparedReturnPdf(
       // answered unconditionally (the answer is a required field, never inferred). Exactly one
       // cell of each pair is touched. A Yes additionally needs its date, in box 5 / box 6;
       // a No leaves that date row untouched, which is the common whole-year case.
-      const { trading } = prepared.sa100;
+      const { trading } = printed;
       drawComb(
         headerPage,
         "X",
@@ -614,9 +683,12 @@ async function fillSa110(
   const tc1 = pages[SA110_NAME_FIELD.page];
   if (!tc1) return null;
 
-  // Identity header, so the supplementary pages are attributable.
+  // Identity header, so the supplementary pages are attributable. The UTR is withheld on the
+  // handwritten route like every other identifier — the subbie writes it here too.
   drawTextField(tc1, [prepared.sa100.fullName], SA110_NAME_FIELD);
-  drawComb(tc1, prepared.sa100.utr, SA110_UTR_COMB);
+  if (prepared.sa100.identifiers === "printed") {
+    drawComb(tc1, prepared.sa100.utr, SA110_UTR_COMB);
+  }
 
   // Box 4 — Class 4 NICs due. Always present: any profit above the Class 4 threshold produces
   // one, and a profit below it produces zero, which is skipped like any other zero.

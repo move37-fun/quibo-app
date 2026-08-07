@@ -87,34 +87,25 @@ export interface FilingTradingPeriod {
 }
 
 /**
- * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
- * fetches or stores them. See the file header re: PII handling.
+ * Whether the taxpayer's identifying details are PRINTED by us or left blank for them to write
+ * in by hand.
+ *
+ * Aaron gave both routes on 5 Aug 2026: "These need to be collected from the subcontractor and
+ * printed, or if you intend them to be hand-written, the cover page needs to say so explicitly."
+ *
+ * `handwritten` exists because the alternative is worse than blank. Generating a return for
+ * someone whose UTR we do not hold means substituting a placeholder, and a placeholder renders
+ * exactly as convincingly as the real thing — which is how the 4 Aug review copy went to Aaron
+ * carrying Andrew Bain's figures on the staging sample's identity, right down to a bank account
+ * that was not his in the repayment boxes. A blank box is self-evidently unfinished; a wrong one
+ * is not.
  */
-export interface FilingPersonalDetails {
+export type FilingIdentifierMode = "printed" | "handwritten";
+
+/** The parts of a return we can fill in without knowing who the taxpayer is. */
+interface FilingCommonDetails {
   /** Taxpayer's full name as it should appear on the return. */
   fullName: string;
-  /** 10-digit Unique Taxpayer Reference. */
-  utr: string;
-  /** National Insurance number. */
-  nino: string;
-  /**
-   * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
-   * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
-   * day/month ambiguity. Validated as a real calendar date by the route.
-   */
-  dateOfBirth: string;
-  /** Correspondence address. */
-  address: FilingAddress;
-  /**
-   * SA103S box 2 — "Postcode of your business address". REQUIRED: the form prints the box and
-   * HMRC expects it, so an omission is an incomplete return.
-   *
-   * Collected as its own question rather than copied from `address.postcode`, because Aaron
-   * asked for it as one ("please add that as a question too") and a subbie's business address
-   * is not necessarily their home. The UI prefills it from the correspondence postcode, which
-   * keeps it one keystroke for the common case while still making it an answer they gave.
-   */
-  businessPostcode: string;
   /**
    * What the subbie does, for SA103S box 1 "Description of business" (e.g. "Plumber").
    * Defaults from the calculator's trade and is editable, because the generic "other" trade
@@ -123,11 +114,57 @@ export interface FilingPersonalDetails {
   businessDescription: string;
   /** Tax year the return is for, e.g. "2025-26". */
   taxYear: string;
-  /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
-  trading: FilingTradingPeriod;
-  /** Optional repayment destination — omitted when the subbie declines to give it. */
-  bankDetails?: FilingBankDetails;
 }
+
+/**
+ * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
+ * fetches or stores them. See the file header re: PII handling.
+ *
+ * A DISCRIMINATED UNION rather than a set of optional fields, deliberately. With `utr?: string`
+ * a caller could omit the UTR while still claiming a printed return and nothing would complain;
+ * here the identifiers exist if and only if the mode says they do, so "printed but missing the
+ * UTR" is not a state that can be constructed. Every consumer must narrow on `identifiers`
+ * before it can read one, which is the same compile-error-forcing idiom `Reconciled<T>` and
+ * `Proposal`/`Confirmed` already use in this repo.
+ */
+export type FilingPersonalDetails =
+  | (FilingCommonDetails & {
+      identifiers: "printed";
+      /** 10-digit Unique Taxpayer Reference. */
+      utr: string;
+      /** National Insurance number. */
+      nino: string;
+      /**
+       * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
+       * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
+       * day/month ambiguity. Validated as a real calendar date by the route.
+       */
+      dateOfBirth: string;
+      /** Correspondence address. */
+      address: FilingAddress;
+      /**
+       * SA103S box 2 — "Postcode of your business address". REQUIRED on this route: the form
+       * prints the box and HMRC expects it, so an omission is an incomplete return.
+       *
+       * Collected as its own question rather than copied from `address.postcode`, because Aaron
+       * asked for it as one ("please add that as a question too") and a subbie's business
+       * address is not necessarily their home. The UI prefills it from the correspondence
+       * postcode, which keeps it one keystroke for the common case while still making it an
+       * answer they gave.
+       */
+      businessPostcode: string;
+      /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
+      trading: FilingTradingPeriod;
+      /** Optional repayment destination — omitted when the subbie declines to give it. */
+      bankDetails?: FilingBankDetails;
+    })
+  /**
+   * Nothing beyond the common fields. The trading period is absent too, and that is not an
+   * oversight: 5Q/6Q are questions only the subbie can answer, and box 7's accounting date is
+   * derived from 6Q, so a route that does not ask them cannot print either. They join the
+   * handwriting list on the cover sheet.
+   */
+  | (FilingCommonDetails & { identifiers: "handwritten" });
 
 /** Everything the generator needs — all real, all passed in. */
 export interface Sa103sReturnInput {
@@ -145,31 +182,45 @@ export interface PreparedBox {
   value: number;
 }
 
-/** The SA100 (main return) taxpayer section, populated. */
-export interface PreparedSa100 {
+/** What the SA100 taxpayer section carries whichever route produced it. */
+interface PreparedSa100Common {
   taxYear: string;
   fullName: string;
-  utr: string;
-  nino: string;
-  /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
-  dateOfBirth: string;
-  address: FilingAddress;
-  /** SA103S box 2 "Postcode of your business address". */
-  businessPostcode: string;
   /** SA103S box 1 "Description of business". */
   businessDescription: string;
-  /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
-  trading: FilingTradingPeriod;
-  /**
-   * SA103S box 7, ISO "YYYY-MM-DD" — derived by `accountingDateFor`, never asked. The tax year
-   * end normally; the box 6 final date of trading when the business ceased in the year.
-   */
-  accountingDate: string;
-  /** Repayment destination, when the subbie chose to give one. */
-  bankDetails?: FilingBankDetails;
   /** SA103S supplementary pages accompany this SA100. Always true for this flow. */
   sa103sEnclosed: true;
 }
+
+/**
+ * The SA100 (main return) taxpayer section, populated.
+ *
+ * Mirrors `FilingPersonalDetails`'s union so the guarantee survives into the renderers: on the
+ * handwritten route the identifier keys are ABSENT, not empty. Absence is what the PDF filler's
+ * existing "absent ⇒ skip" branches already understand, so the boxes are left untouched rather
+ * than drawn with an empty string.
+ */
+export type PreparedSa100 =
+  | (PreparedSa100Common & {
+      identifiers: "printed";
+      utr: string;
+      nino: string;
+      /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
+      dateOfBirth: string;
+      address: FilingAddress;
+      /** SA103S box 2 "Postcode of your business address". */
+      businessPostcode: string;
+      /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
+      trading: FilingTradingPeriod;
+      /**
+       * SA103S box 7, ISO "YYYY-MM-DD" — derived by `accountingDateFor`, never asked. The tax
+       * year end normally; the box 6 final date of trading when the business ceased in the year.
+       */
+      accountingDate: string;
+      /** Repayment destination, when the subbie chose to give one. */
+      bankDetails?: FilingBankDetails;
+    })
+  | (PreparedSa100Common & { identifiers: "handwritten" });
 
 /** The prepared return: SA100 taxpayer section + populated SA103S boxes + framing. */
 export interface PreparedReturn {
@@ -233,6 +284,52 @@ export const POST_CHECKLIST: readonly string[] = [
 ];
 
 /**
+ * The cover-sheet steps for the HANDWRITTEN route, where we print the arithmetic and the subbie
+ * writes in everything only they can supply.
+ *
+ * This list IS Aaron's condition for the route existing at all — 5 Aug 2026: "if you intend them
+ * to be hand-written, the cover page needs to say so explicitly." A pack of half-blank official
+ * forms with no instruction sheet is worse than no pack: the subbie has no way to know which
+ * blanks are theirs to fill and which mean we got something wrong. On-screen copy is gone the
+ * moment the tab closes and HMRC's own guidance sheet is dropped from the PDF, so this is the
+ * only instruction that travels with the paper.
+ *
+ * The TR 2 item carries a STOP condition rather than an instruction, and that is the one line
+ * here doing safety work. On the printed route the API refuses to build a return we cannot
+ * support; on this route the subbie fills TR 2 in themselves, so nothing server-side can catch
+ * a Yes. Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this
+ * stage we cannot proceed." Without this line they would post a return whose supplementary
+ * pages are missing, which HMRC queries months later.
+ */
+export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
+  "In black ink, fill in the blanks we have left you — the details only you can give.",
+  "Page TR 1: your UTR, National Insurance number, date of birth and address. HMRC cannot process the return without the UTR and NI number.",
+  // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
+  // falls back to the generic "Subcontractor" wherever the trade was never captured, and a wrong
+  // trade description on a signed return is worth catching.
+  "Page SES 1: box 1 — check the business description fits your trade; box 2 — the postcode of your business address (your home postcode if you work from home).",
+  "Page SES 1: boxes 5Q and 6Q — put an X in 'No' to both if you traded all year, then write 05 04 2026 in box 7.",
+  "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
+  "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
+  "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you — a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad — stop and contact us. Your return needs pages this pack does not include.",
+  "Check every figure against your own records — you are responsible for what you send.",
+  "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
+  "Keep a copy before you post it.",
+];
+
+/**
+ * The cover-sheet checklist for a given identifier mode. A function rather than a lookup at each
+ * call site so a future third mode is a compile error here and nowhere else.
+ */
+export function postChecklistFor(
+  identifiers: FilingIdentifierMode,
+): readonly string[] {
+  return identifiers === "handwritten"
+    ? HANDWRITTEN_POST_CHECKLIST
+    : POST_CHECKLIST;
+}
+
+/**
  * SA103S box 7 — "Date your books or accounts are made up to".
  *
  * DERIVED, never asked. Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash
@@ -293,25 +390,44 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
   });
 
   const { personal } = input;
+  // What both routes carry. Everything below this is identifier-dependent.
+  const common = {
+    taxYear: personal.taxYear,
+    fullName: personal.fullName,
+    businessDescription: personal.businessDescription,
+    sa103sEnclosed: true,
+  } as const;
+
+  // Spread the identifiers only on the printed route. The handwritten branch adds NO keys at
+  // all — not empty strings — so every downstream "absent ⇒ skip" branch leaves those boxes
+  // untouched, and no placeholder can reach a form the subbie signs.
+  const sa100: PreparedSa100 =
+    personal.identifiers === "handwritten"
+      ? { ...common, identifiers: "handwritten" }
+      : {
+          ...common,
+          identifiers: "printed",
+          utr: personal.utr,
+          nino: personal.nino,
+          dateOfBirth: personal.dateOfBirth,
+          address: personal.address,
+          businessPostcode: personal.businessPostcode,
+          trading: personal.trading,
+          // Box 7 — derived, not collected. A ceased business gets its final date of trading
+          // here rather than 5 April; see accountingDateFor.
+          accountingDate: accountingDateFor(
+            personal.trading,
+            SA103S_TAX_YEAR_END,
+          ),
+          // Passed through only when supplied — an absent key must stay absent so the PDF
+          // filler leaves the repayment boxes blank rather than drawing empty strings.
+          ...(personal.bankDetails
+            ? { bankDetails: personal.bankDetails }
+            : {}),
+        };
+
   return {
-    sa100: {
-      taxYear: personal.taxYear,
-      fullName: personal.fullName,
-      utr: personal.utr,
-      nino: personal.nino,
-      dateOfBirth: personal.dateOfBirth,
-      address: personal.address,
-      businessPostcode: personal.businessPostcode,
-      businessDescription: personal.businessDescription,
-      trading: personal.trading,
-      // Box 7 — derived, not collected. A ceased business gets its final date of trading here
-      // rather than 5 April; see accountingDateFor.
-      accountingDate: accountingDateFor(personal.trading, SA103S_TAX_YEAR_END),
-      // Passed through only when supplied — an absent key must stay absent so the PDF filler
-      // leaves the repayment boxes blank rather than drawing empty strings.
-      ...(personal.bankDetails ? { bankDetails: personal.bankDetails } : {}),
-      sa103sEnclosed: true,
-    },
+    sa100,
     sa103s,
     // SA110 summary. Computed from the same figures (net profit and CIS deducted), at full
     // precision — SA110's boxes carry pence, unlike the whole-pound SA103S combs. Whether it is
@@ -345,15 +461,25 @@ function escapeHtml(value: string): string {
 export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
   const { sa100, sa103s, notice, declarationVersion } = prepared;
 
-  const addressLines = [
-    sa100.address.line1,
-    sa100.address.line2,
-    sa100.address.town,
-    sa100.address.postcode,
-  ]
-    .filter((line): line is string => Boolean(line?.trim()))
-    .map((line) => escapeHtml(line))
-    .join("<br />");
+  // Identifier rows are OMITTED WHOLESALE on the handwritten route rather than rendered with
+  // empty values: a "Unique Taxpayer Reference" label above a blank cell reads as though the
+  // aid lost the subbie's details, when in fact they are theirs to write onto the form.
+  const identityRows =
+    sa100.identifiers === "printed"
+      ? `
+      <dt>Unique Taxpayer Reference (UTR)</dt><dd>${escapeHtml(sa100.utr)}</dd>
+      <dt>National Insurance number</dt><dd>${escapeHtml(sa100.nino)}</dd>
+      <dt>Address</dt><dd>${[
+        sa100.address.line1,
+        sa100.address.line2,
+        sa100.address.town,
+        sa100.address.postcode,
+      ]
+        .filter((line): line is string => Boolean(line?.trim()))
+        .map((line) => escapeHtml(line))
+        .join("<br />")}</dd>`
+      : `
+      <dt>Your details</dt><dd>To be written on the form by hand — see the cover sheet</dd>`;
 
   const boxRows = sa103s
     .map(
@@ -398,10 +524,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
 
     <h2>Your details (SA100)</h2>
     <dl>
-      <dt>Name</dt><dd>${escapeHtml(sa100.fullName)}</dd>
-      <dt>Unique Taxpayer Reference (UTR)</dt><dd>${escapeHtml(sa100.utr)}</dd>
-      <dt>National Insurance number</dt><dd>${escapeHtml(sa100.nino)}</dd>
-      <dt>Address</dt><dd>${addressLines}</dd>
+      <dt>Name</dt><dd>${escapeHtml(sa100.fullName)}</dd>${identityRows}
       <dt>Tax year</dt><dd>${escapeHtml(sa100.taxYear)}</dd>
       <dt>Supplementary pages</dt><dd>SA103S (Self-employment, short) enclosed</dd>
     </dl>
