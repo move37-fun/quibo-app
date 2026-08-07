@@ -23,6 +23,15 @@ cloudflare-env.d.ts
 # Supabase CLI link state (transient; pooler-url contains connection info)
 supabase/.temp/
 
+# Generated DB types (npm run db:types → supabase gen types --linked). Ignored rather
+# than committed because NOTHING imports it and no workflow verifies it: a committed
+# copy would silently disagree with the real schema after every migration, with no
+# consumer to type-check against it and nothing in CI to catch the drift. Regenerate on
+# demand instead. Commit it only if/when code actually reads it — e.g. a typed
+# createClient<Database>(…) — since at that point CI has a reason to care that it is
+# current, and staleness stops being invisible.
+lib/supabase/database.types.ts
+
 # Generated press kit zip (built by scripts/build-press-kit-zip.js; upload to Supabase Storage)
 scripts/out/
 
