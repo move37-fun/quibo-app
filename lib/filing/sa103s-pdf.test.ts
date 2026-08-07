@@ -48,6 +48,7 @@ import {
   SA110_UTR_COMB,
 } from "@/config/hmrc-pdf-layout";
 import {
+  checklistItemGap,
   dateCombDigits,
   type FilingTemplates,
   fillPreparedReturnPdf,
@@ -56,8 +57,10 @@ import {
   placeCombChars,
   placeCombDigits,
   postcodeCombChars,
+  wrappedLineCount,
 } from "@/lib/filing/sa103s-pdf";
 import {
+  HANDWRITTEN_POST_CHECKLIST,
   POST_CHECKLIST,
   prepareSa103sReturn,
 } from "@/lib/filing/sa103s-return";
@@ -1129,6 +1132,125 @@ describe("SA110 tax calculation summary — built, gated OFF", () => {
         expect(sameRow && insideCell).toBe(false);
       }
     }
+  });
+});
+
+describe("cover sheet layout", () => {
+  it("estimates wrapped lines from the column width", () => {
+    // ~0.5em per character is the usual approximation for Helvetica across mixed-case prose.
+    // At 11pt in a 483pt column that is ~87 characters a line.
+    expect(wrappedLineCount("short", 11, 483)).toBe(1);
+    expect(wrappedLineCount("x".repeat(87), 11, 483)).toBe(1);
+    expect(wrappedLineCount("x".repeat(88), 11, 483)).toBe(2);
+    expect(wrappedLineCount("", 11, 483)).toBe(1);
+  });
+
+  it("fits the handwritten checklist on the single cover page", () => {
+    // THE ASSERTION THAT CATCHES OVERPRINTING, which no text-extraction check can: a wrapped
+    // item drawn into a gap smaller than its own height renders ON TOP of the next one, and
+    // `extractText` still reports both strings quite happily. The handwritten checklist is much
+    // longer than the printed one — its TR 2 stop-condition is a paragraph — so the advance has
+    // to be derived from each item's wrapped height rather than assumed.
+    const used = HANDWRITTEN_POST_CHECKLIST.reduce(
+      (height: number, item: string) => height + checklistItemGap(item),
+      0,
+    );
+    // Drawing starts at y=780 and the "What we filled in for you" block below needs ~150pt.
+    expect(used).toBeLessThan(780 - 120 - 150);
+  });
+});
+
+describe("handwritten identifiers — what reaches the page", () => {
+  // The unit tests in sa103s-return.test.ts prove the PREPARED OBJECT carries no identifier.
+  // These prove the same of the rendered PDF, which is the artefact a subbie actually signs.
+  const preparedHandwritten = prepareSa103sReturn({
+    figures: SAMPLE_RETURN_INPUT.figures,
+    personal: {
+      identifiers: "handwritten",
+      fullName: SAMPLE_RETURN_INPUT.personal.fullName,
+      businessDescription: SAMPLE_RETURN_INPUT.personal.businessDescription,
+      taxYear: SAMPLE_RETURN_INPUT.personal.taxYear,
+    },
+  });
+
+  async function render(prep: typeof prepared): Promise<Uint8Array> {
+    return fillPreparedReturnPdf(prep, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+  }
+
+  it("prints no UTR on the SA103S header", async () => {
+    // SES 1 is page 9 of the 11-page output. The sample's UTR is drawn one digit per comb cell,
+    // so whitespace is stripped before looking for it.
+    const text = (await pageText(await render(preparedHandwritten), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(text).not.toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    // Control: the same page on the printed route DOES carry it, so a failure above means the
+    // suppression worked rather than that the assertion is looking in the wrong place.
+    const printedText = (await pageText(await render(prepared), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(printedText).toContain(SAMPLE_RETURN_INPUT.personal.utr);
+  });
+
+  it("leaves the business postcode box empty", async () => {
+    const text = (await pageText(await render(preparedHandwritten), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(text).not.toContain("NE11AA");
+  });
+
+  it("still prints the figures and the name", async () => {
+    // The mode withholds identifiers, not the work. A pack with no figures on it would be a
+    // blank HMRC form, which the subbie could have downloaded themselves.
+    // Both SES pages: the header and box 9 are on SES 1, the totals on SES 2.
+    const bytes = await render(preparedHandwritten);
+    const ses = (
+      (await pageText(bytes, 9)) + (await pageText(bytes, 10))
+    ).replace(/\s/g, "");
+    // The sample's own figures: turnover 48,000 less expenses 12,000 = net profit 36,000.
+    expect(ses).toContain("48000");
+    expect(ses).toContain("36000");
+    expect(ses).toContain(SAMPLE_RETURN_INPUT.personal.businessDescription);
+  });
+
+  it("draws far fewer TR2 ticks than the printed route", async () => {
+    // Aaron, 6 Aug 2026, overruling the blanket "No": "We need to ask the client and anything
+    // other than a no at this stage we cannot proceed." On this route the subbie answers TR2
+    // themselves, so only question 2 — structurally true, one SA103S enclosed — is ticked.
+    // Counted RELATIVELY against the printed route rather than as an absolute, because the
+    // page's own pre-printed text contains Xs we do not control.
+    const countX = (t: string) => (t.match(/X/g) ?? []).length;
+    const handwrittenX = countX(
+      await pageText(await render(preparedHandwritten), 2),
+    );
+    const printedX = countX(await pageText(await render(prepared), 2));
+    expect(printedX - handwrittenX).toBe(SA100_TR2_NO_TICKS.length);
+  });
+
+  it("puts the fill-in-by-hand instructions on the cover sheet", async () => {
+    // Aaron's condition for the route existing: "the cover page needs to say so explicitly."
+    const cover = await pageText(await render(preparedHandwritten), 0);
+    expect(cover).toContain("black ink");
+    expect(cover).toContain("TR 2");
+  });
+
+  it("is still 11 pages", async () => {
+    // SA110 stays out (Aaron, 6 Aug: "let's leave it out for now"), and the cover sheet is
+    // still one page — the longer checklist must not have pushed the pack to 12.
+    const doc = await PDF.load(await render(preparedHandwritten));
+    expect(doc.getPages().length).toBe(11);
+  });
+
+  it("is deterministic — same input, same bytes", async () => {
+    const a = await render(preparedHandwritten);
+    const b = await render(preparedHandwritten);
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
 });
 

@@ -10,14 +10,27 @@
 
 import type { Sa103sReturnInput } from "@/lib/filing/sa103s-return";
 
-/** Aaron's worked example — fabricated, staging-review-only. Never real PII. */
-export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
+/**
+ * Aaron's worked example — fabricated, staging-review-only. Never real PII.
+ *
+ * `satisfies` rather than a type annotation: it still checks the shape against
+ * `Sa103sReturnInput`, but keeps the literal type, so callers spreading `.personal` get the
+ * PRINTED member of the union rather than the union itself.
+ */
+export const SAMPLE_RETURN_INPUT = {
   figures: {
     turnover: 48_000,
     totalAllowableExpenses: 12_000,
     cisDeducted: 9_600,
   },
   personal: {
+    // Printed, because the whole point of the staging preview is to show Aaron the SA100
+    // identity block rendered. NOTE the trap this sample has already caused once: on 4 Aug 2026
+    // a throwaway script reused this `personal` block with Andrew Bain's real figures, and the
+    // return that reached Aaron carried a fabricated UTR, NI number and bank account while
+    // looking entirely genuine. Never pair this block with real figures — a return for someone
+    // whose identifiers we do not hold belongs on the `handwritten` route.
+    identifiers: "printed",
     fullName: "Sample Subbie",
     utr: "1234567890",
     nino: "QQ123456C",
@@ -46,4 +59,4 @@ export const SAMPLE_RETURN_INPUT: Sa103sReturnInput = {
       accountNumber: "01234567",
     },
   },
-};
+} satisfies Sa103sReturnInput;

@@ -8,6 +8,7 @@ import {
   accountingDateFor,
   type FilingTradingPeriod,
   PREPARE_AND_POST_NOTICE,
+  postChecklistFor,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
@@ -25,6 +26,8 @@ function fixture(
       cisDeducted: 8_400,
     },
     personal: {
+      // The default route: we print every identifier the subbie gave us.
+      identifiers: "printed",
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
@@ -48,6 +51,18 @@ function fixture(
 /** Look up a prepared SA103S box by its number. */
 function box(prepared: ReturnType<typeof prepareSa103sReturn>, num: string) {
   return prepared.sa103s.find((b) => b.box === num);
+}
+
+/**
+ * Narrow a prepared return to its printed form so the identifier fields can be read. Throws
+ * rather than casting: `fixture()` always prints, so a handwritten return reaching here means
+ * the test set up something other than what it is asserting about.
+ */
+function printedSa100(prepared: ReturnType<typeof prepareSa103sReturn>) {
+  if (prepared.sa100.identifiers !== "printed") {
+    throw new Error("expected a printed return, got a handwritten one");
+  }
+  return prepared.sa100;
 }
 
 describe("prepareSa103sReturn — box mapping (SSOT)", () => {
@@ -127,7 +142,7 @@ describe("prepareSa103sReturn — SA100 details + framing", () => {
       taxYear: "2025-26",
       sa103sEnclosed: true,
     });
-    expect(prepared.sa100.address.town).toBe("Newcastle");
+    expect(printedSa100(prepared).address.town).toBe("Newcastle");
   });
 
   it("carries the prepare-and-post notice (software-not-agent framing)", () => {
@@ -166,6 +181,7 @@ describe("renderPreparedReturnHtml", () => {
       prepareSa103sReturn(
         fixture({
           personal: {
+            identifiers: "printed",
             fullName: "<script>alert(1)</script>",
             utr: "1234567890",
             nino: "AB123456C",
@@ -262,8 +278,124 @@ describe("accountingDateFor — SA103S box 7", () => {
   });
 
   it("is what the prepared return carries", () => {
-    expect(prepareSa103sReturn(fixture()).sa100.accountingDate).toBe(
+    expect(printedSa100(prepareSa103sReturn(fixture())).accountingDate).toBe(
       "2026-04-05",
+    );
+  });
+});
+
+describe("prepareSa103sReturn — handwritten identifiers", () => {
+  // Aaron, 5 Aug 2026: "These need to be collected from the subcontractor and printed, or if
+  // you intend them to be hand-written, the cover page needs to say so explicitly." This is
+  // that second route: we print the arithmetic, the subbie writes in what only they know.
+  function handwritten(): Sa103sReturnInput {
+    return {
+      figures: {
+        turnover: 37_956,
+        totalAllowableExpenses: 6_180,
+        cisDeducted: 7_592,
+      },
+      personal: {
+        identifiers: "handwritten",
+        fullName: "Jordan Reyes",
+        businessDescription: "Plumber",
+        taxYear: "2025-26",
+      },
+    };
+  }
+
+  it("prints the figures exactly as the printed route does", () => {
+    // THE POINT OF THE MODE: only the identity changes. If the arithmetic differed between the
+    // two routes we would have two engines, which is how a figure drifts unnoticed.
+    const prepared = prepareSa103sReturn(handwritten());
+    expect(box(prepared, "9")?.value).toBe(37_956);
+    expect(box(prepared, "20")?.value).toBe(6_180);
+    expect(box(prepared, "21")?.value).toBe(31_776);
+    expect(box(prepared, "28")?.value).toBe(31_776);
+    expect(box(prepared, "31")?.value).toBe(31_776);
+    expect(box(prepared, "38")?.value).toBe(7_592);
+  });
+
+  it("carries the name, trade and tax year, which we do know", () => {
+    // Without a name on both documents the SA103S reaches HMRC unattributed, so the parts we
+    // legitimately know are still printed. The mode is about identifiers, not about printing
+    // nothing.
+    const { sa100 } = prepareSa103sReturn(handwritten());
+    expect(sa100.fullName).toBe("Jordan Reyes");
+    expect(sa100.businessDescription).toBe("Plumber");
+    expect(sa100.taxYear).toBe("2025-26");
+    expect(sa100.sa103sEnclosed).toBe(true);
+  });
+
+  it("carries no identifier of any kind", () => {
+    // THE LOAD-BEARING ASSERTION. The bug this mode exists to prevent is a return that renders
+    // perfectly while carrying SOMEONE ELSE'S identity — exactly what the 4 Aug review copy
+    // did, printing Andrew Bain's figures onto the staging sample's UTR 1234567890, NI
+    // QQ123456C and Example Bank plc account. An ABSENT key is the only safe state: the PDF
+    // filler's "absent ⇒ skip" branch then leaves those boxes untouched, whereas an empty
+    // string would draw nothing while still type-checking as a printed return.
+    const { sa100 } = prepareSa103sReturn(handwritten());
+    for (const key of [
+      "utr",
+      "nino",
+      "dateOfBirth",
+      "address",
+      "businessPostcode",
+      "bankDetails",
+      "trading",
+      "accountingDate",
+    ]) {
+      expect(sa100).not.toHaveProperty(key);
+    }
+  });
+
+  it("tells the subbie on the cover sheet exactly what to write in", () => {
+    // Aaron's condition, verbatim: "the cover page needs to say so explicitly". A pack of
+    // half-blank HMRC forms with no instruction sheet is worse than no pack — on-screen copy is
+    // gone the moment the tab closes and HMRC's own guidance sheet is dropped from the PDF, so
+    // this list is the only instruction that travels with the paper.
+    const checklist = postChecklistFor("handwritten").join(" ").toLowerCase();
+    for (const needed of [
+      "utr",
+      "national insurance",
+      "date of birth",
+      "address",
+      "sort code",
+    ]) {
+      expect(checklist).toContain(needed);
+    }
+  });
+
+  it("warns that a Yes on TR2 means the pack is not enough", () => {
+    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this stage
+    // we cannot proceed." On this route the subbie answers TR2 themselves, so the check cannot
+    // live in the route — the cover sheet has to carry it, or they post a return missing the
+    // supplementary pages a Yes requires.
+    const checklist = postChecklistFor("handwritten").join(" ");
+    expect(checklist).toContain("TR 2");
+    expect(checklist.toLowerCase()).toContain("before you post");
+  });
+
+  it("does not tell the printed route to fill anything in by hand", () => {
+    // The two checklists must not bleed into each other: telling someone whose UTR is already
+    // printed to write their UTR in sends them hunting for a blank box that isn't there.
+    const printed = postChecklistFor("printed").join(" ").toLowerCase();
+    expect(printed).not.toContain("in black ink");
+    expect(printed).toContain("sign the declaration");
+  });
+
+  it("leaves the HTML aid free of empty identifier rows", () => {
+    // renderPreparedReturnHtml lists UTR and NI as <dt>/<dd> pairs. Rendering them empty would
+    // show the subbie a return that looks like it lost their details.
+    const html = renderPreparedReturnHtml(prepareSa103sReturn(handwritten()));
+    expect(html).toContain("Jordan Reyes");
+    expect(html).not.toContain("Unique Taxpayer Reference");
+    expect(html).toContain("Box 9");
+  });
+
+  it("is deterministic — same input, same output", () => {
+    expect(prepareSa103sReturn(handwritten())).toEqual(
+      prepareSa103sReturn(handwritten()),
     );
   });
 });
