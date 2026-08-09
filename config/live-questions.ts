@@ -84,8 +84,8 @@ export function mileageClaimPence(businessMiles: number): Pence | null {
  * Narratives that mean "cash left the account" rather than "a merchant was paid".
  *
  * ANCHORED AND SPECIFIC, inheriting the NEVER_ALLOWABLE lesson exactly: a bare
- * "cash" matches Cash Converters and Cashflow Solutions Ltd. Matched against the
- * normalised merchant key with `includes`.
+ * "cash" matches Cash Converters and Cashflow Solutions Ltd. Matched against both
+ * the normalised merchant key and the raw narrative (exampleDescription) with `includes`.
  *
  * Error directions are mild both ways here. A false positive asks a cash
  * question about a real merchant (friction). A false negative asks "what does
