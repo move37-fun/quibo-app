@@ -711,8 +711,13 @@ describe("buildQuestions", () => {
 
   it("never asks about a never-allowable group", () => {
     // Aaron's deny list is regulated; the customer does not overrule it.
+    // Asserted per-merchant, NOT as a total count: `use_of_home_hours` is
+    // case-level and always present (see below), so a length assertion here
+    // would be testing the wrong thing.
     const fine = proposal("parking fine", { kind: "never_allowable", matched: "parking fine" });
-    expect(buildQuestions([fine], [], null)).toHaveLength(0);
+    const questions = buildQuestions([fine], [], null);
+    expect(questions.some((q) => "group" in q && q.group.merchantKey === "parking fine")).toBe(false);
+    expect(questions.some((q) => q.kind === "use_of_home_hours")).toBe(true);
   });
 
   it("drops a question once it has been answered", () => {
@@ -722,7 +727,14 @@ describe("buildQuestions", () => {
       [{ questionId: "place_unknown:acme ltd", kind: "place_unknown", category: "materials" }],
       { method: "actuals", chosenAt: "2026-08-10", firstTaxYear: "2025/26" },
     );
-    expect(answered).toHaveLength(0);
+    expect(answered.some((q) => "group" in q && q.group.merchantKey === "acme ltd")).toBe(false);
+  });
+
+  it("always asks use-of-home, because no bank line can ever reveal it", () => {
+    // config/expense-categories.ts on needsCustomerHours: "no bank line reveals
+    // how many hours someone worked at their kitchen table". Gating this on a
+    // proposal existing would mean NEVER asking it — a silent under-claim.
+    expect(buildQuestions([], [], null).some((q) => q.kind === "use_of_home_hours")).toBe(true);
   });
 });
 ```
