@@ -869,8 +869,22 @@ git commit -m "feat(live-questions): derive the outstanding question set"
 - Test: `lib/live-questions/apply.test.ts`
 
 **Interfaces:**
-- Consumes: everything from Tasks 2–5; `useOfHomeMonthlyRate`, `USE_OF_HOME_MIN_HOURS_PER_MONTH`
+- Consumes: everything from Tasks 2–5
 - Produces: `AppliedAnswers { confirmed, excluded, outstanding }`, `applyAnswers(proposals, answers, lock): AppliedAnswers`
+
+> **`applyAnswers` handles proposal-derived answers only.** The case-level answers
+> (`use_of_home_hours`, `motor_method`, `missing_vehicle_costs`) are persisted for
+> the recompute step and are deliberately not turned into claims here. Use of home
+> in particular *cannot* be: `ConfirmedClaim` requires a `Confirmed`, which is a
+> branded `Proposal`, and a use-of-home claim has no proposal behind it — no bank
+> line reveals hours worked at a kitchen table. Forcing it in would mean fabricating
+> a synthetic proposal, i.e. inventing a transaction. The type system refusing that
+> is the design working.
+>
+> **Known gap, deliberate:** no task in this plan converts declared hours into money.
+> `useOfHomeMonthlyRate` and `USE_OF_HOME_MIN_HOURS_PER_MONTH` already exist in
+> `config/expense-categories.ts` and are the recompute step's to call. Recompute is
+> out of scope here (see the design spec's Out of Scope section).
 
 - [ ] **Step 1: Write the failing test**
 
