@@ -107,4 +107,120 @@ describe("buildQuestions", () => {
       buildQuestions([], [], null).some((q) => q.kind === "use_of_home_hours"),
     ).toBe(true);
   });
+
+  it("surfaces a capital item rather than dropping it", () => {
+    // Silently dropping it would discard a legitimate capital-allowances
+    // claim — the invisible under-claim direction.
+    const plant = proposal("plant hire ltd", {
+      kind: "capital_item",
+      reason: "Plant.",
+    });
+    const questions = buildQuestions([plant], [], null);
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "capital_item" &&
+          "group" in q &&
+          q.group.merchantKey === "plant hire ltd",
+      ),
+    ).toBe(true);
+  });
+
+  it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {
+    // Confidence only changes HOW something is asked, never WHETHER — a
+    // low-confidence guess must not be silently discarded.
+    const high = proposal("toolstation", {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Tool retailer.",
+    });
+    const medium = proposal("wickes", {
+      kind: "proposed",
+      category: "materials",
+      confidence: "medium",
+      reason: "Builders merchant.",
+    });
+    const low = proposal("unknown supplier", {
+      kind: "proposed",
+      category: "materials",
+      confidence: "low",
+      reason: "Possible materials supplier.",
+    });
+    const questions = buildQuestions([high, medium, low], [], null);
+    const kindFor = (merchantKey: string) =>
+      questions.find((q) => "group" in q && q.group.merchantKey === merchantKey)
+        ?.kind;
+
+    expect(kindFor("toolstation")).toBe("confirm_batch");
+    expect(kindFor("wickes")).toBe("confirm_group");
+    // Low confidence still produces a question — it is asked individually,
+    // not dropped.
+    expect(kindFor("unknown supplier")).toBe("confirm_group");
+  });
+
+  it("adds an apportionment question only once the category has been accepted", () => {
+    // The derived-not-static property the whole design rests on: apportionment
+    // must not exist ahead of the acceptance that justifies it.
+    const phone = proposal("vodafone", {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Phone and broadband provider.",
+    });
+
+    const beforeAccept = buildQuestions([phone], [], {
+      method: "actuals",
+      chosenAt: "2026-08-10",
+      firstTaxYear: "2025/26",
+    });
+    expect(beforeAccept.some((q) => q.kind === "apportionment")).toBe(false);
+
+    const afterAccept = buildQuestions(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+      ],
+      { method: "actuals", chosenAt: "2026-08-10", firstTaxYear: "2025/26" },
+    );
+    expect(
+      afterAccept.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          "group" in q &&
+          q.group.merchantKey === "vodafone",
+      ),
+    ).toBe(true);
+  });
+
+  it("gates missing_vehicle_costs on actuals AND motor spend", () => {
+    // On mileage there are no motor costs to be missing; with no vehicle at
+    // all we must not ask a subbie without one about their MOT.
+    expect(
+      buildQuestions([motor], [], {
+        method: "actuals",
+        chosenAt: "2026-08-10",
+        firstTaxYear: "2025/26",
+      }).some((q) => q.kind === "missing_vehicle_costs"),
+    ).toBe(true);
+    expect(
+      buildQuestions([motor], [], {
+        method: "mileage",
+        chosenAt: "2026-08-10",
+        firstTaxYear: "2025/26",
+      }).some((q) => q.kind === "missing_vehicle_costs"),
+    ).toBe(false);
+    expect(
+      buildQuestions([], [], {
+        method: "actuals",
+        chosenAt: "2026-08-10",
+        firstTaxYear: "2025/26",
+      }).some((q) => q.kind === "missing_vehicle_costs"),
+    ).toBe(false);
+  });
 });
