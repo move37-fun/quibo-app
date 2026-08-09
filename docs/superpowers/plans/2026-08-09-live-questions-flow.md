@@ -57,7 +57,16 @@
 
 **Interfaces:**
 - Consumes: `Pence` from `@/lib/statement-parse/money`
-- Produces: `MILEAGE_RATES_SIGNED_OFF: boolean`, `MILEAGE_RATE_TIERS: readonly MileageTier[]`, `mileageClaimPence(businessMiles: number): Pence | null`, `CASH_WITHDRAWAL_MARKERS: readonly string[]`, `PHONE_PRIVATE_USE_GUIDANCE: string`
+- Produces: `MILEAGE_RATES_SIGNED_OFF: boolean`, `MILEAGE_RATE_TIERS: readonly MileageTier[]`, `tieredMileagePence(businessMiles: number): Pence | null`, `mileageClaimPence(businessMiles: number): Pence | null`, `CASH_WITHDRAWAL_MARKERS: readonly string[]`, `PHONE_PRIVATE_USE_GUIDANCE: string`
+
+> **Why the arithmetic is split from the gate.** `tieredMileagePence` is the pure
+> tier maths and never consults the flag; `mileageClaimPence` is the gated public
+> entry point. This exists so the arithmetic can be tested **unconditionally**
+> today. Wrapping assertions in `if (MILEAGE_RATES_SIGNED_OFF)` would make them
+> assert nothing for the flag's whole useful life and start doing work only on the
+> commit that needs them already trustworthy — the exact trap
+> `config/expense-categories.test.ts` documents at its "the sign-off gate" block.
+> Follow that file's unconditional-boolean form for gate assertions.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -68,38 +77,54 @@ import {
   MILEAGE_RATES_SIGNED_OFF,
   MILEAGE_RATE_TIERS,
   mileageClaimPence,
+  tieredMileagePence,
 } from "./live-questions";
 
-describe("mileageClaimPence", () => {
-  it("returns null while the rates are unsigned, whatever the mileage", () => {
-    // The gate is the point: an unsigned figure must never reach a return.
-    // This assertion is written to survive the sign-off flip — see below.
-    if (!MILEAGE_RATES_SIGNED_OFF) {
-      expect(mileageClaimPence(5_000)).toBeNull();
-    }
-  });
+describe("tieredMileagePence", () => {
+  // Pure arithmetic, gate-independent — so these assertions do real work TODAY
+  // and keep doing it after sign-off.
 
   it("tiers the rate rather than applying one band to the whole distance", () => {
     // HMRC pays 45p for the FIRST 10,000 miles and 25p after — not 25p on
     // everything once you cross. A band-lookup implementation under-claims by
     // £2,000 at 12,000 miles, which nothing on the page would show.
-    if (!MILEAGE_RATES_SIGNED_OFF) return;
-    expect(mileageClaimPence(12_000)).toBe(10_000 * 45 + 2_000 * 25);
+    expect(tieredMileagePence(12_000)).toBe(10_000 * 45 + 2_000 * 25);
+  });
+
+  it("stays in the first tier below the threshold", () => {
+    expect(tieredMileagePence(4_000)).toBe(4_000 * 45);
+  });
+
+  it("is exact at the tier boundary", () => {
+    // Off-by-one here silently misprices every high-mileage claim.
+    expect(tieredMileagePence(10_000)).toBe(10_000 * 45);
+    expect(tieredMileagePence(10_001)).toBe(10_000 * 45 + 25);
   });
 
   it("rejects a negative or non-finite distance rather than claiming it", () => {
-    expect(mileageClaimPence(-1)).toBeNull();
-    expect(mileageClaimPence(Number.NaN)).toBeNull();
+    expect(tieredMileagePence(-1)).toBeNull();
+    expect(tieredMileagePence(Number.NaN)).toBeNull();
   });
 });
 
 describe("the sign-off gate", () => {
+  it("never lets an amount out while the rates are unsigned", () => {
+    // ONE UNCONDITIONAL assertion, following the form and the reasoning in
+    // config/expense-categories.test.ts: `if (FLAG) { expect(...) }` asserts
+    // nothing while the flag is false, so it reports green for its whole useful
+    // life and only starts working on the commit that needs it already
+    // trustworthy. This form always evaluates.
+    const leakedWhileUnsigned =
+      !MILEAGE_RATES_SIGNED_OFF && mileageClaimPence(5_000) !== null;
+    expect(leakedWhileUnsigned).toBe(false);
+  });
+
   it("has tiers present so signing off is a one-line flip, not a data entry job", () => {
     expect(MILEAGE_RATE_TIERS.length).toBeGreaterThan(0);
   });
 
-  it("starts at the first mile", () => {
-    // A gap at the bottom would silently drop the first N miles of every claim.
+  it("covers mileage from the first mile with no gap at the bottom", () => {
+    // A gap would silently drop the first N miles of every claim.
     expect(MILEAGE_RATE_TIERS[0]?.throughMiles).toBe(10_000);
   });
 });
@@ -158,13 +183,14 @@ export const MILEAGE_RATE_TIERS: readonly MileageTier[] = [
 export const MILEAGE_RATES_SIGNED_OFF = false;
 
 /**
- * The mileage claim for `businessMiles`, or `null` when no claim may be made.
+ * The tier arithmetic, INDEPENDENT of the sign-off gate.
  *
- * Returns null rather than 0 for the reason computeSa103sBoxes does: zero is a
- * positive assertion that the claim is nil, null says we are withholding.
+ * Split from `mileageClaimPence` so the maths can be asserted unconditionally
+ * while the gate is closed — see config/expense-categories.test.ts on why a
+ * `if (FLAG) { expect(...) }` guard asserts nothing for its whole useful life.
+ * Not for direct use by callers; go through `mileageClaimPence`.
  */
-export function mileageClaimPence(businessMiles: number): Pence | null {
-  if (!MILEAGE_RATES_SIGNED_OFF) return null;
+export function tieredMileagePence(businessMiles: number): Pence | null {
   if (!Number.isFinite(businessMiles) || businessMiles < 0) return null;
 
   let remaining = businessMiles;
@@ -181,6 +207,18 @@ export function mileageClaimPence(businessMiles: number): Pence | null {
     remaining -= span;
   }
   return Math.round(total);
+}
+
+/**
+ * The mileage claim for `businessMiles`, or `null` when no claim may be made.
+ *
+ * Returns null rather than 0 for the reason computeSa103sBoxes does: zero is a
+ * positive assertion that the claim is nil, null says we are withholding. The
+ * gate is checked HERE so there is exactly one door an amount can leave by.
+ */
+export function mileageClaimPence(businessMiles: number): Pence | null {
+  if (!MILEAGE_RATES_SIGNED_OFF) return null;
+  return tieredMileagePence(businessMiles);
 }
 
 /**
