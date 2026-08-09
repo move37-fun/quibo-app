@@ -81,6 +81,17 @@ describe("CookieConsentProvider route gating", () => {
     });
   });
 
+  // /dashboard is the CUSTOMER dashboard from Task 9 onward, not a staff
+  // placeholder — the provider must stop suppressing consent there (subpath
+  // coverage for isInternalRoute itself lives in lib/consent/routes.test.ts).
+  it("does not suppress the consent banner on the customer dashboard", () => {
+    mocks.pathname = "/dashboard";
+    expect(renderProbe()).toMatchObject({
+      analyticsGranted: true,
+      suppressed: false,
+    });
+  });
+
   it("still reports a choice as decided on an internal route", () => {
     mocks.pathname = "/admin";
     // `decided` answers "has the user chosen", which the route doesn't change.

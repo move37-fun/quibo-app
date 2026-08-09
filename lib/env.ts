@@ -66,6 +66,13 @@ export interface AppEnv {
    */
   ADMIN_DASHBOARD_ENABLED?: string;
   /**
+   * Per-environment gate for the customer-facing dashboard (/dashboard and its
+   * subpaths). Unset/absent ⇒ off. NON-secret. SEPARATE from
+   * ADMIN_DASHBOARD_ENABLED on purpose — see config/customer-dashboard.ts —
+   * so enabling one surface can never expose the other.
+   */
+  CUSTOMER_DASHBOARD_ENABLED?: string;
+  /**
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
    * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only;
