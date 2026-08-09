@@ -45,6 +45,9 @@ function afterPrivateUse(pence: number, privateUsePercent: number): number {
   return Math.round((pence * (100 - privateUsePercent)) / 100);
 }
 
+// PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
+// use_of_home_hours, motor_method and missing_vehicle_costs are deliberately
+// absent from this function rather than forgotten.
 export function applyAnswers(
   proposals: readonly Proposal[],
   answers: readonly Answer[],
@@ -74,6 +77,25 @@ export function applyAnswers(
         byId.get(questionId("cash_withdrawal", group.merchantKey)) ??
         byId.get(questionId("place_unknown", group.merchantKey));
       if (!answer) continue; // outstanding, not excluded
+
+      // The mileage guard must cover THIS path too, not only the `proposed`
+      // one below. A customer on mileage who says a cash withdrawal was for
+      // fuel would otherwise produce a motor_and_fuel claim alongside their
+      // mileage claim — the exact double-claim the lock exists to prevent,
+      // invisible on the page.
+      if (
+        dropMotor &&
+        (answer.kind === "cash_withdrawal" ||
+          answer.kind === "place_unknown") &&
+        answer.category === "motor_and_fuel"
+      ) {
+        excluded.push({
+          group,
+          reason: "Excluded: mileage was claimed instead.",
+        });
+        continue;
+      }
+
       if (answer.kind === "cash_withdrawal") {
         if (answer.category === null) {
           excluded.push({ group, reason: "Not a business cost." });

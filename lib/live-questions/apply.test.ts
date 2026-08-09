@@ -344,4 +344,52 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed[0]?.category).toBe("materials");
   });
+
+  it("excludes a cash withdrawal answered 'fuel' under a mileage lock", () => {
+    // Review-caught double-claim leak: the unplaceable branch pushed straight
+    // to confirmed with no mileage check at all. A subbie on mileage paying
+    // cash for fuel must not get a motor_and_fuel claim alongside their
+    // mileage claim.
+    const cash = proposal(
+      "cash withdrawal barclays",
+      { kind: "unplaceable", reason: "unknown" },
+      40_000,
+    );
+    const applied = applyAnswers(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 40_000,
+        },
+      ],
+      mileage,
+    );
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.confirmed).toHaveLength(0);
+  });
+
+  it("excludes a place_unknown answered 'fuel' under a mileage lock", () => {
+    // Same leak, the other unplaceable sub-kind — the guard must cover both.
+    const unknown = proposal(
+      "mystery merchant",
+      { kind: "unplaceable", reason: "unknown" },
+      15_000,
+    );
+    const applied = applyAnswers(
+      [unknown],
+      [
+        {
+          questionId: "place_unknown:mystery merchant",
+          kind: "place_unknown",
+          category: "motor_and_fuel",
+        },
+      ],
+      mileage,
+    );
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.confirmed).toHaveLength(0);
+  });
 });
