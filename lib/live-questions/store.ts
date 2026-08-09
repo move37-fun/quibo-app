@@ -64,7 +64,8 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     // order) and keep only the first sighting of each question_id. Insertion
     // order is used rather than comparing `answeredAt` strings because two
     // saves in the same test (or the same millisecond) can share a timestamp;
-    // append order is always unambiguous.
+    // append order is always unambiguous — the in-memory analogue of the
+    // Supabase path's `seq` tie-break (see the migration).
     const seen = new Set<string>();
     const answers: Answer[] = [];
     for (let i = this.answers.length - 1; i >= 0; i--) {
@@ -83,11 +84,15 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
   }
 
   async getMethodLock(profileId: string): Promise<MethodLock | null> {
-    // FIRST-chosen, not latest: forward insertion order is the chosen_at
-    // order for this stub, so the first match IS the original choice.
-    const first = this.locks.find((l) => l.profileId === profileId);
-    if (!first) return null;
-    const { profileId: _profileId, ...lock } = first;
+    const rows = this.locks.filter((l) => l.profileId === profileId);
+    if (rows.length === 0) return null;
+    // EARLIEST by chosenAt, NOT insertion order. chosenAt is caller-supplied
+    // (unlike answeredAt above, which this stub stamps itself), so a backfill
+    // or a retried request can save locks out of chronological order — this
+    // must still agree with the Supabase path's
+    // `order(chosen_at, asc).limit(1)`, or the two implementations drift.
+    const earliest = rows.reduce((a, b) => (b.chosenAt < a.chosenAt ? b : a));
+    const { profileId: _profileId, ...lock } = earliest;
     return lock;
   }
 }
@@ -113,7 +118,12 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       .from("live_question_answers")
       .select("question_id, answer, answered_at")
       .eq("lead_id", leadId)
-      .order("answered_at", { ascending: false });
+      // `seq` (identity column, see the migration) breaks ties on
+      // `answered_at` — Postgres gives no ordering guarantee for equal
+      // timestamps, and `id` can't serve as the tie-break since it's a
+      // random uuid, not monotonic.
+      .order("answered_at", { ascending: false })
+      .order("seq", { ascending: false });
 
     if (error) {
       console.error("[live-questions] answers select failed", error.message);

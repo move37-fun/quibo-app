@@ -9,6 +9,13 @@
 --
 -- No FKs on lead_id/profile_id, following admin_audit_log: history must not be
 -- nullable from under us by a delete elsewhere.
+--
+-- `seq` exists because "latest per question_id" is read by ordering
+-- `answered_at desc` (see the store), and Postgres gives no ordering
+-- guarantee for ties on that column alone. `id` cannot serve as the
+-- tie-break either — it's a random `gen_random_uuid()`, not monotonic. `seq`
+-- is a real identity column, so `answered_at desc, seq desc` is a total,
+-- deterministic order.
 
 create table if not exists public.live_question_answers (
   id uuid primary key default gen_random_uuid(),
@@ -23,11 +30,13 @@ create table if not exists public.live_question_answers (
   -- The Answer union from lib/live-questions/types.ts. Money is integer pence.
   answer jsonb not null,
   tax_year text not null,
-  answered_at timestamptz not null default now()
+  answered_at timestamptz not null default now(),
+  -- Monotonic tie-break for `answered_at desc` — see the header comment.
+  seq bigint generated always as identity
 );
 
 create index if not exists live_question_answers_lead_id_idx
-  on public.live_question_answers (lead_id, question_id, answered_at desc);
+  on public.live_question_answers (lead_id, question_id, answered_at desc, seq desc);
 
 alter table public.live_question_answers enable row level security;
 revoke all on public.live_question_answers from anon, authenticated;
