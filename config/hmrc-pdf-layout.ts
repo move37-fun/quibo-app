@@ -308,24 +308,89 @@ export const SA100_SELF_EMPLOYMENT_COUNT_CELL: HmrcCombField = {
 };
 
 /**
- * TR2 questions 1 and 3–9 — the "No" cell of each.
+ * The nine TR2 questions ("What makes up your tax return"), in the order the form prints them.
+ * Each asks whether a kind of income or gain applies, and a "Yes" means HMRC expects the
+ * matching SUPPLEMENTARY PAGES with the return.
  *
- * PROVENANCE, and it matters that this reads as AARON'S CALL rather than ours. He reviewed the
- * generated return on 5 Aug 2026 and instructed: "TR2 — only question 2 is answered. Questions 1
- * and 3 to 9 are all blank, and the form requires an X in Yes or No for every one of them. A
- * paper return with these blank risks being rejected or queried. Please tick 'No' on each
- * question that doesn't apply — for this route that's everything except question 2."
+ * This list is the SINGLE SOURCE OF TRUTH for the question set: `SA100_TR2_NO_TICKS` is keyed
+ * by these keys (so a question with no measured cell is a compile error), `FilingSupplementaryPages`
+ * in lib/filing/sa103s-return.ts is `Record<Sa100Tr2QuestionKey, boolean>` (so an unanswered
+ * question is a compile error), and PrepareReturnForm renders one control per entry (so a new
+ * question cannot be added to the form and silently left unasked).
  *
- * ⚠️ THIS IS A BLANKET ANSWER, NOT A PER-SUBBIE ONE, and the limit is recorded rather than
- * hidden. A subbie with a PAYE job alongside CIS work would truthfully answer YES to question 1
- * (Employment) and would need SA102 Employment pages, which this flow does not produce — so for
- * them these eight ticks are a false statement on a return they sign, and it renders perfectly.
- * That is the same shape as the 5Q/6Q trap in CLAUDE.md's corrections list. It was raised with
- * Gabriel on 6 Aug 2026 and the decision was to implement Aaron's instruction literally, since
- * regulated judgement is his lane. Two mitigations went in with it: this comment, and a
- * POST_CHECKLIST line telling the subbie we answered "No" to everything but Self-employment so
- * they can check it. Raising the ceiling means ASKING the nine questions — a product decision,
- * not a layout one.
+ * `label` is the form's own short heading for the question, not a paraphrase — it is what the
+ * subbie sees in the form and what the refusal message names back to them, so it has to match
+ * the paper they are looking at.
+ */
+export type Sa100Tr2QuestionKey =
+  | "employment"
+  | "selfEmployment"
+  | "partnership"
+  | "ukProperty"
+  | "foreign"
+  | "trusts"
+  | "capitalGains"
+  | "residence"
+  | "additionalInformation";
+
+export interface Sa100Tr2Question {
+  key: Sa100Tr2QuestionKey;
+  /** The question's number as printed on TR2, "1" through "9". */
+  number: string;
+  /** The question's heading as printed on TR2. */
+  label: string;
+}
+
+export const SA100_TR2_QUESTIONS: readonly Sa100Tr2Question[] = [
+  { key: "employment", number: "1", label: "Employment" },
+  { key: "selfEmployment", number: "2", label: "Self-employment" },
+  { key: "partnership", number: "3", label: "Partnership" },
+  { key: "ukProperty", number: "4", label: "UK property" },
+  { key: "foreign", number: "5", label: "Foreign" },
+  { key: "trusts", number: "6", label: "Trusts etc" },
+  { key: "capitalGains", number: "7", label: "Capital Gains Tax summary" },
+  {
+    key: "residence",
+    number: "8",
+    label: "Residence and foreign income (FIG)",
+  },
+  {
+    key: "additionalInformation",
+    number: "9",
+    label: "Additional information",
+  },
+];
+
+/**
+ * The eight questions whose answer we DRAW — Q1 and Q3–Q9. Q2 is excluded because its answer is
+ * structural rather than drawn from this map: see `SA100_SELF_EMPLOYMENT_YES_TICK`.
+ */
+export type Sa100Tr2DrawnQuestionKey = Exclude<
+  Sa100Tr2QuestionKey,
+  "selfEmployment"
+>;
+
+/**
+ * TR2 questions 1 and 3–9 — the "No" cell of each, keyed by question.
+ *
+ * ⚠️ THE GEOMETRY HERE IS MEASURED AND CORRECT; WHAT CHANGED IS WHERE THE ANSWER COMES FROM.
+ * This used to be a flat array that lib/filing/sa103s-pdf.ts iterated, drawing an X in every
+ * cell unconditionally — a blanket "No" given on the subbie's behalf, per Aaron's 5 Aug 2026
+ * instruction ("the form requires an X in Yes or No for every one of them … tick 'No' on each
+ * question that doesn't apply"). That shipped in PR #213 with its own hazard recorded: a subbie
+ * with a PAYE job alongside CIS work truthfully answers YES to Q1 and needs SA102 Employment
+ * pages this flow does not produce, so we printed a false declaration on a return they sign,
+ * and it rendered perfectly.
+ *
+ * Aaron overruled it on 6 Aug 2026, answering the question put to him directly: "We need to ask
+ * the client and anything other than a no at this stage we cannot proceed. (We can add these
+ * later)." So the questions are now ASKED (PrepareReturnForm), a "Yes" to anything but Q2 is
+ * REFUSED at app/api/prepared-return, and this map only says WHERE a "No" goes. The filler
+ * draws a cell only for a question answered No — never by iterating this map — so a Yes that
+ * somehow reached the filler leaves the row BLANK rather than contradicting the subbie.
+ *
+ * There are deliberately no "Yes" cells here. A Yes never reaches the page: it stops the return
+ * upstream, and a return we cannot produce needs no coordinate.
  *
  * GEOMETRY. Every question on TR2 answers on a shared per-column grid, so only the row's y
  * differs. Left column (Q1, Q3–Q6): Yes 89.4 / No 140.4 / Number 210.7. Right column (Q7–Q9):
@@ -335,22 +400,39 @@ export const SA100_SELF_EMPLOYMENT_COUNT_CELL: HmrcCombField = {
  * Q2's own row (bottom 461.9) is absent by construction: it is answered YES by
  * SA100_SELF_EMPLOYMENT_YES_TICK, and a test asserts no entry here shares its baseline, so the
  * two can never both be drawn.
- *
- * ⚠️ NOT INCLUDED: the further question below Q9 — "Do you need to get and fill in separate
- * supplementary pages?" (measured cell bottom 139.3, baseline 143.7). Aaron said "Q1 and Q3 to 9"
- * and did not mention it, and answering it either way is a statement about the COMPLETENESS of
- * the return. It stays blank until he answers. Do not add it by pattern-matching the rest.
  */
-export const SA100_TR2_NO_TICKS: readonly HmrcCombField[] = [
-  { page: 3, baselineY: 622.4, cellXs: [140.4] }, // Q1 Employment
-  { page: 3, baselineY: 390.4, cellXs: [140.4] }, // Q3 Partnership
-  { page: 3, baselineY: 290.8, cellXs: [140.4] }, // Q4 UK property
-  { page: 3, baselineY: 140.0, cellXs: [140.4] }, // Q5 Foreign
-  { page: 3, baselineY: 43.5, cellXs: [140.4] }, // Q6 Trusts etc
-  { page: 3, baselineY: 627.8, cellXs: [399.3] }, // Q7 Capital Gains Tax summary
-  { page: 3, baselineY: 369.6, cellXs: [399.3] }, // Q8 Residence and foreign income (FIG)
-  { page: 3, baselineY: 255.3, cellXs: [399.2] }, // Q9 Additional information
-];
+export const SA100_TR2_NO_TICKS: Readonly<
+  Record<Sa100Tr2DrawnQuestionKey, HmrcCombField>
+> = {
+  employment: { page: 3, baselineY: 622.4, cellXs: [140.4] }, // Q1
+  partnership: { page: 3, baselineY: 390.4, cellXs: [140.4] }, // Q3
+  ukProperty: { page: 3, baselineY: 290.8, cellXs: [140.4] }, // Q4
+  foreign: { page: 3, baselineY: 140.0, cellXs: [140.4] }, // Q5
+  trusts: { page: 3, baselineY: 43.5, cellXs: [140.4] }, // Q6
+  capitalGains: { page: 3, baselineY: 627.8, cellXs: [399.3] }, // Q7
+  residence: { page: 3, baselineY: 369.6, cellXs: [399.3] }, // Q8
+  additionalInformation: { page: 3, baselineY: 255.3, cellXs: [399.2] }, // Q9
+};
+
+/**
+ * The further question BELOW Q9 — "Do you need to get and fill in separate supplementary
+ * pages?" — answered YES. Measured cell bottom 139.3, baseline 143.7; the Yes cell sits at
+ * x 348.4, sharing the right column's grid with Q7–Q9.
+ *
+ * PR #213 deliberately left this BLANK: Aaron's instruction named "Q1 and Q3 to 9" and never
+ * mentioned it, and answering it either way is a statement about the COMPLETENESS of the
+ * return, so it waited for him rather than being pattern-matched from its neighbours. He
+ * answered on 6 Aug 2026: "If we include the sa103 yes needs to be ticked."
+ *
+ * UNCONDITIONAL, like the Q2 tick and for the same reason: `PreparedSa100.sa103sEnclosed` is
+ * typed `true`, so this route always encloses the SA103S. It is a fact about the pack we build,
+ * not an answer we are giving on the subbie's behalf.
+ */
+export const SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK: HmrcCombField = {
+  page: 3,
+  baselineY: 143.7,
+  cellXs: [348.4],
+};
 
 /**
  * TR8 box 21 — "If you're enclosing separate supplementary pages, put 'X' in the box".

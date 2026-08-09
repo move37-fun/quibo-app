@@ -49,6 +49,21 @@ export const SAMPLE_RETURN_INPUT = {
     // so the preview shows the two `No` ticks and leaves boxes 5 and 6 empty. The Yes+date
     // paths are exercised by lib/filing/sa103s-pdf.test.ts rather than by changing the sample.
     trading: { startedInYear: false, ceasedInYear: false },
+    // The nine TR2 answers. Self-employment Yes and everything else No is the ONLY answer set
+    // this flow can produce a return for — anything else is refused at the route — so the
+    // preview shows exactly what a supported return looks like. The Yes paths are exercised in
+    // lib/filing/sa103s-pdf.test.ts rather than by changing the sample.
+    supplementaryPages: {
+      employment: false,
+      selfEmployment: true,
+      partnership: false,
+      ukProperty: false,
+      foreign: false,
+      trusts: false,
+      capitalGains: false,
+      residence: false,
+      additionalInformation: false,
+    },
     // Populated so the staging preview exercises SA100 boxes 4–7 and Aaron can sign off the
     // repayment-box placement too. Deliberately obvious dummy values, and note the leading
     // zeros — they are exactly what a numeric type would silently destroy.

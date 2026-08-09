@@ -29,6 +29,7 @@ import {
 } from "@/config/hmrc-boxes";
 import {
   SA_PDF_TEMPLATE_VERSION,
+  SA100_TR2_QUESTIONS,
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -39,9 +40,12 @@ import {
   type FilingBankDetails,
   type FilingFigures,
   type FilingPersonalDetails,
+  type FilingSupplementaryPages,
   type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
+  unsupportedSupplementaryPages,
+  unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
 
 // Never prerender / cache — this reads request data and renders per request.
@@ -339,6 +343,54 @@ export async function POST(request: Request) {
     ...(ceaseDate ? { ceaseDate } : {}),
   };
 
+  // The nine TR2 questions — ALL required, strict booleans, and this route is where a "Yes"
+  // stops the return. Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213:
+  // "We need to ask the client and anything other than a no at this stage we cannot proceed.
+  // (We can add these later)." Authoritative HERE rather than only in the client, matching the
+  // declaration and wrong-tax-year gates: a request that skips the form must not get a return
+  // the form would have refused to ask for.
+  const rawSupplementary = p.supplementaryPages;
+  const s = (
+    typeof rawSupplementary === "object" && rawSupplementary !== null
+      ? rawSupplementary
+      : {}
+  ) as Record<string, unknown>;
+  const answers: Partial<FilingSupplementaryPages> = {};
+  for (const { key } of SA100_TR2_QUESTIONS) {
+    const answer = asBoolean(s[key]);
+    // An UNANSWERED question is not a "No" — the 5Q/6Q lesson. Falling through to falsy here
+    // would silently reinstate the blanket answer this whole change removes.
+    if (answer === null) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Please answer all nine questions on page TR 2 — the form needs an answer to each.",
+        },
+        { status: 400 },
+      );
+    }
+    answers[key] = answer;
+  }
+  const supplementaryPages = answers as FilingSupplementaryPages;
+
+  // REFUSE, rather than warn and continue. A "Yes" to anything but Self-employment means HMRC
+  // expects supplementary pages this flow does not generate, so the pack would be incomplete
+  // however loudly we flagged it — and the subbie would only find out when HMRC queried the
+  // return months later. The message NAMES the blocking questions and gives an ops route,
+  // because this is a dead end for a real person who still has a return to file: a bare
+  // "we can't do that" invites them to go back and change answers until the software relents.
+  const unsupported = unsupportedSupplementaryPages(supplementaryPages);
+  if (unsupported.length > 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: unsupportedSupplementaryPagesMessage(unsupported),
+      },
+      { status: 400 },
+    );
+  }
+
   // Repayment details (SA100 boxes 4–7) are OPTIONAL: an absent or entirely blank block means
   // "don't fill those boxes" and HMRC repays another way. But a PARTIAL block is rejected —
   // half a sort code on a posted return is worse than none, and the filler's contract is that
@@ -481,6 +533,7 @@ export async function POST(request: Request) {
     businessDescription,
     taxYear,
     trading,
+    supplementaryPages,
     // Omit the key entirely when not given, so the filler leaves boxes 4–7 untouched.
     ...(bankDetails ? { bankDetails } : {}),
   };
