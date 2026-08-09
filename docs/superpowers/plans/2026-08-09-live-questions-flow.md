@@ -909,17 +909,20 @@ describe("applyAnswers", () => {
   it("keeps 'said no' distinct from 'not asked yet'", () => {
     // Collapsing these makes an unasked question read as a declined claim — a
     // silent UNDER-claim, as invisible as the over-claim direction.
+    // Asserted PER-MERCHANT, never by total count. `use_of_home_hours` is always
+    // outstanding and `missing_vehicle_costs` fires on actuals+motor, so a count
+    // assertion would be unsatisfiable in one direction and unfailable in the other.
     const declined = applyAnswers(
       [motor],
       [{ questionId: "confirm_batch:shell", kind: "confirm_batch", accepted: false, category: null }],
       actuals,
     );
     expect(declined.excluded).toHaveLength(1);
-    expect(declined.outstanding).toHaveLength(0);
+    expect(declined.outstanding.some((q) => "group" in q && q.group.merchantKey === "shell")).toBe(false);
 
     const unasked = applyAnswers([motor], [], actuals);
     expect(unasked.excluded).toHaveLength(0);
-    expect(unasked.outstanding.length).toBeGreaterThan(0);
+    expect(unasked.outstanding.some((q) => "group" in q && q.group.merchantKey === "shell")).toBe(true);
   });
 
   it("lets no motor proposal reach confirmed when mileage was chosen", () => {
