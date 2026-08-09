@@ -392,4 +392,30 @@ describe("applyAnswers", () => {
     expect(applied.excluded).toHaveLength(1);
     expect(applied.confirmed).toHaveLength(0);
   });
+
+  it("still confirms a cash-for-fuel claim under an actuals lock", () => {
+    // The mileage guard's DIRECTION is load-bearing: over-correcting it (e.g.
+    // dropping the `dropMotor &&` check) would silently deny every actuals
+    // subbie their legitimate cash-bought-fuel claim — the same invisible
+    // failure as the bug just fixed, pointing the other way.
+    const cash = proposal(
+      "cash withdrawal barclays",
+      { kind: "unplaceable", reason: "unknown" },
+      40_000,
+    );
+    const applied = applyAnswers(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 30_000,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
+  });
 });
