@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { MoneyField } from "@/components/calculator/fields/MoneyField";
+import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
@@ -44,12 +45,7 @@ import {
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import { useConsent } from "@/lib/consent/context";
-import {
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
-import type { RefundEstimate } from "@/lib/engine/types";
-import { formatGBP, parseMoney } from "@/lib/format";
+import { parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
 
 /* ------------------------------------------------------------------ */
@@ -347,7 +343,7 @@ export function Calculator({
       )}
 
       {step === "result" && estimate && (
-        <ResultView
+        <ResultStep
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
@@ -662,163 +658,6 @@ function InputForm({
 }
 
 /* ------------------------------------------------------------------ */
-/* Screen 2b — result range                                            */
-/* ------------------------------------------------------------------ */
-
-function ResultView({
-  estimate,
-  trade,
-  taxYear,
-  assetsEntered,
-  onEdit,
-  onWantExact,
-}: {
-  estimate: RefundEstimate;
-  trade: Trade;
-  /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
-  taxYear: string;
-  /** True if the subbie entered an asset purchase/disposal — shows the note that
-   *  those figures are recorded for the accountant but not in this estimate. */
-  assetsEntered: boolean;
-  onEdit: () => void;
-  onWantExact: () => void;
-}) {
-  const { low, high, noRefundDue, breakdown } = estimate;
-  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
-  // not rendered) when disabled in config or when there's no single-year refund.
-  const band = multiYearBandFor(low, high);
-  // Soft, honest steer when the single-year figure is low — never hides the
-  // estimate; config decides the threshold/basis (see lowFigureNudge).
-  const showNudge = shouldShowLowFigureNudge(low, high);
-
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        {estimate.disclaimer}
-      </span>
-
-      {noRefundDue ? (
-        <>
-          <h2 className="mt-2 text-2xl font-bold">
-            No refund showing on these figures
-          </h2>
-          <p className="text-muted-foreground mt-2 text-sm">
-            Based on what you entered, your CIS deductions roughly match the tax
-            due — so there may be little or nothing to reclaim. Real expenses
-            often change this. Want us to check properly?
-          </p>
-        </>
-      ) : (
-        <>
-          <h2 className="text-muted-foreground mt-2 text-sm font-semibold">
-            You could be owed around
-          </h2>
-          <p className="mt-1 text-4xl font-bold tracking-tight sm:text-5xl">
-            {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
-            {formatGBP(high)}
-          </p>
-          {band && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              Most CIS subbies claim 3–4 years back. If your other years look
-              similar, that&rsquo;s roughly{" "}
-              <span className="text-foreground font-semibold">
-                {formatGBP(band.low)}–{formatGBP(band.high)}
-              </span>{" "}
-              in total — we work out each year separately on your real figures.
-            </p>
-          )}
-          {showNudge && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              At this level, once our fee comes off, the gain may be small —
-              it&rsquo;s your call. The figure above is free and yours to check.
-            </p>
-          )}
-        </>
-      )}
-
-      <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row
-          label="Income used"
-          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
-        />
-        {breakdown.materials > 0 && (
-          <Row
-            label="Materials (no CIS)"
-            value={formatGBP(breakdown.materials)}
-          />
-        )}
-        <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
-        <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
-        <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row
-          label="Est. refund"
-          value={formatGBP(Math.max(0, breakdown.refund))}
-        />
-      </dl>
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided —
-        not a filed tax return.
-      </p>
-
-      {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          {estimate.expensesWereDefaulted &&
-            `Expenses estimated using a ${trade.name} average. `}
-          {estimate.cisWasDefaulted && "CIS assumed at the standard 20%. "}
-          Add your real figures for a tighter estimate.
-        </p>
-      )}
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        This estimate is based only on the figures you&rsquo;ve entered and
-        assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the
-        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
-        not told us about them. If any apply to you, your actual refund may
-        differ.
-      </p>
-
-      {/* The engine only holds the signed-off current-year (2025/26) rates, so an
-          earlier claim year is estimated on those as a guide. Be honest about it;
-          when the chosen year IS the current year, no caveat is needed. */}
-      {taxYear !== TAX_YEAR && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          This estimate is calculated using current-year ({TAX_YEAR}) rates as a
-          guide. Your exact figure for {taxYear} will be confirmed on that
-          year&rsquo;s rates.
-        </p>
-      )}
-
-      {assetsEntered && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your
-          accountant. They&rsquo;re not reflected in this estimate — capital
-          items (e.g. the Annual Investment Allowance) are handled case by case.
-        </p>
-      )}
-
-      <Button onClick={onWantExact} size="cta" className="mt-5">
-        Want the exact figure? →
-      </Button>
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* VAT gate — out of scope for a self-serve estimate                   */
 /* ------------------------------------------------------------------ */
 
@@ -1121,11 +960,3 @@ function DoneView({
 
 // A labelled money input wired to react-hook-form, with the label/hint row and
 // per-field validation message. Used for all four calculator figures.
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
-    </div>
-  );
-}
