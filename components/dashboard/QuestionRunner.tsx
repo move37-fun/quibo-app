@@ -525,8 +525,15 @@ function CapitalItemQuestion({
   );
 }
 
-/** Category options shared by place_unknown and cash_withdrawal, plus the "not for the business" escape hatch. */
-function CategoryOptions() {
+/**
+ * Category `<option>`s shared by `PlaceUnknownQuestion` and
+ * `CashWithdrawalQuestion`, plus the "not for the business" escape hatch —
+ * `notBusinessLabel` is a prop, not a second hard-coded string, precisely so
+ * the two call sites can word it differently ("Not for the business" vs
+ * "None of it was for the business") without the option LIST itself
+ * duplicating and drifting between the two components.
+ */
+function CategoryOptions({ notBusinessLabel }: { notBusinessLabel: string }) {
   return (
     <>
       <option value="" disabled>
@@ -537,7 +544,7 @@ function CategoryOptions() {
           {c.label}
         </option>
       ))}
-      <option value={NOT_BUSINESS}>Not for the business</option>
+      <option value={NOT_BUSINESS}>{notBusinessLabel}</option>
     </>
   );
 }
@@ -587,7 +594,7 @@ function PlaceUnknownQuestion({
             )
           }
         >
-          <CategoryOptions />
+          <CategoryOptions notBusinessLabel="Not for the business" />
         </select>
       </CardContent>
       <CardFooter className="justify-end">
@@ -659,15 +666,7 @@ function CashWithdrawalQuestion({
             )
           }
         >
-          <option value="" disabled>
-            Choose one
-          </option>
-          {EXPENSE_CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-          <option value={NOT_BUSINESS}>None of it was for the business</option>
+          <CategoryOptions notBusinessLabel="None of it was for the business" />
         </select>
         {isBusiness && (
           <Input

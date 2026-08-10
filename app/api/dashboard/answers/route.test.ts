@@ -134,14 +134,26 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("falls back to the current TAX_YEAR when the lead has none on file", async () => {
+  it("rejects with a specific reason when the lead has no tax year on file, rather than defaulting", async () => {
+    // Ruling from review: defaulting to the current tax year would silently
+    // stamp it onto both the answer and (for motor_method) the method lock's
+    // first_tax_year — the sole record of which year a mileage-vs-actuals
+    // choice was locked for. taxYear is never shown in the UI, so a
+    // misattribution would be invisible, and a subbie can legitimately be
+    // claiming several years back. Same precedent as
+    // app/api/prepared-return/route.ts: 400 rather than guess.
     state.cases = [
       { leadId: "lead-1", taxYear: null, maskedName: "J**", capturedAt: "x" },
     ];
-    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
-    expect(saveAnswer).toHaveBeenCalledWith(
-      expect.objectContaining({ taxYear: "2025/26" }),
-    );
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    // A DISTINCT reason from the ownership check's "not_found" — conflating
+    // the two would hide this failure mode behind the security one.
+    expect(body.error).toBe("lead_missing_tax_year");
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveMethodLock).not.toHaveBeenCalled();
   });
 
   it("also persists a method lock when the answer is motor_method", async () => {
@@ -202,6 +214,66 @@ describe("POST /api/dashboard/answers", () => {
       }),
     );
     expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a fractional Pence amount — this table is append-only, so a malformed figure can never be corrected", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "cash_withdrawal:x",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: 300.5,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a negative Pence amount", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "cash_withdrawal:x",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: -500,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a fractional or negative count field (hours, miles) the same way", async () => {
+    const fractionalHours = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 12.5,
+        },
+      }),
+    );
+    expect(fractionalHours.status).toBe(400);
+
+    const negativeMiles = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "motor_method",
+          kind: "motor_method",
+          method: "mileage",
+          businessMiles: -100,
+        },
+      }),
+    );
+    expect(negativeMiles.status).toBe(400);
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 

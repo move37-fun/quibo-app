@@ -27,7 +27,6 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import { TAX_YEAR } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { lockFromAnswer } from "@/lib/live-questions/method-lock";
@@ -37,8 +36,18 @@ import type { Answer } from "@/lib/live-questions/types";
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
 
-function isFiniteNumber(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v);
+/**
+ * Every Pence-typed field (`additionalPence`, `spentPence`) and every count
+ * field (`hoursPerMonth`, `businessMiles`) must be a non-negative INTEGER,
+ * not merely a finite number. `live_question_answers` is append-only (DB
+ * trigger — see the migration), so a malformed figure that slips past this
+ * check can never be corrected, only superseded, and it sits permanently in
+ * an evidence trail promised as HMRC-enquiry backup. "Money is integer
+ * pence" is stated as an invariant in that migration's header and enforced
+ * NOWHERE else, because the column itself is `jsonb` — this is the one gate.
+ */
+function isNonNegativeInteger(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0;
 }
 
 /** `null` or a real id from config/expense-categories.ts — never an invented string. */
@@ -66,22 +75,28 @@ function isValidAnswer(value: unknown): value is Answer {
     case "motor_method":
       return (
         (v.method === "mileage" || v.method === "actuals") &&
-        (v.businessMiles === null || isFiniteNumber(v.businessMiles))
+        (v.businessMiles === null || isNonNegativeInteger(v.businessMiles))
       );
     case "use_of_home_hours":
-      return isFiniteNumber(v.hoursPerMonth);
+      return isNonNegativeInteger(v.hoursPerMonth);
     case "missing_vehicle_costs":
-      return v.additionalPence === null || isFiniteNumber(v.additionalPence);
+      return (
+        v.additionalPence === null || isNonNegativeInteger(v.additionalPence)
+      );
     case "confirm_batch":
     case "confirm_group":
       return typeof v.accepted === "boolean" && isValidCategory(v.category);
     case "place_unknown":
       return isValidCategory(v.category);
     case "cash_withdrawal":
-      return isValidCategory(v.category) && isFiniteNumber(v.spentPence);
+      return isValidCategory(v.category) && isNonNegativeInteger(v.spentPence);
     case "apportionment":
+      // A percentage, not a Pence/count field — fractional is legitimate
+      // (e.g. 12.5%), so this stays a finite-number-in-range check rather
+      // than an integer one.
       return (
-        isFiniteNumber(v.privateUsePercent) &&
+        typeof v.privateUsePercent === "number" &&
+        Number.isFinite(v.privateUsePercent) &&
         v.privateUsePercent >= 0 &&
         v.privateUsePercent <= 100
       );
@@ -125,6 +140,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
+  // REJECT rather than default when the lead has no tax year on file — never
+  // guess. `leads.tax_year` is optional at capture (lib/leads/store.ts), so
+  // this is a real, not hypothetical, gap: silently stamping the current
+  // TAX_YEAR onto this answer (and, worse, onto expense_method_locks'
+  // first_tax_year — the sole record of which year a mileage-vs-actuals
+  // choice was locked for) would be invisible in the UI, since taxYear is
+  // never shown, and a subbie can legitimately be claiming several years
+  // back. This repo has already been bitten by exactly this class of bug:
+  // app/api/prepared-return/route.ts 400s rather than guessing a tax year
+  // for the same reason ("a wrong-year return that looks perfectly filled
+  // in"). A distinct machine-readable reason, not the 404 above — this is a
+  // different condition, and conflating them would hide it. The real fix is
+  // upstream: leads.tax_year should be non-null by capture; this reject just
+  // makes that gap visible instead of silently wrong.
+  if (!ownedCase.taxYear) {
+    return NextResponse.json(
+      { error: "lead_missing_tax_year" },
+      { status: 400 },
+    );
+  }
+
   const store = getLiveQuestionStore();
 
   // A motor_method answer also chooses the method LOCK. Keyed on the person
@@ -133,7 +169,7 @@ export async function POST(request: Request) {
   // second one here on a re-answer is harmless, never a silent override.
   const lock = lockFromAnswer(
     answer,
-    ownedCase.taxYear ?? TAX_YEAR,
+    ownedCase.taxYear,
     new Date().toISOString(),
   );
   if (lock) {
@@ -146,10 +182,7 @@ export async function POST(request: Request) {
   const saved = await store.saveAnswer({
     leadId: ownedCase.leadId,
     profileId: profile.id,
-    // The lead's own tax year when it has one; the current signed-off year
-    // otherwise (config/tax-rates.ts) — leads.tax_year is optional at capture
-    // (lib/leads/store.ts), so this is a real, not hypothetical, gap to fill.
-    taxYear: ownedCase.taxYear ?? TAX_YEAR,
+    taxYear: ownedCase.taxYear,
     answer,
   });
   if (!saved) {
