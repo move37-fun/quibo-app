@@ -1285,12 +1285,15 @@ function ChoiceRow<TFieldValues extends FieldValues>({
       control={control}
       name={name}
       render={({ field }) => (
-        {/* `sm:*:w-auto` is load-bearing: Field's default vertical orientation sets
-            `*:w-full` on every child, which would stretch the segmented control across
-            the row and make `justify-between` a no-op. Field also ships a `responsive`
-            orientation, but its breakpoints are container queries scoped to
-            `@container/field-group`, so it only works inside a FieldGroup — a viewport
-            breakpoint matches the rest of this app. */}
+        // A `//` comment, NOT a `{/* */}` one: this sits inside the arrow function's
+        // parens, outside any JSX element, where JSX-comment syntax is a parse error.
+        //
+        // `sm:*:w-auto` is load-bearing: Field's default vertical orientation sets
+        // `*:w-full` on every child, which would stretch the segmented control across
+        // the row and make `justify-between` a no-op. Field also ships a `responsive`
+        // orientation, but its breakpoints are container queries scoped to
+        // `@container/field-group`, so it only works inside a FieldGroup — a viewport
+        // breakpoint matches the rest of this app.
         <FormItem className="gap-3 border-b border-border py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:*:w-auto">
           <div className="flex flex-col gap-1 sm:flex-1">
             <span className="text-sm">{question}</span>
