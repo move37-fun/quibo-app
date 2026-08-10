@@ -21,22 +21,28 @@ export const CONSENT = {
    * never renders and analytics is never granted, whatever the stored cookie
    * says.
    *
-   * Only `/admin` is unambiguously an internal staff surface. `/login` is a
-   * *shared* sign-in page (any role lands there) and `/dashboard` is where a
-   * signed-in **customer** lands (app/dashboard/page.tsx) — both are
-   * suppressed here only because they are currently placeholders behind
-   * `ADMIN_DASHBOARD_ENABLED` (default false), with no real data subject able
-   * to reach them yet. REVISIT WHEN THE CUSTOMER DASHBOARD SHIPS: from that
-   * point `/dashboard` has a real customer on it and needs the banner (and a
-   * working "Cookie settings" control) back — see .claude/rules/consent.md.
+   * `/admin` is the internal staff surface and `/login` is a *shared* sign-in
+   * page (any role lands there) — neither has a data subject the marketing
+   * consent layer is meant to protect. `/dashboard` USED to be here too, but
+   * only because it was a staff-only placeholder behind
+   * `ADMIN_DASHBOARD_ENABLED`. It came OUT in Task 9, ahead of the customer
+   * dashboard itself landing in Task 11, so there was never a commit where a
+   * real customer sat on `/dashboard` with consent still suppressed there.
+   * As of Task 11, `app/dashboard/page.tsx` gates on its own
+   * `CUSTOMER_DASHBOARD_ENABLED` (config/customer-dashboard.ts) and renders
+   * the real customer case overview — a real data subject is now on this
+   * route, so it stays out of this list. See .claude/rules/consent.md.
    *
-   * Roughly mirrors the `middleware.ts` matcher (`/admin`, `/login`,
-   * `/dashboard`, minus `/api/admin`, which renders no client components) —
-   * keep the two in step, though they aren't byte-identical: the matcher's
-   * `/login` entry matches only the exact path, while this list's
-   * segment-aware match (lib/consent/routes.ts) also covers `/login/*`.
+   * DELIBERATELY DIVERGES from the `middleware.ts` matcher since Task 9: that
+   * matcher is `/admin`, `/login`, `/dashboard`, `/api/admin` and answers "does
+   * this route need its Supabase session cookie refreshed" — `/dashboard`
+   * belongs there because a signed-in customer needs the refresh too. This
+   * list answers "is this route staff-only", so `/dashboard` does not belong
+   * here anymore. Within what IS shared, the two aren't byte-identical either:
+   * the matcher's `/login` entry matches only the exact path, while this
+   * list's segment-aware match (lib/consent/routes.ts) also covers `/login/*`.
    */
-  INTERNAL_ROUTE_PREFIXES: ["/admin", "/login", "/dashboard"],
+  INTERNAL_ROUTE_PREFIXES: ["/admin", "/login"],
 
   /**
    * Categories. `necessary` is always on and shown locked (no toggle);

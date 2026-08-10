@@ -29,21 +29,29 @@ the `Lead` pixel event). `analytics_ads` is opt-in, never pre-ticked, and defaul
 granted.
 
 **Consent is route-scoped, and the gate lives in the provider.** On the routes in
-`CONSENT.INTERNAL_ROUTE_PREFIXES` (`/admin`, `/login`, `/dashboard`) the provider reports
+`CONSENT.INTERNAL_ROUTE_PREFIXES` (`/admin`, `/login`) the provider reports
 `analyticsGranted: false` and `bannerOpen: false` and sets `suppressed`, whatever the
-cookie says. Only `/admin` is unambiguously staff-only: `/login` is a shared sign-in page
-for any role, and `/dashboard` is where a signed-in **customer** lands
-(app/dashboard/page.tsx) — both are suppressed only because they are currently
-placeholders behind `ADMIN_DASHBOARD_ENABLED` (default false). **Revisit this list when
-the customer dashboard ships** — from that point `/dashboard` has a real data subject on
-it and needs the banner (and a working "Cookie settings" control) back. **Do not add a
-second route check in a consumer** — read `suppressed` (to render nothing) or
-`analyticsGranted` (to stay off) and let the provider decide. That is why `MetaPixel`
-contains no route logic. `CookieSettingsLink` is the one consumer that does *not* read
-`suppressed` — harmless today because its only mount, the site `Footer`, never appears in
-the `/admin`, `/login` or `/dashboard` trees, but it would become a silently dead button
-if `Footer` (or an equivalent) ever mounted on a suppressed route, which is exactly the
-`/dashboard` scenario above. Don't add that check speculatively now; there's no such
+cookie says. Only `/admin` is unambiguously staff-only; `/login` is a shared sign-in page
+for any role. **`/dashboard` came OUT of this list in Task 9**: it used to be here too,
+suppressed only because it was then a staff-only placeholder behind `ADMIN_DASHBOARD_ENABLED`
+(default false). It came out ahead of the **customer** dashboard landing, so there was never
+a commit where a real customer sat on `/dashboard` with consent still suppressed. As of
+Task 11, `app/dashboard/page.tsx` gates on its own `CUSTOMER_DASHBOARD_ENABLED`
+(config/customer-dashboard.ts) and renders the real customer case overview — a real data
+subject is now on `/dashboard` and gets the banner (and a working "Cookie settings" control)
+like any other customer page. **Do not add a second route check in a consumer** — read
+`suppressed` (to render nothing) or `analyticsGranted` (to stay off) and let the provider
+decide. That is why `MetaPixel` contains no route logic. `CookieSettingsLink` is the one
+consumer that does *not* read `suppressed`, and it now has **two** mounts, neither of
+them suppressed: the site `Footer`, and
+[app/dashboard/layout.tsx](../../app/dashboard/layout.tsx). The dashboard mount exists
+because the banner rendering there was only half the promise — once dismissed there was
+no way back to it without navigating out to the marketing site, and withdrawal has to be
+as easy as consent. The whole site `Footer` is deliberately **not** used there (it carries
+marketing navigation into a signed-in tax surface); the layout mounts that one control and
+nothing else. If either mount ever lands on `/admin` or `/login` — or if `/dashboard` is
+ever put back on the prefix list — `CookieSettingsLink` becomes a silently dead button and
+would then need the `suppressed` check; don't add it speculatively now, there's no such
 mount to protect yet.
 
 - **Why it exists, concretely.** The banner used to cover the admin dashboard — on
@@ -52,12 +60,16 @@ mount to protect yet.
   well, and Meta's `PageView` carries the page URL: `/admin/leads/<uuid>` was being sent
   to Meta, disclosing which customer record a staff member opened. Staff are not the data
   subjects being asked to consent to marketing analytics on an internal tool.
-- **Keep the prefix list roughly in step with the `middleware.ts` matcher** (which is
-  `/admin`, `/login`, `/dashboard`, `/api/admin`). `/api/admin` is omitted here because it
-  renders no client components. "In step" is not "byte-identical": the matcher's `/login`
-  entry matches only the exact path, while this list's segment-aware `isInternalRoute`
-  also matches `/login/*` — the divergence is in the safe direction (broader suppression),
-  so nothing breaks, but the two lists are not literally the same shape. `/upload/[token]` (a subbie uploads CIS documents) and
+- **The prefix list and the `middleware.ts` matcher deliberately diverge since Task 9.**
+  The matcher is `/admin`, `/login`, `/dashboard`, `/api/admin` — it exists to refresh the
+  Supabase session cookie, and `/dashboard` stays on it because a signed-in customer needs
+  that refresh too. `CONSENT.INTERNAL_ROUTE_PREFIXES` is only `/admin`, `/login`: it exists
+  to protect staff pages from marketing consent, and `/dashboard` has a real customer on it
+  now, so it does not belong there. Before Task 9 the two lists were "roughly in step"
+  (same three prefixes, `/api/admin` omitted here because it renders no client components,
+  plus the matcher's `/login` matching only the exact path vs. this list's segment-aware
+  `/login/*`); don't restore that symmetry by re-adding `/dashboard` here — the two lists
+  now answer different questions on purpose. `/upload/[token]` (a subbie uploads CIS documents) and
   `/connect/[token]` (the bank-feed handoff, currently dark — `BANK_FEED_ENABLED`
   defaults false) are deliberately **public**, not internal — a real data subject is
   present at each, so consent applies normally.
@@ -77,8 +89,10 @@ mount to protect yet.
   matching — both configured server-side in Events Manager) can send the current URL
   without any call from our code, and a gated `useEffect` cannot prevent that. The
   load-bearing mitigation is that the soft-navigation precondition doesn't currently
-  exist: no public page contains a `<Link>` or `router.push` into `/admin`, `/login` or
-  `/dashboard` — the Navbar and Footer carry no sign-in link, and the only entry is a hard
+  exist: no public page contains a `<Link>` or `router.push` into `/admin` or `/login`
+  (`/dashboard` dropped out of this concern in Task 9 — it is no longer suppressed, so a
+  soft navigation there fires `PageView` normally, like any other customer page) — the
+  Navbar and Footer carry no sign-in link, and the only entry is a hard
   navigation ([app/auth/callback/route.ts](../../app/auth/callback/route.ts)'s redirect
   from an email link). **Adding any client-side link from a public page into an internal
   route creates the residency path and would then require real teardown** — check for

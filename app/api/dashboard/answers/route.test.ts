@@ -1,0 +1,400 @@
+import type { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The one security property this route exists to enforce: `lead_id` in the
+ * body is NEVER trusted directly. `findAdoptableCases` is mocked so the test
+ * can prove the route re-derives ownership from the session's own email and
+ * rejects any claimed leadId outside that re-derived set — see
+ * lib/live-questions/adopt.ts's module doc on why that call site discipline
+ * is "the only thing standing between this function and case enumeration".
+ */
+/**
+ * The two go-live gates are read through getters so a single test can turn one
+ * off — the route captures them at call time, not module load.
+ */
+const flags = vi.hoisted(() => ({
+  customerDashboardEnabled: true,
+  taxonomySignedOff: true,
+}));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return flags.customerDashboardEnabled;
+  },
+}));
+vi.mock("@/config/expense-categories", async (importOriginal) => {
+  // The real taxonomy is kept: `expenseCategoryById` still has to reject an
+  // invented category, which is the point of the validation tests below.
+  const actual =
+    await importOriginal<typeof import("@/config/expense-categories")>();
+  return {
+    ...actual,
+    get EXPENSE_TAXONOMY_SIGNED_OFF() {
+      return flags.taxonomySignedOff;
+    },
+  };
+});
+
+const state = vi.hoisted(() => ({
+  profile: {
+    id: "profile-1",
+    email: "subbie@example.com",
+    role: "user",
+    display_name: null,
+    avatar_url: null,
+  } as {
+    id: string;
+    email: string | null;
+    role: string;
+    display_name: string | null;
+    avatar_url: string | null;
+  } | null,
+  cases: [
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J**",
+      capturedAt: "2026-01-01",
+    },
+  ] as {
+    leadId: string;
+    taxYear: string | null;
+    maskedName: string;
+    capturedAt: string;
+  }[],
+  saveAnswerResult: true,
+  saveMethodLockResult: true,
+}));
+
+const getCurrentProfile = vi.fn(async () => state.profile);
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: () => getCurrentProfile(),
+}));
+
+const findAdoptableCases = vi.fn(async (_email: string) => state.cases);
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: (email: string) => findAdoptableCases(email),
+}));
+
+const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
+const saveMethodLock = vi.fn(
+  async (_profileId: string, _lock: unknown) => state.saveMethodLockResult,
+);
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    saveAnswer: (input: unknown) => saveAnswer(input),
+    saveMethodLock: (profileId: string, lock: unknown) =>
+      saveMethodLock(profileId, lock),
+    listAnswers: vi.fn(async () => []),
+    getMethodLock: vi.fn(async () => null),
+  }),
+}));
+
+import { POST } from "./route";
+
+function post(body: unknown): NextRequest {
+  return new Request("http://localhost/api/dashboard/answers", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }) as unknown as NextRequest;
+}
+
+const VALID_ANSWER = {
+  questionId: "use_of_home_hours",
+  kind: "use_of_home_hours",
+  hoursPerMonth: 10,
+};
+
+beforeEach(() => {
+  state.profile = {
+    id: "profile-1",
+    email: "subbie@example.com",
+    role: "user",
+    display_name: null,
+    avatar_url: null,
+  };
+  state.cases = [
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J**",
+      capturedAt: "2026-01-01",
+    },
+  ];
+  state.saveAnswerResult = true;
+  state.saveMethodLockResult = true;
+  flags.customerDashboardEnabled = true;
+  flags.taxonomySignedOff = true;
+  getCurrentProfile.mockClear();
+  findAdoptableCases.mockClear();
+  saveAnswer.mockClear();
+  saveMethodLock.mockClear();
+});
+
+describe("POST /api/dashboard/answers", () => {
+  it("404s while the customer dashboard is dark, before reading the session", async () => {
+    // Both /dashboard pages notFound() on this flag; this route is the only
+    // write behind them. Without the gate, "the customer dashboard is off"
+    // hid the screens while any signed-in user with a matching lead could
+    // still write permanent, trigger-protected answer rows.
+    flags.customerDashboardEnabled = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(404);
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("404s when the expense taxonomy is not signed off", async () => {
+    // Spec §12: the flow refuses outright. This route mints the Confirmed
+    // values every downstream claim is built from, so it must not keep minting
+    // them against a taxonomy nobody has signed.
+    flags.taxonomySignedOff = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(404);
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("saves a valid answer against a case the session owns", async () => {
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      taxYear: "2025/26",
+      answer: VALID_ANSWER,
+    });
+  });
+
+  it("re-derives ownership from the SESSION email, never a body field", async () => {
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(findAdoptableCases).toHaveBeenCalledWith("subbie@example.com");
+  });
+
+  it("rejects a lead id the session does not own, and writes nothing", async () => {
+    // The load-bearing case: the body CLAIMS a lead id outside the session's
+    // own re-derived set. A body-supplied lead id reaching the store would let
+    // any signed-in user write answers onto a stranger's tax case.
+    const res = await POST(
+      post({ leadId: "someone-elses-lead", answer: VALID_ANSWER }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects with a specific reason when the lead has no tax year on file, rather than defaulting", async () => {
+    // Ruling from review: defaulting to the current tax year would silently
+    // stamp it onto both the answer and (for motor_method) the method lock's
+    // first_tax_year — the sole record of which year a mileage-vs-actuals
+    // choice was locked for. taxYear is never shown in the UI, so a
+    // misattribution would be invisible, and a subbie can legitimately be
+    // claiming several years back. Same precedent as
+    // app/api/prepared-return/route.ts: 400 rather than guess.
+    state.cases = [
+      { leadId: "lead-1", taxYear: null, maskedName: "J**", capturedAt: "x" },
+    ];
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    // A DISTINCT reason from the ownership check's "not_found" — conflating
+    // the two would hide this failure mode behind the security one.
+    expect(body.error).toBe("lead_missing_tax_year");
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("also persists a method lock when the answer is motor_method", async () => {
+    const motorAnswer = {
+      questionId: "motor_method",
+      kind: "motor_method",
+      method: "mileage",
+      businessMiles: 1200,
+    };
+    await POST(post({ leadId: "lead-1", answer: motorAnswer }));
+
+    expect(saveMethodLock).toHaveBeenCalledTimes(1);
+    const [profileId, lock] = saveMethodLock.mock.calls[0] as [
+      string,
+      { method: string; firstTaxYear: string },
+    ];
+    expect(profileId).toBe("profile-1");
+    expect(lock.method).toBe("mileage");
+    expect(lock.firstTaxYear).toBe("2025/26");
+  });
+
+  it("writes no method lock for a non-motor answer", async () => {
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a body that isn't JSON at all", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/dashboard/answers", {
+        method: "POST",
+        body: "not json",
+      }) as unknown as NextRequest,
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects an answer missing its required fields for its own kind", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: { questionId: "x", kind: "apportionment" }, // no privateUsePercent
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a category that isn't one of the nine expense categories", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "place_unknown:x",
+          kind: "place_unknown",
+          category: "not_a_real_category",
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a fractional Pence amount — this table is append-only, so a malformed figure can never be corrected", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "cash_withdrawal:x",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: 300.5,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a fractional or negative additionalPence the same way", async () => {
+    // The other Pence field, and the one the missing-vehicle-costs screen
+    // produces — `parseAmountToPence` reads "-50" and "(50)" as negatives.
+    for (const additionalPence of [12.5, -500]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "missing_vehicle_costs",
+            kind: "missing_vehicle_costs",
+            additionalPence,
+          },
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a negative Pence amount", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "cash_withdrawal:x",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: -500,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("ACCEPTS a fractional count field (hours, miles) — they are counts, not pence", async () => {
+    // 37.5 hours a month and 8,200.5 miles are ordinary answers. Holding them
+    // to the integer rule that protects Pence made the UI's own decimal input
+    // 400, and the question came back unanswerable on every reload.
+    const fractionalHours = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 37.5,
+        },
+      }),
+    );
+    expect(fractionalHours.status).toBe(201);
+
+    const fractionalMiles = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "motor_method",
+          kind: "motor_method",
+          method: "mileage",
+          businessMiles: 8_200.5,
+        },
+      }),
+    );
+    expect(fractionalMiles.status).toBe(201);
+  });
+
+  it("still rejects a negative or non-finite count field", async () => {
+    // Relaxing "integer" must not relax "non-negative and real" with it —
+    // negative miles or hours are not a legitimate answer in either direction.
+    const negativeMiles = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "motor_method",
+          kind: "motor_method",
+          method: "mileage",
+          businessMiles: -100,
+        },
+      }),
+    );
+    expect(negativeMiles.status).toBe(400);
+
+    const notANumber = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: "twelve",
+        },
+      }),
+    );
+    expect(notANumber.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("401s when there is no signed-in session, and derives nothing", async () => {
+    state.profile = null;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(401);
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("500s when the store write fails, and reports failure rather than ok", async () => {
+    state.saveAnswerResult = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).not.toBe(true);
+  });
+});
