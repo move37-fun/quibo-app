@@ -82,6 +82,22 @@ describe("the cta Button size", () => {
     ).not.toContain("mt-5");
   });
 
+  it("lets a block action hug its text when the layout needs it", () => {
+    // The calculator's "know your numbers" disclosure is a subtle link that sits left
+    // under a field rather than spanning the card.
+    render(
+      <Button variant="subtle-link" size="block" className="w-auto">
+        Know your numbers?
+      </Button>,
+    );
+    const cls = screen.getByRole("button", {
+      name: "Know your numbers?",
+    }).className;
+    expect(cls).toContain("w-auto");
+    // twMerge must have dropped the size's w-full, or the override is cosmetic only.
+    expect(cls).not.toContain("w-full");
+  });
+
   it("renders the subtle secondary action muted and dotted", () => {
     render(
       <Button variant="subtle-link" size="block">
