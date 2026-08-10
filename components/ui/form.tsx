@@ -11,7 +11,12 @@ import {
   useFormContext,
   useFormState,
 } from "react-hook-form";
-import { Label } from "@/components/ui/label";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 const Form = FormProvider;
@@ -69,16 +74,16 @@ const FormItemContext = React.createContext<FormItemContextValue>(
   {} as FormItemContextValue,
 );
 
-function FormItem({ className, ...props }: React.ComponentProps<"div">) {
+/**
+ * One field's layout. Delegates to the registry's Field so label, description and error
+ * rhythm is defined in one place rather than restated per screen.
+ */
+function FormItem({ className, ...props }: React.ComponentProps<typeof Field>) {
   const id = React.useId();
 
   return (
     <FormItemContext.Provider value={{ id }}>
-      <div
-        data-slot="form-item"
-        className={cn("grid gap-2", className)}
-        {...props}
-      />
+      <Field data-slot="form-item" className={className} {...props} />
     </FormItemContext.Provider>
   );
 }
@@ -86,11 +91,11 @@ function FormItem({ className, ...props }: React.ComponentProps<"div">) {
 function FormLabel({
   className,
   ...props
-}: React.ComponentProps<typeof Label>) {
+}: React.ComponentProps<typeof FieldLabel>) {
   const { error, formItemId } = useFormField();
 
   return (
-    <Label
+    <FieldLabel
       data-slot="form-label"
       data-error={!!error}
       className={cn("data-[error=true]:text-destructive", className)}
@@ -142,20 +147,26 @@ function FormControl({
   });
 }
 
-function FormDescription({ className, ...props }: React.ComponentProps<"p">) {
+function FormDescription({
+  className,
+  ...props
+}: React.ComponentProps<typeof FieldDescription>) {
   const { formDescriptionId } = useFormField();
 
   return (
-    <p
+    <FieldDescription
       data-slot="form-description"
       id={formDescriptionId}
-      className={cn("text-muted-foreground text-sm", className)}
+      className={className}
       {...props}
     />
   );
 }
 
-function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
+function FormMessage({
+  className,
+  ...props
+}: React.ComponentProps<typeof FieldError>) {
   const { error, formMessageId } = useFormField();
   const body = error ? String(error?.message ?? "") : props.children;
 
@@ -164,14 +175,15 @@ function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
   }
 
   return (
-    <p
+    // The id is explicit and load-bearing: FormControl's aria-describedby points at it.
+    <FieldError
       data-slot="form-message"
       id={formMessageId}
-      className={cn("text-destructive text-sm", className)}
+      className={className}
       {...props}
     >
       {body}
-    </p>
+    </FieldError>
   );
 }
 
