@@ -83,9 +83,14 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
     // the same discipline 5Q/6Q already follows, for the same reason.
     renderForm();
     for (const { label } of SA100_TR2_QUESTIONS) {
-      const chosen = Array.from(
-        questionControl(label).querySelectorAll('[role="radio"]'),
-      ).filter((radio) => radio.getAttribute("aria-checked") === "true");
+      const radios = questionControl(label).querySelectorAll('[role="radio"]');
+      // Anchor existence first: a radiogroup with zero radios would otherwise also
+      // satisfy the "none selected" assertion below, which is meaningless for the
+      // invariant this test's title claims to prove.
+      expect(radios.length).toBe(2);
+      const chosen = Array.from(radios).filter(
+        (radio) => radio.getAttribute("aria-checked") === "true",
+      );
       expect(chosen).toEqual([]);
     }
   });

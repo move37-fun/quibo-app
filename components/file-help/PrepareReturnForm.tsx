@@ -21,7 +21,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
-import { ChoiceRow } from "@/components/file-help/fields/ChoiceRow";
+import {
+  CHOICE_UNANSWERED,
+  ChoiceRow,
+} from "@/components/file-help/fields/ChoiceRow";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
@@ -76,9 +79,6 @@ const isTradingDate = (v: string | undefined): boolean =>
       v >= SA103S_TAX_YEAR_START &&
       v <= SA103S_TAX_YEAR_END,
   );
-
-/** An unanswered Yes/No question. Never a default — see the trading questions below. */
-const UNANSWERED = "";
 
 // SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
 // (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
@@ -300,16 +300,16 @@ export function PrepareReturnForm({
       postcode: "",
       businessPostcode: "",
       businessDescription,
-      // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
-      startedInYear: UNANSWERED,
-      ceasedInYear: UNANSWERED,
+      // Deliberately CHOICE_UNANSWERED: pre-selecting "no" would answer a tax question for them.
+      startedInYear: CHOICE_UNANSWERED,
+      ceasedInYear: CHOICE_UNANSWERED,
       startDate: "",
       ceaseDate: "",
       // Same for all nine TR2 questions, and this is the change PR #213 was overruled to make:
       // we used to answer eight of them "No" for every subbie without asking. Built from the
       // canonical list so a new question defaults to unanswered rather than to `undefined`.
       ...(Object.fromEntries(
-        SA100_TR2_QUESTIONS.map(({ key }) => [key, UNANSWERED]),
+        SA100_TR2_QUESTIONS.map(({ key }) => [key, CHOICE_UNANSWERED]),
       ) as Record<Sa100Tr2QuestionKey, string>),
       bankName: "",
       accountHolder: "",
@@ -325,7 +325,7 @@ export function PrepareReturnForm({
   // question is added to SA100_TR2_QUESTIONS.
   const tr2Answered = form
     .watch(SA100_TR2_QUESTIONS.map(({ key }) => key))
-    .filter((answer) => answer !== UNANSWERED).length;
+    .filter((answer) => answer !== CHOICE_UNANSWERED).length;
 
   async function onSubmit(values: PrepareValues) {
     setServerError(null);

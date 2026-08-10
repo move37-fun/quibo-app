@@ -163,6 +163,18 @@ function FormDescription({
   );
 }
 
+/**
+ * Inherited behaviour change, recorded rather than fixed: the registry's `FieldError`
+ * renders `role="alert"`, where the old plain `<p>` this replaced had no role. `role="alert"`
+ * implies `aria-live="assertive"`, so every validation message in the app is now an
+ * assertive live region — on a blank submit of the TR2 form alone, roughly 19 messages
+ * (9 TR2 questions + 2 trading-period + 8 text fields) insert at once, which a screen
+ * reader will either interrupt itself over repeatedly or mostly drop. Kept deliberately,
+ * the same call already made for `Field`'s `role="group"`: staying aligned with the
+ * registry, and an assertive flood is not obviously worse than the previous total
+ * silence. The real fix is a submit-time error summary with focus management, tracked
+ * separately, not a change here.
+ */
 function FormMessage({
   className,
   ...props

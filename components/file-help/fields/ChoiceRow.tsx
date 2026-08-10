@@ -15,7 +15,9 @@ import {
 /**
  * The sentinel for "not answered yet". Must stay distinguishable from a real answer:
  * a question defaulted to "no" is a statement the customer never made on a return they
- * sign. Mirrors UNANSWERED in PrepareReturnForm.
+ * sign. Defined once here (not mirrored) and imported by PrepareReturnForm's
+ * defaultValues/superRefine/answered-counter — a second copy could drift and silently
+ * miscount a cleared question as answered.
  */
 export const CHOICE_UNANSWERED = "";
 
@@ -65,6 +67,14 @@ function ChoiceRow<TFieldValues extends FieldValues>({
           <FormControl>
             <SegmentedRadio
               aria-label={question}
+              // The ARIA attribute, not Base UI's `required` prop: RadioRoot forwards a
+              // group's `required` onto each visually-hidden (not display:none) native
+              // <input type="radio" required>, which still takes part in constraint
+              // validation. This form has no noValidate, so the browser would run its
+              // own validation before the submit event and block react-hook-form's
+              // handler behind an invisible bubble — the form would silently do nothing
+              // on click. aria-required announces the obligation with none of that.
+              aria-required="true"
               value={field.value || null}
               // Base UI clears to null; the schema works in strings, so map it back.
               onValueChange={(value) =>
