@@ -754,7 +754,13 @@ export function PrepareReturnForm({
               {tr2Answered} of {SA100_TR2_QUESTIONS.length} answered
             </span>
           </div>
-          <FieldDescription>
+          {/* FieldDescription normally tightens up under a FieldLegend via an adjacent-sibling
+              selector ([[data-variant=legend]+&]:-mt-1.5 in components/ui/field.tsx), but here
+              the legend and the counter share a wrapping div, so FieldDescription's previous
+              sibling is that div, not the legend — the selector never matches. Apply the same
+              -mt-1.5 by hand so this section keeps the same heading-to-description spacing as
+              "When did you trade?", which gets it for free. */}
+          <FieldDescription className="-mt-1.5">
             Page TR 2 of the return asks these nine questions, and HMRC needs an
             answer to every one. Answer them honestly — if any answer other than
             Self-employment is Yes, your return needs extra pages we can&apos;t
