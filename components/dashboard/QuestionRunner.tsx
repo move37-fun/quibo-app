@@ -189,8 +189,8 @@ function SingleQuestion({
         />
       );
     // The casts below are a STRUCTURAL TS LIMITATION, not a runtime gap:
-    // confirm_batch/confirm_group/capital_item share ONE member shape in the
-    // `Question` union (same fields, just a wider `kind`), and so do
+    // confirm_batch/confirm_group share ONE member shape in the `Question` union
+    // (same fields, just a wider `kind`), and so do
     // place_unknown/cash_withdrawal. Switch narrowing excludes OTHER union
     // members entirely, but cannot narrow a SHARED member's own `kind`
     // property away from a sibling literal value it still structurally
@@ -203,13 +203,6 @@ function SingleQuestion({
           question={
             question as Question & { kind: "confirm_batch" | "confirm_group" }
           }
-          onAnswer={onAnswer}
-        />
-      );
-    case "capital_item":
-      return (
-        <CapitalItemQuestion
-          question={question as Question & { kind: "capital_item" }}
           onAnswer={onAnswer}
         />
       );
@@ -557,40 +550,6 @@ function ConfirmQuestion({
           No, that&apos;s not a business cost
         </Button>
       </CardContent>
-    </Card>
-  );
-}
-
-function CapitalItemQuestion({
-  question,
-  onAnswer,
-}: {
-  question: Question & { kind: "capital_item" };
-  onAnswer: (answer: Answer) => void;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{question.group.exampleDescription}</CardTitle>
-        <CardDescription>
-          {question.reason} This looks like a bigger purchase (a capital item)
-          rather than a running cost, so it needs different tax treatment —
-          we&apos;ll deal with it separately from the rest of your expenses.
-        </CardDescription>
-      </CardHeader>
-      <CardFooter className="justify-end">
-        <Button
-          onClick={() =>
-            onAnswer({
-              questionId: question.id,
-              kind: "capital_item",
-              acknowledged: true,
-            })
-          }
-        >
-          Got it
-        </Button>
-      </CardFooter>
     </Card>
   );
 }

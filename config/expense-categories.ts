@@ -22,14 +22,23 @@
  *  SIGNED OFF 5 Aug 2026. Both go-live steps are done: NEVER_ALLOWABLE is filled
  *  from Aaron's confirmation, and EXPENSE_TAXONOMY_SIGNED_OFF is true.
  *
- *  STILL OPEN, and neither blocks the sign-off above:
- *    - Aaron has confirmed the use-of-home METHOD but not the FIGURES. The three
- *      bands in USE_OF_HOME_FLAT_RATE_BANDS are sourced from gov.uk and are
- *      awaiting his explicit confirmation.
- *    - Capital items route to the AIA/WDA relief, which is not built. See the
- *      `capital_item` outcome in lib/expense-categorise/types.ts.
- *    - Client entertaining has no machine-checkable backstop and never will —
- *      see the note on NEVER_ALLOWABLE.
+ *  THE USE-OF-HOME BAND FIGURES ARE NOW CONFIRMED TOO — Aaron, 7 Aug 2026, "1.
+ *  Agreed", answering the summary that set out the gov.uk hours-banded rates. An
+ *  earlier version of this header said his confirmation of the NUMBERS was still
+ *  outstanding; that was true when written and is not now. Leaving it would point
+ *  a future session at a question already answered and invite re-litigating a
+ *  confirmed figure — the exact trap CLAUDE.md records against tax-rates.ts.
+ *
+ *  STILL OPEN, and it does not block the sign-off above:
+ *    - Client entertaining has no machine-checkable backstop and never will. Aaron
+ *      confirmed on 7 Aug 2026 that it stays a CONFIRMATION QUESTION rather than a
+ *      hard block ("2. Agreed with it being a confirmation") — see NEVER_ALLOWABLE.
+ *
+ *  CAPITAL SPEND IS NO LONGER A SEPARATE ROUTE. Aaron chose the cash basis for
+ *  everyone on 7 Aug 2026, so tools, plant and equipment are ordinary expenses in
+ *  the year they are paid and go into the box 20 total like any other cost. The one
+ *  survivor is a car on actual costs (SA103S box 25), owned by the Tax-correctness
+ *  task "Build capital allowances for the car-on-actuals case only".
  *
  *  The library itself is still UNWIRED: nothing imports lib/expense-categorise/,
  *  so no figure derived from this taxonomy reaches a customer surface today.
@@ -202,8 +211,8 @@ export const USE_OF_HOME_MIN_HOURS_PER_MONTH = 25;
  *
  * METHOD signed off by Aaron on 5 Aug 2026 — hours-banded, NOT the "£6p/w" he
  * first quoted, which is the employee working-from-home allowance rather than the
- * sole-trader simplified rate. FIGURES sourced from gov.uk, not from him, and HIS
- * CONFIRMATION OF THE NUMBERS IS STILL OUTSTANDING:
+ * sole-trader simplified rate. FIGURES sourced from gov.uk and CONFIRMED by him on
+ * 7 Aug 2026 ("1. Agreed"), so both the method and the numbers below are signed off:
  * https://www.gov.uk/simpler-income-tax-simplified-expenses/working-from-home
  * (retrieved 2026-08-06).
  *
@@ -247,11 +256,11 @@ export function useOfHomeMonthlyRate(hoursPerMonth: number): number | null {
  * 31 Jul and the never-allowable list in the same reply.
  *
  * What this flag does and does not say. It says the TAXONOMY is signed off — the
- * categories, their rules, and the deny list. It does NOT mean the library is
- * wired (nothing imports lib/expense-categorise/), and it does NOT cover the
- * use-of-home band FIGURES, which are gov.uk-sourced and still awaiting his
- * confirmation — see USE_OF_HOME_FLAT_RATE_BANDS. Output remains an estimate and
- * the UI must say so, which never depended on this flag.
+ * categories, their rules, the deny list, and (since his 7 Aug 2026 "1. Agreed")
+ * the use-of-home band FIGURES in USE_OF_HOME_FLAT_RATE_BANDS. It does NOT mean the
+ * library is wired: nothing imports lib/expense-categorise/, so no figure derived
+ * from this taxonomy reaches a customer surface today. Output remains an estimate
+ * and the UI must say so, which never depended on this flag.
  */
 export const EXPENSE_TAXONOMY_SIGNED_OFF = true;
 
@@ -288,11 +297,15 @@ export const EXPENSE_TAXONOMY_SIGNED_OFF = true;
  *    anything read off a statement — the control Aaron himself named.
  *  - CLIENT ENTERTAINING has no mechanism at all. A restaurant line is
  *    entertaining or subsistence depending on who was at the table, and no
- *    narrative distinguishes them. It is a confirmation question, full stop.
- *  - CAPITAL ITEMS ARE DELIBERATELY ABSENT. Denying them would discard a
- *    legitimate claim: Aaron's own caveat is "for assets we need to remember to
- *    claim capital allowances". They route to the AIA/WDA relief instead — see
- *    the `capital_item` outcome in lib/expense-categorise/types.ts.
+ *    narrative distinguishes them. It is a confirmation question, full stop —
+ *    Aaron confirmed that reading on 7 Aug 2026: "2. Agreed with it being a
+ *    confirmation." Until then it was our interpretation, not his ruling.
+ *
+ * CAPITAL ITEMS ARE ABSENT FOR A DIFFERENT REASON THAN THE THREE ABOVE, and it is
+ * no longer that they route elsewhere. Under Aaron's cash basis (7 Aug 2026) a tool
+ * or item of plant IS an ordinary allowable expense in the year it is paid, so there
+ * is nothing to deny and nothing to set aside — it is classified as
+ * `tools_and_equipment` and confirmed like any other cost.
  */
 export const NEVER_ALLOWABLE: readonly string[] = [
   // Fines and penalties. Never allowable however the narrative is printed.

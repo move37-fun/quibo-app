@@ -46,9 +46,8 @@ export function decidingAnswer(
     );
   }
 
-  // never_allowable and capital_item are never asked as a category question:
-  // the deny list is regulated content the customer does not overrule, and a
-  // capital item is set aside for the AIA/WDA route rather than claimed here.
+  // never_allowable is never asked as a category question: the deny list is
+  // regulated content the customer does not overrule.
   return undefined;
 }
 

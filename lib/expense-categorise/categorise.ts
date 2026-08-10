@@ -92,10 +92,13 @@ const responseSchema = z.object({
  *
  * WHAT THIS DOES NOT CATCH, so a caller never mistakes a `null` for "allowable":
  * client entertaining (indistinguishable from allowable subsistence by narrative),
- * ordinary non-protective clothing and non-business food (both judgements about
- * what the spend was FOR — handled by customer confirmation instead), and capital
- * items (deliberately excluded, because denying them would discard a legitimate
- * AIA/WDA claim — see the `capital_item` outcome in ./types).
+ * and ordinary non-protective clothing and non-business food (both judgements
+ * about what the spend was FOR — handled by customer confirmation instead).
+ *
+ * Capital spend is NOT a gap in this list. Under Aaron's cash basis (7 Aug 2026)
+ * a tool or item of plant is an ordinary expense in the year it is paid, so it is
+ * classified into `tools_and_equipment` and confirmed like any other cost — there
+ * is nothing here for the deny list to catch or to route elsewhere.
  */
 export function matchNeverAllowable(group: MerchantGroup): string | null {
   const haystacks = [

@@ -58,7 +58,7 @@ export interface MerchantGroup {
 }
 
 /**
- * What we concluded about a group. Four outcomes, and only one of them is a
+ * What we concluded about a group. Three outcomes, and only one of them is a
  * category.
  *
  * `unplaceable` is the load-bearing one, and it exists for the same reason
@@ -69,26 +69,25 @@ export interface MerchantGroup {
  * that default explicitly: when the AI cannot tell, do not claim it, ask the
  * customer. "Agreed."
  *
- * `capital_item` exists because of Aaron's 5 Aug 2026 caveat — "for assets we
- * need to remember to claim capital allowances". Capital spend is therefore kept
- * OFF the never-allowable list in config/expense-categories.ts: denying it would
- * silently discard a legitimate AIA/WDA claim, which is the mirror image of
- * over-claiming and just as invisible on the page.
+ * THERE IS NO CAPITAL OUTCOME, and its absence is a decision rather than a gap.
+ * Aaron chose the CASH BASIS for everyone on 7 Aug 2026: "payments for tools,
+ * plant and equipment are simply claimed as ordinary expenses in the year they're
+ * paid, so they go into the box 20 total like any other cost — the £3,000 digger
+ * is treated the same as the £30 drill, and you don't need a pound threshold to
+ * separate capital from revenue at all." So capital spend is not a separate kind
+ * of conclusion here; `tools_and_equipment` already classifies it and box 20
+ * already receives it, exactly like every other running cost.
  *
- * DELIBERATELY UNCONSTRUCTIBLE IN THIS LIBRARY, exactly like `Confirmed` below.
- * Nothing here returns one, and that is not an omission: the classifier is
- * amount-blind by design (`renderGroupsForPrompt` sends the merchant key, one
- * example narrative and a count — never an amount), while capital-versus-revenue
- * turns largely on amount. A £30 drill is revenue; a £3,000 mini-digger is not.
- * Any threshold dividing them would be a new regulated figure Aaron has not
- * given, so inventing one here is precisely what the sign-off gates exist to
- * stop. The AIA/WDA engine work owns the constructor — see the Things task
- * "Build Aaron's AIA/WDA asset-treatment rule into the engine", which carries its
- * own traps (no AIA on cars; the £12,570 floor cap).
+ * That also removes the reason the classifier's amount-blindness used to matter.
+ * `renderGroupsForPrompt` still sends only the merchant key, one example narrative
+ * and a count — never an amount — and under the cash basis no outcome turns on the
+ * amount, so there is nothing it needs an amount to decide.
  *
- * Declaring it here still earns its place: every consumer that switches on `kind`
- * is a compile error until it decides what a capital item means, which is how
- * this repo already forces `Reconciled<T>` and `Proposal`/`Confirmed` decisions.
+ * The ONE survivor of capital treatment is a car claimed on actual costs, whose
+ * allowances go in SA103S box 25. That is not a categorise-step concern: it is
+ * owned by the Tax-correctness task "Build capital allowances for the
+ * car-on-actuals case only". Until that lands, box 25 must stay empty — the
+ * `box 28 = box 21` shortcut in config/hmrc-boxes.ts holds only while it is.
  */
 export type ProposalOutcome =
   | {
@@ -103,11 +102,6 @@ export type ProposalOutcome =
       kind: "never_allowable";
       /** The deny-list entry that matched. */
       matched: string;
-    }
-  | {
-      kind: "capital_item";
-      /** One short sentence, safe to show a customer. */
-      reason: string;
     };
 
 /** The data half of a proposal, before branding. */
