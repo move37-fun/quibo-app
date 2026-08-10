@@ -21,6 +21,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
+import { ChoiceRow } from "@/components/file-help/fields/ChoiceRow";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -32,13 +33,6 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -236,52 +230,6 @@ const prepareSchema = z
   });
 
 type PrepareValues = z.infer<typeof prepareSchema>;
-
-/**
- * One of the form's Yes/No questions — SA103S 5Q and 6Q, and the nine on SA100 page TR 2.
- * Renders the question in HMRC's own words with a Select whose placeholder shows until the
- * subbie picks — so "not answered yet" is visibly distinct from "No", and validation can insist
- * on a real choice. That distinction is the entire safety property here; see the schema.
- */
-function YesNoField({
-  control,
-  name,
-  question,
-}: {
-  control: Control<PrepareValues>;
-  name: "startedInYear" | "ceasedInYear" | Sa100Tr2QuestionKey;
-  question: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {question}
-          </FormLabel>
-          <FormControl>
-            <Select
-              value={field.value || null}
-              // Base UI clears to null; the schema works in strings, so map it back.
-              onValueChange={(value) => field.onChange(value ?? UNANSWERED)}
-            >
-              <SelectTrigger className="h-11 w-full" aria-label={question}>
-                <SelectValue placeholder="Choose Yes or No" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="no">No</SelectItem>
-                <SelectItem value="yes">Yes</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
 
 /**
  * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
@@ -746,8 +694,8 @@ export function PrepareReturnForm({
             April 2025 to 5 April 2026). If you were working as a subcontractor
             for the whole year, the answer is No to both.
           </p>
-          <div className="mt-3 grid gap-3">
-            <YesNoField
+          <div className="mt-3">
+            <ChoiceRow
               control={form.control}
               name="startedInYear"
               question="Did this business start after 5 April 2025?"
@@ -759,7 +707,7 @@ export function PrepareReturnForm({
                 label="Date your business started"
               />
             )}
-            <YesNoField
+            <ChoiceRow
               control={form.control}
               name="ceasedInYear"
               question="Did this business cease before 6 April 2026?"
@@ -793,9 +741,9 @@ export function PrepareReturnForm({
             prepare yet, and we&apos;ll tell you who to speak to. Most
             subcontractors answer Yes to Self-employment and No to the rest.
           </p>
-          <div className="mt-3 grid gap-3">
+          <div className="mt-3">
             {SA100_TR2_QUESTIONS.map(({ key, number, label }) => (
-              <YesNoField
+              <ChoiceRow
                 key={key}
                 control={form.control}
                 name={key}
