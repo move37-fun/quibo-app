@@ -34,16 +34,12 @@ granted.
 cookie says. Only `/admin` is unambiguously staff-only; `/login` is a shared sign-in page
 for any role. **`/dashboard` came OUT of this list in Task 9**: it used to be here too,
 suppressed only because it was then a staff-only placeholder behind `ADMIN_DASHBOARD_ENABLED`
-(default false). It came out because the **customer** dashboard is landing there on this
-branch — **not** because that surface has shipped yet. As of Task 9,
-`app/dashboard/page.tsx` still gates only on `ADMIN_DASHBOARD_ENABLED` and renders the staff
-placeholder; the new `CUSTOMER_DASHBOARD_ENABLED` flag (config/customer-dashboard.ts)
-defaults off and is not yet read by the page — wiring the page's own gate to it is Task 11's
-job. Once that lands, a real data subject is on `/dashboard` and needs the banner (and a
-working "Cookie settings" control) like any other customer page; the suppression was
-removed now, ahead of that page gate, rather than in the same commit, so there's no window
-where a real customer is present and consent is still suppressed. **Do not add a second
-route check in a consumer** — read
+(default false). It came out ahead of the **customer** dashboard landing, so there was never
+a commit where a real customer sat on `/dashboard` with consent still suppressed. As of
+Task 11, `app/dashboard/page.tsx` gates on its own `CUSTOMER_DASHBOARD_ENABLED`
+(config/customer-dashboard.ts) and renders the real customer case overview — a real data
+subject is now on `/dashboard` and gets the banner (and a working "Cookie settings" control)
+like any other customer page. **Do not add a second route check in a consumer** — read
 `suppressed` (to render nothing) or `analyticsGranted` (to stay off) and let the provider
 decide. That is why `MetaPixel` contains no route logic. `CookieSettingsLink` is the one
 consumer that does *not* read `suppressed` — harmless because its only mount, the site

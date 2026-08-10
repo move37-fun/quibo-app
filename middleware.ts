@@ -9,16 +9,13 @@
  *
  * Scope is deliberately narrow (see `matcher`): it runs ONLY on /login, /admin,
  * /dashboard and /api/admin/*, so the live customer routes are never touched.
- * At this commit /dashboard still renders only the staff placeholder —
- * app/dashboard/page.tsx gates on ADMIN_DASHBOARD_ENABLED alone, and the
- * customer dashboard itself lands in a later commit on this branch (Task 11).
- * The early return below already checks CUSTOMER_DASHBOARD_ENABLED
- * (config/customer-dashboard.ts, defaults off) too, ahead of that page
- * landing, so the pass-through is NEITHER-flag-on rather than
- * admin-flag-on: once the customer dashboard lands, a signed-in customer's
- * session cookie must refresh even while the admin dashboard stays dark,
- * and this is already correct for that day. When Supabase auth is
- * unconfigured (local dev without `.dev.vars`) it also passes through.
+ * /dashboard now renders the real customer case overview
+ * (app/dashboard/page.tsx), gated on its own CUSTOMER_DASHBOARD_ENABLED
+ * (config/customer-dashboard.ts) rather than the admin flag. The early
+ * return below checks BOTH flags — NEITHER-flag-on, not admin-flag-on — so a
+ * signed-in customer's session cookie still refreshes even while the admin
+ * dashboard stays dark, and vice versa. When Supabase auth is unconfigured
+ * (local dev without `.dev.vars`) it also passes through.
  *
  * All it does is call getUser() to rotate the session cookie before rendering, so
  * a freshly-refreshed token is present for the server components that gate access
