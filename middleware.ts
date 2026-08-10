@@ -19,7 +19,7 @@
  *
  * All it does is call getUser() to rotate the session cookie before rendering, so
  * a freshly-refreshed token is present for the server components that gate access
- * (see lib/admin/session.ts). It performs NO authorization itself — redirects live
+ * (see lib/admin/session.ts). It performs NO authorisation itself — redirects live
  * in the layouts via requireAdmin(), which can read the role via the service role.
  */
 
