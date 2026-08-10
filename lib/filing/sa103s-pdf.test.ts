@@ -31,6 +31,8 @@ import {
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
   SA100_TR2_NO_TICKS,
+  SA100_TR2_QUESTIONS,
+  SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK,
   SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
@@ -60,6 +62,7 @@ import {
   wrappedLineCount,
 } from "@/lib/filing/sa103s-pdf";
 import {
+  type FilingSupplementaryPages,
   HANDWRITTEN_POST_CHECKLIST,
   POST_CHECKLIST,
   prepareSa103sReturn,
@@ -734,6 +737,22 @@ function combChars(
     .join("");
 }
 
+/** Prepare the sample return with a different set of TR2 answers. */
+function preparedWithSupplementaryPages(
+  overrides: Partial<FilingSupplementaryPages>,
+) {
+  return prepareSa103sReturn({
+    ...SAMPLE_RETURN_INPUT,
+    personal: {
+      ...SAMPLE_RETURN_INPUT.personal,
+      supplementaryPages: {
+        ...SAMPLE_RETURN_INPUT.personal.supplementaryPages,
+        ...overrides,
+      },
+    },
+  });
+}
+
 /** Prepare the sample return with a different set of 5Q/6Q answers. */
 function preparedWithTrading(trading: {
   startedInYear: boolean;
@@ -845,6 +864,7 @@ describe("TR2 — every question answered", () => {
   it("answers all nine questions, not just Self-employment", async () => {
     // Aaron, 5 Aug 2026: "the form requires an X in Yes or No for every one of
     // them. A paper return with these blank risks being rejected or queried."
+    // The sample answers No to the other eight, which is the common case.
     const bytes = await fillPreparedReturnPdf(prepared, templates, {
       overlayCoordinates: true,
       draftStamp: false,
@@ -853,9 +873,38 @@ describe("TR2 — every question answered", () => {
 
     // Q2's Yes, plus one No per remaining question.
     expect(combChars(chars, SA100_SELF_EMPLOYMENT_YES_TICK)).toBe("X");
-    for (const tick of SA100_TR2_NO_TICKS) {
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
       expect(combChars(chars, tick)).toBe("X");
     }
+  });
+
+  it("leaves a question BLANK when the subbie answered Yes to it", async () => {
+    // THE REGRESSION THIS WHOLE REWORK EXISTS TO PREVENT. Until PR #213 was
+    // overruled, the filler iterated the tick map and drew "No" unconditionally,
+    // so a subbie with a PAYE job signed a return stating they had no employment
+    // income — rendered perfectly, passing every test.
+    //
+    // The route refuses this return upstream (Aaron: "we cannot proceed"), so
+    // this combination should never reach the filler at all. It is asserted here
+    // anyway because the failure is silent: if a Yes ever did reach it, drawing
+    // nothing is a visibly incomplete form, while drawing "No" is a false
+    // declaration that looks finished.
+    const chars = await drawnChars(
+      await fillPreparedReturnPdf(
+        preparedWithSupplementaryPages({ employment: true }),
+        templates,
+        { overlayCoordinates: true, draftStamp: false },
+      ),
+      TR2_OUTPUT_PAGE,
+    );
+
+    expect(combChars(chars, SA100_TR2_NO_TICKS.employment)).toBe("");
+    // Every OTHER question is untouched by that one Yes — the filler reads each
+    // answer on its own, so one Yes cannot suppress its neighbours.
+    expect(combChars(chars, SA100_TR2_NO_TICKS.partnership)).toBe("X");
+    expect(combChars(chars, SA100_TR2_NO_TICKS.additionalInformation)).toBe(
+      "X",
+    );
   });
 
   it("places every No tick in a cell the template actually has", async () => {
@@ -866,7 +915,7 @@ describe("TR2 — every question answered", () => {
     // derived from its own config entry instead.
     const doc = await PDF.load(templates.sa100);
     const rects = pageRects(doc, 3);
-    for (const tick of SA100_TR2_NO_TICKS) {
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
       expect(combMatchesTemplate(rects, tick)).toBe(true);
     }
   });
@@ -874,25 +923,27 @@ describe("TR2 — every question answered", () => {
   it("never ticks both Yes and No on the Self-employment question", () => {
     // Q2 is answered Yes; no No tick may share its row, or the return would
     // contradict itself on the one question that governs this whole flow.
-    for (const tick of SA100_TR2_NO_TICKS) {
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
       expect(tick.baselineY).not.toBe(SA100_SELF_EMPLOYMENT_YES_TICK.baselineY);
     }
   });
 
-  it("covers exactly eight questions — Q1 and Q3 to Q9", () => {
-    // A count assertion so a future edit cannot quietly add a ninth tick. The
-    // question below Q9 ("separate supplementary pages") is deliberately absent:
-    // Aaron did not mention it, and answering it is a statement about the
-    // completeness of the return.
-    expect(SA100_TR2_NO_TICKS).toHaveLength(8);
+  it("has a measured No cell for each of the eight drawn questions", () => {
+    // Q2 is excluded by construction — its answer is structural, not drawn from
+    // this map — so the map covers the other eight and nothing else. A count
+    // assertion so a future edit cannot quietly add a ninth cell.
+    expect(Object.keys(SA100_TR2_NO_TICKS).sort()).toEqual(
+      SA100_TR2_QUESTIONS.filter((q) => q.key !== "selfEmployment")
+        .map((q) => q.key)
+        .sort(),
+    );
   });
 
-  it("tells the subbie on the cover sheet that TR2 arrives pre-answered", async () => {
-    // The mitigation that ships WITH the blanket "No". Those eight ticks are
-    // answers we gave on their behalf, and for anyone with a PAYE job alongside
-    // their CIS work question 1 is truthfully Yes — so they have to be told to
-    // check. On-screen copy is gone when the tab closes and HMRC's own guidance
-    // sheet is dropped from the PDF, so it has to travel with the paper.
+  it("tells the subbie on the cover sheet to check their own TR2 answers", async () => {
+    // The cover sheet is the ONLY place TR2 is explained on paper: on-screen copy
+    // is gone when the tab closes and HMRC's own guidance sheet is dropped from
+    // the PDF. It used to say we had answered "No" for them; now the answers are
+    // theirs, so it asks them to check their own.
     expect(POST_CHECKLIST.some((item) => item.includes("TR 2"))).toBe(true);
 
     const bytes = await fillPreparedReturnPdf(prepared, templates, {
@@ -904,17 +955,45 @@ describe("TR2 — every question answered", () => {
     expect(cover).toContain("TR 2");
   });
 
-  it("leaves the 'separate supplementary pages' question blank", async () => {
-    // Asserted positively rather than trusted to omission: its row is at
-    // baseline 143.7, and nothing may be drawn in either of its cells.
+  it("no longer claims on the cover sheet that WE answered the questions", () => {
+    // The PR #213 line read "On page TR 2 we have answered 'No' to every question
+    // except Self-employment — check that is right for you." Once the questions
+    // are asked that sentence is simply false, and it is false in the direction
+    // that matters: it invites the subbie to check OUR guess rather than their
+    // own answer, on the page that decides which supplementary pages HMRC
+    // expects.
+    expect(POST_CHECKLIST.some((item) => /we have answered/i.test(item))).toBe(
+      false,
+    );
+  });
+
+  it("ticks Yes on the 'separate supplementary pages' question", async () => {
+    // Left blank by PR #213 because Aaron's instruction named only "Q1 and Q3 to
+    // 9", and answering it either way is a statement about the completeness of
+    // the return. He answered on 6 Aug 2026: "If we include the sa103 yes needs
+    // to be ticked." This route always encloses the SA103S, so it is always Yes.
     const bytes = await fillPreparedReturnPdf(prepared, templates, {
       overlayCoordinates: true,
       draftStamp: false,
     });
     const chars = await drawnChars(bytes, TR2_OUTPUT_PAGE);
-    const morePagesRow = { page: 3, baselineY: 143.7, cellXs: [348.4, 399.3] };
 
-    expect(combChars(chars, morePagesRow)).toBe("");
+    expect(combChars(chars, SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK)).toBe("X");
+    // And its No cell stays empty — one X per question, never both.
+    expect(
+      combChars(chars, { page: 3, baselineY: 143.7, cellXs: [399.3] }),
+    ).toBe("");
+  });
+
+  it("puts that Yes in a cell the template actually has", async () => {
+    // Same drift guard as the eight No ticks, and it matters more here: this row
+    // shares its x-grid with Q7-Q9, so a wrong baseline would land the X on a
+    // different question's Yes and still look like a correctly ticked form.
+    const doc = await PDF.load(templates.sa100);
+    const rects = pageRects(doc, 3);
+    expect(
+      combMatchesTemplate(rects, SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK),
+    ).toBe(true);
   });
 });
 
@@ -1225,12 +1304,17 @@ describe("handwritten identifiers — what reaches the page", () => {
     // themselves, so only question 2 — structurally true, one SA103S enclosed — is ticked.
     // Counted RELATIVELY against the printed route rather than as an absolute, because the
     // page's own pre-printed text contains Xs we do not control.
+    // The difference is exactly the eight answered questions: the sample answers No to all of
+    // them, and the supplementary-pages Yes below Q9 is drawn on BOTH routes (it states that
+    // the pack encloses an SA103S, which is true either way), so it cancels out.
     const countX = (t: string) => (t.match(/X/g) ?? []).length;
     const handwrittenX = countX(
       await pageText(await render(preparedHandwritten), 2),
     );
     const printedX = countX(await pageText(await render(prepared), 2));
-    expect(printedX - handwrittenX).toBe(SA100_TR2_NO_TICKS.length);
+    expect(printedX - handwrittenX).toBe(
+      Object.keys(SA100_TR2_NO_TICKS).length,
+    );
   });
 
   it("puts the fill-in-by-hand instructions on the cover sheet", async () => {

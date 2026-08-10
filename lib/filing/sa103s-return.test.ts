@@ -6,12 +6,14 @@ import { SA103S_TAX_YEAR_END } from "@/config/hmrc-boxes";
 import { formatGBP } from "@/lib/format";
 import {
   accountingDateFor,
+  type FilingSupplementaryPages,
   type FilingTradingPeriod,
   PREPARE_AND_POST_NOTICE,
   postChecklistFor,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
+  unsupportedSupplementaryPages,
 } from "./sa103s-return";
 
 // Synthetic figures + synthetic personal details — NEVER real data. This mirrors how the
@@ -42,6 +44,19 @@ function fixture(
       taxYear: "2025-26",
       // Traded the whole year — "No" to both 5Q and 6Q, the common case.
       trading: { startedInYear: false, ceasedInYear: false },
+      // The nine TR2 answers. Self-employment Yes with everything else No is the only set
+      // this flow can file; the route refuses anything else.
+      supplementaryPages: {
+        employment: false,
+        selfEmployment: true,
+        partnership: false,
+        ukProperty: false,
+        foreign: false,
+        trusts: false,
+        capitalGains: false,
+        residence: false,
+        additionalInformation: false,
+      },
       // bankDetails intentionally omitted — the optional repayment block's default state.
     },
     ...overrides,
@@ -179,22 +194,12 @@ describe("renderPreparedReturnHtml", () => {
   it("HTML-escapes user-supplied details (no injection)", () => {
     const html = renderPreparedReturnHtml(
       prepareSa103sReturn(
+        // Only the name differs from the fixture, so it is spread rather than restated —
+        // a re-declared block silently stops tracking the type as fields are added.
         fixture({
           personal: {
-            identifiers: "printed",
+            ...fixture().personal,
             fullName: "<script>alert(1)</script>",
-            utr: "1234567890",
-            nino: "AB123456C",
-            dateOfBirth: "1985-03-07",
-            address: {
-              line1: "12 Example Row",
-              town: "Newcastle",
-              postcode: "NE1 1AA",
-            },
-            businessPostcode: "NE1 1AA",
-            businessDescription: "Plumber",
-            taxYear: "2025-26",
-            trading: { startedInYear: false, ceasedInYear: false },
           },
         }),
       ),
@@ -281,6 +286,65 @@ describe("accountingDateFor — SA103S box 7", () => {
     expect(printedSa100(prepareSa103sReturn(fixture())).accountingDate).toBe(
       "2026-04-05",
     );
+  });
+});
+
+describe("unsupportedSupplementaryPages — the TR2 stop condition", () => {
+  // Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213: "We
+  // need to ask the client and anything other than a no at this stage we cannot
+  // proceed. (We can add these later)." So this predicate decides whether a
+  // return can be produced AT ALL — it is not a warning.
+  const onlySelfEmployed: FilingSupplementaryPages = {
+    employment: false,
+    selfEmployment: true,
+    partnership: false,
+    ukProperty: false,
+    foreign: false,
+    trusts: false,
+    capitalGains: false,
+    residence: false,
+    additionalInformation: false,
+  };
+
+  it("supports the one answer set this flow can actually file", () => {
+    // Self-employment yes, everything else no. The SA100 + SA103S pack we
+    // generate is exactly this return and no other.
+    expect(unsupportedSupplementaryPages(onlySelfEmployed)).toEqual([]);
+  });
+
+  it("names the question when a subbie also has a PAYE job", () => {
+    // The hazard the shipped constant's own comment recorded: a subbie with a
+    // PAYE job alongside CIS work truthfully answers YES to Q1 and needs SA102
+    // pages this flow does not produce. Under the blanket "No" we printed a
+    // false declaration on a return they sign, and it rendered perfectly.
+    expect(
+      unsupportedSupplementaryPages({ ...onlySelfEmployed, employment: true }),
+    ).toEqual(["Employment"]);
+  });
+
+  it("names every blocking question, not just the first", () => {
+    // The customer-facing explanation lists what is missing, so a subbie with
+    // two problems is told about both rather than sent round the loop twice.
+    expect(
+      unsupportedSupplementaryPages({
+        ...onlySelfEmployed,
+        ukProperty: true,
+        capitalGains: true,
+      }),
+    ).toEqual(["UK property", "Capital Gains Tax summary"]);
+  });
+
+  it("blocks a return that denies self-employment", () => {
+    // Q2 is the one question this flow needs answered YES: the pack encloses an
+    // SA103S, so a "No" means the subbie is on the wrong route entirely. Left
+    // unchecked we would enclose self-employment pages for someone who just
+    // told us they were not self-employed.
+    expect(
+      unsupportedSupplementaryPages({
+        ...onlySelfEmployed,
+        selfEmployment: false,
+      }),
+    ).toEqual(["Self-employment"]);
   });
 });
 

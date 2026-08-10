@@ -31,6 +31,10 @@ import {
   type Sa103sBoxKey,
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
+import {
+  SA100_TR2_QUESTIONS,
+  type Sa100Tr2QuestionKey,
+} from "@/config/hmrc-pdf-layout";
 import { computeSa110Figures, type Sa110Figures } from "@/config/sa110-boxes";
 import { formatGBP } from "@/lib/format";
 
@@ -84,6 +88,75 @@ export interface FilingTradingPeriod {
   ceasedInYear: boolean;
   /** Box 6 — ISO "YYYY-MM-DD" final date of trading. Present iff `ceasedInYear`. */
   ceaseDate?: string;
+}
+
+/**
+ * The subbie's own answers to the nine TR2 questions ("What makes up your tax return").
+ *
+ * REQUIRED, and a `Record` over the canonical question list rather than a hand-written
+ * interface: adding a question to `SA100_TR2_QUESTIONS` becomes a compile error at every
+ * construction site, which is the only way a new question cannot be silently left unanswered.
+ *
+ * WHY THESE ARE ASKED AT ALL. PR #213 answered them for the subbie — "No" to everything except
+ * Self-employment — because Aaron said on 5 Aug 2026 that a blank question risks the return
+ * being queried. He overruled that on 6 Aug 2026 once the consequence was put to him: "We need
+ * to ask the client and anything other than a no at this stage we cannot proceed. (We can add
+ * these later)." A blanket No is a statement the subbie never made, on a return they sign —
+ * and for anyone with a PAYE job alongside their CIS work, question 1 is truthfully Yes and
+ * needs SA102 pages this flow does not produce. Same shape as the 5Q/6Q trap: an unanswered
+ * question and a defaulted answer are different things on a signed form.
+ */
+export type FilingSupplementaryPages = Record<Sa100Tr2QuestionKey, boolean>;
+
+/**
+ * The TR2 answers that make a return we CANNOT produce, named as the form names them — empty
+ * when the return is supported.
+ *
+ * This is a STOP condition, not a warning. Aaron's words are "we cannot proceed", so the route
+ * refuses rather than generating a return with pages missing. Exactly one answer set is
+ * supported: Self-employment Yes (the pack encloses one SA103S) and every other question No.
+ *
+ * A "No" to Self-employment blocks too, and that is not symmetry for its own sake: this flow
+ * encloses self-employment pages, so a No means the subbie is on the wrong route entirely and
+ * we would be enclosing SA103S for someone who just told us they were not self-employed.
+ *
+ * Returned in the form's own question order so the message reads down the page the subbie is
+ * looking at, rather than in whatever order the object happened to be built.
+ */
+export function unsupportedSupplementaryPages(
+  answers: FilingSupplementaryPages,
+): readonly string[] {
+  return SA100_TR2_QUESTIONS.filter(({ key }) =>
+    key === "selfEmployment" ? !answers[key] : answers[key],
+  ).map(({ label }) => label);
+}
+
+/**
+ * Where a subbie whose return we cannot prepare should go next. Repeated in the site's legal
+ * pages rather than shared from a constant, so it is spelled out here too rather than imported
+ * from a page component.
+ */
+const OPS_CONTACT_EMAIL = "hello@quibo.co.uk";
+
+/**
+ * The customer-facing refusal, given the labels `unsupportedSupplementaryPages` returned.
+ *
+ * ONE wording, used by both the client form and the API route, so the two cannot drift into
+ * telling the same subbie different things. It has three jobs, and each is load-bearing:
+ * name the answer that blocked the return (otherwise they cannot tell what to fix), give an
+ * ops route (this is a dead end mid-flow for someone who still has a return to file), and say
+ * plainly not to change the answers — because the one thing a refusal without that sentence
+ * teaches is that answering "No" makes the software work.
+ */
+export function unsupportedSupplementaryPagesMessage(
+  unsupported: readonly string[],
+): string {
+  return (
+    `Your return needs pages we don't prepare yet, because of your answer to: ${unsupported.join(", ")}. ` +
+    `We can't prepare this one for you — please email ${OPS_CONTACT_EMAIL} and we'll sort it out, ` +
+    "or speak to an accountant. Don't change your answers to get past this: they need to be true " +
+    "on the return you sign."
+  );
 }
 
 /**
@@ -155,6 +228,8 @@ export type FilingPersonalDetails =
       businessPostcode: string;
       /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
       trading: FilingTradingPeriod;
+      /** The nine TR2 answers — required, see FilingSupplementaryPages. */
+      supplementaryPages: FilingSupplementaryPages;
       /** Optional repayment destination — omitted when the subbie declines to give it. */
       bankDetails?: FilingBankDetails;
     })
@@ -163,6 +238,11 @@ export type FilingPersonalDetails =
    * oversight: 5Q/6Q are questions only the subbie can answer, and box 7's accounting date is
    * derived from 6Q, so a route that does not ask them cannot print either. They join the
    * handwriting list on the cover sheet.
+   *
+   * The TR2 answers are absent for exactly the same reason, and this route is where the STOP
+   * condition has to be copy rather than code: nothing server-side can refuse a Yes the subbie
+   * writes in by hand, so HANDWRITTEN_POST_CHECKLIST carries it as an instruction to stop and
+   * contact us.
    */
   | (FilingCommonDetails & { identifiers: "handwritten" });
 
@@ -212,6 +292,12 @@ export type PreparedSa100 =
       businessPostcode: string;
       /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
       trading: FilingTradingPeriod;
+      /**
+       * The nine TR2 answers, as the subbie gave them. Carried through to the filler so the
+       * ticks are drawn from an answer rather than from a constant — see
+       * FilingSupplementaryPages and SA100_TR2_NO_TICKS.
+       */
+      supplementaryPages: FilingSupplementaryPages;
       /**
        * SA103S box 7, ISO "YYYY-MM-DD" — derived by `accountingDateFor`, never asked. The tax
        * year end normally; the box 6 final date of trading when the business ceased in the year.
@@ -271,12 +357,14 @@ export const PREPARE_AND_POST_NOTICE =
  */
 export const POST_CHECKLIST: readonly string[] = [
   "Check every figure against your own records — you are responsible for what you send.",
-  // The ONLY place the subbie is told that TR2 arrives pre-answered. Those eight "No" ticks are
-  // Aaron's instruction for this route, but they are answers we gave on their behalf — and for
-  // anyone with a PAYE job alongside their CIS work, question 1 is truthfully Yes. On-screen
-  // copy is gone when they close the tab and HMRC's own guidance sheet is dropped from the PDF,
-  // so this line has to travel with the paper.
-  "On page TR 2 we have answered 'No' to every question except Self-employment — check that is right for you.",
+  // TR2 now carries the subbie's OWN answers, so this line asks them to check their answers
+  // rather than ours. The PR #213 wording ("we have answered 'No' to every question except
+  // Self-employment — check that is right for you") became false the moment the questions were
+  // asked, and false in the direction that matters: it invited them to check our guess on the
+  // page that decides which supplementary pages HMRC expects. On-screen copy is gone when they
+  // close the tab and HMRC's own guidance sheet is dropped from the PDF, so this has to travel
+  // with the paper.
+  "On page TR 2 we have filled in the answers you gave us — check each one still reads the way you meant it.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
   "Check your name, address, UTR, National Insurance number and date of birth are right.",
@@ -413,6 +501,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
           address: personal.address,
           businessPostcode: personal.businessPostcode,
           trading: personal.trading,
+          supplementaryPages: personal.supplementaryPages,
           // Box 7 — derived, not collected. A ceased business gets its final date of trading
           // here rather than 5 April; see accountingDateFor.
           accountingDate: accountingDateFor(

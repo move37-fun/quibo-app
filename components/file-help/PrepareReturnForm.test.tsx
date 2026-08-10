@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+
+/**
+ * Tests for the TR2 questions on the prepare-to-post form.
+ *
+ * The regression these exist to prevent is silent by construction. Until PR #213 was overruled
+ * the form never asked these nine questions at all — the generator answered "No" to eight of
+ * them on the subbie's behalf, and the resulting return rendered perfectly. So the assertions
+ * here are about the ABSENCE of a default and the refusal to submit without one, neither of
+ * which looks broken on screen if it regresses.
+ *
+ * SCOPE, stated so the boundary isn't mistaken for a gap. What a Yes answer DOES — the 400, the
+ * named question, the ops route, and that no PDF is produced — is the route's behaviour and is
+ * asserted against the real route in app/api/prepared-return/route.test.ts. The form does not
+ * duplicate that judgement; it renders whatever the route says in its existing error panel, so
+ * there is one gate and one wording. Driving the Select through its options is also not
+ * attempted here: the repo has no `user-event` dependency and adding one to open a listbox
+ * would buy less than the route-level coverage already gives.
+ */
+
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "../../test/dom-stubs";
+import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import type { FilingFigures } from "@/lib/filing/sa103s-return";
+
+const figures: FilingFigures = {
+  turnover: 42_000,
+  totalAllowableExpenses: 9_000,
+  cisDeducted: 8_400,
+};
+
+function renderForm() {
+  return render(
+    <PrepareReturnForm
+      figures={figures}
+      taxYear="2025/26"
+      businessDescription="Plumber"
+      onBack={() => {}}
+    />,
+  );
+}
+
+/**
+ * The Select trigger for one TR2 question, found by its accessible name. The label is escaped
+ * before it becomes a pattern — "Residence and foreign income (FIG)" is a valid regex that
+ * matches something else entirely, so an unescaped query fails on the form's real wording.
+ */
+const questionControl = (label: string) =>
+  screen.getAllByRole("combobox", {
+    name: new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+  })[0];
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("PrepareReturnForm — the nine TR2 questions", () => {
+  it("asks every one of the nine, in the form's own wording", () => {
+    // Driven off the canonical list rather than a hard-coded nine, so adding a
+    // question to SA100_TR2_QUESTIONS without rendering it fails here instead of
+    // shipping a question the subbie is never asked.
+    renderForm();
+    for (const { label } of SA100_TR2_QUESTIONS) {
+      expect(questionControl(label)).toBeTruthy();
+    }
+  });
+
+  it("pre-selects NOTHING — an unanswered question is not a No", () => {
+    // The whole point of this rework. A defaulted "No" is a statement the subbie
+    // never made on a return they sign, and the placeholder is what keeps "not
+    // answered yet" visibly different from "No" — the same discipline 5Q/6Q
+    // already follows, for the same reason.
+    renderForm();
+    for (const { label } of SA100_TR2_QUESTIONS) {
+      expect(questionControl(label).textContent).toMatch(/choose yes or no/i);
+    }
+  });
+
+  it("refuses to submit while the TR2 questions are unanswered", async () => {
+    // Client-side validation, so an incomplete form never becomes a request. The
+    // route re-checks the same thing and is authoritative — a request that skips
+    // this form is refused there.
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    renderForm();
+
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: /prepare/i })
+        .closest("form") as HTMLFormElement,
+    );
+
+    // Nine TR2 questions plus SA103S 5Q/6Q, which share the wording — every
+    // Yes/No question on the form must be flagged, not just the pre-existing two.
+    await waitFor(() => {
+      expect(screen.getAllByText(/please answer yes or no/i).length).toBe(
+        SA100_TR2_QUESTIONS.length + 2,
+      );
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
