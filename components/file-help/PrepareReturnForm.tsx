@@ -260,7 +260,7 @@ function TradingDateField({
               type="date"
               min={SA103S_TAX_YEAR_START}
               max={SA103S_TAX_YEAR_END}
-              className="h-11"
+              size="lg"
               aria-label={label}
               {...field}
             />
@@ -487,7 +487,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Full name"
                     autoComplete="name"
-                    className="h-11"
+                    size="lg"
                     aria-label="Full name"
                     {...field}
                   />
@@ -506,7 +506,7 @@ export function PrepareReturnForm({
                     placeholder="Unique Taxpayer Reference (UTR) — 10 digits"
                     inputMode="numeric"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="Unique Taxpayer Reference"
                     {...field}
                   />
@@ -524,7 +524,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="National Insurance number (e.g. AB123456C)"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="National Insurance number"
                     {...field}
                   />
@@ -547,7 +547,7 @@ export function PrepareReturnForm({
                   <Input
                     type="date"
                     autoComplete="bday"
-                    className="h-11"
+                    size="lg"
                     aria-label="Date of birth"
                     {...field}
                   />
@@ -565,7 +565,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Address line 1"
                     autoComplete="address-line1"
-                    className="h-11"
+                    size="lg"
                     aria-label="Address line 1"
                     {...field}
                   />
@@ -583,7 +583,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Address line 2 (optional)"
                     autoComplete="address-line2"
-                    className="h-11"
+                    size="lg"
                     aria-label="Address line 2"
                     {...field}
                   />
@@ -601,7 +601,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Town or city"
                     autoComplete="address-level2"
-                    className="h-11"
+                    size="lg"
                     aria-label="Town or city"
                     {...field}
                   />
@@ -619,7 +619,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Postcode"
                     autoComplete="postal-code"
-                    className="h-11"
+                    size="lg"
                     aria-label="Postcode"
                     {...field}
                   />
@@ -645,7 +645,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Postcode"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="Postcode of your business address"
                     {...field}
                     onFocus={() => {
@@ -679,7 +679,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="e.g. Plumber"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="What work do you do"
                     {...field}
                   />
@@ -801,7 +801,7 @@ export function PrepareReturnForm({
                     <Input
                       placeholder="Name of bank or building society"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Name of bank or building society"
                       {...field}
                     />
@@ -819,7 +819,7 @@ export function PrepareReturnForm({
                     <Input
                       placeholder="Name of account holder"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Name of account holder"
                       {...field}
                     />
@@ -838,7 +838,7 @@ export function PrepareReturnForm({
                       placeholder="Sort code (6 digits)"
                       inputMode="numeric"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Branch sort code"
                       {...field}
                     />
@@ -857,7 +857,7 @@ export function PrepareReturnForm({
                       placeholder="Account number (8 digits)"
                       inputMode="numeric"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Account number"
                       {...field}
                     />
