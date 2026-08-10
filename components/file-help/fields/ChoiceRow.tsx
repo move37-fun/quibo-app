@@ -1,0 +1,87 @@
+"use client";
+
+import type { Control, FieldPath, FieldValues } from "react-hook-form";
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormMessage,
+} from "@/components/ui/form";
+import {
+  SegmentedRadio,
+  SegmentedRadioItem,
+} from "@/components/ui/segmented-radio";
+
+/**
+ * The sentinel for "not answered yet". Must stay distinguishable from a real answer:
+ * a question defaulted to "no" is a statement the customer never made on a return they
+ * sign. Mirrors UNANSWERED in PrepareReturnForm.
+ */
+export const CHOICE_UNANSWERED = "";
+
+export const YES_NO_OPTIONS = [
+  // No first, matching the order the printed form reads and the answer most
+  // subcontractors give — but nothing is pre-selected either way.
+  { value: "no", label: "No" },
+  { value: "yes", label: "Yes" },
+] as const;
+
+/**
+ * One question rendered as a row: the question on the left, a segmented control on the
+ * right, separated from its neighbours by a hairline. Below `sm` the control drops
+ * beneath the question and goes full width.
+ *
+ * There is deliberately no FormLabel. FormLabel sets htmlFor to the id FormControl puts
+ * on the control, and the control here is a <div role="radiogroup"> — not a labelable
+ * element. The group's aria-label carries the accessible name instead.
+ */
+function ChoiceRow<TFieldValues extends FieldValues>({
+  control,
+  name,
+  question,
+  options = YES_NO_OPTIONS,
+}: {
+  control: Control<TFieldValues>;
+  name: FieldPath<TFieldValues>;
+  question: string;
+  options?: readonly { value: string; label: string }[];
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        // `sm:*:w-auto` is load-bearing: Field's default vertical orientation sets
+        // `*:w-full` on every child, which would stretch the segmented control across
+        // the row and make `justify-between` a no-op. Field also ships a `responsive`
+        // orientation, but its breakpoints are container queries scoped to
+        // `@container/field-group`, so it only works inside a FieldGroup — a viewport
+        // breakpoint matches the rest of this app.
+        <FormItem className="gap-3 border-b border-border py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:*:w-auto">
+          <div className="flex flex-col gap-1 sm:flex-1">
+            <span className="text-sm">{question}</span>
+            <FormMessage />
+          </div>
+          <FormControl>
+            <SegmentedRadio
+              aria-label={question}
+              value={field.value || null}
+              // Base UI clears to null; the schema works in strings, so map it back.
+              onValueChange={(value) =>
+                field.onChange(value ?? CHOICE_UNANSWERED)
+              }
+            >
+              {options.map((option) => (
+                <SegmentedRadioItem key={option.value} value={option.value}>
+                  {option.label}
+                </SegmentedRadioItem>
+              ))}
+            </SegmentedRadio>
+          </FormControl>
+        </FormItem>
+      )}
+    />
+  );
+}
+
+export { ChoiceRow };
