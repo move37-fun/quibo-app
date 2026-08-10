@@ -988,7 +988,12 @@ function BatchSweep({
                 }
                 className="mt-0.5"
               />
-              <span>
+              {/* A `<div>`, not a `<span>`: GroupLines renders a `<div>`
+                  containing a `<ul>`, which is invalid inside phrasing
+                  content. `min-w-0` is what lets this row's text (and
+                  GroupLines' own long narratives) wrap instead of forcing the
+                  row wider than the viewport. */}
+              <div className="min-w-0 flex-1">
                 <span className="font-medium">
                   {q.group.exampleDescription}
                 </span>{" "}
@@ -996,7 +1001,7 @@ function BatchSweep({
                 {/* Per row: one click on "Confirm and continue" accepts every
                     row, so each one needs its own way to be inspected. */}
                 <GroupLines group={q.group} />
-              </span>
+              </div>
             </div>
           );
         })}

@@ -14,10 +14,12 @@ import { formatPence } from "@/lib/statement-parse/money";
  * WHY THIS EXISTS, and why it is not optional polish. The live-questions flow
  * asks ONE question per merchant group — "Screwfix, 7 payments, £412, is this
  * materials?" — so a single answer disposes of every payment in the group.
- * Aaron approved that model on 7 Aug 2026 on one condition: "A is defensible
+ * Aaron approved that model on 7 Aug 2026 on two conditions: "A is defensible
  * provided the subbie can expand a group to see the individual payments before
- * answering." Without this component the customer is asked to accept a total
- * whose constituents they cannot inspect, and it is their return, not ours.
+ * answering, and a single private-use percentage across a merchant group (e.g.
+ * the year's phone bills) is exactly how you'd do it manually anyway." Without
+ * this component the customer is asked to accept a total whose constituents
+ * they cannot inspect, and it is their return, not ours.
  *
  * Presentational only. It renders `group.lines`, which the parse step
  * transcribed and `groupMoneyOut` summed; it computes nothing and decides
@@ -33,7 +35,15 @@ export function GroupLines({ group }: { group: MerchantGroup }) {
 
   return (
     <Collapsible data-slot="group-lines">
-      <CollapsibleTrigger className="text-sm text-muted-foreground underline underline-offset-4">
+      <CollapsibleTrigger
+        className="text-sm text-muted-foreground underline underline-offset-4"
+        // The visible text is merchant-agnostic ("See the 3 payments"), which is
+        // fine on a screen with one trigger but ambiguous on BatchSweep, where
+        // several rows each carry one — a screen-reader user listing buttons
+        // otherwise can't tell them apart. The accessible name names the merchant;
+        // the visible text stays as-is because tests click it by text.
+        aria-label={`See the ${count} payment${count === 1 ? "" : "s"} from ${group.exampleDescription}`}
+      >
         {/* The count is on the trigger so the subbie knows how much sits behind
             it before deciding whether to look. */}
         See the {count} payment{count === 1 ? "" : "s"}
@@ -54,8 +64,15 @@ export function GroupLines({ group }: { group: MerchantGroup }) {
               className="flex justify-between gap-4 border-b border-border py-1 last:border-b-0"
             >
               <span className="text-muted-foreground">{line.date}</span>
-              {/* Raw bank narrative — rendered as text, never as markup. */}
-              <span className="min-w-0 flex-1 truncate">
+              {/* Raw bank narrative — rendered as text, never as markup. `title`
+                  is a no-op on touch (this audience's device), so a long
+                  narrative wraps onto a second line via `break-words` instead
+                  of being truncated with no way to read the tail; `title`
+                  stays for the pointer-device case where hover works. */}
+              <span
+                className="min-w-0 flex-1 break-words"
+                title={line.description}
+              >
                 {line.description}
               </span>
               <span data-slot="group-line-amount" className="tabular-nums">

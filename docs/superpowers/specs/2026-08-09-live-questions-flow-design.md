@@ -147,7 +147,7 @@ Aaron and approved 7 Aug 2026: "A is defensible provided the subbie can expand a
 individual payments before answering, and a single private-use percentage across a merchant group
 (e.g. the year's phone bills) is exactly how you'd do it manually anyway." The expansion half of that
 condition is [`components/dashboard/GroupLines.tsx`](../../../components/dashboard/GroupLines.tsx),
-rendered wherever a question settles a whole group in one answer; removing it un-signs-off this
+rendered wherever a question's answer settles a claim for the whole group; removing it un-signs-off this
 design. The second half means `apportionment` above takes one private-use percentage per group,
 never one per line — that is the endorsed behaviour, not a gap to close.
 

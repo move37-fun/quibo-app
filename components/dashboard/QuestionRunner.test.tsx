@@ -132,6 +132,30 @@ const batchQuestions: Question[] = [
   },
 ];
 
+/**
+ * Every single-screen question kind whose answer settles a CLAIM for the
+ * whole merchant group, and so must render GroupLines above its answer
+ * control (Aaron's condition — see GroupLines.tsx's doc). Deliberately
+ * excludes `capital_item`, which also disposes of a whole group in one answer
+ * but claims nothing and shows no total, so it has no disclosure by design;
+ * and excludes `confirm_batch`, which settles a group claim too but renders as
+ * a sweep row rather than its own screen — that one is covered separately by
+ * "lets the customer see the payments behind each row of the batch sweep"
+ * below.
+ *
+ * A named list, not four inline literals in the it.each: a new group-claim
+ * question kind that isn't added here (with a fixture in `questionOfKind`)
+ * ships with no disclosure and nothing fails — which is the exact bug this
+ * whole change exists to prevent (mirrors SA100_TR2_QUESTIONS in
+ * PrepareReturnForm.test.tsx).
+ */
+const GROUP_CLAIM_QUESTION_KINDS = [
+  "confirm_group",
+  "place_unknown",
+  "cash_withdrawal",
+  "apportionment",
+] as const;
+
 /** Looks up a single-screen fixture by its question kind, for the it.each below. */
 function questionOfKind(kind: string): Question {
   const byKind: Record<string, Question> = {
@@ -527,14 +551,9 @@ describe("QuestionRunner", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it.each([
-    ["confirm_group", "confirm_group"],
-    ["place_unknown", "place_unknown"],
-    ["cash_withdrawal", "cash_withdrawal"],
-    ["apportionment", "apportionment"],
-  ])(
+  it.each(GROUP_CLAIM_QUESTION_KINDS)(
     "lets the customer see the individual payments before answering a %s question",
-    (_label, kind) => {
+    (kind) => {
       const question = questionOfKind(kind);
       const { container } = render(
         <QuestionRunner

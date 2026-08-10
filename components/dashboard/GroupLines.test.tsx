@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
+import { formatPence, sumPence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
@@ -79,21 +80,36 @@ describe("GroupLines", () => {
 
   // THE ASSERTION THAT MAKES THIS A CHECK RATHER THAN A DECORATION: the payments
   // on screen must account for the whole figure the customer is being asked to
-  // accept. A slice, a cap, or a dropped row fails here even if the list looks
-  // plausible.
+  // accept, in the SAME order as the underlying lines. This compares rendered
+  // text to rendered text (both sides go through `formatPence`) instead of
+  // parsing pence back out of the DOM — `formatPence`'s own doc says
+  // "Presentation only — never parse this back": round-tripping would silently
+  // discard a sign, and would fail MISLEADINGLY, pointing at GroupLines, if the
+  // formatter's output ever changed shape. The companion fixture-level test
+  // below is what actually proves the underlying lines sum to the total; this
+  // one only proves the rendered rows match the lines.
   it("shows payments that account for the group total exactly", () => {
     const { container } = render(<GroupLines group={screwfix} />);
 
     fireEvent.click(screen.getByText(/7 payments/i));
 
-    const rows = [
+    const amountTexts = [
       ...container.querySelectorAll('[data-slot="group-line-amount"]'),
-    ];
-    const shownPence = rows.reduce((sum, row) => {
-      const digits = (row.textContent ?? "").replace(/[^0-9]/g, "");
-      return sum + Number(digits);
-    }, 0);
-    expect(shownPence).toBe(screwfix.totalPence);
+    ].map((row) => row.textContent);
+    expect(amountTexts).toEqual(
+      screwfix.lines.map((line) => formatPence(line.moneyOutPence)),
+    );
+  });
+
+  // The other half of the total claim: proves the screwfix fixture's OWN lines
+  // genuinely sum to its own totalPence, using the same exact-pence arithmetic
+  // production code uses (never floats — see money.ts's module doc). Without
+  // this, the test above could pass on a fixture where lines and totalPence
+  // had simply drifted apart from each other.
+  it("screwfix fixture: the lines sum to exactly the fixture's totalPence", () => {
+    expect(sumPence(screwfix.lines.map((line) => line.moneyOutPence))).toBe(
+      screwfix.totalPence,
+    );
   });
 
   it("says 'payment' rather than 'payments' for a single-line group", () => {
@@ -124,5 +140,44 @@ describe("GroupLines", () => {
     };
     const { container } = render(<GroupLines group={empty} />);
     expect(container.querySelector('[data-slot="group-lines"]')).toBe(null);
+  });
+
+  // The empty-group test above only ever checks this selector is ABSENT — a
+  // negative control alone can't tell "the attribute is correctly withheld"
+  // apart from "the attribute never reaches the DOM at all". This is the
+  // positive half: a real group must actually carry it.
+  it("marks a real group's disclosure with data-slot=group-lines", () => {
+    const { container } = render(<GroupLines group={screwfix} />);
+    expect(container.querySelector('[data-slot="group-lines"]')).not.toBe(null);
+  });
+
+  // Two payments can share both a date AND an amount — a merchant legitimately
+  // billing twice in a day — so the row key includes the array index
+  // specifically to keep them from collapsing into one row.
+  it("renders two rows for two payments sharing the same date and amount", () => {
+    const duplicate: MerchantGroup = {
+      merchantKey: "duplicate",
+      exampleDescription: "DUPLICATE MERCHANT",
+      lines: [
+        {
+          date: "2025-09-01",
+          description: "DUPLICATE MERCHANT",
+          moneyOutPence: 1_000,
+        },
+        {
+          date: "2025-09-01",
+          description: "DUPLICATE MERCHANT",
+          moneyOutPence: 1_000,
+        },
+      ],
+      totalPence: 2_000,
+    };
+    const { container } = render(<GroupLines group={duplicate} />);
+
+    fireEvent.click(screen.getByText(/2 payments/i));
+
+    expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(
+      2,
+    );
   });
 });
