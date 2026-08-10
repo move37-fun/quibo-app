@@ -29,7 +29,7 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
 
-[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), is reached only through the admin route `POST /api/admin/bank-statements/[batchId]/parse`, and is gated by `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default. Parsed output lands in `parsed_statements`. No customer surface renders a parsed figure.
+[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), is reached through the admin route `POST /api/admin/bank-statements/[batchId]/parse`, and is gated by `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default. Parsed output lands in `parsed_statements`. No customer surface renders a parsed figure.
 
 **The parse routes now have a UI trigger.** `components/admin/StatementParseRunner.tsx`
 sits in the Bank statements card on `/admin/leads/[id]` and drives

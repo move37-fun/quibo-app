@@ -77,6 +77,54 @@ export interface LeadDetail {
   importBatch: Record<string, unknown> | null;
 }
 
+/**
+ * Compute one batch's parse-state summary, degrading to the read-failure shape if
+ * summarisation throws.
+ *
+ * WHY the try/catch: `summariseParsedFiles` (via `reconcileBankStatement`) does
+ * unguarded property access assuming the stored `parsed_statements.parsed` jsonb is
+ * exactly `ParsedBankStatement` — there is no runtime validation of what comes back
+ * out of that column. That was already true where this call originally lived (the
+ * batch-chain API route), but there the blast radius is one request: a throw just
+ * 500s that call. `getLeadDetail` is a Server Component's data loader, so an
+ * unguarded throw here takes down the ENTIRE admin lead page — audit trail,
+ * WhatsApp thread, workflow card, everything — over one malformed or legacy row.
+ * Degrading to `readFailed: true` mirrors the `rows === null` branch below and
+ * correctly withholds the Parse button: a batch whose state can't be determined
+ * must not offer a control that could re-transmit.
+ *
+ * Extracted from `getLeadDetail` so this guard is unit-testable without mocking the
+ * whole aggregation (Supabase reads, profiles, WhatsApp thread, ...).
+ */
+export async function summariseBatchParse(
+  batchId: string,
+  files: BankFile[],
+): Promise<BankBatchParse> {
+  const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    return { batchId, files: [], readFailed: true };
+  }
+  try {
+    const statuses = summariseParsedFiles(
+      files.map((f) => f.path ?? null),
+      rows,
+    );
+    return {
+      batchId,
+      files: toBankParseFiles(files, statuses),
+      readFailed: false,
+    };
+  } catch (err) {
+    // Message only — never the caught value, which may carry a transcribed row
+    // (see lib/bank-statements/parsed-store.ts's logging convention).
+    console.error(
+      "[admin] bank-parse summarisation failed for batch",
+      err instanceof Error ? err.message : String(err),
+    );
+    return { batchId, files: [], readFailed: true };
+  }
+}
+
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const lead = await fetchById("leads", id, "*");
   if (!lead) return null;
@@ -138,23 +186,12 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // read FAILURE stay distinguishable from "nothing parsed yet". A lead has one or two
   // batches in practice, so the extra round trips are not worth losing that distinction.
   const bankParse: BankBatchParse[] = await Promise.all(
-    bankStatements.map(async (b) => {
-      const batchId = String(b.id);
-      const files = (Array.isArray(b.files) ? b.files : []) as BankFile[];
-      const rows = await getParsedStatementsForBatch(batchId);
-      if (rows === null) {
-        return { batchId, files: [], readFailed: true };
-      }
-      const statuses = summariseParsedFiles(
-        files.map((f) => f.path ?? null),
-        rows,
-      );
-      return {
-        batchId,
-        files: toBankParseFiles(files, statuses),
-        readFailed: false,
-      };
-    }),
+    bankStatements.map((b) =>
+      summariseBatchParse(
+        String(b.id),
+        (Array.isArray(b.files) ? b.files : []) as BankFile[],
+      ),
+    ),
   );
 
   // Prefer the live profile label (matching how owners and note authors render), then the

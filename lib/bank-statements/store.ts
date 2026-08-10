@@ -84,15 +84,17 @@ export interface BankStatementStore {
    *
    * A null slot means THAT file's URL could not be minted (object missing, storage
    * error) — it is never dropped from the array. Compacting it out (e.g. via
-   * `.filter`) would shift every later file's URL down by one, so the parse route
-   * would fetch and transmit the WRONG file's bytes under the right file's path — a
-   * misattributed disclosure that can't be recalled. The caller (the parse route)
-   * is written to treat a null slot as "this file's URL is unavailable" and fail
-   * only that one file.
+   * `.filter`) would shift every later file's URL down by one, so a caller
+   * fetching by index would pair the WRONG file's bytes with the right file's path
+   * — a misattributed disclosure that can't be recalled. Any future caller must
+   * treat a null slot as "this file's URL is unavailable" and fail only that one
+   * file — this warning binds it even though none exists yet (see below).
    *
-   * Promoted onto the interface by the parse transport — it was written for exactly
-   * this and sat unused on the concrete class. Keeps the bucket private: signed URLs
-   * only, never a public bucket.
+   * Has NO production caller today: the parse route transmits one file per request
+   * and uses the single-file `createSignedUrl` below instead (a dozen ten-minute
+   * URLs to use one was the original waste this method left behind). Kept on the
+   * interface for a future batch-wide caller — do not delete it — and keeps the
+   * bucket private either way: signed URLs only, never a public bucket.
    */
   createSignedUrls(uploadId: string): Promise<(string | null)[]>;
 
