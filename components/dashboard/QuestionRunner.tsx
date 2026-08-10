@@ -260,13 +260,21 @@ function MotorMethodQuestion({
           {/*
            * TRUE AS WRITTEN, and it has to stay that way. This used to say
            * "we'll use HMRC's mileage rate to work out your claim", which is
-           * two promises we cannot keep: MILEAGE_RATES_SIGNED_OFF is false so
-           * `mileageClaimPence` withholds the amount, and choosing mileage
-           * drops every actual motor cost. The customer was told a claim
-           * would be computed, lost their motor claim and got nothing back.
-           * The design spec's own risk section requires the opposite — they
-           * "must be told that plainly on screen rather than left to discover
-           * a missing box".
+           * two promises we cannot keep: no step computes the amount, and
+           * choosing mileage drops every actual motor cost. The customer was
+           * told a claim would be computed, lost their motor claim and got
+           * nothing back. The design spec's own risk section requires the
+           * opposite — they "must be told that plainly on screen rather than
+           * left to discover a missing box".
+           *
+           * STILL TRUE AFTER AARON'S 2026-08-10 SIGN-OFF, but for a different
+           * reason than before, which is why this note is worth keeping. The
+           * rates are now confirmed for 2025/26, so `mileageClaimPence` returns
+           * a figure rather than withholding one. What is still missing is a
+           * caller: the recompute step that would turn the answer into a box 20
+           * figure is not built. So "worked out at a later step that isn't ready
+           * yet" is accurate today and becomes FALSE the moment recompute lands
+           * — revisit this copy in that change, not before.
            */}
           <CardDescription>
             We&apos;ll record your miles now. Choosing mileage means your fuel
