@@ -1,7 +1,7 @@
 "use client";
 
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
-import { TextField } from "@/components/file-help/fields/TextField";
+import { TextField } from "@/components/forms/TextField";
 import {
   SA103S_TAX_YEAR_END,
   SA103S_TAX_YEAR_START,

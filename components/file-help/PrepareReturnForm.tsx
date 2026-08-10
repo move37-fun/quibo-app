@@ -25,8 +25,8 @@ import {
   CHOICE_UNANSWERED,
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
-import { TextField } from "@/components/file-help/fields/TextField";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
+import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import {
   FieldDescription,

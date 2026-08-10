@@ -73,7 +73,8 @@ export function FileHelpIntro({
         <Button
           onClick={onPrepareReturn}
           variant="outline"
-          className="mt-3 h-auto w-full rounded-full py-3.5 text-base font-bold"
+          size="cta"
+          className="mt-3"
         >
           Prepare my return to print & post →
         </Button>

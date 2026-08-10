@@ -11,8 +11,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useForm } from "react-hook-form";
 import { afterEach, describe, expect, it } from "vitest";
-import "../../../test/dom-stubs";
-import { TextField } from "@/components/file-help/fields/TextField";
+import "../../test/dom-stubs";
+import { TextField } from "@/components/forms/TextField";
 import { Form } from "@/components/ui/form";
 
 function Harness({

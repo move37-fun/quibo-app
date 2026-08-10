@@ -3,8 +3,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
+import { DoneStep } from "@/components/calculator/steps/DoneStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
@@ -14,18 +15,6 @@ import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { CONSENT } from "@/config/consent";
-import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
@@ -37,41 +26,8 @@ import {
   writeResumeState,
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
-import { useConsent } from "@/lib/consent/context";
 import { parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
-
-/* ------------------------------------------------------------------ */
-/* Validation schemas                                                  */
-/* ------------------------------------------------------------------ */
-
-const captureSchema = z.object({
-  name: z.string().trim().min(1, "Please enter your name."),
-  mobile: z
-    .string()
-    .trim()
-    .min(1, "Please enter your mobile number.")
-    // Allow digits + the usual separators, but require at least 7 actual digits.
-    .refine(
-      (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number — digits only." },
-    ),
-  email: z
-    .string()
-    .trim()
-    .min(1, "Please enter your email.")
-    .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
-      message: "Please enter a valid email address.",
-    }),
-  consent: z.boolean().refine((v) => v === true, {
-    message: "Please tick the box so we can get back to you.",
-  }),
-  // Optional free-text trade, shown only on the Other calculator. Follow-up
-  // metadata only — never blocks submit and never feeds the calculation.
-  selfDescribedTrade: z.string().trim().max(80).optional(),
-});
-
-type CaptureValues = z.infer<typeof captureSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Container                                                           */
@@ -351,7 +307,7 @@ export function Calculator({
       {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" && (
-        <CaptureForm
+        <CaptureStep
           trade={trade}
           town={town}
           refValue={ref}
@@ -387,7 +343,7 @@ export function Calculator({
       )}
 
       {step === "done" && (
-        <DoneView
+        <DoneStep
           trade={trade}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
@@ -517,307 +473,3 @@ export function Calculator({
     </Card>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* VAT gate — out of scope for a self-serve estimate                   */
-/* ------------------------------------------------------------------ */
-
-/* ------------------------------------------------------------------ */
-/* Screen 3 — lead capture                                             */
-/* ------------------------------------------------------------------ */
-
-function CaptureForm({
-  trade,
-  town,
-  refValue,
-  sessionId,
-  taxYear,
-  assetPurchases,
-  assetDisposals,
-  onBack,
-  onCaptured,
-}: {
-  trade: Trade;
-  town?: string;
-  refValue?: string;
-  sessionId: string;
-  /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
-  taxYear: string;
-  /** Capture-only capital items from the input step; sent with the lead if set. */
-  assetPurchases?: number;
-  assetDisposals?: number;
-  onBack: () => void;
-  /** Called with the new lead id so the caller can bind the follow-on upload step. */
-  onCaptured: (leadId: string) => void;
-}) {
-  const form = useForm<CaptureValues>({
-    resolver: zodResolver(captureSchema),
-    defaultValues: {
-      name: "",
-      mobile: "",
-      email: "",
-      consent: false,
-      selfDescribedTrade: "",
-    },
-  });
-  // Server/network failures aren't field-level — surfaced above the button.
-  const [serverError, setServerError] = useState<string | null>(null);
-  // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
-  // Distinct from the form's marketing-consent checkbox (`values.consent`).
-  const { analyticsGranted } = useConsent();
-  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
-  // and the consent action must be deliberate). zod also re-validates consent on
-  // submit, so bypassing the disabled state still can't post without consent.
-  const consentGiven = form.watch("consent");
-
-  async function onSubmit(values: CaptureValues) {
-    setServerError(null);
-
-    let result: { ok: boolean; id?: string; error?: string };
-    try {
-      const res = await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          product: trade.id,
-          source: trade.slug,
-          name: values.name,
-          mobile: values.mobile,
-          email: values.email,
-          consent: values.consent,
-          ref: refValue,
-          // Stamped onto the lead so anonymous calc_done events join back to it.
-          sessionId,
-          // Only ever set on the Other calculator (field hidden elsewhere); optional.
-          selfDescribedTrade: values.selfDescribedTrade,
-          // Capture-only: which tax year the subbie is claiming for. Never affects
-          // the estimate (always computed on the signed-off 2025/26 rates).
-          taxYear,
-          // Capture-only capital items; omitted from JSON when undefined. Never
-          // used in the estimate — stored for the accountant's case-by-case call.
-          assetPurchases,
-          assetDisposals,
-        }),
-      });
-      result = await res.json();
-    } catch {
-      result = { ok: false, error: "Network error. Please try again." };
-    }
-
-    if (!result.ok) {
-      setServerError(result.error ?? "Something went wrong. Please try again.");
-      return;
-    }
-
-    track(
-      "lead_captured",
-      {
-        product: trade.id,
-        source: trade.slug,
-        town,
-        ref: refValue,
-        // Present only for Other leads who typed a trade; omitted otherwise.
-        selfDescribedTrade: values.selfDescribedTrade || undefined,
-        // Which tax year the subbie is claiming for (capture-only metadata).
-        taxYear,
-      },
-      // Now we know the lead — link the event to it and the same session.
-      { sessionId, leadId: result.id },
-    );
-
-    // Meta Pixel Lead — fires ONLY with analytics/ads consent and ONLY after the
-    // lead is persisted (this success branch). Bare event: never send refund,
-    // income, CIS or any monetary/tax figure. No consent ⇒ don't fire, don't
-    // queue. `window.fbq` exists only once MetaPixel has loaded (same gate).
-    if (analyticsGranted) {
-      window.fbq?.("track", CONSENT.LEAD_EVENT);
-    }
-
-    // Hand the new lead id up so the caller can bind the bank-statement upload step.
-    onCaptured(result.id ?? "");
-  }
-
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
-        <h2 className="text-2xl font-bold">Want the exact figure?</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Leave your details and we&apos;ll confirm exactly what you&apos;re
-          owed — flat fee from £99.
-        </p>
-
-        <div className="mt-4 grid gap-3">
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Full name"
-                    autoComplete="name"
-                    className="h-11"
-                    aria-label="Full name"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="mobile"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Mobile number"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    className="h-11"
-                    aria-label="Mobile number"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Email"
-                    inputMode="email"
-                    autoComplete="email"
-                    className="h-11"
-                    aria-label="Email"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* Other calculator only: capture what the subbie actually does so we
-              know their real trade for follow-up. Optional; never affects the
-              calculation. Named trades already know the trade, so it's hidden. */}
-          {trade.id === "other" && (
-            <FormField
-              control={form.control}
-              name="selfDescribedTrade"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="What's your trade? (optional)"
-                      autoComplete="off"
-                      maxLength={80}
-                      className="h-11"
-                      aria-label="What's your trade?"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-        </div>
-
-        <FormField
-          control={form.control}
-          name="consent"
-          render={({ field }) => (
-            <FormItem className="mt-4">
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                </FormControl>
-                <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  {/* Rendered from config so the exact wording is versioned: the lead row
-                      records WEB_CONSENT_STATEMENT.version, so a future rewrite (the copy
-                      is still awaiting legal sign-off) can't retroactively change what
-                      past consents meant. */}
-                  {WEB_CONSENT_STATEMENT.text}
-                </FormLabel>
-              </div>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
-        )}
-
-        <Button
-          type="submit"
-          disabled={form.formState.isSubmitting || !consentGiven}
-          size="cta"
-          className="mt-5"
-        >
-          {form.formState.isSubmitting ? "Sending…" : "Send me my exact figure"}
-        </Button>
-        <Button
-          type="button"
-          variant="subtle-link"
-          size="block"
-          onClick={onBack}
-          className="mt-3"
-        >
-          Back to my estimate
-        </Button>
-      </form>
-    </Form>
-  );
-}
-
-function DoneView({
-  trade,
-  onFileHelp,
-}: {
-  trade: Trade;
-  /** Opt into the (future) guided HMRC self-assessment help step. */
-  onFileHelp: () => void;
-}) {
-  return (
-    <div className="text-center">
-      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
-        ✓
-      </div>
-      <h2 className="mt-4 text-2xl font-bold">You&apos;re on the list</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        We&apos;ll be in touch to confirm exactly what you&apos;re owed as a{" "}
-        {trade.name}. Keep your CIS statements handy — they speed things up. If
-        you don&apos;t hear from us, check your spam folder.
-      </p>
-
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onFileHelp}
-        className="mt-3"
-      >
-        Help me file my return →
-      </Button>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Small shared bits                                                   */
-/* ------------------------------------------------------------------ */
-
-// A labelled money input wired to react-hook-form, with the label/hint row and
-// per-field validation message. Used for all four calculator figures.
