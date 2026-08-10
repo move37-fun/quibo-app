@@ -352,7 +352,10 @@ export const SA100_TR2_QUESTIONS: readonly Sa100Tr2Question[] = [
   {
     key: "residence",
     number: "8",
-    label: "Residence and foreign income (FIG)",
+    // The form's full printed heading. Verified against the rendered TR 2 page rather than
+    // taken from shorthand — a shortened "Residence and foreign income (FIG)" reads as a
+    // different, narrower question than the one HMRC actually asks.
+    label: "Residence and foreign income and gains (FIG) regime etc",
   },
   {
     key: "additionalInformation",
