@@ -7,8 +7,9 @@
  * answered questions are gone) — this component's only job is to render each
  * one and turn a customer's input into the matching `Answer`, then hand it to
  * `onAnswer` and move on. It holds no persistence of its own: the caller
- * (app/dashboard/questions/page.tsx) owns POSTing to the API and re-deriving
- * `questions` for the next render.
+ * (`LiveQuestionsFlow` at the foot of this file) owns POSTing to the API and
+ * re-deriving `questions` for the next render, and reports back whether the
+ * answer was saved so this component knows whether it may advance.
  *
  * TWO layout modes, not nine — mirrors Aaron's own confidence split
  * (lib/expense-categorise/types.ts's `ConfidenceBand` doc): every
@@ -28,6 +29,7 @@
  *    not agents" forbids.
  */
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,8 +56,17 @@ import { cn } from "@/lib/utils";
 export interface QuestionRunnerProps {
   /** The OUTSTANDING set — already-answered questions must not appear here. */
   questions: readonly Question[];
-  /** Called once per answer produced. Never batched into a single call for a screen. */
-  onAnswer: (answer: Answer) => void;
+  /**
+   * Called once per answer produced. Never batched into a single call for a
+   * screen.
+   *
+   * Resolves TRUE when the answer was actually saved. The runner advances only
+   * on true: an answer that failed to save has not been recorded anywhere, so
+   * skipping past it shows the customer a flow that moved on from a question
+   * they will simply be asked again — and, when the failure is deterministic,
+   * a loop they cannot get out of.
+   */
+  onAnswer: (answer: Answer) => Promise<boolean>;
 }
 
 /** A native `<select>` styled to match `Input` — see the module doc for why a
@@ -97,6 +108,26 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   const [index, setIndex] = useState(0);
   const advance = () => setIndex((i) => i + 1);
 
+  // A re-derived question set is a NEW list with the answered questions already
+  // removed — and possibly with questions that did not exist a moment ago, since
+  // `apportionment` only comes into being once its confirm answer lands. Keeping
+  // the old index against that list would skip straight past them. Reset to the
+  // top instead: the caller only ever hands us the OUTSTANDING set, so its first
+  // entry is by construction the next thing to ask.
+  //
+  // Done during render rather than in an effect (React's "adjust state when a
+  // prop changes" pattern) so no intermediate frame renders the wrong step.
+  const [renderedFor, setRenderedFor] = useState(questions);
+  if (renderedFor !== questions) {
+    setRenderedFor(questions);
+    setIndex(0);
+  }
+
+  // Advance only on a SAVED answer — see `onAnswer`'s doc.
+  async function submit(answer: Answer) {
+    if (await onAnswer(answer)) advance();
+  }
+
   const step = steps[index];
   if (!step) {
     return (
@@ -124,9 +155,10 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   return (
     <SingleQuestion
       question={step.question}
+      // The per-kind components stay synchronous and know nothing about
+      // persistence; `submit` owns the await and the advance decision.
       onAnswer={(answer) => {
-        onAnswer(answer);
-        advance();
+        void submit(answer);
       }}
     />
   );
@@ -756,7 +788,11 @@ function ApportionmentQuestion({
 export interface LiveQuestionsFlowProps {
   /** The case this visit's answers belong to — already verified server-side (see page.tsx). */
   leadId: string;
-  /** The outstanding set computed once, server-side, for this page load. */
+  /**
+   * The outstanding set as derived server-side for the current render. Named
+   * "initial" for the first paint only — every saved answer triggers a
+   * `router.refresh()` and this prop arrives re-derived.
+   */
   initialQuestions: readonly Question[];
 }
 
@@ -764,19 +800,19 @@ export interface LiveQuestionsFlowProps {
  * Client bridge between the pure `QuestionRunner` above and
  * `POST /api/dashboard/answers`.
  *
- * Deliberately thin: `QuestionRunner` owns ALL progression through
- * `initialQuestions` via its own internal step index, so this component does
- * not also mutate that list — doing both would be two sources of truth for
- * "what's left" and would desync (the index advancing while the array also
- * shrinks skips a question). Its only job is firing the POST for each answer
- * produced and surfacing a failure.
+ * TWO jobs, and the second one is load-bearing: fire the POST, then RE-DERIVE.
+ * `buildQuestions` is a pure function of (proposals, answers, lock) and the set
+ * genuinely changes as answers land — `apportionment` does not exist until its
+ * confirm answer has been given. Without the `router.refresh()` below, that
+ * question could never appear in the session that created it: the customer
+ * accepted a phone bill, saw "Nothing left to answer right now", and if they
+ * never came back the claim was applied at 100%. The page is `force-dynamic`,
+ * so the refresh re-runs `buildQuestions` server-side and hands the runner a
+ * new `initialQuestions` (which resets its step index — see QuestionRunner).
  *
- * A failed save is NOT retried here and does not block moving to the next
- * question — `buildQuestions` is deliberately resumable (its own doc comment:
- * "resumability" is one of the three properties that fall out of being a pure
- * function of persisted state), so a save that failed simply means that
- * question is asked again the next time this page loads. That is a real
- * property of the design, not a gap papered over by this comment.
+ * A failed save does NOT advance. `buildQuestions` is resumable, so an unsaved
+ * answer is asked again next visit — but skipping ahead on the strength of an
+ * answer that was never recorded shows the customer progress they did not make.
  *
  * `leadId` is this component's own CLAIM, exactly like the request body the
  * API route receives — the route is what actually re-derives and checks
@@ -786,9 +822,10 @@ export function LiveQuestionsFlow({
   leadId,
   initialQuestions,
 }: LiveQuestionsFlowProps) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
-  async function handleAnswer(answer: Answer) {
+  async function handleAnswer(answer: Answer): Promise<boolean> {
     setError(null);
     try {
       const res = await fetch("/api/dashboard/answers", {
@@ -798,12 +835,18 @@ export function LiveQuestionsFlow({
       });
       if (!res.ok) {
         setError(
-          "We couldn't save that answer — we'll ask again next time you're here.",
+          "We couldn't save that answer — please try again, or come back later and we'll ask again.",
         );
+        return false;
       }
     } catch {
-      setError("Network error — we'll ask again next time you're here.");
+      setError(
+        "Network error — please try again, or come back later and we'll ask again.",
+      );
+      return false;
     }
+    router.refresh();
+    return true;
   }
 
   return (
@@ -824,7 +867,7 @@ function BatchSweep({
   onDone,
 }: {
   questions: readonly Question[];
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: Answer) => Promise<boolean>;
   onDone: () => void;
 }) {
   // Default to accepted: these are the categoriser's HIGH-confidence matches
@@ -840,21 +883,27 @@ function BatchSweep({
     Object.fromEntries(questions.map((q) => [q.id, true])),
   );
 
-  function submit() {
+  async function submit() {
     // ONE row per merchant group, never one row for the whole screen — losing
     // this would make question_id non-derivable per merchant (see
     // lib/live-questions/types.ts's questionId) and leave the backup pack
     // unable to say which merchant was actually confirmed.
-    for (const q of questions) {
-      if (q.kind !== "confirm_batch") continue;
-      onAnswer({
-        questionId: q.id,
-        kind: "confirm_batch",
-        accepted: checked[q.id] ?? false,
-        category: null,
-      });
-    }
-    onDone();
+    const saved = await Promise.all(
+      questions
+        .filter((q) => q.kind === "confirm_batch")
+        .map((q) =>
+          onAnswer({
+            questionId: q.id,
+            kind: "confirm_batch",
+            accepted: checked[q.id] ?? false,
+            category: null,
+          }),
+        ),
+    );
+    // Leave the sweep on screen if ANY row failed to save — the ones that did
+    // save drop out of the re-derived set anyway, so the customer is re-asked
+    // only about what genuinely was not recorded.
+    if (saved.every(Boolean)) onDone();
   }
 
   return (
@@ -898,7 +947,13 @@ function BatchSweep({
         })}
       </CardContent>
       <CardFooter className="justify-end">
-        <Button onClick={submit}>Confirm and continue</Button>
+        <Button
+          onClick={() => {
+            void submit();
+          }}
+        >
+          Confirm and continue
+        </Button>
       </CardFooter>
     </Card>
   );

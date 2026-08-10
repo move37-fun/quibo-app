@@ -4,9 +4,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Question } from "@/lib/live-questions/types";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
+// LiveQuestionsFlow re-derives the outstanding set by asking the App Router to
+// re-run the server component. There is no router in jsdom, so this spy is how
+// the re-derivation is observed at all.
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own — matches CaseOverview.test.tsx.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  refresh.mockClear();
+});
 
 const homeQuestion: Question = {
   id: "use_of_home_hours",
@@ -115,14 +124,19 @@ describe("QuestionRunner", () => {
     // USE_OF_HOME_MIN_HOURS_PER_MONTH exists because the bands are NOT a
     // continuous function — treating them as one over-claims for exactly the
     // mostly-on-site subbie the method was checked against.
-    render(<QuestionRunner questions={[homeQuestion]} onAnswer={() => {}} />);
+    render(
+      <QuestionRunner questions={[homeQuestion]} onAnswer={async () => true} />,
+    );
     expect(screen.getByText(/fewer than 25 hours/i)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the phone guidance without prefilling it", () => {
     render(
-      <QuestionRunner questions={[apportionQuestion]} onAnswer={() => {}} />,
+      <QuestionRunner
+        questions={[apportionQuestion]}
+        onAnswer={async () => true}
+      />,
     );
     expect(screen.getByText(/around 10%/i)).toBeTruthy();
     // Prefilling would make the apportionment OURS, which is what "software not
@@ -132,7 +146,7 @@ describe("QuestionRunner", () => {
   });
 
   it("records the motor method choice immediately when actuals is picked, with no miles asked", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
     );
@@ -146,7 +160,7 @@ describe("QuestionRunner", () => {
   });
 
   it("asks for business miles only after mileage is picked, and reports the parsed figure", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
     );
@@ -169,7 +183,7 @@ describe("QuestionRunner", () => {
   });
 
   it("treats 'nothing missing' as a complete answer with no amount asked", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[missingVehicleQuestion]}
@@ -185,7 +199,7 @@ describe("QuestionRunner", () => {
   });
 
   it("parses a declared missing-vehicle-cost amount into exact pence", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[missingVehicleQuestion]}
@@ -210,7 +224,7 @@ describe("QuestionRunner", () => {
     // rejects negative pence outright — without this guard the screen accepted
     // the figure, the button was enabled and the save failed with a generic
     // error the customer could do nothing about.
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[missingVehicleQuestion]}
@@ -238,7 +252,7 @@ describe("QuestionRunner", () => {
   });
 
   it("refuses a negative cash amount for the same reason", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[cashWithdrawalQuestion]}
@@ -256,7 +270,7 @@ describe("QuestionRunner", () => {
   });
 
   it("answers a low-confidence confirm_group question as accepted or declined", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[confirmGroupQuestion]} onAnswer={onAnswer} />,
     );
@@ -270,7 +284,7 @@ describe("QuestionRunner", () => {
   });
 
   it("acknowledges a capital item without minting a claim", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[capitalItemQuestion]} onAnswer={onAnswer} />,
     );
@@ -284,7 +298,7 @@ describe("QuestionRunner", () => {
   });
 
   it("lets the customer say an unplaceable merchant was not for the business", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
     );
@@ -300,7 +314,7 @@ describe("QuestionRunner", () => {
   });
 
   it("routes an unplaceable merchant to the category the customer names", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
     );
@@ -316,7 +330,7 @@ describe("QuestionRunner", () => {
   });
 
   it("cash withdrawal: 'none of it was business' needs no amount and reports spentPence 0", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[cashWithdrawalQuestion]}
@@ -338,7 +352,7 @@ describe("QuestionRunner", () => {
   });
 
   it("cash withdrawal: a business category asks for the amount and reports exact pence", () => {
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(
       <QuestionRunner
         questions={[cashWithdrawalQuestion]}
@@ -363,7 +377,7 @@ describe("QuestionRunner", () => {
   it("the batch sweep writes ONE row per merchant group, never one row for the screen", () => {
     // Load-bearing: a single "all fine" row would make question_id
     // non-derivable per merchant and break the backup pack's per-merchant story.
-    const onAnswer = vi.fn();
+    const onAnswer = vi.fn(async () => true);
     render(<QuestionRunner questions={batchQuestions} onAnswer={onAnswer} />);
 
     // Uncheck the second merchant, leave the first checked, then confirm.
@@ -387,11 +401,11 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("moves to the next question after one is answered", () => {
+  it("moves to the next question after one is answered AND saved", async () => {
     render(
       <QuestionRunner
         questions={[homeQuestion, capitalItemQuestion]}
-        onAnswer={() => {}}
+        onAnswer={async () => true}
       />,
     );
     expect(screen.getByText(/how many hours/i)).toBeTruthy();
@@ -399,14 +413,62 @@ describe("QuestionRunner", () => {
       target: { value: "10" },
     });
     fireEvent.click(screen.getByText("Continue"));
-    expect(screen.getByText(/mini-digger/i)).toBeTruthy();
+    expect(await screen.findByText(/mini-digger/i)).toBeTruthy();
+  });
+
+  it("stays on the question when the answer was NOT saved", async () => {
+    // Advancing on a failed save shows progress the customer did not make: the
+    // answer exists nowhere, so the flow has moved past a question that is
+    // still outstanding.
+    const onAnswer = vi.fn(async () => false);
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, capitalItemQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.queryByText(/mini-digger/i)).toBeNull();
+  });
+
+  it("restarts at the top of a RE-DERIVED question set", async () => {
+    // The set genuinely changes as answers land — `apportionment` does not
+    // exist until its confirm answer has been given. Carrying the old step
+    // index into the new list would skip straight past whatever appeared.
+    const { rerender } = render(
+      <QuestionRunner
+        questions={[homeQuestion, capitalItemQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await screen.findByText(/mini-digger/i);
+
+    // The server re-derives: the answered question is gone and an
+    // apportionment question has appeared in its place.
+    rerender(
+      <QuestionRunner
+        questions={[apportionQuestion, capitalItemQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/how much of vodafone/i)).toBeTruthy();
   });
 
   it("renders the batch sweep before any single questions, still as separate rows", () => {
     render(
       <QuestionRunner
         questions={[...batchQuestions, homeQuestion]}
-        onAnswer={() => {}}
+        onAnswer={async () => true}
       />,
     );
     expect(screen.getByText(/quick/i)).toBeTruthy();
@@ -414,7 +476,7 @@ describe("QuestionRunner", () => {
   });
 
   it("renders a calm empty state with no crash when there is nothing to ask", () => {
-    render(<QuestionRunner questions={[]} onAnswer={() => {}} />);
+    render(<QuestionRunner questions={[]} onAnswer={async () => true} />);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -449,7 +511,27 @@ describe("LiveQuestionsFlow", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows an error banner when the save fails, without blocking the next question", async () => {
+  it("re-derives the question set after a successful save", async () => {
+    // buildQuestions is a pure function of the persisted answers and the set
+    // CHANGES as they land — `apportionment` cannot exist until its confirm
+    // answer does. Without this refresh it could never appear in the session
+    // that created it, and the claim was applied at 100%.
+    const fetchMock = vi.fn(async () => new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    vi.unstubAllGlobals();
+  });
+
+  it("shows an error banner when the save fails, re-derives nothing and does not move on", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -464,10 +546,12 @@ describe("LiveQuestionsFlow", () => {
     });
     fireEvent.click(screen.getByText("Continue"));
 
-    // A save failure is not retried and does not block moving on — buildQuestions
-    // is resumable, so the unsaved answer is simply asked again next visit.
     await screen.findByRole("alert");
-    expect(screen.getByText(/mini-digger/i)).toBeTruthy();
+    // The unsaved answer keeps its question on screen — buildQuestions is
+    // resumable, but skipping ahead would report progress that was not made.
+    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.queryByText(/mini-digger/i)).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
