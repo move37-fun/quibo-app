@@ -18,11 +18,21 @@ describe("maskName", () => {
     // verified: one typo'd address and a stranger sees someone else's case. The
     // mask does not prevent that — it makes clicking through a deliberate false
     // claim rather than a silent disclosure.
-    expect(maskName("James Sutherland")).toBe("J**** S**********");
+    // "Sutherland" is 10 letters: "S" plus 9 stars (one per remaining letter).
+    expect(maskName("James Sutherland")).toBe("J**** S*********");
   });
 
   it("handles a single name", () => {
     expect(maskName("James")).toBe("J****");
+  });
+
+  it("leaves a single-letter part (an initial) unmasked", () => {
+    // A lone initial has no remaining characters to mask, so the plain
+    // first-letter-plus-stars rule comes through as just the letter. This is
+    // deliberate, not incidental: one letter carries no identifying
+    // information on its own, so there is nothing masking it further would
+    // gain.
+    expect(maskName("J Sutherland")).toBe("J S*********");
   });
 
   it("returns a neutral placeholder rather than throwing on an empty name", () => {
@@ -35,11 +45,10 @@ describe("maskName", () => {
     expect(maskName("   ")).toBe("(no name on file)");
   });
 
-  it("rounds the star count up to the nearest even number, so parity of the true remaining letter count is never disclosed", () => {
-    // "Al" -> remaining letters after the initial = 1 (odd) -> rounded up to 2.
-    // This is the same rounding rule the "Sutherland" case above exercises
-    // (remaining 9 -> 10); this test isolates it on a short name.
-    expect(maskName("Al")).toBe("A**");
+  it("collapses multiple spaces between name parts", () => {
+    // A lead row saved with extra internal whitespace (copy-paste, a form
+    // quirk) must not produce an empty "word" that masks to nothing.
+    expect(maskName("James   Sutherland")).toBe("J**** S*********");
   });
 });
 
@@ -124,7 +133,7 @@ describe("findAdoptableCases", () => {
       {
         leadId: "lead-1",
         taxYear: "2025/26",
-        maskedName: "J**** S**********",
+        maskedName: "J**** S*********",
         capturedAt: "2026-06-01T00:00:00.000Z",
       },
     ]);

@@ -16,15 +16,24 @@
  * 1. `email` MUST come from the magic-link-verified session, never from a
  *    request body or a parameter a caller controls — exactly as
  *    `leads.consent_method` (lib/leads/consent-method.ts) is server-determined
- *    and never read from a request. This module does no such verification
- *    itself (it has no session to check); it trusts its caller completely.
- *    Callers MUST source `email` from the verified session (e.g. the Supabase
- *    auth user's own `email`) and must never accept it as a route parameter,
- *    header or body field a client could set to a stranger's address.
+ *    and never read from a request.
+ *
+ *    THIS IS THE ONLY THING STANDING BETWEEN THIS FUNCTION AND CASE
+ *    ENUMERATION, AND IT IS NOT ENFORCED HERE. `findAdoptableCases` takes a
+ *    plain `string` and queries `leads` by whatever it is given — it has no
+ *    session to check and performs no verification of its own; it trusts its
+ *    caller completely. A caller that passes an attacker-supplied address
+ *    (a route param, a query string, a request body field) turns this
+ *    function into exactly the enumeration primitive it must never be. There
+ *    is no branded type or runtime guard enforcing this — the same
+ *    doc-comment-as-contract this repo already relies on for
+ *    `consent_method` — so review every future caller for this, deliberately:
+ *    `email` must be read off the authenticated session (e.g. the Supabase
+ *    auth user's own verified `email`), never off anything the client sends.
  * 2. `maskName` is a MITIGATION, not decoration. It cannot prevent a wrong
  *    match; its job is to convert a *silent* disclosure into a *deliberate*
  *    false claim by whoever clicks through a first-adoption interstitial
- *    ("we found a case for J**** S**********, plumber, captured June 2026 —
+ *    ("we found a case for J**** S*********, plumber, captured June 2026 —
  *    is this you?").
  */
 
@@ -36,13 +45,12 @@ const NO_NAME_PLACEHOLDER = "(no name on file)";
 
 /**
  * Mask a name for the first-adoption interstitial: each word keeps only its
- * first letter, with the rest replaced by stars.
- *
- * The star count is rounded UP to the nearest even number (remaining letters
- * after the first, e.g. "Sutherland"'s 9, becomes 10) so the exact remaining
- * letter count — specifically its parity — is never disclosed as a side
- * channel. Showing one extra star costs nothing and removes that one bit of
- * information a stranger could use to narrow down who this is.
+ * first letter, with every remaining character of that word replaced by one
+ * star (so "Sutherland", 10 letters, becomes "S" + 9 stars). A one-letter
+ * word (an initial, e.g. "J" in "J Sutherland") therefore has no remaining
+ * characters and comes through unmasked — deliberately: a single initial
+ * carries no identifying information on its own, and masking it further
+ * would gain nothing, so the plain rule is left to do that on its own.
  *
  * Pure: no I/O, so it is fully unit-testable without a database.
  */
@@ -52,11 +60,7 @@ export function maskName(name: string): string {
 
   return trimmed
     .split(/\s+/)
-    .map((word) => {
-      const remaining = word.length - 1;
-      const stars = remaining + (remaining % 2); // round up to even
-      return word[0] + "*".repeat(stars);
-    })
+    .map((word) => word[0] + "*".repeat(word.length - 1))
     .join(" ");
 }
 
