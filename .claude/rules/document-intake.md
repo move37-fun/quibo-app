@@ -31,6 +31,30 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 [lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), is reached only through the admin route `POST /api/admin/bank-statements/[batchId]/parse`, and is gated by `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default. Parsed output lands in `parsed_statements`. No customer surface renders a parsed figure.
 
+**The parse routes now have a UI trigger.** `components/admin/StatementParseRunner.tsx`
+sits in the Bank statements card on `/admin/leads/[id]` and drives
+`POST /api/admin/bank-statements/[batchId]/parse` **one file at a time** (never
+concurrently — twelve sequential Opus calls exceed Cloudflare's ~100s origin timeout),
+then calls `.../chain` once for the batch verdict. It renders only while
+`AI_PARSE_ENABLED` is set, matching the routes' own 404.
+
+Per-file state comes from `parsed_statements` on page load via
+`summariseParsedFiles` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)) —
+the single definition of "what state is this file in", shared by the chain route, the lead
+page and the parse route's guard so the three cannot drift. It **re-derives**
+reconciliation rather than trusting the stored `outcome` column, because the
+`Reconciled<T>` brand does not survive jsonb.
+
+Because state is durable, a run **resumes** rather than restarts: the button walks only
+outstanding files (unparsed or failed), and the route **refuses** an already-reconciled
+file with `409 already_reconciled` unless the body carries `force: true` — which the UI
+sends only behind a confirm naming the cost. The guard is in the route, not just the UI,
+because curl still works and two tabs are two callers.
+
+**Still not built:** no lock (two tabs can both pass the guard before either writes a
+row), CIS statement parsing is still unwired, and a reconciled batch still feeds no
+recompute and no return figure.
+
 | Module | Responsibility |
 | --- | --- |
 | [money.ts](../../lib/statement-parse/money.ts) | Exact integer-pence parsing and totalling |

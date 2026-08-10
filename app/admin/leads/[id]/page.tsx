@@ -27,9 +27,11 @@ import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
@@ -133,6 +135,7 @@ export default async function LeadDetailPage({
     lead,
     cisDocuments,
     bankStatements,
+    bankParse,
     payments,
     declarations,
     messages,
@@ -490,6 +493,23 @@ export default async function LeadDetailPage({
                         No files.
                       </p>
                     )}
+                    {/* The parse trigger renders ONLY while the transport is enabled:
+                        both routes 404 when AI_PARSE_ENABLED is unset, so a visible
+                        control would assert a capability this environment lacks. */}
+                    {AI_PARSE_ENABLED
+                      ? (() => {
+                          const parse = bankParse.find(
+                            (p) => p.batchId === String(b.id),
+                          );
+                          return parse ? (
+                            <StatementParseRunner
+                              batchId={parse.batchId}
+                              files={parse.files}
+                              readFailed={parse.readFailed}
+                            />
+                          ) : null;
+                        })()
+                      : null}
                   </div>
                 );
               })
