@@ -16,6 +16,13 @@
  *  admin one. This is why middleware.ts's early return checks BOTH flags: the
  *  Supabase session cookie must still refresh for a signed-in customer even
  *  while the admin dashboard is dark.
+ *
+ *  STATUS AT INTRODUCTION (this commit): this is forward-looking intent, not
+ *  yet an accomplished fact. This flag is defined and defaults off, and
+ *  middleware.ts already checks it, but NOTHING reads it for page access —
+ *  app/dashboard/page.tsx still gates solely on ADMIN_DASHBOARD_ENABLED and
+ *  renders the staff placeholder. Wiring the page itself to this flag lands
+ *  with the customer dashboard in a later commit on this branch (Task 11).
  * ============================================================================
  */
 

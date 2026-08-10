@@ -25,10 +25,15 @@ export const CONSENT = {
    * page (any role lands there) — neither has a data subject the marketing
    * consent layer is meant to protect. `/dashboard` USED to be here too, but
    * only because it was a staff-only placeholder behind
-   * `ADMIN_DASHBOARD_ENABLED`; now that it is the shipped **customer**
-   * dashboard (Task 9, `CUSTOMER_DASHBOARD_ENABLED`), it has a real data
-   * subject on it and suppressing consent there would be a live UK GDPR gap —
-   * see .claude/rules/consent.md.
+   * `ADMIN_DASHBOARD_ENABLED`. It came OUT in Task 9 because the customer
+   * dashboard is landing there on this branch, NOT because that surface has
+   * shipped yet: at this commit `app/dashboard/page.tsx` still gates only on
+   * `ADMIN_DASHBOARD_ENABLED` and the new `CUSTOMER_DASHBOARD_ENABLED`
+   * (config/customer-dashboard.ts, defaults off) is not yet read there —
+   * wiring that page's own gate to it is Task 11's job. Once it lands, a real
+   * customer is on `/dashboard`, and suppressing consent there would be a
+   * live UK GDPR gap — which is why this was removed ahead of the page
+   * landing rather than in the same commit. See .claude/rules/consent.md.
    *
    * DELIBERATELY DIVERGES from the `middleware.ts` matcher since Task 9: that
    * matcher is `/admin`, `/login`, `/dashboard`, `/api/admin` and answers "does
