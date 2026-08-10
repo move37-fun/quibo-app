@@ -112,6 +112,22 @@ function FormControl({
   const { error, formItemId, formDescriptionId, formMessageId } =
     useFormField();
 
+  // useRender's `render` prop defaults to a bare 'div' when it can't evaluate `children`
+  // as an element (see @base-ui/react/use-render/useRender.mjs: `defaultTagName ?? 'div'`).
+  // Radix's Slot instead threw or returned undefined (a loud React "nothing was returned
+  // from render" crash) — this guard restores that loud failure. Without it, a bad caller
+  // renders a silent, meaningless empty <div id=… aria-describedby=… aria-invalid=…> with
+  // no visible symptom, which is exactly the "looks fine, is wrong" failure shape this repo
+  // has repeatedly been bitten by. The `{ children: React.ReactElement }` prop type is the
+  // first line of defence (catches this at compile time for typed callers); this is the
+  // second, for anything that reaches here at runtime regardless.
+  if (!React.isValidElement(children)) {
+    throw new Error(
+      "FormControl requires a single valid React element child, got: " +
+        String(children),
+    );
+  }
+
   return useRender({
     render: children,
     props: {

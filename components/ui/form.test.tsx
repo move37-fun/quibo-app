@@ -8,7 +8,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { useForm } from "react-hook-form";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import {
   Form,
@@ -50,6 +50,33 @@ function Harness({ error }: { error?: string }) {
   );
 }
 
+// Renders FormControl with no element child. Kept separate from Harness because this is
+// the one case that must NOT reach a screen assertion — it throws during render.
+function MissingChildHarness() {
+  const form = useForm<{ nickname: string }>({
+    defaultValues: { nickname: "" },
+  });
+  return (
+    <Form {...form}>
+      <FormField
+        control={form.control}
+        name="nickname"
+        render={() => {
+          // @ts-expect-error — deliberately violating FormControl's element-child type to
+          // prove the runtime guard throws even when the compile-time check is bypassed.
+          const badControl = <FormControl>{null}</FormControl>;
+          return (
+            <FormItem>
+              <FormLabel>Nickname</FormLabel>
+              {badControl}
+            </FormItem>
+          );
+        }}
+      />
+    </Form>
+  );
+}
+
 afterEach(cleanup);
 
 describe("FormControl", () => {
@@ -79,5 +106,18 @@ describe("FormControl", () => {
     expect(describedBy).toContain(
       screen.getByText("Tell us your nickname.").id,
     );
+  });
+
+  it("throws rather than silently rendering an empty div when given no element child", () => {
+    // React logs the thrown render error to console.error even without an error boundary
+    // (there's no boundary here — the throw is expected to propagate out of render());
+    // suppress that expected noise so the test's own output stays pristine.
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    expect(() => render(<MissingChildHarness />)).toThrow(
+      /FormControl requires a single valid React element child/,
+    );
+    consoleError.mockRestore();
   });
 });
