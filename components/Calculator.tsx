@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { MoneyField } from "@/components/calculator/fields/MoneyField";
+import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
@@ -31,11 +32,7 @@ import {
 } from "@/components/ui/select";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
-import {
-  TAX_YEAR,
-  TAX_YEAR_OPTIONS,
-  VAT_REGISTRATION_THRESHOLD,
-} from "@/config/tax-rates";
+import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import { type InputValues, inputSchema } from "@/lib/calculator/input-schema";
@@ -362,7 +359,7 @@ export function Calculator({
         />
       )}
 
-      {step === "vat" && <VatGateView onEdit={() => setStep("input")} />}
+      {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" && (
         <CaptureForm
@@ -824,39 +821,6 @@ function ResultView({
 /* ------------------------------------------------------------------ */
 /* VAT gate — out of scope for a self-serve estimate                   */
 /* ------------------------------------------------------------------ */
-
-// Shown when the entered total is at/above the VAT-registration threshold: these
-// subbies are out of scope for the estimator, so we surface a "speak to us"
-// message instead of a refund range. No engine call, no calc_done event.
-function VatGateView({ onEdit }: { onEdit: () => void }) {
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        Let&rsquo;s talk
-      </span>
-      <h2 className="mt-2 text-2xl font-bold">This one needs a human</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you&rsquo;re into
-        VAT-registration territory, so a quick estimate won&rsquo;t do your
-        situation justice. Get in touch and we&rsquo;ll work it out with you
-        properly.
-      </p>
-
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* Screen 3 — lead capture                                             */
