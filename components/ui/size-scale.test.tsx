@@ -67,6 +67,14 @@ describe("the cta Button size", () => {
     expect(cls).not.toContain("rounded-lg");
   });
 
+  it("spaces an icon from its label", () => {
+    // The pending state puts a Spinner next to the label; the base cva sets no gap.
+    render(<Button size="cta">Continue</Button>);
+    expect(
+      screen.getByRole("button", { name: "Continue" }).className,
+    ).toContain("gap-2");
+  });
+
   it("carries no layout margin — spacing belongs to the call site", () => {
     render(<Button size="cta">Continue</Button>);
     expect(
