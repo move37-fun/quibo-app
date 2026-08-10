@@ -37,17 +37,36 @@ import type { Answer } from "@/lib/live-questions/types";
 export const dynamic = "force-dynamic";
 
 /**
- * Every Pence-typed field (`additionalPence`, `spentPence`) and every count
- * field (`hoursPerMonth`, `businessMiles`) must be a non-negative INTEGER,
- * not merely a finite number. `live_question_answers` is append-only (DB
- * trigger — see the migration), so a malformed figure that slips past this
- * check can never be corrected, only superseded, and it sits permanently in
- * an evidence trail promised as HMRC-enquiry backup. "Money is integer
- * pence" is stated as an invariant in that migration's header and enforced
- * NOWHERE else, because the column itself is `jsonb` — this is the one gate.
+ * Every Pence-typed field (`additionalPence`, `spentPence`) must be a
+ * non-negative INTEGER, not merely a finite number. `live_question_answers` is
+ * append-only (DB trigger — see the migration), so a malformed figure that
+ * slips past this check can never be corrected, only superseded, and it sits
+ * permanently in an evidence trail promised as HMRC-enquiry backup. "Money is
+ * integer pence" is stated as an invariant in that migration's header and
+ * enforced NOWHERE else, because the column itself is `jsonb` — this is the one
+ * gate.
+ *
+ * PENCE ONLY. See `isNonNegativeFinite` for why the count fields are not held
+ * to this.
  */
 function isNonNegativeInteger(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0;
+}
+
+/**
+ * The count fields (`hoursPerMonth`, `businessMiles`) — non-negative and
+ * finite, deliberately NOT integer.
+ *
+ * They were briefly held to `isNonNegativeInteger` on the "money is integer
+ * pence" rationale, which does not reach them: hours and miles are counts, not
+ * money, and 37.5 hours a month or 8,200.5 miles are perfectly ordinary
+ * answers. The UI has always accepted them (`inputMode="decimal"`), so the
+ * stricter server rule produced an enabled button, a 400 and a question that
+ * came back unanswerable on every reload. Same shape as `privateUsePercent`
+ * below, which is fractional for the same reason.
+ */
+function isNonNegativeFinite(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
 }
 
 /** `null` or a real id from config/expense-categories.ts — never an invented string. */
@@ -75,10 +94,10 @@ function isValidAnswer(value: unknown): value is Answer {
     case "motor_method":
       return (
         (v.method === "mileage" || v.method === "actuals") &&
-        (v.businessMiles === null || isNonNegativeInteger(v.businessMiles))
+        (v.businessMiles === null || isNonNegativeFinite(v.businessMiles))
       );
     case "use_of_home_hours":
-      return isNonNegativeInteger(v.hoursPerMonth);
+      return isNonNegativeFinite(v.hoursPerMonth);
     case "missing_vehicle_costs":
       return (
         v.additionalPence === null || isNonNegativeInteger(v.additionalPence)

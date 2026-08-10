@@ -204,6 +204,57 @@ describe("QuestionRunner", () => {
     });
   });
 
+  it("refuses a negative amount client-side rather than letting the API 400 it", () => {
+    // parseAmountToPence exists to read bank statements, where a debit is
+    // printed as "-50" or "(50)", so it returns a NEGATIVE for both. The API
+    // rejects negative pence outright — without this guard the screen accepted
+    // the figure, the button was enabled and the save failed with a generic
+    // error the customer could do nothing about.
+    const onAnswer = vi.fn();
+    render(
+      <QuestionRunner
+        questions={[missingVehicleQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByText(/there's something missing/i));
+    fireEvent.change(screen.getByPlaceholderText("£"), {
+      target: { value: "-50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    // The same field still accepts the positive figure, so the guard has not
+    // simply disabled the screen.
+    fireEvent.change(screen.getByPlaceholderText("£"), {
+      target: { value: "50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "missing_vehicle_costs",
+      kind: "missing_vehicle_costs",
+      additionalPence: 5_000,
+    });
+  });
+
+  it("refuses a negative cash amount for the same reason", () => {
+    const onAnswer = vi.fn();
+    render(
+      <QuestionRunner
+        questions={[cashWithdrawalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "materials" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/how much/i), {
+      target: { value: "(300)" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
   it("answers a low-confidence confirm_group question as accepted or declined", () => {
     const onAnswer = vi.fn();
     render(

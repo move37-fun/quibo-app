@@ -233,6 +233,25 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("rejects a fractional or negative additionalPence the same way", async () => {
+    // The other Pence field, and the one the missing-vehicle-costs screen
+    // produces — `parseAmountToPence` reads "-50" and "(50)" as negatives.
+    for (const additionalPence of [12.5, -500]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "missing_vehicle_costs",
+            kind: "missing_vehicle_costs",
+            additionalPence,
+          },
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
   it("rejects a negative Pence amount", async () => {
     const res = await POST(
       post({
@@ -249,19 +268,39 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("rejects a fractional or negative count field (hours, miles) the same way", async () => {
+  it("ACCEPTS a fractional count field (hours, miles) — they are counts, not pence", async () => {
+    // 37.5 hours a month and 8,200.5 miles are ordinary answers. Holding them
+    // to the integer rule that protects Pence made the UI's own decimal input
+    // 400, and the question came back unanswerable on every reload.
     const fractionalHours = await POST(
       post({
         leadId: "lead-1",
         answer: {
           questionId: "use_of_home_hours",
           kind: "use_of_home_hours",
-          hoursPerMonth: 12.5,
+          hoursPerMonth: 37.5,
         },
       }),
     );
-    expect(fractionalHours.status).toBe(400);
+    expect(fractionalHours.status).toBe(201);
 
+    const fractionalMiles = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "motor_method",
+          kind: "motor_method",
+          method: "mileage",
+          businessMiles: 8_200.5,
+        },
+      }),
+    );
+    expect(fractionalMiles.status).toBe(201);
+  });
+
+  it("still rejects a negative or non-finite count field", async () => {
+    // Relaxing "integer" must not relax "non-negative and real" with it —
+    // negative miles or hours are not a legitimate answer in either direction.
     const negativeMiles = await POST(
       post({
         leadId: "lead-1",
@@ -274,6 +313,18 @@ describe("POST /api/dashboard/answers", () => {
       }),
     );
     expect(negativeMiles.status).toBe(400);
+
+    const notANumber = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: "twelve",
+        },
+      }),
+    );
+    expect(notANumber.status).toBe(400);
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 

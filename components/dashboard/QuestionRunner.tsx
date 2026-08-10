@@ -367,7 +367,12 @@ function MissingVehicleCostsQuestion({
 }) {
   const [hasCosts, setHasCosts] = useState<boolean | null>(null);
   const [amount, setAmount] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE — it exists to
+  // parse bank statements, where a debit is printed both ways. The API rejects
+  // a negative amount outright, so the button must be disabled rather than the
+  // request 400ing on a figure the screen appeared to accept.
   const parsedPence = amount.trim() === "" ? null : parseAmountToPence(amount);
+  const validAmount = parsedPence !== null && parsedPence >= 0;
 
   if (hasCosts === null) {
     return (
@@ -424,7 +429,7 @@ function MissingVehicleCostsQuestion({
           Back
         </Button>
         <Button
-          disabled={parsedPence === null}
+          disabled={!validAmount}
           onClick={() =>
             onAnswer({
               questionId,
@@ -618,9 +623,11 @@ function CashWithdrawalQuestion({
   >("");
   const [amount, setAmount] = useState("");
   const isBusiness = category !== "" && category !== NOT_BUSINESS;
+  // Negative-aware for the same reason as MissingVehicleCostsQuestion above:
+  // parseAmountToPence accepts "-50" and "(50)", the API does not.
   const parsedPence = amount.trim() === "" ? null : parseAmountToPence(amount);
-  const valid =
-    category === NOT_BUSINESS || (isBusiness && parsedPence !== null);
+  const validAmount = parsedPence !== null && parsedPence >= 0;
+  const valid = category === NOT_BUSINESS || (isBusiness && validAmount);
 
   function submit() {
     if (category === NOT_BUSINESS) {
@@ -634,7 +641,7 @@ function CashWithdrawalQuestion({
       });
       return;
     }
-    if (isBusiness && parsedPence !== null) {
+    if (isBusiness && parsedPence !== null && parsedPence >= 0) {
       onAnswer({
         questionId: question.id,
         kind: "cash_withdrawal",
