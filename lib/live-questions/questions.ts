@@ -133,6 +133,13 @@ export function buildQuestions(
       continue;
     }
 
+    // ONE QUESTION PER MERCHANT GROUP, not per transaction — and Aaron approved
+    // that on a condition the UI must keep honouring. 7 Aug 2026: "A is
+    // defensible provided the subbie can expand a group to see the individual
+    // payments before answering, and a single private-use percentage across a
+    // merchant group (e.g. the year's phone bills) is exactly how you'd do it
+    // manually anyway." So `GroupLines` in components/dashboard/ is not polish:
+    // remove it and the model this branch implements is no longer signed off.
     const kind =
       outcome.confidence === "high" ? "confirm_batch" : "confirm_group";
     const id = questionId(kind, group.merchantKey);

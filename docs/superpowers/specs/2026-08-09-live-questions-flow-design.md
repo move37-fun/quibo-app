@@ -140,6 +140,17 @@ the moment it is given.**
 | `missing_vehicle_costs` | actuals chosen, fuel present, no tax/MOT/insurance found | Aaron's absence-is-a-question rule |
 | `capital_item` | `capital_item` outcome | Surfaced, **never claimed** |
 
+**Confirmation granularity — one answer per merchant group, not per transaction — is settled, not
+open.** `confirm_batch` and `confirm_group` above dispose of every payment in a group with a single
+answer (elsewhere framed as Option A against a rejected per-transaction Option B). That was put to
+Aaron and approved 7 Aug 2026: "A is defensible provided the subbie can expand a group to see the
+individual payments before answering, and a single private-use percentage across a merchant group
+(e.g. the year's phone bills) is exactly how you'd do it manually anyway." The expansion half of that
+condition is [`components/dashboard/GroupLines.tsx`](../../../components/dashboard/GroupLines.tsx),
+rendered wherever a question settles a whole group in one answer; removing it un-signs-off this
+design. The second half means `apportionment` above takes one private-use percentage per group,
+never one per line — that is the endorsed behaviour, not a gap to close.
+
 `capital_item` is shown and set aside. Its constructor belongs to the unbuilt AIA/WDA asset-treatment work,
 and this step must not claim it — but it must not silently drop it either, which would discard a legitimate
 relief.
