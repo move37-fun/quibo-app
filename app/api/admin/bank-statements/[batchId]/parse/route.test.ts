@@ -2,12 +2,14 @@ import type { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Five collaborators are mocked: the gate, the flag, the env reader, the audit writer,
- * the transport, the persistence layer, the store, and the parse/reconcile library
- * (reconcileBankStatement only — reconcileBankBatch moved to the chain route's test).
- * That's the whole handler's surface — what's left under test is the route's OWN
- * ordering and fail-closed contract, plus the new index-selects-one-file contract that
- * replaced the old per-batch loop.
+ * The gate, the flag, the env reader, the audit writer, the transport, the
+ * persistence layer (append + read-back), the store, the parsed-file summariser, and
+ * the parse/reconcile library (reconcileBankStatement only — reconcileBankBatch moved
+ * to the chain route's test) are all mocked. That's the whole handler's surface —
+ * what's left under test is the route's OWN ordering and fail-closed contract, the
+ * index-selects-one-file contract, and (below) the re-transmission guard: the
+ * summariser is mocked directly so those tests can drive "this file already
+ * reconciled" without needing a real reconciled statement.
  *
  * The flag is mocked with a getter over `vi.hoisted` state, mirroring
  * app/api/prepared-return/route.test.ts's PAPER_POST_FLOW_ENABLED pattern: the route
@@ -57,14 +59,23 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
 }));
 
 const recordParsedStatement = vi.fn(async (_row: unknown) => true);
+const getParsedStatementsForBatch = vi.fn(
+  async (_id: string) => [] as unknown[],
+);
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   recordParsedStatement: (row: unknown) => recordParsedStatement(row),
+  getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
 }));
 
 const getBatch = vi.fn();
 const createSignedUrls = vi.fn();
+const createSignedUrl = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
-  getBankStatementStore: () => ({ getBatch, createSignedUrls }),
+  getBankStatementStore: () => ({
+    getBatch,
+    createSignedUrls,
+    createSignedUrl,
+  }),
 }));
 
 const parseBankStatementResponse = vi.fn();
@@ -72,6 +83,16 @@ const reconcileBankStatement = vi.fn();
 vi.mock("@/lib/statement-parse/bank-statement", () => ({
   parseBankStatementResponse: (raw: string) => parseBankStatementResponse(raw),
   reconcileBankStatement: (s: unknown) => reconcileBankStatement(s),
+}));
+
+// Mocked directly so the re-transmission-guard tests can drive file state ("this file
+// is reconciled already") without constructing a real reconciled statement.
+const summariseParsedFiles = vi.fn((_paths?: unknown, _rows?: unknown) => [
+  { kind: "unparsed" },
+]);
+vi.mock("@/lib/bank-statements/parsed-status", () => ({
+  summariseParsedFiles: (paths: unknown, rows: unknown) =>
+    summariseParsedFiles(paths as never, rows as never),
 }));
 
 import { POST } from "@/app/api/admin/bank-statements/[batchId]/parse/route";
@@ -84,6 +105,15 @@ function makeFile(path: string, size = 100, type = "application/pdf") {
 /** POST with `{ index }` as the JSON body — the common case for most tests. */
 function callPost(index: number, batchId = "batch-1"): Promise<Response> {
   return callPostRaw(JSON.stringify({ index }), batchId);
+}
+
+/** POST with `{ index, force }` — for the re-transmission-guard tests. */
+function callPostForce(
+  index: number,
+  force: unknown,
+  batchId = "batch-1",
+): Promise<Response> {
+  return callPostRaw(JSON.stringify({ index, force }), batchId);
 }
 
 /** POST with an arbitrary raw body, for the validation tests that need bodies
@@ -135,6 +165,11 @@ beforeEach(() => {
   recordParsedStatement.mockImplementation(async () => true);
   getBatch.mockReset();
   createSignedUrls.mockReset();
+  createSignedUrl.mockReset();
+  getParsedStatementsForBatch.mockReset();
+  getParsedStatementsForBatch.mockImplementation(async () => []);
+  summariseParsedFiles.mockReset();
+  summariseParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
   parseBankStatementResponse.mockReset();
   parseBankStatementResponse.mockImplementation((raw: string) => ({
     ok: true,
@@ -200,7 +235,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
     const res = await callPost(1); // only index 0 exists
 
     expect(res.status).toBe(400);
-    expect(createSignedUrls).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
   it("withholds transmission when the audit row could not be written (fail-closed)", async () => {
@@ -210,7 +245,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [file],
     });
-    createSignedUrls.mockResolvedValue(["https://signed/a.pdf"]);
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
     stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
     state.recorded = false;
 
@@ -231,7 +266,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [file],
     });
-    createSignedUrls.mockResolvedValue(["https://signed/a.pdf"]);
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
     stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
     sendStatementForParse.mockResolvedValue({
       ok: true,
@@ -263,11 +298,16 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [fileA, fileB, fileC],
     });
-    createSignedUrls.mockResolvedValue([
+    // createSignedUrl takes the index directly — assert it's called with the SAME
+    // index the route was asked for, and answer only that one.
+    const urlsByIndex = [
       "https://signed/a.pdf",
       "https://signed/b.pdf",
       "https://signed/c.pdf",
-    ]);
+    ];
+    createSignedUrl.mockImplementation(
+      async (_batchId: string, idx: number) => urlsByIndex[idx] ?? null,
+    );
     const bytesB = new Uint8Array([0xbb]);
     // a.pdf and c.pdf deliberately have no stub — if the route ever fetched the wrong
     // URL for the requested index, `stubFetch` would return `{ ok: false }` for it and
@@ -299,8 +339,8 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [fileA, fileB],
     });
-    // b's mint failed — its slot is null, NOT dropped from the array.
-    createSignedUrls.mockResolvedValue(["https://signed/a.pdf", null]);
+    // b's mint failed — createSignedUrl returns null for the requested index.
+    createSignedUrl.mockResolvedValue(null);
 
     const res = await callPost(1);
     const body = (await res.json()) as {
@@ -322,7 +362,7 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
       leadId: "lead-1",
       files: [file],
     });
-    createSignedUrls.mockResolvedValue(["https://signed/a.pdf"]);
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
     stubFetch({ "https://signed/a.pdf": new Uint8Array([1]) });
     sendStatementForParse.mockResolvedValue({
       ok: false,
@@ -338,5 +378,131 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
     expect(body.outcome).toBe("failed");
     expect(body.reconCode).toBe("transport_failed");
     expect(recordParsedStatement).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("re-transmission guard and reporting", () => {
+  it("refuses an already-reconciled file with 409 and transmits nothing", async () => {
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "already_reconciled" });
+    // The whole point: nothing left the system boundary.
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("records the refusal as a denied audit entry", async () => {
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+
+    await callPost(0);
+
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "statements_parsed",
+        outcome: "denied",
+      }),
+    );
+  });
+
+  it("does NOT withhold the refusal when the audit write fails", async () => {
+    // Unlike the transmission path, a refusal discloses nothing, so failing closed here
+    // would protect nothing and turn a correct 409 into a confusing 503.
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    state.recorded = false;
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(409);
+  });
+
+  it("transmits an already-reconciled file when force is true", async () => {
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    summariseParsedFiles.mockReturnValue([{ kind: "reconciled" }] as never);
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
+    stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
+    sendStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "raw-text",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+
+    const res = await callPostForce(0, true);
+
+    expect(res.status).toBe(200);
+    expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a non-boolean force with 400 before reading the batch", async () => {
+    const res = await callPostForce(0, "yes");
+
+    expect(res.status).toBe(400);
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 read_failed when the stored rows cannot be read", async () => {
+    // null is a READ FAILURE, never "no rows yet". Confusing the two would authorise a
+    // re-transmission of a file that already parsed successfully.
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    getParsedStatementsForBatch.mockResolvedValue(null as never);
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({ error: "read_failed" });
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("reports stored: false when persistence fails after a good parse", async () => {
+    const file = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [file],
+    });
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
+    stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
+    sendStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "raw-text",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    recordParsedStatement.mockResolvedValue(false);
+
+    const res = await callPost(0);
+    const body = (await res.json()) as { outcome: string; stored: boolean };
+
+    expect(body.outcome).toBe("reconciled");
+    expect(body.stored).toBe(false);
   });
 });
