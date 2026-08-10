@@ -35,7 +35,7 @@ does not exist.
 | API retention | 30 days by default, auto-deleted; ZDR available on request |
 | Post-termination | Deletion or return within 30 days (DPA §H.1) |
 | Data-subject requests | Anthropic assists the controller (DPA §D.2) |
-| Sub-processors | General authorisation, list at anthropic.com/subprocessors, **15-day** written objection window (DPA §C.1/§C.3) |
+| Sub-processors | General authorisation, list at trust.anthropic.com/subprocessors (moved from anthropic.com/subprocessors, which redirects), **15-day** written objection window (DPA §C.1/§C.3) |
 
 ## Account evidence
 
@@ -124,21 +124,42 @@ page.
 
 ## The recurring obligation
 
-Anthropic's sub-processor list (<https://www.anthropic.com/subprocessors>) carries a
-**general authorisation** model: Anthropic may appoint new sub-processors without asking
-first, and Quibo has a **15-day** written objection window from the date a change is
-published (DPA §C.1/§C.3). Anthropic publishes **no subscription mechanism** for changes to
-that list — no email alert, no RSS feed — so the only way to exercise the objection right is
-to check the page by hand. An objection right nobody is watching for is theoretical, so this
-has to be a named, recurring task rather than something left to be noticed:
+Anthropic's sub-processor list carries a **general authorisation** model: Anthropic may appoint
+new sub-processors without asking first, and Quibo has a **15-day** written objection window
+from the date a change is published (DPA §C.1/§C.3). An objection right nobody is watching for
+is theoretical, so this has to be a named, recurring task rather than something left to be
+noticed:
 
-- **Cadence:** check <https://www.anthropic.com/subprocessors> for changes at least monthly.
-  The trigger that used to sit alongside that — "before the release that flips the entry from
-  `planned` to `active`" — has **passed**: the transport shipped on 6 Aug 2026 and the entry is
-  `active`, so the monthly check is now the live control rather than a pre-launch one. The next
-  release-shaped trigger is **enabling `AI_PARSE_ENABLED` for production**.
-- **Owner:** CONFIRM: assign a named person or role (not "whoever remembers") — this
-  document exists specifically because an unwatched right has no practical effect.
+- **Where the list now lives:** <https://trust.anthropic.com/subprocessors>. The address this
+  document originally cited, `anthropic.com/subprocessors`, **307-redirects** there (observed
+  10 Aug 2026) — it still resolves, so the old link is not broken, but the list has moved into
+  Anthropic's Trust Center and the canonical URL is the one above.
+- **Cadence:** check it for changes at least monthly. The trigger that used to sit alongside
+  that — "before the release that flips the entry from `planned` to `active`" — has **passed**:
+  the transport shipped on 6 Aug 2026 and the entry is `active`, so the monthly check is now
+  the live control rather than a pre-launch one. The next release-shaped trigger is **enabling
+  `AI_PARSE_ENABLED` for production**.
+- **Owner: Gabriel Guérin** (confirmed 10 Aug 2026). Named rather than left to "whoever
+  remembers", which is the whole reason this section exists. He also holds the account email
+  above, so the person doing the checking is the person any Anthropic notice reaches.
+- **The check has no baseline yet.** Nothing here or in the repo records what the list said on
+  the day Anthropic became an active processor, so a first check can only *read* a list — it
+  cannot detect a *change*, which is the thing the objection right actually depends on. Capture
+  a dated snapshot before the first monthly check counts for anything.
+- ⚠️ **Two premises to re-verify in a browser, both consequences of the Trust Center move.**
+  The Trust Center is JavaScript-rendered, so a scripted fetch returns an empty shell — which
+  is why the snapshot above has to be taken by hand, and why neither of these could be settled
+  here:
+  1. **Whether a subscription mechanism now exists.** This document's claim that there is
+     "no email alert, no RSS feed" predates the move, and a trust portal commonly offers
+     subscribe-to-updates. If one exists, it is strictly better than a monthly manual check —
+     it removes the window in which a change can go unseen — and this section should be
+     rewritten around it, with the manual check kept only as a backstop. That claim is also
+     restated as a correction entry in [CLAUDE.md](../CLAUDE.md), so it would need fixing in
+     both places.
+  2. **Whether the 15-day clock still starts where we assume.** The DPA ties the window to the
+     date a change is *published*; confirm the Trust Center still exposes a per-change date to
+     count from, rather than only a current-state list.
 
 ## Art. 30 record of processing — statement parsing
 
@@ -188,10 +209,13 @@ read as clearing that step.
 
 ## What stays open
 
-Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only items 6
-and 7 are still open** — everything else has been resolved, and neither remaining item can
-invalidate the DPA: both are about evidencing and watching it, not about whether it is in
-place.
+Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only item 6 is
+still open** — everything else has been resolved, and it cannot invalidate the DPA: it is about
+evidencing the agreement, not about whether it is in place.
+
+Item 7 is resolved in the sense the list asked for (an owner exists), but the *control* it names
+is not yet functional — no baseline snapshot, and an unverified premise about notifications
+after the list moved to Anthropic's Trust Center. Both are tracked on the Things task, not here.
 
 1. ~~The Anthropic organisation id.~~ **RESOLVED: `01cd0e9b-52d0-458b-9f39-ee165ec8646c`**,
    read from the Anthropic Console on 10 Aug 2026.
@@ -213,10 +237,11 @@ place.
 6. ⚠️ **STILL OPEN — where the archived PDF copies are stored**, and that each snapshot shows
    its effective date. Separate from item 5 on purpose: item 5 is what the live pages say
    today, this is durable evidence of what they said when we accepted them.
-7. ⚠️ **STILL OPEN — a named owner for the monthly sub-processor-list check.** Now more
-   pressing than when it was written, not less: Anthropic is `active` and processing customer
-   documents on staging, so the 15-day objection window is a live right rather than a
-   prospective one.
+7. ~~A named owner for the monthly sub-processor-list check.~~ **RESOLVED: Gabriel Guérin**,
+   10 Aug 2026. Naming the owner is not the same as the control working, though — see the
+   recurring-obligation section for the two things that still stand in the way: there is **no
+   baseline snapshot** to detect a change against, and the list has moved to Anthropic's Trust
+   Center, which may now offer the subscription mechanism this document says does not exist.
 8. ~~The Supabase live project's region.~~ **RESOLVED: `eu-west-1` (Ireland)**, read off the
    live project's dashboard. Note it stays a `third-country` entry regardless: Supabase, Inc.
    is US-incorporated, and storage in Ireland does not by itself rule out a transfer, because
