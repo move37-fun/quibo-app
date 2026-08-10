@@ -38,8 +38,10 @@ values, so controls read as stretched rather than large. This mismatch is the mo
 likely cause of the "does not measure up" impression. The same pattern appears on
 buttons: `Calculator.tsx:58` defines
 `ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold"`, a string
-that overrides the entire Button size system including its `rounded-lg` radius, and is
-then repeated across five call sites.
+that overrides the entire Button size system including its `rounded-lg` radius. It and
+its companion `linkClass` are not merely repeated at call sites — they are **copy-pasted
+into four separate files** (`Calculator.tsx`, `FileHelpIntro.tsx`, `HmrcBoxGuide.tsx`,
+`PrepareReturnForm.tsx`) and used at twelve sites between them.
 
 **Current primitives are missing.** `components/ui/` has no `radio-group`, `field`,
 `toggle-group`, `input-group`, `button-group`, `item`, `empty`, `spinner` or
@@ -118,16 +120,25 @@ look: `h-11` alone changes one of the four.
 Every `className="h-11 w-full"` at a customer-flow call site is then replaced by
 `size="lg"` plus whatever width the layout genuinely needs.
 
-### 3.3 `ctaClass` becomes a Button size
+### 3.3 `ctaClass` and `linkClass` become Button variants
 
-`ctaClass` in `Calculator.tsx:58` is promoted to a `cta` size on
-`components/ui/button.tsx`. The full-width pill shape is retained — `rounded-full` is a
-brand decision rather than a mistake, and changing it is not in scope — but it stops
-being a string duplicated across call sites, and the `mt-5` margin baked into it is
-moved out to the layout, because spacing is not part of a button's identity.
+Both strings are **copy-pasted into four files** — `Calculator.tsx:58/60`,
+`FileHelpIntro.tsx:24/27`, `HmrcBoxGuide.tsx:51` and `PrepareReturnForm.tsx:89/90` —
+across twelve call sites in total. `FileHelpIntro.tsx:22` even carries a comment
+admitting the duplication. This is what a missing variant looks like.
 
-`linkClass` (`Calculator.tsx:60`) is folded into the existing `link` Button variant on
-the same basis.
+`ctaClass` is promoted to a `cta` size. The full-width pill shape is retained —
+`rounded-full` is a brand decision rather than a mistake, and changing it is not in scope
+— but the `mt-5` margin baked into it moves out to the layout, because spacing is not
+part of a button's identity.
+
+`linkClass` becomes a `subtle-link` **variant** (muted colour, dotted underline) plus a
+`block` **size** (`h-auto w-full p-0 text-sm font-semibold`), one addition per cva axis.
+It is deliberately *not* folded into the upstream `link` variant: that one is
+`text-primary underline-offset-4 hover:underline` — a different colour, no dotted
+decoration, underlined only on hover — so folding would mean redefining a registry
+variant rather than adding to it. Every `variant="link"` in the app today is paired with
+`linkClass`, so no other consumer is affected either way.
 
 ### 3.4 Removing Radix
 
