@@ -86,10 +86,14 @@ npm ci
 Each is prefixed `@shadcn/` explicitly. `components.json` also registers three Shadcn Studio registries whose URLs interpolate `${EMAIL}` and `${LICENSE_KEY}`; naming the registry avoids any resolution against them.
 
 ```bash
-npx shadcn@latest add @shadcn/radio-group @shadcn/field @shadcn/item @shadcn/empty @shadcn/spinner @shadcn/input-group @shadcn/button-group
+npx shadcn@latest add -y @shadcn/radio-group @shadcn/field @shadcn/item @shadcn/empty @shadcn/spinner @shadcn/input-group @shadcn/button-group
 ```
 
-When the CLI asks whether to overwrite `components/ui/label.tsx`, `components/ui/separator.tsx`, `components/ui/button.tsx`, `components/ui/input.tsx` or `components/ui/textarea.tsx` — these are `field`'s and `input-group`'s registry dependencies and already exist — answer **no** to every one.
+`-y` skips the confirmation prompt, which matters because this runs in a non-interactive
+shell. It does **not** imply overwriting: `--overwrite` is a separate flag that defaults
+to `false`, so the pre-existing `components/ui/label.tsx`, `separator.tsx`, `button.tsx`,
+`input.tsx` and `textarea.tsx` — registry dependencies of `field` and `input-group` — are
+left untouched. Do **not** pass `-o` / `--overwrite`. Step 3 verifies this held.
 
 - [ ] **Step 3: Verify nothing existing was overwritten**
 
