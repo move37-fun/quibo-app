@@ -59,9 +59,11 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
 }));
 
 const recordParsedStatement = vi.fn(async (_row: unknown) => true);
-const getParsedStatementsForBatch = vi.fn(
-  async (_id: string) => [] as unknown[],
-);
+// A sentinel distinct from `[]` — asserting the route forwards THIS reference (not an
+// empty array it invented) is what catches an argument swap like
+// `summariseParsedFiles([], rows)`, which `[]` as a default would silently pass.
+const ROWS_FIXTURE = [{ sentinel: "rows-fixture" }] as unknown[];
+const getParsedStatementsForBatch = vi.fn(async (_id: string) => ROWS_FIXTURE);
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   recordParsedStatement: (row: unknown) => recordParsedStatement(row),
   getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
@@ -167,7 +169,7 @@ beforeEach(() => {
   createSignedUrls.mockReset();
   createSignedUrl.mockReset();
   getParsedStatementsForBatch.mockReset();
-  getParsedStatementsForBatch.mockImplementation(async () => []);
+  getParsedStatementsForBatch.mockImplementation(async () => ROWS_FIXTURE);
   summariseParsedFiles.mockReset();
   summariseParsedFiles.mockReturnValue([{ kind: "unparsed" }]);
   parseBankStatementResponse.mockReset();
@@ -398,6 +400,15 @@ describe("re-transmission guard and reporting", () => {
     // The whole point: nothing left the system boundary.
     expect(sendStatementForParse).not.toHaveBeenCalled();
     expect(createSignedUrl).not.toHaveBeenCalled();
+    // Pin the guard's OWN arguments, not just its mocked return value. Without this,
+    // a route that passed `summariseParsedFiles([], rows)` (dropping the batch's real
+    // file paths) would still make statuses[index] undefined, fall through the
+    // optional-chain check, and transmit — while every test here stayed green, because
+    // the 409 above is driven by the mock's return value, not by what was passed in.
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      [file.path],
+      ROWS_FIXTURE,
+    );
   });
 
   it("records the refusal as a denied audit entry", async () => {
@@ -504,5 +515,46 @@ describe("re-transmission guard and reporting", () => {
 
     expect(body.outcome).toBe("reconciled");
     expect(body.stored).toBe(false);
+  });
+
+  it("checks the REQUESTED index's status, not a hardcoded one — a batch's middle/last file", async () => {
+    // Mirrors the pairing test at :288 ("a batch's middle file"), but for the guard: a
+    // 3-file batch where only the LAST file already reconciled proves the route reads
+    // statuses[index], not a fixed index. Both directions are needed — a route
+    // hardcoded to `statuses[2]` would still pass the 409 assertion below (index 0
+    // would wrongly look reconciled too), so only checking that the LAST file is also
+    // reachable (the 200 below, for index 0) rules that hardcoding out.
+    const fileA = makeFile("lead-1/batch-1/a.pdf");
+    const fileB = makeFile("lead-1/batch-1/b.pdf");
+    const fileC = makeFile("lead-1/batch-1/c.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [fileA, fileB, fileC],
+    });
+    summariseParsedFiles.mockReturnValue([
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+      { kind: "reconciled" },
+    ] as never);
+
+    // Requesting the already-reconciled file (index 2): refused, nothing transmitted.
+    const refused = await callPost(2);
+    expect(refused.status).toBe(409);
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
+
+    // Requesting an UNPARSED file in the SAME batch (index 0): goes through.
+    createSignedUrl.mockResolvedValue("https://signed/a.pdf");
+    stubFetch({ "https://signed/a.pdf": new Uint8Array([1, 2, 3]) });
+    sendStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "raw-text",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+
+    const allowed = await callPost(0);
+    expect(allowed.status).toBe(200);
+    expect(sendStatementForParse).toHaveBeenCalledTimes(1);
   });
 });
