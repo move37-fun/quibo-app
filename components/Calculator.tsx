@@ -2,9 +2,12 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Control, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { InputStep } from "@/components/calculator/steps/InputStep";
+import { ResultStep } from "@/components/calculator/steps/ResultStep";
+import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
@@ -21,22 +24,12 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
-import {
-  TAX_YEAR,
-  TAX_YEAR_OPTIONS,
-  VAT_REGISTRATION_THRESHOLD,
-} from "@/config/tax-rates";
+import { TAX_YEAR } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
+import { type InputValues, inputSchema } from "@/lib/calculator/input-schema";
 import {
   estimateFrom,
   type ResumeFigures,
@@ -45,66 +38,12 @@ import {
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import { useConsent } from "@/lib/consent/context";
-import {
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
-import type { RefundEstimate } from "@/lib/engine/types";
-import { formatGBP, parseMoney } from "@/lib/format";
+import { parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
 
 /* ------------------------------------------------------------------ */
 /* Validation schemas                                                  */
 /* ------------------------------------------------------------------ */
-
-// Money fields stay strings in the form (users type "42,000", "£8,400"); zod
-// only validates them via parseMoney, and we parse to numbers in onSubmit. This
-// keeps parseMoney as the single source of truth for what a valid figure is.
-const isMoney = (v: string) => {
-  const n = parseMoney(v);
-  return n !== null && n >= 0;
-};
-const optionalMoney = (message: string) =>
-  z.string().refine((v) => v.trim() === "" || isMoney(v), { message });
-
-const inputSchema = z
-  .object({
-    total: z
-      .string()
-      .refine((v) => v.trim() !== "" && parseMoney(v) !== null, {
-        message:
-          "Enter the total you were paid before deductions — numbers only.",
-      })
-      .refine((v) => parseMoney(v) === null || (parseMoney(v) as number) > 0, {
-        message: "Total paid must be more than 0.",
-      }),
-    cis: optionalMoney("CIS tax deducted must be a number (e.g. 8,400)."),
-    materials: optionalMoney("Materials must be a number (e.g. 5,000)."),
-    expenses: optionalMoney("Yearly expenses must be a number (e.g. 3,500)."),
-    // Capital items — CAPTURE ONLY. Validated as money, parsed on submit, and
-    // persisted with the lead, but NEVER passed to calculateRefund: capital
-    // assets have no single tax treatment, so the engine must not touch them
-    // (see onCalculate). No superRefine constraint — assets are unrelated to the
-    // labour/materials maths and can legitimately exceed the total paid.
-    assetPurchases: optionalMoney(
-      "Assets bought must be a number (e.g. 12,000).",
-    ),
-    assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
-  })
-  .superRefine((vals, ctx) => {
-    // CIS only comes off the labour element, so materials can't exceed the total.
-    const total = parseMoney(vals.total);
-    const materials = parseMoney(vals.materials);
-    if (total !== null && materials !== null && materials > total) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["materials"],
-        message: "Materials can't be more than the total you were paid.",
-      });
-    }
-  });
-
-type InputValues = z.infer<typeof inputSchema>;
 
 const captureSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name."),
@@ -219,7 +158,7 @@ export function Calculator({
   // town's figures must not restore onto the canonical trade page.
   const resumeSlug = town ? `${trade.slug}/${town}` : trade.slug;
 
-  // The input form lives here (not in <InputForm>) so the entered figures
+  // The input form lives here (not in <InputStep>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
@@ -385,7 +324,7 @@ export function Calculator({
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       {step === "input" && (
-        <InputForm
+        <InputStep
           form={form}
           onSubmit={onCalculate}
           showAdvanced={showAdvanced}
@@ -397,7 +336,7 @@ export function Calculator({
       )}
 
       {step === "result" && estimate && (
-        <ResultView
+        <ResultStep
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
@@ -409,7 +348,7 @@ export function Calculator({
         />
       )}
 
-      {step === "vat" && <VatGateView onEdit={() => setStep("input")} />}
+      {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" && (
         <CaptureForm
@@ -580,335 +519,8 @@ export function Calculator({
 }
 
 /* ------------------------------------------------------------------ */
-/* Screen 2a — inputs                                                  */
-/* ------------------------------------------------------------------ */
-
-function InputForm({
-  form,
-  onSubmit,
-  showAdvanced,
-  setShowAdvanced,
-  trade,
-  taxYear,
-  onTaxYearChange,
-}: {
-  form: ReturnType<typeof useForm<InputValues>>;
-  onSubmit: (values: InputValues) => void;
-  showAdvanced: boolean;
-  setShowAdvanced: (v: boolean) => void;
-  trade: Trade;
-  /** Chosen tax year (capture-only; never affects the calculation). */
-  taxYear: string;
-  onTaxYearChange: (year: string) => void;
-}) {
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
-        <h2 className="text-2xl font-bold">Your CIS refund estimate</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Just one figure to start. The rest we estimate from {trade.name}{" "}
-          averages.
-        </p>
-
-        <MoneyField
-          control={form.control}
-          name="total"
-          label="Total paid to you this year, before deductions"
-          hint="£"
-          placeholder="e.g. 42,000"
-          itemClassName="mt-4"
-          inputClassName="h-12 text-lg md:text-lg"
-          autoFocus
-        />
-
-        {/* Capture-only tax-year selector. Held as lifted state on the container and
-            stored on the lead — it never changes the estimate (see onCalculate /
-            calculateRefund, which always use the signed-off current-year rates). Kept
-            out of react-hook-form / inputSchema, which are money-string specific. */}
-        <div className="mt-4 grid gap-1.5">
-          <label htmlFor="tax-year" className="text-sm font-semibold">
-            Which tax year are you claiming for?
-          </label>
-          <Select
-            value={taxYear}
-            onValueChange={(value) => onTaxYearChange(value ?? "")}
-          >
-            <SelectTrigger id="tax-year" className="h-11 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TAX_YEAR_OPTIONS.map((year) => (
-                <SelectItem key={year} value={year}>
-                  {year}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Button
-          type="button"
-          variant="link"
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="mt-3 h-auto p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
-        >
-          {showAdvanced ? "Hide" : "Know your numbers? Add them"}
-        </Button>
-
-        {showAdvanced && (
-          <div className="mt-3 grid gap-3">
-            <MoneyField
-              control={form.control}
-              name="cis"
-              label="CIS tax already deducted"
-              hint="optional — we assume 20%"
-              placeholder="e.g. 8,400"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="materials"
-              label="Materials in that total"
-              hint="optional — CIS isn't charged on materials"
-              placeholder="e.g. 5,000"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="expenses"
-              label="Your yearly expenses"
-              hint="optional — we use a trade average"
-              placeholder="tools, travel, gear…"
-              inputClassName="h-11"
-            />
-            {/* Capital items — recorded for the accountant, NOT used in the
-                estimate. Their tax treatment (AIA, written-down value, …) has no
-                single rule, so we capture the raw figures and leave the treatment
-                to a human. */}
-            <MoneyField
-              control={form.control}
-              name="assetPurchases"
-              label="Assets bought this year — van, large tools (optional)"
-              hint="optional — recorded for your accountant, not used here"
-              placeholder="e.g. 12,000"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="assetDisposals"
-              label="Assets sold this year (optional)"
-              hint="optional — recorded for your accountant, not used here"
-              placeholder="e.g. 3,000"
-              inputClassName="h-11"
-            />
-          </div>
-        )}
-
-        <Button type="submit" size="cta" className="mt-5">
-          See my estimate →
-        </Button>
-
-        <p className="text-muted-foreground mt-3 text-center text-xs">
-          Not a guarantee. You can also claim free at gov.uk.
-        </p>
-      </form>
-    </Form>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Screen 2b — result range                                            */
-/* ------------------------------------------------------------------ */
-
-function ResultView({
-  estimate,
-  trade,
-  taxYear,
-  assetsEntered,
-  onEdit,
-  onWantExact,
-}: {
-  estimate: RefundEstimate;
-  trade: Trade;
-  /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
-  taxYear: string;
-  /** True if the subbie entered an asset purchase/disposal — shows the note that
-   *  those figures are recorded for the accountant but not in this estimate. */
-  assetsEntered: boolean;
-  onEdit: () => void;
-  onWantExact: () => void;
-}) {
-  const { low, high, noRefundDue, breakdown } = estimate;
-  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
-  // not rendered) when disabled in config or when there's no single-year refund.
-  const band = multiYearBandFor(low, high);
-  // Soft, honest steer when the single-year figure is low — never hides the
-  // estimate; config decides the threshold/basis (see lowFigureNudge).
-  const showNudge = shouldShowLowFigureNudge(low, high);
-
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        {estimate.disclaimer}
-      </span>
-
-      {noRefundDue ? (
-        <>
-          <h2 className="mt-2 text-2xl font-bold">
-            No refund showing on these figures
-          </h2>
-          <p className="text-muted-foreground mt-2 text-sm">
-            Based on what you entered, your CIS deductions roughly match the tax
-            due — so there may be little or nothing to reclaim. Real expenses
-            often change this. Want us to check properly?
-          </p>
-        </>
-      ) : (
-        <>
-          <h2 className="text-muted-foreground mt-2 text-sm font-semibold">
-            You could be owed around
-          </h2>
-          <p className="mt-1 text-4xl font-bold tracking-tight sm:text-5xl">
-            {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
-            {formatGBP(high)}
-          </p>
-          {band && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              Most CIS subbies claim 3–4 years back. If your other years look
-              similar, that&rsquo;s roughly{" "}
-              <span className="text-foreground font-semibold">
-                {formatGBP(band.low)}–{formatGBP(band.high)}
-              </span>{" "}
-              in total — we work out each year separately on your real figures.
-            </p>
-          )}
-          {showNudge && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              At this level, once our fee comes off, the gain may be small —
-              it&rsquo;s your call. The figure above is free and yours to check.
-            </p>
-          )}
-        </>
-      )}
-
-      <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row
-          label="Income used"
-          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
-        />
-        {breakdown.materials > 0 && (
-          <Row
-            label="Materials (no CIS)"
-            value={formatGBP(breakdown.materials)}
-          />
-        )}
-        <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
-        <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
-        <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row
-          label="Est. refund"
-          value={formatGBP(Math.max(0, breakdown.refund))}
-        />
-      </dl>
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided —
-        not a filed tax return.
-      </p>
-
-      {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          {estimate.expensesWereDefaulted &&
-            `Expenses estimated using a ${trade.name} average. `}
-          {estimate.cisWasDefaulted && "CIS assumed at the standard 20%. "}
-          Add your real figures for a tighter estimate.
-        </p>
-      )}
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        This estimate is based only on the figures you&rsquo;ve entered and
-        assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the
-        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
-        not told us about them. If any apply to you, your actual refund may
-        differ.
-      </p>
-
-      {/* The engine only holds the signed-off current-year (2025/26) rates, so an
-          earlier claim year is estimated on those as a guide. Be honest about it;
-          when the chosen year IS the current year, no caveat is needed. */}
-      {taxYear !== TAX_YEAR && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          This estimate is calculated using current-year ({TAX_YEAR}) rates as a
-          guide. Your exact figure for {taxYear} will be confirmed on that
-          year&rsquo;s rates.
-        </p>
-      )}
-
-      {assetsEntered && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your
-          accountant. They&rsquo;re not reflected in this estimate — capital
-          items (e.g. the Annual Investment Allowance) are handled case by case.
-        </p>
-      )}
-
-      <Button onClick={onWantExact} size="cta" className="mt-5">
-        Want the exact figure? →
-      </Button>
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* VAT gate — out of scope for a self-serve estimate                   */
 /* ------------------------------------------------------------------ */
-
-// Shown when the entered total is at/above the VAT-registration threshold: these
-// subbies are out of scope for the estimator, so we surface a "speak to us"
-// message instead of a refund range. No engine call, no calc_done event.
-function VatGateView({ onEdit }: { onEdit: () => void }) {
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        Let&rsquo;s talk
-      </span>
-      <h2 className="mt-2 text-2xl font-bold">This one needs a human</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you&rsquo;re into
-        VAT-registration territory, so a quick estimate won&rsquo;t do your
-        situation justice. Get in touch and we&rsquo;ll work it out with you
-        properly.
-      </p>
-
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* Screen 3 — lead capture                                             */
@@ -1209,58 +821,3 @@ function DoneView({
 
 // A labelled money input wired to react-hook-form, with the label/hint row and
 // per-field validation message. Used for all four calculator figures.
-function MoneyField({
-  control,
-  name,
-  label,
-  hint,
-  placeholder,
-  itemClassName,
-  inputClassName,
-  autoFocus,
-}: {
-  control: Control<InputValues>;
-  name: keyof InputValues;
-  label: string;
-  hint?: string;
-  placeholder: string;
-  itemClassName?: string;
-  inputClassName?: string;
-  autoFocus?: boolean;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem className={itemClassName}>
-          <FormLabel className="flex w-full items-baseline justify-between font-semibold">
-            <span>{label}</span>
-            {hint && (
-              <span className="text-muted-foreground font-normal">{hint}</span>
-            )}
-          </FormLabel>
-          <FormControl>
-            <Input
-              inputMode="decimal"
-              autoFocus={autoFocus}
-              placeholder={placeholder}
-              className={inputClassName}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
-    </div>
-  );
-}

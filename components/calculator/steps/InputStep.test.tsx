@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+
+/**
+ * The first screen. The tax-year select used to be a bare <label> + Select with an
+ * `h-11` patch, and the "know your numbers" block was an anonymous div. These assert
+ * the primitives that replaced them, and that the optional figures stay hidden until
+ * asked for — "just one figure to start" is the screen's whole premise, and a
+ * disclosure that defaults open quietly breaks it without looking broken.
+ */
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { afterEach, describe, expect, it } from "vitest";
+import "../../../test/dom-stubs";
+import { InputStep } from "@/components/calculator/steps/InputStep";
+import { TAX_YEAR } from "@/config/tax-rates";
+import { getTradeById, type Trade } from "@/config/trades";
+import type { InputValues } from "@/lib/calculator/input-schema";
+
+const found = getTradeById("plumber");
+if (!found)
+  throw new Error("the plumber trade is missing from config/trades.ts");
+const trade: Trade = found;
+
+function Harness() {
+  const form = useForm<InputValues>({
+    defaultValues: {
+      total: "",
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+      assetDisposals: "",
+    },
+  });
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [taxYear, setTaxYear] = useState(TAX_YEAR);
+  return (
+    <InputStep
+      form={form}
+      onSubmit={() => {}}
+      showAdvanced={showAdvanced}
+      setShowAdvanced={setShowAdvanced}
+      trade={trade}
+      taxYear={taxYear}
+      onTaxYearChange={setTaxYear}
+    />
+  );
+}
+
+const disclosure = () =>
+  screen.getByRole("button", { name: /know your numbers|hide/i });
+
+afterEach(cleanup);
+
+describe("InputStep", () => {
+  it("labels the tax-year select through the field primitives", () => {
+    render(<Harness />);
+    const label = screen.getByText(/which tax year/i, { selector: "label" });
+    expect(label.getAttribute("for")).toBe("tax-year");
+  });
+
+  it("keeps the optional figures hidden until asked for", () => {
+    render(<Harness />);
+    expect(screen.queryByText(/CIS tax already deducted/i)).toBe(null);
+    fireEvent.click(disclosure());
+    expect(screen.getByText(/CIS tax already deducted/i)).toBeTruthy();
+  });
+
+  it("groups the optional figures under a named section", () => {
+    render(<Harness />);
+    fireEvent.click(disclosure());
+    expect(
+      screen.getByText(/your own figures/i, { selector: "legend" }),
+    ).toBeTruthy();
+  });
+
+  it("sizes the money fields for the flow, not base-nova's dense default", () => {
+    render(<Harness />);
+    // The hero figure goes beyond `lg` deliberately; the optional ones are plain lg.
+    expect(
+      screen.getByPlaceholderText("e.g. 42,000").getAttribute("data-size"),
+    ).toBe("lg");
+    fireEvent.click(disclosure());
+    expect(
+      screen.getByPlaceholderText("e.g. 8,400").getAttribute("data-size"),
+    ).toBe("lg");
+  });
+});
