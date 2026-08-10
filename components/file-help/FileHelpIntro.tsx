@@ -18,15 +18,6 @@
 
 import { Button } from "@/components/ui/button";
 
-// Shared CTA styling — the chunky, full-width pill the brand uses for primary actions
-// (matches Calculator.tsx's `ctaClass`; inlined here as the sub-step components each
-// own their button classes rather than reaching across modules).
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-// Muted, dotted-underline secondary link — same treatment as Calculator.tsx's shared
-// `linkClass`.
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
 export function FileHelpIntro({
   onDone,
   onShowBoxGuide,
@@ -71,7 +62,7 @@ export function FileHelpIntro({
       </p>
 
       {onShowBoxGuide && (
-        <Button onClick={onShowBoxGuide} className={ctaClass}>
+        <Button onClick={onShowBoxGuide} size="cta" className="mt-5">
           Show me which boxes to fill →
         </Button>
       )}
@@ -93,7 +84,12 @@ export function FileHelpIntro({
         guided service is coming soon — we&apos;ll be in touch.
       </p>
 
-      <Button variant="link" onClick={onDone} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onDone}
+        className="mt-3"
+      >
         Back
       </Button>
     </div>

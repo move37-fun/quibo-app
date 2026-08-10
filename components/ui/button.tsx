@@ -19,6 +19,14 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
+        // The muted, dotted-underline secondary action ("edit", "back"). Distinct from
+        // `link`, which is primary-coloured, solid and underlined only on hover.
+        // `hover:text-foreground` is a DELIBERATE addition, not carried over: the old
+        // linkClass had no hover rule, so these links did not respond to the cursor at
+        // all. Approved by Gabriel on 2026-08-10 as the one intended appearance change in
+        // an otherwise byte-for-byte refactor.
+        "subtle-link":
+          "text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground",
       },
       size: {
         default:
@@ -32,6 +40,13 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        // The customer-flow primary action: a full-width brand pill. Promoted from a
+        // duplicated className string copy-pasted into four files, which overrode the
+        // whole size system including the radius. Deliberately carries no margin —
+        // spacing is the call site's job.
+        cta: "h-auto w-full rounded-full py-3.5 text-base font-bold",
+        // Dimensions for a full-width text action stacked under a CTA.
+        block: "h-auto w-full p-0 text-sm font-semibold",
       },
     },
     defaultVariants: {

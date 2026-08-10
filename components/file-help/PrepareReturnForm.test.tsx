@@ -13,9 +13,11 @@
  * named question, the ops route, and that no PDF is produced — is the route's behaviour and is
  * asserted against the real route in app/api/prepared-return/route.test.ts. The form does not
  * duplicate that judgement; it renders whatever the route says in its existing error panel, so
- * there is one gate and one wording. Driving the Select through its options is also not
- * attempted here: the repo has no `user-event` dependency and adding one to open a listbox
- * would buy less than the route-level coverage already gives.
+ * there is one gate and one wording.
+ *
+ * The control is now a segmented radio group rather than a dropdown, so an option can be
+ * chosen with a plain click; `components/file-help/fields/ChoiceRow.test.tsx` covers that
+ * binding. What a Yes answer DOES remains the route's business, asserted there.
  */
 
 import {
@@ -49,12 +51,13 @@ function renderForm() {
 }
 
 /**
- * The Select trigger for one TR2 question, found by its accessible name. The label is escaped
- * before it becomes a pattern — "Residence and foreign income (FIG)" is a valid regex that
- * matches something else entirely, so an unescaped query fails on the form's real wording.
+ * The radio group for one TR2 question, found by its accessible name. The label is
+ * escaped before it becomes a pattern — "Residence and foreign income (FIG)" is a valid
+ * regex that matches something else entirely, so an unescaped query fails on the form's
+ * real wording.
  */
 const questionControl = (label: string) =>
-  screen.getAllByRole("combobox", {
+  screen.getAllByRole("radiogroup", {
     name: new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
   })[0];
 
@@ -76,12 +79,19 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
 
   it("pre-selects NOTHING — an unanswered question is not a No", () => {
     // The whole point of this rework. A defaulted "No" is a statement the subbie
-    // never made on a return they sign, and the placeholder is what keeps "not
-    // answered yet" visibly different from "No" — the same discipline 5Q/6Q
-    // already follows, for the same reason.
+    // never made on a return they sign, and it renders perfectly if it regresses —
+    // the same discipline 5Q/6Q already follows, for the same reason.
     renderForm();
     for (const { label } of SA100_TR2_QUESTIONS) {
-      expect(questionControl(label).textContent).toMatch(/choose yes or no/i);
+      const radios = questionControl(label).querySelectorAll('[role="radio"]');
+      // Anchor existence first: a radiogroup with zero radios would otherwise also
+      // satisfy the "none selected" assertion below, which is meaningless for the
+      // invariant this test's title claims to prove.
+      expect(radios.length).toBe(2);
+      const chosen = Array.from(radios).filter(
+        (radio) => radio.getAttribute("aria-checked") === "true",
+      );
+      expect(chosen).toEqual([]);
     }
   });
 
@@ -106,5 +116,22 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
       );
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows how many of the nine have been answered", () => {
+    // Nine questions on one screen is enough that "have I done them all?" is a real
+    // question. The counter answers it; it does not gate anything — validation still
+    // does that.
+    renderForm();
+    expect(screen.getByText(/0 of 9 answered/i)).toBeTruthy();
+
+    const first = questionControl(SA100_TR2_QUESTIONS[0].label);
+    fireEvent.click(
+      Array.from(first.querySelectorAll('[role="radio"]')).find(
+        (radio) => radio.textContent?.trim() === "No",
+      ) as HTMLElement,
+    );
+
+    expect(screen.getByText(/1 of 9 answered/i)).toBeTruthy();
   });
 });

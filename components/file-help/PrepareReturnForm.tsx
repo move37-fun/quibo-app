@@ -21,7 +21,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
+import {
+  CHOICE_UNANSWERED,
+  ChoiceRow,
+} from "@/components/file-help/fields/ChoiceRow";
 import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -32,13 +37,6 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -81,14 +79,6 @@ const isTradingDate = (v: string | undefined): boolean =>
       v >= SA103S_TAX_YEAR_START &&
       v <= SA103S_TAX_YEAR_END,
   );
-
-/** An unanswered Yes/No question. Never a default — see the trading questions below. */
-const UNANSWERED = "";
-
-// Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
 
 // SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
 // (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
@@ -243,52 +233,6 @@ const prepareSchema = z
 type PrepareValues = z.infer<typeof prepareSchema>;
 
 /**
- * One of the form's Yes/No questions — SA103S 5Q and 6Q, and the nine on SA100 page TR 2.
- * Renders the question in HMRC's own words with a Select whose placeholder shows until the
- * subbie picks — so "not answered yet" is visibly distinct from "No", and validation can insist
- * on a real choice. That distinction is the entire safety property here; see the schema.
- */
-function YesNoField({
-  control,
-  name,
-  question,
-}: {
-  control: Control<PrepareValues>;
-  name: "startedInYear" | "ceasedInYear" | Sa100Tr2QuestionKey;
-  question: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {question}
-          </FormLabel>
-          <FormControl>
-            <Select
-              value={field.value || null}
-              // Base UI clears to null; the schema works in strings, so map it back.
-              onValueChange={(value) => field.onChange(value ?? UNANSWERED)}
-            >
-              <SelectTrigger className="h-11 w-full" aria-label={question}>
-                <SelectValue placeholder="Choose Yes or No" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="no">No</SelectItem>
-                <SelectItem value="yes">Yes</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
-
-/**
  * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
  * the picker to the tax year the question is about, so the common mistake (a date from a
  * different year) is hard to make before validation has to catch it.
@@ -316,7 +260,7 @@ function TradingDateField({
               type="date"
               min={SA103S_TAX_YEAR_START}
               max={SA103S_TAX_YEAR_END}
-              className="h-11"
+              size="lg"
               aria-label={label}
               {...field}
             />
@@ -356,16 +300,16 @@ export function PrepareReturnForm({
       postcode: "",
       businessPostcode: "",
       businessDescription,
-      // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
-      startedInYear: UNANSWERED,
-      ceasedInYear: UNANSWERED,
+      // Deliberately CHOICE_UNANSWERED: pre-selecting "no" would answer a tax question for them.
+      startedInYear: CHOICE_UNANSWERED,
+      ceasedInYear: CHOICE_UNANSWERED,
       startDate: "",
       ceaseDate: "",
       // Same for all nine TR2 questions, and this is the change PR #213 was overruled to make:
       // we used to answer eight of them "No" for every subbie without asking. Built from the
       // canonical list so a new question defaults to unanswered rather than to `undefined`.
       ...(Object.fromEntries(
-        SA100_TR2_QUESTIONS.map(({ key }) => [key, UNANSWERED]),
+        SA100_TR2_QUESTIONS.map(({ key }) => [key, CHOICE_UNANSWERED]),
       ) as Record<Sa100Tr2QuestionKey, string>),
       bankName: "",
       accountHolder: "",
@@ -375,6 +319,13 @@ export function PrepareReturnForm({
   });
   // Server/network failures aren't field-level — surfaced above the button (mirrors CaptureForm).
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // Presentational only — the zod schema remains the authority on completeness. Watching
+  // the canonical key list rather than a hard-coded nine keeps this from drifting if a
+  // question is added to SA100_TR2_QUESTIONS.
+  const tr2Answered = form
+    .watch(SA100_TR2_QUESTIONS.map(({ key }) => key))
+    .filter((answer) => answer !== CHOICE_UNANSWERED).length;
 
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
@@ -505,9 +456,10 @@ export function PrepareReturnForm({
         </p>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
@@ -535,7 +487,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Full name"
                     autoComplete="name"
-                    className="h-11"
+                    size="lg"
                     aria-label="Full name"
                     {...field}
                   />
@@ -554,7 +506,7 @@ export function PrepareReturnForm({
                     placeholder="Unique Taxpayer Reference (UTR) — 10 digits"
                     inputMode="numeric"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="Unique Taxpayer Reference"
                     {...field}
                   />
@@ -572,7 +524,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="National Insurance number (e.g. AB123456C)"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="National Insurance number"
                     {...field}
                   />
@@ -595,7 +547,7 @@ export function PrepareReturnForm({
                   <Input
                     type="date"
                     autoComplete="bday"
-                    className="h-11"
+                    size="lg"
                     aria-label="Date of birth"
                     {...field}
                   />
@@ -613,7 +565,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Address line 1"
                     autoComplete="address-line1"
-                    className="h-11"
+                    size="lg"
                     aria-label="Address line 1"
                     {...field}
                   />
@@ -631,7 +583,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Address line 2 (optional)"
                     autoComplete="address-line2"
-                    className="h-11"
+                    size="lg"
                     aria-label="Address line 2"
                     {...field}
                   />
@@ -649,7 +601,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Town or city"
                     autoComplete="address-level2"
-                    className="h-11"
+                    size="lg"
                     aria-label="Town or city"
                     {...field}
                   />
@@ -667,7 +619,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Postcode"
                     autoComplete="postal-code"
-                    className="h-11"
+                    size="lg"
                     aria-label="Postcode"
                     {...field}
                   />
@@ -693,7 +645,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="Postcode"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="Postcode of your business address"
                     {...field}
                     onFocus={() => {
@@ -727,7 +679,7 @@ export function PrepareReturnForm({
                   <Input
                     placeholder="e.g. Plumber"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     aria-label="What work do you do"
                     {...field}
                   />
@@ -743,40 +695,47 @@ export function PrepareReturnForm({
             are required with nothing pre-selected: the form says "you must put 'X' in one box",
             and answering for the subbie would put a statement they never made on a return they
             sign. Most traded all year and answer No to both, which leaves boxes 5/6 blank. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">When did you trade?</h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        <FieldSet className="mt-6">
+          <FieldLegend>When did you trade?</FieldLegend>
+          <FieldDescription>
             The form asks these two questions about the {taxYear} tax year (6
             April 2025 to 5 April 2026). If you were working as a subcontractor
             for the whole year, the answer is No to both.
-          </p>
-          <div className="mt-3 grid gap-3">
-            <YesNoField
+          </FieldDescription>
+          <div>
+            <ChoiceRow
               control={form.control}
               name="startedInYear"
               question="Did this business start after 5 April 2025?"
             />
             {form.watch("startedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="startDate"
-                label="Date your business started"
-              />
+              // ChoiceRow supplies its own py-4/border-b rhythm; TradingDateField is a
+              // bare FormItem with no margin of its own, so without this wrapper its
+              // label sits flush against the hairlines above and below it.
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="startDate"
+                  label="Date your business started"
+                />
+              </div>
             )}
-            <YesNoField
+            <ChoiceRow
               control={form.control}
               name="ceasedInYear"
               question="Did this business cease before 6 April 2026?"
             />
             {form.watch("ceasedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="ceaseDate"
-                label="Your final date of trading"
-              />
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="ceaseDate"
+                  label="Your final date of trading"
+                />
+              </div>
             )}
           </div>
-        </div>
+        </FieldSet>
 
         {/* The nine TR2 questions. ASKED, not answered for them — Aaron, 6 Aug 2026: "We need
             to ask the client and anything other than a no at this stage we cannot proceed."
@@ -788,18 +747,29 @@ export function PrepareReturnForm({
             these are tax questions, and paraphrasing risks changing what is being asked. The
             copy says plainly what a Yes means, because a subbie who reads "we can't prepare
             this" AFTER answering has every incentive to go back and change the answer. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">What makes up your return?</h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        <FieldSet className="mt-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <FieldLegend>What makes up your return?</FieldLegend>
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {tr2Answered} of {SA100_TR2_QUESTIONS.length} answered
+            </span>
+          </div>
+          {/* FieldDescription normally tightens up under a FieldLegend via an adjacent-sibling
+              selector ([[data-variant=legend]+&]:-mt-1.5 in components/ui/field.tsx), but here
+              the legend and the counter share a wrapping div, so FieldDescription's previous
+              sibling is that div, not the legend — the selector never matches. Apply the same
+              -mt-1.5 by hand so this section keeps the same heading-to-description spacing as
+              "When did you trade?", which gets it for free. */}
+          <FieldDescription className="-mt-1.5">
             Page TR 2 of the return asks these nine questions, and HMRC needs an
             answer to every one. Answer them honestly — if any answer other than
             Self-employment is Yes, your return needs extra pages we can&apos;t
             prepare yet, and we&apos;ll tell you who to speak to. Most
             subcontractors answer Yes to Self-employment and No to the rest.
-          </p>
-          <div className="mt-3 grid gap-3">
+          </FieldDescription>
+          <div>
             {SA100_TR2_QUESTIONS.map(({ key, number, label }) => (
-              <YesNoField
+              <ChoiceRow
                 key={key}
                 control={form.control}
                 name={key}
@@ -807,7 +777,7 @@ export function PrepareReturnForm({
               />
             ))}
           </div>
-        </div>
+        </FieldSet>
 
         {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
             produces a valid, postable return, so we say so rather than implying they're
@@ -831,7 +801,7 @@ export function PrepareReturnForm({
                     <Input
                       placeholder="Name of bank or building society"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Name of bank or building society"
                       {...field}
                     />
@@ -849,7 +819,7 @@ export function PrepareReturnForm({
                     <Input
                       placeholder="Name of account holder"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Name of account holder"
                       {...field}
                     />
@@ -868,7 +838,7 @@ export function PrepareReturnForm({
                       placeholder="Sort code (6 digits)"
                       inputMode="numeric"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Branch sort code"
                       {...field}
                     />
@@ -887,7 +857,7 @@ export function PrepareReturnForm({
                       placeholder="Account number (8 digits)"
                       inputMode="numeric"
                       autoComplete="off"
-                      className="h-11"
+                      size="lg"
                       aria-label="Account number"
                       {...field}
                     />
@@ -908,7 +878,8 @@ export function PrepareReturnForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
-          className={ctaClass}
+          size="cta"
+          className="mt-5"
         >
           {form.formState.isSubmitting
             ? "Preparing…"
@@ -916,9 +887,10 @@ export function PrepareReturnForm({
         </Button>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
