@@ -1417,7 +1417,9 @@ describe("maskName", () => {
     // verified: one typo'd address and a stranger sees someone else's case. The
     // mask does not prevent that — it makes clicking through a deliberate false
     // claim rather than a silent disclosure.
-    expect(maskName("James Sutherland")).toBe("J**** S**********");
+    // Rule: first character, then ONE star per remaining character. Nothing
+    // cleverer — "Sutherland" is ten letters, so S + nine stars.
+    expect(maskName("James Sutherland")).toBe("J**** S*********");
   });
 
   it("handles a single name", () => {
