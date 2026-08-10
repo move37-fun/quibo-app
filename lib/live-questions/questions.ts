@@ -7,19 +7,64 @@
  * confirmation, and the method choice decides whether motor questions exist at
  * all. Three properties fall out free — resumability, back-editing, and full
  * unit-testability with no rendering.
+ *
+ * EVERY category decision here runs through `effectiveCategory` — the same one
+ * `apply.ts` files claims under. When the two diverged, the question set was
+ * derived from what the AI PROPOSED while the claim was applied to what the
+ * customer ANSWERED, so an apportionment question could be missing for a claim
+ * that needed one (over-claim) or applied to a claim that no longer did
+ * (under-claim). Neither shows on screen.
  */
+
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import { expenseCategoryById } from "@/config/expense-categories";
-import type { Proposal } from "@/lib/expense-categorise/types";
+import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { isCashWithdrawal } from "./cash";
+import { decidingAnswer, effectiveCategory } from "./effective-category";
 import { excludesMotorSpend, type MethodLock } from "./method-lock";
 import { type Answer, type Question, questionId } from "./types";
 
-/** True when any proposal is motor spend, i.e. the method question is relevant. */
-function hasMotorSpend(proposals: readonly Proposal[]): boolean {
+/**
+ * True when any proposal is motor spend, i.e. the method question is relevant.
+ *
+ * Counts spend the customer ASSERTED as motor, not only spend the model
+ * proposed as motor. A subbie whose fuel arrives as a cash withdrawal or an
+ * unplaceable merchant used to get a `motor_and_fuel` claim with NO method lock
+ * ever written — so the following year they were asked fresh and could pick
+ * mileage, the silent year-to-year switch the lock exists to prevent. They also
+ * never saw the vehicle tax/MOT/insurance absence prompt, which is gated on
+ * this same predicate.
+ */
+function hasMotorSpend(
+  proposals: readonly Proposal[],
+  byId: ReadonlyMap<string, Answer>,
+): boolean {
   return proposals.some(
     (p) =>
-      p.outcome.kind === "proposed" && p.outcome.category === "motor_and_fuel",
+      effectiveCategory(p.outcome, decidingAnswer(p, byId)) ===
+      "motor_and_fuel",
   );
+}
+
+/**
+ * Push the apportionment question for a group whose EFFECTIVE category needs a
+ * private-use percentage, unless it has already been answered.
+ *
+ * Shared by every branch that can produce a claim — not only `proposed`. A cash
+ * withdrawal or unplaceable merchant answered "motor and fuel" or "phone and
+ * internet" is just as much an apportionable claim as a proposed one, and
+ * skipping it confirmed that spend at 100%.
+ */
+function pushApportionment(
+  questions: Question[],
+  answered: ReadonlySet<string>,
+  group: MerchantGroup,
+  category: ExpenseCategoryId,
+): void {
+  if (!expenseCategoryById(category)?.needsCustomerApportionment) return;
+  const id = questionId("apportionment", group.merchantKey);
+  if (answered.has(id)) return;
+  questions.push({ id, kind: "apportionment", group, category });
 }
 
 export function buildQuestions(
@@ -28,10 +73,11 @@ export function buildQuestions(
   lock: MethodLock | null,
 ): readonly Question[] {
   const answered = new Set(answers.map((a) => a.questionId));
+  const byId = new Map(answers.map((a) => [a.questionId, a]));
   const questions: Question[] = [];
 
   // FIRST, unconditionally: the method choice gates the motor questions below.
-  if (hasMotorSpend(proposals) && lock === null) {
+  if (hasMotorSpend(proposals, byId) && lock === null) {
     const id = questionId("motor_method");
     if (!answered.has(id)) questions.push({ id, kind: "motor_method" });
     // Nothing motor-related can be asked until this is answered, and asking the
@@ -41,7 +87,9 @@ export function buildQuestions(
 
   const dropMotor = excludesMotorSpend(lock);
 
-  for (const { group, outcome } of proposals) {
+  for (const proposal of proposals) {
+    const { group, outcome } = proposal;
+
     // Regulated deny-list hits are stated elsewhere, never asked.
     if (outcome.kind === "never_allowable") continue;
 
@@ -50,7 +98,20 @@ export function buildQuestions(
         ? "cash_withdrawal"
         : "place_unknown";
       const id = questionId(kind, group.merchantKey);
-      if (!answered.has(id)) questions.push({ id, kind, group });
+      if (!answered.has(id)) {
+        questions.push({ id, kind, group });
+        continue;
+      }
+
+      // Answered: the category they named may itself need apportioning, which
+      // is why this branch is no longer a dead end.
+      const category = effectiveCategory(
+        outcome,
+        decidingAnswer(proposal, byId),
+      );
+      if (category === null) continue; // "not a business cost" — nothing to ask
+      if (dropMotor && category === "motor_and_fuel") continue; // excluded anyway
+      pushApportionment(questions, answered, group, category);
       continue;
     }
 
@@ -63,6 +124,8 @@ export function buildQuestions(
           id,
           kind: "capital_item",
           group,
+          // A type-required placeholder, not a claim: a capital item never
+          // reaches `confirmed`, so no category is ever filed for it.
           category: "other",
           reason: outcome.reason,
         });
@@ -70,39 +133,38 @@ export function buildQuestions(
       continue;
     }
 
-    if (dropMotor && outcome.category === "motor_and_fuel") continue;
-
     const kind =
       outcome.confidence === "high" ? "confirm_batch" : "confirm_group";
     const id = questionId(kind, group.merchantKey);
+    const answer = byId.get(id);
+    // The category the claim would actually be filed under — the customer's
+    // override where they gave one, the proposal otherwise.
+    const category = effectiveCategory(outcome, answer);
+
+    // Mileage drops motor spend entirely, including spend the customer moved
+    // INTO motor with an override. apply.ts excludes the same group for the
+    // same reason, from the same expression.
+    if (dropMotor && category === "motor_and_fuel") continue;
+
     if (!answered.has(id)) {
       questions.push({
         id,
         kind,
         group,
+        // The question states what WE propose; `category` above is what the
+        // answer would make of it, which is not a thing to ask about yet.
         category: outcome.category,
         reason: outcome.reason,
       });
+      continue;
     }
 
     // Apportionment only exists for a category the customer has ACCEPTED.
-    const accepted = answers.find(
-      (a) =>
-        a.questionId === id &&
-        (a.kind === "confirm_batch" || a.kind === "confirm_group") &&
-        a.accepted,
-    );
-    const category = expenseCategoryById(outcome.category);
-    if (accepted && category?.needsCustomerApportionment) {
-      const apportionId = questionId("apportionment", group.merchantKey);
-      if (!answered.has(apportionId)) {
-        questions.push({
-          id: apportionId,
-          kind: "apportionment",
-          group,
-          category: outcome.category,
-        });
-      }
+    const accepted =
+      (answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
+      answer.accepted;
+    if (accepted && category !== null) {
+      pushApportionment(questions, answered, group, category);
     }
   }
 
@@ -122,8 +184,9 @@ export function buildQuestions(
 
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only when
-  // there is evidence of a vehicle at all.
-  if (lock?.method === "actuals" && hasMotorSpend(proposals)) {
+  // there is evidence of a vehicle at all — including a vehicle the customer
+  // revealed by answering a cash withdrawal or unknown merchant as fuel.
+  if (lock?.method === "actuals" && hasMotorSpend(proposals, byId)) {
     const vehicleId = questionId("missing_vehicle_costs");
     if (!answered.has(vehicleId))
       questions.push({ id: vehicleId, kind: "missing_vehicle_costs" });

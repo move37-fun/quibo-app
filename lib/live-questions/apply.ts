@@ -16,8 +16,12 @@
  * gap. `useOfHomeMonthlyRate` / `USE_OF_HOME_MIN_HOURS_PER_MONTH` (in
  * config/expense-categories.ts) are recompute's to call, not this function's.
  */
-import type { ExpenseCategoryId } from "@/config/expense-categories";
+import {
+  type ExpenseCategoryId,
+  expenseCategoryById,
+} from "@/config/expense-categories";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
+import { decidingAnswer, effectiveCategory } from "./effective-category";
 import { excludesMotorSpend, type MethodLock } from "./method-lock";
 import { buildQuestions } from "./questions";
 import {
@@ -43,6 +47,49 @@ export interface AppliedAnswers {
 /** Reduce `pence` by a private-use percentage. Rounds to whole pence. */
 function afterPrivateUse(pence: number, privateUsePercent: number): number {
   return Math.round((pence * (100 - privateUsePercent)) / 100);
+}
+
+/**
+ * The mileage double-claim guard, in ONE place for both claim branches.
+ *
+ * Driven by the EFFECTIVE category (what the claim is filed under), never by
+ * the categoriser's proposal: on mileage every motor cost is already inside the
+ * mileage claim, so claiming it again is exactly what the method lock exists to
+ * prevent — and invisible on the page either way.
+ */
+function mileageRefusal(
+  category: ExpenseCategoryId,
+  dropMotor: boolean,
+): string | null {
+  return dropMotor && category === "motor_and_fuel"
+    ? "Excluded: mileage was claimed instead."
+    : null;
+}
+
+/**
+ * The amount actually claimed, after any private-use percentage the customer
+ * supplied.
+ *
+ * GATED ON THE EFFECTIVE CATEGORY, not merely on the merchant. The
+ * apportionment answer is stored per merchant, so a customer who accepts a
+ * phone bill, gives 10% private use, then re-answers the merchant as something
+ * that needs no apportionment would otherwise keep having 10% shaved off — a
+ * silent under-claim. The mirror of `questions.ts`, which only ASKS for a
+ * percentage when the effective category needs one.
+ */
+function claimableAfterApportionment(
+  basePence: number,
+  category: ExpenseCategoryId,
+  merchantKey: string,
+  byId: ReadonlyMap<string, Answer>,
+): number {
+  if (!expenseCategoryById(category)?.needsCustomerApportionment) {
+    return basePence;
+  }
+  const apportion = byId.get(questionId("apportionment", merchantKey));
+  return apportion?.kind === "apportionment"
+    ? afterPrivateUse(basePence, apportion.privateUsePercent)
+    : basePence;
 }
 
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
@@ -73,71 +120,70 @@ export function applyAnswers(
     }
 
     if (outcome.kind === "unplaceable") {
-      const answer =
-        byId.get(questionId("cash_withdrawal", group.merchantKey)) ??
-        byId.get(questionId("place_unknown", group.merchantKey));
+      const answer = decidingAnswer(proposal, byId);
       if (!answer) continue; // outstanding, not excluded
+      // A stored answer whose `kind` doesn't match the id it lives under is
+      // not something this branch can act on — outstanding, never a claim.
+      if (answer.kind !== "cash_withdrawal" && answer.kind !== "place_unknown")
+        continue;
 
-      // The mileage guard must cover THIS path too, not only the `proposed`
-      // one below. A customer on mileage who says a cash withdrawal was for
-      // fuel would otherwise produce a motor_and_fuel claim alongside their
-      // mileage claim — the exact double-claim the lock exists to prevent,
-      // invisible on the page.
-      if (
-        dropMotor &&
-        (answer.kind === "cash_withdrawal" ||
-          answer.kind === "place_unknown") &&
-        answer.category === "motor_and_fuel"
-      ) {
-        excluded.push({
-          group,
-          reason: "Excluded: mileage was claimed instead.",
-        });
+      const category = effectiveCategory(outcome, answer);
+      if (category === null) {
+        excluded.push({ group, reason: "Not a business cost." });
         continue;
       }
 
-      if (answer.kind === "cash_withdrawal") {
-        if (answer.category === null) {
-          excluded.push({ group, reason: "Not a business cost." });
-          continue;
-        }
-        confirmed.push({
-          proposal: asConfirmed(proposal, answer),
-          category: answer.category,
-          claimablePence: answer.spentPence,
-          // Cash has NO document behind it. The statement says CASH.
-          evidence: "customer_assertion",
-        });
+      const refusal = mileageRefusal(category, dropMotor);
+      if (refusal) {
+        excluded.push({ group, reason: refusal });
         continue;
       }
-      if (answer.kind === "place_unknown") {
-        if (answer.category === null) {
-          excluded.push({ group, reason: "Not a business cost." });
-          continue;
-        }
-        confirmed.push({
-          proposal: asConfirmed(proposal, answer),
-          category: answer.category,
-          claimablePence: group.totalPence,
-          evidence: "customer_assertion",
-        });
-      }
-      continue;
-    }
 
-    if (dropMotor && outcome.category === "motor_and_fuel") {
-      excluded.push({
-        group,
-        reason: "Excluded: mileage was claimed instead.",
+      // Cash: only the part the customer says was business. An unplaceable
+      // merchant: the whole group, since they told us what the merchant was.
+      const basePence =
+        answer.kind === "cash_withdrawal"
+          ? answer.spentPence
+          : group.totalPence;
+
+      confirmed.push({
+        proposal: asConfirmed(proposal, answer),
+        category,
+        claimablePence: claimableAfterApportionment(
+          basePence,
+          category,
+          group.merchantKey,
+          byId,
+        ),
+        // Neither sub-kind has a document behind it. For cash the statement
+        // says CASH; for an unknown merchant the statement said nothing we
+        // could place. Both are the customer's own assertion.
+        evidence: "customer_assertion",
       });
       continue;
     }
 
-    const confirmId = questionId(
-      outcome.confidence === "high" ? "confirm_batch" : "confirm_group",
-      group.merchantKey,
-    );
-    const answer = byId.get(confirmId);
+    const answer = decidingAnswer(proposal, byId);
+
+    // THE ONE EXPRESSION that decides what category this claim is filed under,
+    // computed BEFORE any guard on purpose. Guarding on `outcome.category` while
+    // claiming under `answer.category` is precisely how a confirm answer
+    // overriding to motor_and_fuel got confirmed under a mileage lock. Every
+    // check below and the claim itself must read THIS value — never
+    // `outcome.category`.
+    const category = effectiveCategory(outcome, answer);
+
+    // Runs whether or not the question was answered: an unanswered motor group
+    // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
+    // left outstanding forever.
+    if (category !== null) {
+      const refusal = mileageRefusal(category, dropMotor);
+      if (refusal) {
+        excluded.push({ group, reason: refusal });
+        continue;
+      }
+    }
+
     if (!answer) continue; // outstanding
     if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
       continue;
@@ -148,18 +194,20 @@ export function applyAnswers(
       });
       continue;
     }
-
-    const category: ExpenseCategoryId = answer.category ?? outcome.category;
-    const apportion = byId.get(questionId("apportionment", group.merchantKey));
-    const claimablePence =
-      apportion?.kind === "apportionment"
-        ? afterPrivateUse(group.totalPence, apportion.privateUsePercent)
-        : group.totalPence;
+    // Unreachable for a `proposed` outcome — it always carries a category, and a
+    // confirm answer's null means "no override" rather than "not business". Kept
+    // as a fail-closed floor (outstanding, never a claim) instead of a cast.
+    if (category === null) continue;
 
     confirmed.push({
       proposal: asConfirmed(proposal, answer),
       category,
-      claimablePence,
+      claimablePence: claimableAfterApportionment(
+        group.totalPence,
+        category,
+        group.merchantKey,
+        byId,
+      ),
       evidence: "document",
     });
   }

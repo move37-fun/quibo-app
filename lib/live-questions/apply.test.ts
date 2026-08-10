@@ -393,6 +393,132 @@ describe("applyAnswers", () => {
     expect(applied.confirmed).toHaveLength(0);
   });
 
+  it("excludes a confirm_batch answer that OVERRIDES the category to fuel under a mileage lock", () => {
+    // The guard and the claim must test the SAME category. Guarding on the
+    // PROPOSED category while filing under the ANSWERED one let a customer
+    // override a non-motor merchant to motor_and_fuel and have it confirmed
+    // under a mileage lock — the double-claim the lock exists to prevent,
+    // reachable through POST /api/dashboard/answers, which accepts any of the
+    // nine categories.
+    const kit = proposal(
+      "toolstation",
+      {
+        kind: "proposed",
+        category: "tools_and_equipment",
+        confidence: "high",
+        reason: "Tools.",
+      },
+      5_000,
+    );
+    const applied = applyAnswers(
+      [kit],
+      [
+        {
+          questionId: "confirm_batch:toolstation",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      mileage,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+  });
+
+  it("excludes a confirm_group answer that OVERRIDES the category to fuel under a mileage lock", () => {
+    // Same leak on the medium/low-confidence path — one guard, both question
+    // kinds, because they differ only in the question id they resolve through.
+    const paint = proposal(
+      "b&q",
+      {
+        kind: "proposed",
+        category: "materials",
+        confidence: "medium",
+        reason: "Materials.",
+      },
+      8_000,
+    );
+    const applied = applyAnswers(
+      [paint],
+      [
+        {
+          questionId: "confirm_group:b&q",
+          kind: "confirm_group",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      mileage,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+  });
+
+  it("apportions a cash withdrawal answered as an apportionable category", () => {
+    // The claim must follow the same rule as the question: money the customer
+    // routed into motor or phone gets their private-use percentage taken off,
+    // whatever shape the transaction arrived in.
+    const cash = proposal(
+      "cash withdrawal barclays",
+      { kind: "unplaceable", reason: "unknown" },
+      40_000,
+    );
+    const applied = applyAnswers(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 30_000,
+        },
+        {
+          questionId: "apportionment:cash withdrawal barclays",
+          kind: "apportionment",
+          privateUsePercent: 20,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed[0]?.claimablePence).toBe(24_000);
+  });
+
+  it("ignores an apportionment answer once the category no longer needs one", () => {
+    // The apportionment answer is keyed on the MERCHANT, so re-answering the
+    // merchant as something that needs no percentage would otherwise keep
+    // shaving that percentage off — a silent under-claim.
+    const phone = proposal(
+      "vodafone",
+      {
+        kind: "proposed",
+        category: "phone_and_internet",
+        confidence: "high",
+        reason: "Mobile.",
+      },
+      10_000,
+    );
+    const applied = applyAnswers(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 10,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed[0]?.category).toBe("materials");
+    expect(applied.confirmed[0]?.claimablePence).toBe(10_000);
+  });
+
   it("still confirms a cash-for-fuel claim under an actuals lock", () => {
     // The mileage guard's DIRECTION is load-bearing: over-correcting it (e.g.
     // dropping the `dropMotor &&` check) would silently deny every actuals

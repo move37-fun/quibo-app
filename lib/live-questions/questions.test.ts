@@ -198,6 +198,198 @@ describe("buildQuestions", () => {
     ).toBe(true);
   });
 
+  const actuals = {
+    method: "actuals" as const,
+    chosenAt: "2026-08-10",
+    firstTaxYear: "2025/26",
+  };
+
+  it("asks the method question for motor spend the CUSTOMER asserted, not only motor the model proposed", () => {
+    // A subbie whose fuel is bought with cash never had a proposed
+    // motor_and_fuel group, so no method lock was ever written — and the next
+    // year they were asked fresh and could pick mileage, the silent
+    // year-to-year switch the lock exists to prevent.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      null,
+    );
+    expect(questions[0]?.kind).toBe("motor_method");
+  });
+
+  it("does not invent a method question for an asserted NON-motor category", () => {
+    // The direction guard: over-correcting the above would ask every subbie who
+    // ever spent cash to choose a vehicle method they have no vehicle for.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: 4_000,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "motor_method")).toBe(false);
+  });
+
+  it("prompts for the vehicle costs a cash-bought-fuel answer reveals", () => {
+    // Same predicate as the method question, so the absence-is-a-question rule
+    // has to follow it: an actuals subbie whose only motor evidence is a cash
+    // withdrawal still needs asking about tax, MOT and insurance.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "missing_vehicle_costs")).toBe(
+      true,
+    );
+  });
+
+  it("asks for apportionment on a cash withdrawal answered as an apportionable category", () => {
+    // Otherwise identical spend is treated two different ways: a proposed motor
+    // group gets asked, while the same money arriving as cash is claimed at
+    // 100%. Over-claim, and invisible.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      actuals,
+    );
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          "group" in q &&
+          q.group.merchantKey === "cash withdrawal barclays",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks for apportionment on an unplaceable merchant answered as phone & internet", () => {
+    const unknown = proposal("acme comms", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [unknown],
+      [
+        {
+          questionId: "place_unknown:acme comms",
+          kind: "place_unknown",
+          category: "phone_and_internet",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(true);
+  });
+
+  it("asks for apportionment when a confirm answer OVERRIDES into an apportionable category", () => {
+    // The question set must follow the answered category, not the proposed one.
+    const tools = proposal("toolstation", {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Tool retailer.",
+    });
+    const questions = buildQuestions(
+      [tools],
+      [
+        {
+          questionId: "confirm_batch:toolstation",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(true);
+  });
+
+  it("stops asking for apportionment when a confirm answer OVERRIDES out of one", () => {
+    const phone = proposal("vodafone", {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Phone and broadband provider.",
+    });
+    const questions = buildQuestions(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
+  it("never asks apportionment for spend a mileage lock already excludes", () => {
+    // It would be a question about a claim that cannot exist.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = buildQuestions(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      { method: "mileage", chosenAt: "2026-08-10", firstTaxYear: "2025/26" },
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
   it("gates missing_vehicle_costs on actuals AND motor spend", () => {
     // On mileage there are no motor costs to be missing; with no vehicle at
     // all we must not ask a subbie without one about their MOT.
