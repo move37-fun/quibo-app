@@ -15,6 +15,7 @@ import { notFound, redirect } from "next/navigation";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -28,6 +29,14 @@ export default async function QuestionsPage({
   searchParams: Promise<{ case?: string }>;
 }) {
   if (!CUSTOMER_DASHBOARD_ENABLED) notFound();
+
+  // Spec §12: EXPENSE_TAXONOMY_SIGNED_OFF false ⇒ the flow refuses outright.
+  // Every question this screen asks is phrased in terms of Aaron's nine
+  // categories and every answer it collects mints a Confirmed claim against
+  // them, so asking at all while the taxonomy is unsigned would collect
+  // regulated assertions we could not stand behind. Mirrored on
+  // POST /api/dashboard/answers, which is the surface that actually writes.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");

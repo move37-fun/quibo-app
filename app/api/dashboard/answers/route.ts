@@ -23,7 +23,9 @@
  */
 
 import { NextResponse } from "next/server";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import {
+  EXPENSE_TAXONOMY_SIGNED_OFF,
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
@@ -127,6 +129,27 @@ function isValidAnswer(value: unknown): value is Answer {
 }
 
 export async function POST(request: Request) {
+  // BOTH GATES FIRST, before the session is even read.
+  //
+  // CUSTOMER_DASHBOARD_ENABLED: both /dashboard pages notFound() on this flag,
+  // and this route is the only write behind them. Without it, "the customer
+  // dashboard is dark" meant the screens were hidden while any signed-in user
+  // with a matching lead could still write permanent, trigger-protected rows
+  // into live_question_answers. The repo's convention is that the flag 404s
+  // the API too — all 13 /api/admin/* routes 404 on their flag inside
+  // requireAdminApi() before anything else happens.
+  //
+  // EXPENSE_TAXONOMY_SIGNED_OFF: spec §12 — "the flow refuses outright". This
+  // route is what MINTS the Confirmed values every downstream claim is built
+  // from, so if the taxonomy sign-off were ever withdrawn it must stop minting
+  // them against an unsigned taxonomy rather than carry on. Inert while the
+  // flag is true, which is exactly the posture the other sign-off gates keep.
+  //
+  // A 404 for both: this route must not confirm that it exists while it is off.
+  if (!CUSTOMER_DASHBOARD_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
   const profile = await getCurrentProfile();
   if (!profile) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });

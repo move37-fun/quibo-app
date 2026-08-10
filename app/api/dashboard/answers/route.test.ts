@@ -9,6 +9,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * lib/live-questions/adopt.ts's module doc on why that call site discipline
  * is "the only thing standing between this function and case enumeration".
  */
+/**
+ * The two go-live gates are read through getters so a single test can turn one
+ * off — the route captures them at call time, not module load.
+ */
+const flags = vi.hoisted(() => ({
+  customerDashboardEnabled: true,
+  taxonomySignedOff: true,
+}));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return flags.customerDashboardEnabled;
+  },
+}));
+vi.mock("@/config/expense-categories", async (importOriginal) => {
+  // The real taxonomy is kept: `expenseCategoryById` still has to reject an
+  // invented category, which is the point of the validation tests below.
+  const actual =
+    await importOriginal<typeof import("@/config/expense-categories")>();
+  return {
+    ...actual,
+    get EXPENSE_TAXONOMY_SIGNED_OFF() {
+      return flags.taxonomySignedOff;
+    },
+  };
+});
+
 const state = vi.hoisted(() => ({
   profile: {
     id: "profile-1",
@@ -98,6 +124,8 @@ beforeEach(() => {
   ];
   state.saveAnswerResult = true;
   state.saveMethodLockResult = true;
+  flags.customerDashboardEnabled = true;
+  flags.taxonomySignedOff = true;
   getCurrentProfile.mockClear();
   findAdoptableCases.mockClear();
   saveAnswer.mockClear();
@@ -105,6 +133,32 @@ beforeEach(() => {
 });
 
 describe("POST /api/dashboard/answers", () => {
+  it("404s while the customer dashboard is dark, before reading the session", async () => {
+    // Both /dashboard pages notFound() on this flag; this route is the only
+    // write behind them. Without the gate, "the customer dashboard is off"
+    // hid the screens while any signed-in user with a matching lead could
+    // still write permanent, trigger-protected answer rows.
+    flags.customerDashboardEnabled = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(404);
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("404s when the expense taxonomy is not signed off", async () => {
+    // Spec §12: the flow refuses outright. This route mints the Confirmed
+    // values every downstream claim is built from, so it must not keep minting
+    // them against a taxonomy nobody has signed.
+    flags.taxonomySignedOff = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(404);
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
   it("saves a valid answer against a case the session owns", async () => {
     const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
 
