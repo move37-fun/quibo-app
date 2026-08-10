@@ -1,0 +1,223 @@
+import type { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The one security property this route exists to enforce: `lead_id` in the
+ * body is NEVER trusted directly. `findAdoptableCases` is mocked so the test
+ * can prove the route re-derives ownership from the session's own email and
+ * rejects any claimed leadId outside that re-derived set — see
+ * lib/live-questions/adopt.ts's module doc on why that call site discipline
+ * is "the only thing standing between this function and case enumeration".
+ */
+const state = vi.hoisted(() => ({
+  profile: {
+    id: "profile-1",
+    email: "subbie@example.com",
+    role: "user",
+    display_name: null,
+    avatar_url: null,
+  } as {
+    id: string;
+    email: string | null;
+    role: string;
+    display_name: string | null;
+    avatar_url: string | null;
+  } | null,
+  cases: [
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J**",
+      capturedAt: "2026-01-01",
+    },
+  ] as {
+    leadId: string;
+    taxYear: string | null;
+    maskedName: string;
+    capturedAt: string;
+  }[],
+  saveAnswerResult: true,
+  saveMethodLockResult: true,
+}));
+
+const getCurrentProfile = vi.fn(async () => state.profile);
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: () => getCurrentProfile(),
+}));
+
+const findAdoptableCases = vi.fn(async (_email: string) => state.cases);
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: (email: string) => findAdoptableCases(email),
+}));
+
+const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
+const saveMethodLock = vi.fn(
+  async (_profileId: string, _lock: unknown) => state.saveMethodLockResult,
+);
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    saveAnswer: (input: unknown) => saveAnswer(input),
+    saveMethodLock: (profileId: string, lock: unknown) =>
+      saveMethodLock(profileId, lock),
+    listAnswers: vi.fn(async () => []),
+    getMethodLock: vi.fn(async () => null),
+  }),
+}));
+
+import { POST } from "./route";
+
+function post(body: unknown): NextRequest {
+  return new Request("http://localhost/api/dashboard/answers", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }) as unknown as NextRequest;
+}
+
+const VALID_ANSWER = {
+  questionId: "use_of_home_hours",
+  kind: "use_of_home_hours",
+  hoursPerMonth: 10,
+};
+
+beforeEach(() => {
+  state.profile = {
+    id: "profile-1",
+    email: "subbie@example.com",
+    role: "user",
+    display_name: null,
+    avatar_url: null,
+  };
+  state.cases = [
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J**",
+      capturedAt: "2026-01-01",
+    },
+  ];
+  state.saveAnswerResult = true;
+  state.saveMethodLockResult = true;
+  getCurrentProfile.mockClear();
+  findAdoptableCases.mockClear();
+  saveAnswer.mockClear();
+  saveMethodLock.mockClear();
+});
+
+describe("POST /api/dashboard/answers", () => {
+  it("saves a valid answer against a case the session owns", async () => {
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      taxYear: "2025/26",
+      answer: VALID_ANSWER,
+    });
+  });
+
+  it("re-derives ownership from the SESSION email, never a body field", async () => {
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(findAdoptableCases).toHaveBeenCalledWith("subbie@example.com");
+  });
+
+  it("rejects a lead id the session does not own, and writes nothing", async () => {
+    // The load-bearing case: the body CLAIMS a lead id outside the session's
+    // own re-derived set. A body-supplied lead id reaching the store would let
+    // any signed-in user write answers onto a stranger's tax case.
+    const res = await POST(
+      post({ leadId: "someone-elses-lead", answer: VALID_ANSWER }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the current TAX_YEAR when the lead has none on file", async () => {
+    state.cases = [
+      { leadId: "lead-1", taxYear: null, maskedName: "J**", capturedAt: "x" },
+    ];
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(saveAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({ taxYear: "2025/26" }),
+    );
+  });
+
+  it("also persists a method lock when the answer is motor_method", async () => {
+    const motorAnswer = {
+      questionId: "motor_method",
+      kind: "motor_method",
+      method: "mileage",
+      businessMiles: 1200,
+    };
+    await POST(post({ leadId: "lead-1", answer: motorAnswer }));
+
+    expect(saveMethodLock).toHaveBeenCalledTimes(1);
+    const [profileId, lock] = saveMethodLock.mock.calls[0] as [
+      string,
+      { method: string; firstTaxYear: string },
+    ];
+    expect(profileId).toBe("profile-1");
+    expect(lock.method).toBe("mileage");
+    expect(lock.firstTaxYear).toBe("2025/26");
+  });
+
+  it("writes no method lock for a non-motor answer", async () => {
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a body that isn't JSON at all", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/dashboard/answers", {
+        method: "POST",
+        body: "not json",
+      }) as unknown as NextRequest,
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects an answer missing its required fields for its own kind", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: { questionId: "x", kind: "apportionment" }, // no privateUsePercent
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a category that isn't one of the nine expense categories", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "place_unknown:x",
+          kind: "place_unknown",
+          category: "not_a_real_category",
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("401s when there is no signed-in session, and derives nothing", async () => {
+    state.profile = null;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(401);
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("500s when the store write fails, and reports failure rather than ok", async () => {
+    state.saveAnswerResult = false;
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).not.toBe(true);
+  });
+});

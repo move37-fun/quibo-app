@@ -37,9 +37,13 @@ export interface AdoptionInterstitialProps {
    * Every `leads` row this signed-in email matched — never empty. `page.tsx`
    * handles the zero-match case with its own explanatory panel, not this
    * component. Deliberately typed as `AdoptableCase`, never a raw name: that
-   * type carries `maskedName` only — `findAdoptableCases`
-   * (lib/live-questions/adopt.ts) never returns an unmasked one, so there is
-   * no raw string this component could render even if it wanted to.
+   * type's `maskedName` field is masking BY CONVENTION, not by the type
+   * system — `AdoptableCase.maskedName` is a bare `string`, so nothing here
+   * stops a caller passing an unmasked one. The actual boundary is upstream:
+   * `findAdoptableCases`/`maskName` (lib/live-questions/adopt.ts) is the only
+   * place that constructs an `AdoptableCase`, and it never returns an
+   * unmasked name. This component's job is to trust that boundary and render
+   * whatever `maskedName` it is given, not to enforce masking itself.
    */
   cases: readonly AdoptableCase[];
 }
