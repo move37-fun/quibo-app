@@ -31,6 +31,183 @@ Two things to have to hand, neither of which lives in this document:
 - Companies House and ICO records open in a tab, to sanity-check the Step 2 entity details against
   the register as you paste them.
 
+## Commercial thread record — live state (Plaid)
+
+> **This is the provenance record for the two written go-live confirmations.** It lives here, not in
+> the Things task, because the Things `notes` field **silently truncates a write at roughly 10,000
+> characters** and returns success — that is how the acceptance criteria were once lost from the task
+> note. The task keeps a short brief and points here; the narrative belongs in this file.
+>
+> **Last updated: 10 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
+> was believed when a decision was taken.
+
+**Contact:** Sara Jusu-Sheriff, New Business Representative, UK & Europe — sjususheriff@plaid.com,
++447949486535. She opened the conversation on 30 Jul 2026 after the sandbox signup, so it runs in the
+**"Hello from Plaid!"** email thread rather than through the contact-sales form of Step 0. Plaid
+dashboard Client ID `6a69ca62b66a5b000deec55f`.
+
+### The two confirmations, as restated on 6 Aug 2026
+
+Both were written down **before** the conversation opened, so that a friendly sales reply could not be
+mistaken for an answer to either. Neither is optional; each can invalidate the current design.
+
+1. **The data-recipient model is accepted** for this use case **without agent registration**. The
+   original wording asked for it "on the entry tier" — that phrasing is now obsolete, see the
+   commercial facts below. The entire regulatory posture rests on this. If Plaid insists on agent
+   status the cost changes materially: professional indemnity *and* cyber insurance, director
+   fit-and-proper KYC, systems-and-controls evidence, and an FCA PSD Agent registration taking four to
+   six weeks. This is why **Co-branded Consent must stay OFF** until the answer is in writing; the
+   brand colour was supplied at onboarding but co-branding was not enabled.
+2. **Transaction-history depth.** A written per-bank table **is not coming** (see 5 Aug below), so this
+   gate now accepts **any** of: (a) informal observed or typical ranges for the CMA9 plus Monzo,
+   Starling, Tide and Revolut; (b) a plain statement on whether the "24 months of detailed and enriched
+   transaction history" in Plaid's own dashboard copy is broadly achievable for UK institutions or
+   reflects US coverage; or (c) **permission to measure it ourselves** on a small number of real
+   production connections before committing to a term. **Option (c) is the strongest and is the one to
+   push.** The requirement is unchanged: a claim filed in January 2027 for tax year 2025/26 needs data
+   back to April 2025 — roughly twenty-one months — and a bank that connects but returns only twelve
+   months is unusable for a late-filed claim.
+
+### Chronology
+
+**29 Jul 2026 — TrueLayer's decline arrives.** A templated non-engagement decline answering neither
+question. Plaid becomes primary and both confirmations are re-sought from it. No reason was given,
+which is why [bank-feed-aggregator.md](bank-feed-aggregator.md#what-the-decline-changes) still cannot
+say whether that refusal was commercial or about the data-recipient model — **ask Plaid for a reason
+explicitly if it declines too.**
+
+**5 Aug 2026 — enquiry sent, answered same day.** Two things came back.
+
+- **The question that decides criterion 1**, in her words: *"in order for me to determine whether your
+  use case sits within the non-agency tier, do you deliver this information directly to HMRC or is
+  there any point in the flow in which it sits with the end user (the person connecting their
+  account)?"* That is a test for whether Quibo is itself providing an account information service to
+  the customer, which would be the regulated activity.
+- **Criterion 2 is unobtainable as originally written**: *"the amount of historical transaction data
+  available depends primarily on the underlying financial institution, as Plaid can only return the
+  data made available through each bank's Open Banking interface. We don't currently publish a
+  guaranteed bank-by-bank history-depth matrix, and we generally can't guarantee a specific history
+  window for every institution."* She asked her team whether any guidance can be shared for the UK
+  institutions listed. **Do not keep waiting for the written table.**
+
+**6 Aug 2026, 12:55 — our answer on the regulatory question.** Neither, in the sense the question
+implies: transactions are consumed internally as an input to preparing a return; what the customer
+receives is a draft SA100/SA103S and the tax figures in it, **not** a consolidated view of their
+accounts. No HMRC integration at all, nothing submitted on the customer's behalf, and HMRC pays any
+refund directly to the customer. The same email **volunteered** the designed-but-unbuilt
+category-confirmation step, disclosed deliberately because discovering it later would look withheld.
+
+**6 Aug 2026, 14:25 — she asks two follow-ups, and the preface is the important part:** *"I have two
+questions regarding your data flow **before I can get to your other questions**. Firstly, what is
+shown in the draft the customer receives? And secondly, does the component where you get customers to
+confirm individual payments required in your model as this would sit under regulatory requirements?"*
+So both confirmations **and** every commercial question are queued behind this single review. Silence
+on pricing is not disinterest; it is a gate.
+
+**6 Aug 2026, 15:38 — our answer, in two halves.**
+
+- **What the draft contains:** six annual totals only — box 9 turnover, box 20 total allowable
+  expenses, box 21 net profit, box 28 net business profit, box 31 total taxable profits, box 38 CIS
+  deducted — plus the identity and administrative fields HMRC requires. **No transaction, no date, no
+  merchant name and no individual payment amount appears anywhere**; no schedule, no breakdown, no
+  statement copy, no separate expense report. Verified against the generator rather than answered from
+  memory.
+- **A correction of our own 12:55 email.** The "was this GBP 58 at Screwfix a business purchase?"
+  framing **overstated** the confirmation step. Transactions are grouped by merchant before
+  classification and the classifier never sees an amount (`renderGroupsForPrompt` sends the merchant
+  key, one example narrative and a count), so the unit put to the customer is a **merchant group, not a
+  payment** — "Screwfix, 7 payments, GBP 412 total - materials for your trade?", one answer covering
+  the group. We also stated plainly that **some** confirmation is required by design, not as a nicety:
+  a software-proposed category is a distinct type from a customer-confirmed one and the return
+  generator will not accept the former, and box 20 must be the customer's real figure or the return
+  does not generate at all. And that the step is **designed but not built** — no code path today shows
+  a customer anything derived from their transactions.
+- **History depth was deliberately deferred by us**, not forgotten: *"I will hold the history-depth
+  points until you have what you need on the data flow."* It has been parked by our own choice since,
+  so it must be re-raised explicitly or it stays parked.
+
+**10 Aug 2026 — state: the ball is with Plaid**, and has been since 6 Aug 15:38. Friday 7 Aug and
+Monday 10 Aug are the only working days since, so **two working days** for a determination she has to
+take internally. A chase is drafted and held; sending before roughly 13 Aug costs nothing but reads as
+impatient with a contact who has answered same-day twice.
+
+### The open commitment that can invalidate the answer
+
+The 15:38 email told Sara that whether merchant-group confirmation is sufficient — or whether **each
+payment must be shown individually** — is with our accountant, and that *"if his answer is that each
+payment must be shown individually, we will build that, and I will tell you."*
+
+**Watch the coupling.** If Aaron rules per-payment, the factual basis Sara is ruling on changes, and
+she must be told **before** she rules, not after. A determination obtained on a description we then
+revise is worth nothing. This was **not** part of the 10 Aug email to Aaron (mileage, the method lock
+and car capital allowances); it is tracked as its own task.
+
+### Commercial facts, from the onboarding wizard rather than from sales
+
+**There is no entry tier.** UK products are custom-plan **only** — *"Access to UK products is only
+available on a custom plan and requires an additional set of onboarding steps"* — and every product
+carries a "Custom plan" chip. The billing step states these contracts *"typically have a 12+ month
+term"*, with the Transactions rate *"to be provided during contract discussions"*. The reported
+500–2,000 USD/month floor is **not** confirmed, but the total absence of a self-serve tier is
+consistent with it. Submitting the billing form does **not** create an agreement (*"Completing this
+form does not lock you into an agreement with Plaid"*).
+
+This is what makes option (c) above the ask that matters most: **a twelve-month commitment for a
+feature whose central requirement cannot be verified in the sandbox and will not be answered on
+paper.** Framed as mutual when put to her — if the depth is not there, Plaid acquires a customer who
+churns immediately.
+
+### Settled — strike from the question list
+
+**The UK entity's FCA authorisation.** Plaid Financial Ltd, registered in England and Wales, company
+number 11103959, registered office New Penderel House, 4th Floor, 283-288 High Holborn, London
+WC1V 7HP, authorised as a payment institution under the Payment Services Regulations 2017,
+**FRN 804718** — stated in Plaid's own email footer and matching
+[config/subprocessors.ts](../config/subprocessors.ts). Plaid BV (Netherlands, DNB licence R179714) is
+the separate EU entity, which is why the onboarding geography was set to **UK only**: selecting the EU
+would pull a second regulator and a second contracting party into scope and make the Plaid Financial
+Ltd entry in the privacy policy an incomplete disclosure.
+
+### Still unanswered by Plaid, as at 10 Aug 2026
+
+None of these were touched in any reply. All must be settled before anything is signed.
+
+- **Pricing shape** — per successful **connection**, not per connected account per month. The
+  connection is torn down after one pull, so a monthly meter bills for access we deliberately do not
+  keep.
+- Any **minimum commitment or monthly floor**, and what happens when a tier is exceeded.
+- Whether **`/item/remove` stops the billing clock**.
+- Whether **abandoned or failed Link sessions** are billed.
+- The **DPA and current sub-processor list** — needed to name Plaid accurately in the published privacy
+  policy before any customer connects an account.
+- **Data residency** for UK-originated transaction data.
+
+### Onboarding submitted, 6 Aug 2026 — nothing outstanding on our side
+
+KYB and entity verification; risk diligence; industry set to Professional services →
+"Accounting, auditing, tax preparation" (deliberately **not** the Financial services grouping, which
+would undercut the non-agency argument); geography UK only; product **Transactions only** with **both**
+add-ons declined — Transactions Refresh in particular, because on-demand re-pulling contradicts the
+one-attended-pull model; use case "Personal tax preparation"; ownership with Richard Allen as Control
+Person and 99% beneficial owner; billing contact Richard Allen.
+
+The security questionnaire went in with **three honest Nos** (no documented security policy, no
+vulnerability-management programme, no documented retention/deletion policy) plus the attestation to
+remediate.
+
+**⚠ That attestation now has a date.** Plaid's compliance system emailed on 6 Aug 2026 13:29 ("Urgent:
+Security remediation required"): the identified gaps must **all** be closed by **7 February 2027** *"in
+order to retain data access"*. It is the first hard date anyone at Plaid has given us. It does not block
+the two confirmations, but it does bound them.
+
+### If either answer disappoints
+
+The provider seam exists precisely so that switching costs **one new implementation of
+`BankFeedProvider`** rather than a rewrite. TrueLayer is a possible re-approach if Plaid's terms are
+poor, though the contact-form route there is currently cold. Yapily remains the unopened third option
+(Step 8) — and note the **competitive-leverage clause was deliberately left out** of the Plaid emails,
+so it is still available if the Yapily thread is genuinely opened.
+
 ## Step 0 — Open the commercial thread (do this the same day as Step 1)
 
 The sandbox is instant; a production answer is not. This is the long pole, so start it in parallel
@@ -288,6 +465,12 @@ Paste this as the justification:
 > transaction data with us. We are not seeking agent status.
 
 **Ask compliance to confirm in writing:**
+
+> ⚠ **Point 1 below is partly obsolete and the live wording is in the
+> [commercial thread record](#the-two-confirmations-as-restated-on-6-aug-2026).** There is **no
+> entry/self-serve tier** for UK products — they are custom-plan only — so asking for the model "on the
+> entry tier" asks for something that does not exist. Ask for it **without agent registration**
+> instead. Read the record before sending anything from this step.
 
 1. That the data-recipient model is accepted for this use case, and that it is available on the
    entry/self-serve tier rather than only on enterprise contracts.
