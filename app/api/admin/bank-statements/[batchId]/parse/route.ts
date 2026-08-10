@@ -43,6 +43,16 @@
  * reading a document they are entitled to read; this logs financial data leaving
  * the system boundary entirely.
  *
+ * ---------------------------------------------------------------------------
+ * IT REFUSES TO RE-SEND A FILE THAT ALREADY RECONCILED.
+ * ---------------------------------------------------------------------------
+ * Retrying a failure is the obvious intent of a driving loop. Re-sending a statement
+ * that already reconciled is a fresh, irreversible disclosure with nothing to gain, so
+ * it takes an explicit `force: true` — which the admin UI only sends behind a confirm
+ * that names the cost. The guard is HERE rather than in the UI because the UI is one
+ * caller among several (curl still works, and two browser tabs are two callers), and
+ * what it would bypass is a customer's financial data leaving the system boundary.
+ *
  * IMPORTANT: never log file contents or any transcribed figure.
  */
 
@@ -54,7 +64,11 @@ import {
   PARSE_MODEL,
   sendStatementForParse,
 } from "@/lib/anthropic/parse-statement";
-import { recordParsedStatement } from "@/lib/bank-statements/parsed-store";
+import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import {
+  getParsedStatementsForBatch,
+  recordParsedStatement,
+} from "@/lib/bank-statements/parsed-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { readEnv } from "@/lib/env";
 import {
@@ -70,6 +84,13 @@ export interface FileReport {
   outcome: "reconciled" | "failed";
   reconCode: string | null;
   detail: string | null;
+  /**
+   * Whether the parsed_statements row was actually written. False means the work
+   * happened — and the document WAS transmitted — but nothing persisted, so a reload
+   * will show this file as outstanding. Reporting the outcome without this would be a
+   * success claim with no row behind it.
+   */
+  stored: boolean;
 }
 
 /**
@@ -88,6 +109,24 @@ function readIndex(
     return { ok: false, error: "index must be a non-negative integer" };
   }
   return { ok: true, index };
+}
+
+/**
+ * Validate the optional `force` flag: re-send a file that already reconciled.
+ *
+ * Strict boolean, never coerced — the FilingTradingPeriod precedent. A truthy string
+ * silently meaning "yes" would turn a typo into a fresh disclosure of a customer's bank
+ * statement to a third-party processor.
+ */
+function readForce(
+  body: unknown,
+): { ok: true; force: boolean } | { ok: false; error: string } {
+  const force = (body as { force?: unknown } | null)?.force;
+  if (force === undefined) return { ok: true, force: false };
+  if (typeof force !== "boolean") {
+    return { ok: false, error: "force must be a boolean" };
+  }
+  return { ok: true, force };
 }
 
 export async function POST(
@@ -117,6 +156,12 @@ export async function POST(
   }
   const { index } = parsedIndex;
 
+  const parsedForce = readForce(body);
+  if (!parsedForce.ok) {
+    return NextResponse.json({ error: parsedForce.error }, { status: 400 });
+  }
+  const { force } = parsedForce;
+
   const apiKey = readEnv("ANTHROPIC_API_KEY");
   if (!apiKey) {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
@@ -139,18 +184,50 @@ export async function POST(
   }
 
   const file = batch.files[index];
-  // Signed URLs are index-aligned with `files` by contract (see
-  // BankStatementStore.createSignedUrls) — never compact this array, or a later
-  // file's URL would silently pair with an earlier file's path.
-  const signedUrls = await store.createSignedUrls(batchId);
-  const url = signedUrls[index];
+
+  // ---------------------------------------------------------------------------
+  // DO NOT RE-SEND A FILE THAT ALREADY RECONCILED.
+  // ---------------------------------------------------------------------------
+  // This runs BEFORE the signed URL, the audit row and the transmission, because the
+  // thing being prevented is an irreversible disclosure. The rule lives in the shared
+  // summariser, so this route, the chain route and the admin UI reach the same verdict.
+  const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    // A read FAILURE, distinct from "no rows yet". Treating the two alike would let a
+    // transient DB blip authorise re-transmitting a file that already parsed. This does
+    // block a FIRST parse during an outage — the right direction: a refusal costs a
+    // retry, a wrong transmission cannot be recalled.
+    return NextResponse.json({ error: "read_failed" }, { status: 503 });
+  }
+  const statuses = summariseParsedFiles(
+    batch.files.map((f) => f.path ?? null),
+    rows,
+  );
+  if (statuses[index]?.kind === "reconciled" && !force) {
+    // Best-effort, deliberately NOT fail-closed: a refusal discloses nothing, so
+    // withholding it protects nothing. The transmission path below still fails closed.
+    await logAdminAction({
+      action: "statements_parsed",
+      actor: profile,
+      subjectType: "file",
+      subjectId: `bank-statements/${file.path}`,
+      leadId: batch.leadId,
+      outcome: "denied",
+      metadata: { model: PARSE_MODEL },
+    });
+    return NextResponse.json({ error: "already_reconciled" }, { status: 409 });
+  }
+
+  // One URL for the one file being sent — see BankStatementStore.createSignedUrl for why
+  // this takes an index rather than a path.
+  const url = await store.createSignedUrl(batchId, index);
 
   /** Record and report a failure for the requested file. */
   const fail = async (
     reconCode: string,
     detail: string,
   ): Promise<FileReport> => {
-    await recordParsedStatement({
+    const stored = await recordParsedStatement({
       batchId,
       leadId: batch.leadId,
       filePath: file.path,
@@ -161,7 +238,7 @@ export async function POST(
       model: PARSE_MODEL,
       usage: null,
     });
-    return { path: file.path, outcome: "failed", reconCode, detail };
+    return { path: file.path, outcome: "failed", reconCode, detail, stored };
   };
 
   if (!url) {
@@ -224,7 +301,7 @@ export async function POST(
     const first = outcome.issues[0];
     const reconCode = first?.code ?? null;
     const detail = first?.detail ?? null;
-    await recordParsedStatement({
+    const stored = await recordParsedStatement({
       batchId,
       leadId: batch.leadId,
       filePath: file.path,
@@ -240,10 +317,11 @@ export async function POST(
       outcome: "failed",
       reconCode,
       detail,
+      stored,
     } satisfies FileReport);
   }
 
-  await recordParsedStatement({
+  const stored = await recordParsedStatement({
     batchId,
     leadId: batch.leadId,
     filePath: file.path,
@@ -260,5 +338,6 @@ export async function POST(
     outcome: "reconciled",
     reconCode: null,
     detail: null,
+    stored,
   } satisfies FileReport);
 }

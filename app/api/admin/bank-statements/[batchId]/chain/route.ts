@@ -40,26 +40,20 @@
  *     stored successfully — exactly the harm the per-file split exists to prevent,
  *     reintroduced through the read path. So a `null` read is answered with 503
  *     `read_failed`, never a confident "failed" or "partial" batch verdict.
- * (2) The table is append-only and the parse route writes a `failed` row with
- *     `parsed: null` on every failure path (including a retry that fails at the
- *     signed-URL mint, after an EARLIER attempt already reconciled). A dedup that
- *     just "keeps the latest row per path" would let that later null-parsed failure
- *     erase the earlier good transcription — the file would then count as neither
- *     reconciled nor unparsed, silently vanishing from the batch. The rule actually
- *     needed is "keep the latest row that carries a transcription", tracked
- *     separately from "was this file attempted at all" (for `unparsedFiles`).
+ * (2) The append-only dedup rule ("keep the latest row that CARRIES a transcription",
+ *     tracked separately from "was this file attempted at all") moved to
+ *     lib/bank-statements/parsed-status.ts, which this route now calls. It is shared
+ *     rather than reimplemented because the lead-detail page and the parse route's
+ *     re-transmission guard must reach the same verdict this route does.
  */
 
 import { NextResponse } from "next/server";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { requireAdminApi } from "@/lib/admin/api-guard";
+import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import {
-  reconcileBankBatch,
-  reconcileBankStatement,
-} from "@/lib/statement-parse/bank-statement";
-import type { ParsedBankStatement } from "@/lib/statement-parse/types";
+import { reconcileBankBatch } from "@/lib/statement-parse/bank-statement";
 
 export const dynamic = "force-dynamic";
 
@@ -118,30 +112,19 @@ export async function POST(
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
   }
 
-  // Track every file that was attempted at all (any row, success or failure)
-  // separately from the latest row that actually carries a transcription — see the
-  // file header (2). Rows arrive oldest-first (getParsedStatementsForBatch), so the
-  // last `.set()` for a path is always the latest ATTEMPT THAT PRODUCED ONE, never a
-  // later failure silently overwriting it with nothing.
-  const attemptedPaths = new Set<string>();
-  const latestParsedByPath = new Map<string, ParsedBankStatement>();
-  for (const row of rows) {
-    attemptedPaths.add(row.filePath);
-    if (row.parsed) latestParsedByPath.set(row.filePath, row.parsed);
-  }
+  // The dedup rule, the attempted-vs-transcribed split and the re-derivation all live in
+  // lib/bank-statements/parsed-status.ts now — shared with the lead-detail page and the
+  // parse route's guard so the three cannot disagree about what "parsed" means. The
+  // traps this used to spell out inline are documented there.
+  const statuses = summariseParsedFiles(
+    batch.files.map((f) => f.path ?? null),
+    rows,
+  );
 
-  const reconciledStatements: ParsedBankStatement[] = [];
-  let reconciledCount = 0;
-  for (const parsed of latestParsedByPath.values()) {
-    // Re-derive trust rather than read it off the stored `outcome` column — see the
-    // file header (the brand-doesn't-survive-the-database section). `parsed` is
-    // plain ParsedBankStatement, never branded.
-    const outcome = reconcileBankStatement(parsed);
-    if (outcome.status === "reconciled") {
-      reconciledCount += 1;
-      reconciledStatements.push(outcome.statement);
-    }
-  }
+  const reconciledStatements = statuses.flatMap((s) =>
+    s.kind === "reconciled" ? [s.statement] : [],
+  );
+  const reconciledCount = reconciledStatements.length;
 
   // The chain runs only over a complete set — its whole purpose is joining each
   // statement to the next, which is meaningless across a gap.
@@ -150,9 +133,13 @@ export async function POST(
       ? reconcileBankBatch(reconciledStatements).status === "reconciled"
       : false;
 
+  // A `no_file` entry is deliberately NOT listed as unparsed: it can never be parsed, so
+  // reporting it as outstanding work would send a driving loop after a file that does not
+  // exist. (Previously such an entry surfaced here as `undefined`. The store's own types
+  // say path is always present, so this is a correctness tidy, not a live behaviour change.)
   const unparsedFiles = batch.files
     .map((f) => f.path)
-    .filter((path) => !attemptedPaths.has(path));
+    .filter((_path, i) => statuses[i].kind === "unparsed");
 
   return NextResponse.json({
     batch: classifyBatch({

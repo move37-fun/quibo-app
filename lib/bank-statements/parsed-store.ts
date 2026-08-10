@@ -14,7 +14,10 @@
  * there is a COMPILE ERROR, not a convention — nothing but a validated statement (or
  * null) type-checks. `detail` has no such backstop; it stays `string | null` because
  * constraining its content is the caller's job (the route decides what diagnostic text
- * to write), so that half still rests on caller discipline, not the type system.
+ * to write), so that half still rests on caller discipline, not the type system. In
+ * practice the route writes a reconciliation issue's `detail`, which DOES name a
+ * transcribed balance — see the field's own comment for why that is acceptable here and
+ * nowhere wider.
  */
 
 import type { ParsedBankStatement } from "@/lib/statement-parse/types";
@@ -27,7 +30,17 @@ export interface ParsedStatementRow {
   outcome: "reconciled" | "failed";
   /** BankReconCode when the gate failed, or a transport-stage reason. */
   reconCode: string | null;
-  /** Operator-facing diagnostic. NEVER file contents or a transcribed figure. */
+  /**
+   * Operator-facing diagnostic. MAY contain a transcribed figure — a balance-mismatch
+   * issue names the printed closing balance, and the route stores that string verbatim.
+   * That is acceptable *in this table only*, because the sibling `parsed` column already
+   * holds the entire transcription, so the diagnostic discloses strictly less than the
+   * row it sits in. Do NOT copy this string into `admin_audit_log.metadata`, whose
+   * no-figures rule is real and whose readership is wider.
+   *
+   * Never file contents. Never a raw model response — that is what `parsed`'s type
+   * forbids at compile time.
+   */
   detail: string | null;
   /** The validated statement, or null when nothing usable came back. Typed (not
    * `unknown`) so a raw model string cannot be assigned here without a type error. */
