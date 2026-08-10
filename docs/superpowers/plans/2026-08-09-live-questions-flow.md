@@ -1474,14 +1474,19 @@ describe("CaseOverview", () => {
     // THE distinction that must not collapse: zero questions because we have
     // not started is NOT zero questions because they are done. Getting this
     // wrong tells a subbie their return is complete before we have begun.
+    // Assertions use toBeTruthy()/toBeNull(), NOT jest-dom's toBeInTheDocument().
+    // This repo has no jest-dom dependency and asserts this way everywhere —
+    // see components/admin/NavCountBadge.test.tsx and components/consent/
+    // MetaPixel.test.tsx. Reaching for the familiar idiom here costs a
+    // dependency and ~98 lockfile lines for one file.
     render(<CaseOverview proposalCount={0} outstanding={[]} />);
-    expect(screen.getByText(/still reading your statements/i)).toBeInTheDocument();
-    expect(screen.queryByText(/all done/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/still reading your statements/i)).toBeTruthy();
+    expect(screen.queryByText(/all done/i)).toBeNull();
   });
 
   it("says done only when there were proposals and none are outstanding", () => {
     render(<CaseOverview proposalCount={12} outstanding={[]} />);
-    expect(screen.getByText(/all done/i)).toBeInTheDocument();
+    expect(screen.getByText(/all done/i)).toBeTruthy();
   });
 });
 ```

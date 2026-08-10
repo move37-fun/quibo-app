@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CaseOverview } from "./CaseOverview";
@@ -16,15 +15,13 @@ describe("CaseOverview", () => {
     // not started is NOT zero questions because they are done. Getting this
     // wrong tells a subbie their return is complete before we have begun.
     render(<CaseOverview proposalCount={0} outstanding={[]} />);
-    expect(
-      screen.getByText(/still reading your statements/i),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/all done/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/still reading your statements/i)).toBeTruthy();
+    expect(screen.queryByText(/all done/i)).toBeNull();
   });
 
   it("says done only when there were proposals and none are outstanding", () => {
     render(<CaseOverview proposalCount={12} outstanding={[]} />);
-    expect(screen.getByText(/all done/i)).toBeInTheDocument();
+    expect(screen.getByText(/all done/i)).toBeTruthy();
   });
 
   it("says how many questions are waiting when proposals exist and some are unanswered", () => {
@@ -37,10 +34,8 @@ describe("CaseOverview", () => {
         outstanding={[{ id: "use_of_home_hours", kind: "use_of_home_hours" }]}
       />,
     );
-    expect(screen.getByText(/1 question/i)).toBeInTheDocument();
-    expect(screen.queryByText(/all done/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/still reading your statements/i),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText(/1 question/i)).toBeTruthy();
+    expect(screen.queryByText(/all done/i)).toBeNull();
+    expect(screen.queryByText(/still reading your statements/i)).toBeNull();
   });
 });

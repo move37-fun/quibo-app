@@ -36,9 +36,37 @@ export interface AdoptionInterstitialProps {
   /**
    * Every `leads` row this signed-in email matched — never empty. `page.tsx`
    * handles the zero-match case with its own explanatory panel, not this
-   * component.
+   * component. Deliberately typed as `AdoptableCase`, never a raw name: that
+   * type carries `maskedName` only — `findAdoptableCases`
+   * (lib/live-questions/adopt.ts) never returns an unmasked one, so there is
+   * no raw string this component could render even if it wanted to.
    */
   cases: readonly AdoptableCase[];
+}
+
+/**
+ * The "Not you?" deny path, shared by both branches below. This is not a
+ * throwaway line of copy — `leads.email` is typed at capture and never
+ * verified (lib/live-questions/adopt.ts's module doc), so a mistyped address
+ * can land a stranger's masked name in front of the wrong person. `maskName`
+ * stops that from being a SILENT disclosure; this link is what turns
+ * clicking past it into a DELIBERATE false claim instead, so it must be a
+ * real, reachable link — not inert text — for that mitigation to mean
+ * anything.
+ */
+function DenyPath() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Not you?{" "}
+      <a
+        href="mailto:hello@quibo.co.uk"
+        className="underline underline-offset-4"
+      >
+        Get in touch
+      </a>{" "}
+      and we&apos;ll sort it out.
+    </p>
+  );
 }
 
 /**
@@ -69,9 +97,7 @@ export function AdoptionInterstitial({ cases }: AdoptionInterstitialProps) {
           <Button render={<Link href={`/dashboard?case=${only.leadId}`} />}>
             Yes, this is me
           </Button>
-          <p className="text-xs text-muted-foreground">
-            Not you? Get in touch and we&apos;ll sort it out.
-          </p>
+          <DenyPath />
         </CardContent>
       </Card>
     );
@@ -85,17 +111,20 @@ export function AdoptionInterstitial({ cases }: AdoptionInterstitialProps) {
           We found more than one case for this email address.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {cases.map((adoptableCase) => (
-          <Button
-            key={adoptableCase.leadId}
-            variant="outline"
-            className="h-auto justify-start py-2 text-left"
-            render={<Link href={`/dashboard?case=${adoptableCase.leadId}`} />}
-          >
-            {describeCase(adoptableCase)}
-          </Button>
-        ))}
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
+          {cases.map((adoptableCase) => (
+            <Button
+              key={adoptableCase.leadId}
+              variant="outline"
+              className="h-auto justify-start py-2 text-left"
+              render={<Link href={`/dashboard?case=${adoptableCase.leadId}`} />}
+            >
+              {describeCase(adoptableCase)}
+            </Button>
+          ))}
+        </div>
+        <DenyPath />
       </CardContent>
     </Card>
   );
