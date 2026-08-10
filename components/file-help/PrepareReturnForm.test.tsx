@@ -112,4 +112,21 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
     });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("shows how many of the nine have been answered", () => {
+    // Nine questions on one screen is enough that "have I done them all?" is a real
+    // question. The counter answers it; it does not gate anything — validation still
+    // does that.
+    renderForm();
+    expect(screen.getByText(/0 of 9 answered/i)).toBeTruthy();
+
+    const first = questionControl(SA100_TR2_QUESTIONS[0].label);
+    fireEvent.click(
+      Array.from(first.querySelectorAll('[role="radio"]')).find(
+        (radio) => radio.textContent?.trim() === "No",
+      ) as HTMLElement,
+    );
+
+    expect(screen.getByText(/1 of 9 answered/i)).toBeTruthy();
+  });
 });

@@ -23,6 +23,7 @@ import { type Control, useForm } from "react-hook-form";
 import { z } from "zod";
 import { ChoiceRow } from "@/components/file-help/fields/ChoiceRow";
 import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -318,6 +319,13 @@ export function PrepareReturnForm({
   });
   // Server/network failures aren't field-level — surfaced above the button (mirrors CaptureForm).
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // Presentational only — the zod schema remains the authority on completeness. Watching
+  // the canonical key list rather than a hard-coded nine keeps this from drifting if a
+  // question is added to SA100_TR2_QUESTIONS.
+  const tr2Answered = form
+    .watch(SA100_TR2_QUESTIONS.map(({ key }) => key))
+    .filter((answer) => answer !== UNANSWERED).length;
 
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
@@ -687,25 +695,30 @@ export function PrepareReturnForm({
             are required with nothing pre-selected: the form says "you must put 'X' in one box",
             and answering for the subbie would put a statement they never made on a return they
             sign. Most traded all year and answer No to both, which leaves boxes 5/6 blank. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">When did you trade?</h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        <FieldSet className="mt-6">
+          <FieldLegend>When did you trade?</FieldLegend>
+          <FieldDescription>
             The form asks these two questions about the {taxYear} tax year (6
             April 2025 to 5 April 2026). If you were working as a subcontractor
             for the whole year, the answer is No to both.
-          </p>
-          <div className="mt-3">
+          </FieldDescription>
+          <div>
             <ChoiceRow
               control={form.control}
               name="startedInYear"
               question="Did this business start after 5 April 2025?"
             />
             {form.watch("startedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="startDate"
-                label="Date your business started"
-              />
+              // ChoiceRow supplies its own py-4/border-b rhythm; TradingDateField is a
+              // bare FormItem with no margin of its own, so without this wrapper its
+              // label sits flush against the hairlines above and below it.
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="startDate"
+                  label="Date your business started"
+                />
+              </div>
             )}
             <ChoiceRow
               control={form.control}
@@ -713,14 +726,16 @@ export function PrepareReturnForm({
               question="Did this business cease before 6 April 2026?"
             />
             {form.watch("ceasedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="ceaseDate"
-                label="Your final date of trading"
-              />
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="ceaseDate"
+                  label="Your final date of trading"
+                />
+              </div>
             )}
           </div>
-        </div>
+        </FieldSet>
 
         {/* The nine TR2 questions. ASKED, not answered for them — Aaron, 6 Aug 2026: "We need
             to ask the client and anything other than a no at this stage we cannot proceed."
@@ -732,16 +747,21 @@ export function PrepareReturnForm({
             these are tax questions, and paraphrasing risks changing what is being asked. The
             copy says plainly what a Yes means, because a subbie who reads "we can't prepare
             this" AFTER answering has every incentive to go back and change the answer. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">What makes up your return?</h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        <FieldSet className="mt-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <FieldLegend>What makes up your return?</FieldLegend>
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {tr2Answered} of {SA100_TR2_QUESTIONS.length} answered
+            </span>
+          </div>
+          <FieldDescription>
             Page TR 2 of the return asks these nine questions, and HMRC needs an
             answer to every one. Answer them honestly — if any answer other than
             Self-employment is Yes, your return needs extra pages we can&apos;t
             prepare yet, and we&apos;ll tell you who to speak to. Most
             subcontractors answer Yes to Self-employment and No to the rest.
-          </p>
-          <div className="mt-3">
+          </FieldDescription>
+          <div>
             {SA100_TR2_QUESTIONS.map(({ key, number, label }) => (
               <ChoiceRow
                 key={key}
@@ -751,7 +771,7 @@ export function PrepareReturnForm({
               />
             ))}
           </div>
-        </div>
+        </FieldSet>
 
         {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
             produces a valid, postable return, so we say so rather than implying they're
