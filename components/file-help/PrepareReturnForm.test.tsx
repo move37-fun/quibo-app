@@ -200,4 +200,23 @@ describe("PrepareReturnForm — the personal details", () => {
     fireEvent.focusIn(business);
     expect(business.value).toBe("SW1A 1AA");
   });
+
+  it("labels the optional repayment fields and says they are optional", () => {
+    // Genuinely optional — a blank block still produces a valid, postable return — so
+    // the section has to say so rather than implying it is required.
+    renderForm();
+    expect(
+      screen.getByText("Where should HMRC send your refund?", {
+        selector: "legend",
+      }),
+    ).toBeTruthy();
+    for (const label of [
+      "Name of bank or building society",
+      "Name of account holder",
+      "Sort code",
+      "Account number",
+    ]) {
+      expect(labelled(label)?.tagName).toBe("INPUT");
+    }
+  });
 });

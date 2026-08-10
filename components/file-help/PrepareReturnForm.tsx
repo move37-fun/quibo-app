@@ -34,14 +34,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import { Form } from "@/components/ui/form";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -642,95 +635,47 @@ export function PrepareReturnForm({
           </div>
         </FieldSet>
 
-        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
-            produces a valid, postable return, so we say so rather than implying they're
-            required. Nothing here is stored; it goes straight onto the PDF. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">
-            Where should HMRC send your refund?
-          </h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank
+            still produces a valid, postable return, so we say so rather than implying
+            they're required. Nothing here is stored; it goes straight onto the PDF. */}
+        <FieldSet className="mt-6">
+          <FieldLegend>Where should HMRC send your refund?</FieldLegend>
+          <FieldDescription>
             Optional. Fill this in and we&apos;ll complete the bank boxes on
             your return. Leave it blank and HMRC will arrange your refund
             another way — you can also write it on by hand later.
-          </p>
-          <div className="mt-3 grid gap-3">
-            <FormField
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
               control={form.control}
               name="bankName"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of bank or building society"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Name of bank or building society"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of bank or building society"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountHolder"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of account holder"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Name of account holder"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of account holder"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="sortCode"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Sort code (6 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Branch sort code"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Sort code"
+              placeholder="6 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountNumber"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Account number (8 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Account number"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Account number"
+              placeholder="8 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-          </div>
-        </div>
+          </FieldGroup>
+        </FieldSet>
 
         {serverError && (
           <p className="text-destructive mt-3 text-sm font-medium">
