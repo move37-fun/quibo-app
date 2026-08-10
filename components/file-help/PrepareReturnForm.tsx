@@ -47,7 +47,11 @@ import {
   SA103S_TAX_YEAR_END,
   SA103S_TAX_YEAR_START,
 } from "@/config/hmrc-boxes";
-import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
+import {
+  SA_PDF_TEMPLATE_VERSION,
+  SA100_TR2_QUESTIONS,
+  type Sa100Tr2QuestionKey,
+} from "@/config/hmrc-pdf-layout";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -135,6 +139,21 @@ const prepareSchema = z
     ceasedInYear: z.string(),
     startDate: z.string().trim().optional(),
     ceaseDate: z.string().trim().optional(),
+    // The nine TR2 questions — "yes" | "no", all REQUIRED, none pre-selected. Declared
+    // explicitly (rather than generated from SA100_TR2_QUESTIONS) so the inferred value type
+    // names each field: adding a question to that list without adding it here is then a
+    // compile error at the render loop, not a question silently left unasked. Same `z.string()`
+    // + superRefine shape as 5Q/6Q above, and for the same reason — a `.refine` would narrow
+    // the type to "yes" | "no", which the deliberately unanswered default cannot satisfy.
+    employment: z.string(),
+    selfEmployment: z.string(),
+    partnership: z.string(),
+    ukProperty: z.string(),
+    foreign: z.string(),
+    trusts: z.string(),
+    capitalGains: z.string(),
+    residence: z.string(),
+    additionalInformation: z.string(),
     // Repayment block — optional, but all-or-nothing (see the superRefine below).
     bankName: z.string().trim().max(80).optional(),
     accountHolder: z.string().trim().max(80).optional(),
@@ -142,6 +161,19 @@ const prepareSchema = z
     accountNumber: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
+    // All nine TR2 questions must be answered. HMRC requires an X in Yes or No against every
+    // one of them, and — the reason this form asks at all — a default here is a statement the
+    // subbie never made on a return they sign. What a "Yes" MEANS is not decided here: the
+    // return is refused by app/api/prepared-return, which owns that judgement and its wording.
+    for (const { key } of SA100_TR2_QUESTIONS) {
+      if (v[key] !== "yes" && v[key] !== "no") {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "Please answer Yes or No.",
+        });
+      }
+    }
     // SA103S 5Q/6Q must each be answered — the form prints "you must put 'X' in one box" — and
     // a Yes must carry its date (box 5 / box 6), inside the tax year the question is about.
     for (const [answer, date, dateLabel] of [
@@ -211,9 +243,10 @@ const prepareSchema = z
 type PrepareValues = z.infer<typeof prepareSchema>;
 
 /**
- * One of the form's Yes/No questions (SA103S 5Q, 6Q). Renders the question in HMRC's own words
- * with a Select whose placeholder shows until the subbie picks — so "not answered yet" is
- * visibly distinct from "No", and validation can insist on a real choice.
+ * One of the form's Yes/No questions — SA103S 5Q and 6Q, and the nine on SA100 page TR 2.
+ * Renders the question in HMRC's own words with a Select whose placeholder shows until the
+ * subbie picks — so "not answered yet" is visibly distinct from "No", and validation can insist
+ * on a real choice. That distinction is the entire safety property here; see the schema.
  */
 function YesNoField({
   control,
@@ -221,7 +254,7 @@ function YesNoField({
   question,
 }: {
   control: Control<PrepareValues>;
-  name: "startedInYear" | "ceasedInYear";
+  name: "startedInYear" | "ceasedInYear" | Sa100Tr2QuestionKey;
   question: string;
 }) {
   return (
@@ -328,6 +361,12 @@ export function PrepareReturnForm({
       ceasedInYear: UNANSWERED,
       startDate: "",
       ceaseDate: "",
+      // Same for all nine TR2 questions, and this is the change PR #213 was overruled to make:
+      // we used to answer eight of them "No" for every subbie without asking. Built from the
+      // canonical list so a new question defaults to unanswered rather than to `undefined`.
+      ...(Object.fromEntries(
+        SA100_TR2_QUESTIONS.map(({ key }) => [key, UNANSWERED]),
+      ) as Record<Sa100Tr2QuestionKey, string>),
       bankName: "",
       accountHolder: "",
       sortCode: "",
@@ -378,6 +417,17 @@ export function PrepareReturnForm({
                 ? { ceaseDate: values.ceaseDate }
                 : {}),
             },
+            // The nine TR2 answers, as booleans. Built from the canonical list so a question
+            // cannot be asked on screen and then dropped from the payload — which would reach
+            // the route as unanswered and be refused, rather than silently defaulting.
+            // `=== "yes"` is safe only because the schema has already rejected anything that
+            // is not "yes" or "no"; an unanswered question never gets this far.
+            supplementaryPages: Object.fromEntries(
+              SA100_TR2_QUESTIONS.map(({ key }) => [
+                key,
+                values[key] === "yes",
+              ]),
+            ),
             // Omit the whole block unless they filled it in — the schema already guarantees
             // it's either all present or all blank, so testing one field is enough.
             ...(values.sortCode?.trim()
@@ -725,6 +775,37 @@ export function PrepareReturnForm({
                 label="Your final date of trading"
               />
             )}
+          </div>
+        </div>
+
+        {/* The nine TR2 questions. ASKED, not answered for them — Aaron, 6 Aug 2026: "We need
+            to ask the client and anything other than a no at this stage we cannot proceed."
+            Before that, the generator ticked "No" against eight of these for every subbie, so
+            anyone with a PAYE job signed a return denying their employment income.
+
+            Rendered from SA100_TR2_QUESTIONS so the screen cannot drift from the list the
+            layout and the API both key off, and each carries the form's own heading verbatim —
+            these are tax questions, and paraphrasing risks changing what is being asked. The
+            copy says plainly what a Yes means, because a subbie who reads "we can't prepare
+            this" AFTER answering has every incentive to go back and change the answer. */}
+        <div className="mt-6">
+          <h3 className="text-base font-bold">What makes up your return?</h3>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Page TR 2 of the return asks these nine questions, and HMRC needs an
+            answer to every one. Answer them honestly — if any answer other than
+            Self-employment is Yes, your return needs extra pages we can&apos;t
+            prepare yet, and we&apos;ll tell you who to speak to. Most
+            subcontractors answer Yes to Self-employment and No to the rest.
+          </p>
+          <div className="mt-3 grid gap-3">
+            {SA100_TR2_QUESTIONS.map(({ key, number, label }) => (
+              <YesNoField
+                key={key}
+                control={form.control}
+                name={key}
+                question={`${number}. ${label}`}
+              />
+            ))}
           </div>
         </div>
 

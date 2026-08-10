@@ -50,6 +50,25 @@ function post(body: unknown): Request {
   });
 }
 
+/**
+ * The nine TR2 answers, in the only shape this flow supports: Self-employment Yes (the pack
+ * encloses one SA103S) and every other question No. Overrides let a test flip one answer.
+ */
+function supplementaryPages(overrides: Record<string, unknown> = {}) {
+  return {
+    employment: false,
+    selfEmployment: true,
+    partnership: false,
+    ukProperty: false,
+    foreign: false,
+    trusts: false,
+    capitalGains: false,
+    residence: false,
+    additionalInformation: false,
+    ...overrides,
+  };
+}
+
 // A complete, valid payload — real (non-defaulted) figures + valid SA100 details. Note the
 // tax year is in the calculator's "2025/26" notation, which the route normalises against the
 // template year's "2025-26"; bank details are omitted, which is the supported default.
@@ -70,6 +89,9 @@ function validBody() {
       taxYear: "2025/26",
       // SA103S 5Q/6Q — both required. "No" to both is the whole-year case.
       trading: { startedInYear: false, ceasedInYear: false },
+      // The nine TR2 answers — all required. Self-employment Yes with everything
+      // else No is the ONLY set this flow can file; see supplementaryPages().
+      supplementaryPages: supplementaryPages(),
     },
     figures: {
       turnover: 42_000,
@@ -423,6 +445,114 @@ describe("POST /api/prepared-return — SA103S 5Q/6Q (the trading period)", () =
       ),
     );
     expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /api/prepared-return — the nine TR2 questions", () => {
+  /** The valid payload with one TR2 answer replaced. */
+  const withAnswers = (overrides: Record<string, unknown>) => {
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages(overrides);
+    return body;
+  };
+
+  /** The `error` string off a JSON response. */
+  const errorOf = async (res: Response) =>
+    ((await res.json()) as { error?: string }).error ?? "";
+
+  it("prepares the return when only Self-employment is Yes", async () => {
+    // The supported case, asserted first so the refusals below can't pass merely
+    // because everything is being refused.
+    state.flag = true;
+    expect(
+      (await POST(post(withAnswers({}))).then((r) => r.status)) === 200,
+    ).toBe(true);
+  });
+
+  it("REFUSES a subbie with employment income, rather than warning", async () => {
+    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no
+    // at this stage we cannot proceed. (We can add these later)." Not "warn and
+    // continue" — a subbie with a PAYE job needs SA102 Employment pages this flow
+    // does not produce, so the pack would be incomplete however loudly we warned.
+    state.flag = true;
+    const res = await POST(post(withAnswers({ employment: true })));
+    expect(res.status).toBe(400);
+  });
+
+  it("names the question that blocked the return", async () => {
+    // The refusal is a dead end for a real person mid-flow, so it has to say
+    // which answer stopped it — "something went wrong" would leave them toggling
+    // answers until the form let them through, which is the worst possible way
+    // for a subbie to discover that lying makes the software work.
+    state.flag = true;
+    const message = await errorOf(
+      await POST(post(withAnswers({ ukProperty: true }))),
+    );
+    expect(message).toContain("UK property");
+  });
+
+  it("gives the subbie a way to reach us", async () => {
+    // An ops route, for the same reason: they still have a return to file and we
+    // have just told them we cannot prepare it.
+    state.flag = true;
+    const message = await errorOf(
+      await POST(post(withAnswers({ capitalGains: true }))),
+    );
+    expect(message).toContain("hello@quibo.co.uk");
+  });
+
+  it("refuses a return that denies self-employment", async () => {
+    // The pack encloses an SA103S. A "No" here means the subbie is on the wrong
+    // route entirely, and enclosing self-employment pages for someone who just
+    // said they were not self-employed is its own false statement.
+    state.flag = true;
+    const res = await POST(post(withAnswers({ selfEmployment: false })));
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects an UNANSWERED question rather than reading it as No", async () => {
+    // The 5Q/6Q lesson applied: an unanswered question and a defaulted answer are
+    // different things on a signed form. A missing key must not fall through to
+    // falsy — that would silently restore the blanket "No" this work removes.
+    state.flag = true;
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages({
+      employment: undefined,
+    });
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a truthy STRING as an answer", async () => {
+    // Strict booleans only, matching asBoolean's use for 5Q/6Q: "false" and "no"
+    // are both truthy strings, so a lenient check would read either as Yes.
+    state.flag = true;
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages({ trusts: "no" });
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a payload with no TR2 answers at all", async () => {
+    // A stale client that predates these questions must not be served a return
+    // built on nine defaults it never collected.
+    state.flag = true;
+    const body = validBody();
+    delete (body.personal as Partial<typeof body.personal>).supplementaryPages;
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("refuses BEFORE it would have produced a PDF", async () => {
+    // The refusal has to hold on the customer's actual path, not only the HTML
+    // one — this is the branch that hands over a signable document.
+    state.flag = true;
+    const res = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(withAnswers({ foreign: true })),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).not.toContain("application/pdf");
   });
 });
 

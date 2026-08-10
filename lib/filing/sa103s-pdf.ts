@@ -52,6 +52,7 @@ import {
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
   SA100_TR2_NO_TICKS,
+  SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK,
   SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
@@ -67,6 +68,7 @@ import {
   SA110_TOTAL_TAX_DUE_COMB,
   SA110_TOTAL_TAX_OVERPAID_COMB,
   SA110_UTR_COMB,
+  type Sa100Tr2DrawnQuestionKey,
   type Sa110MoneyComb,
 } from "@/config/hmrc-pdf-layout";
 import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
@@ -495,18 +497,33 @@ export async function fillPreparedReturnPdf(
       drawComb(tr2, "X", SA100_SELF_EMPLOYMENT_YES_TICK);
       drawComb(tr2, "1", SA100_SELF_EMPLOYMENT_COUNT_CELL);
 
-      // Every OTHER TR2 question answered "No". The form requires an X in one box per question
-      // and a blank risks the return being queried (Aaron, 5 Aug 2026). See SA100_TR2_NO_TICKS
-      // for the scope limit this carries — it is a blanket answer, not a per-subbie one.
+      // The further question below Q9 — "Do you need to get and fill in separate supplementary
+      // pages?" — is Yes on every route, printed or handwritten. `sa103sEnclosed` is typed
+      // `true`, so this pack always encloses the SA103S; like Q2 above it is a fact about what
+      // we built rather than an answer given on the subbie's behalf (Aaron, 6 Aug 2026: "If we
+      // include the sa103 yes needs to be ticked").
+      drawComb(tr2, "X", SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK);
+
+      // Every OTHER TR2 question, answered FROM THE SUBBIE'S OWN ANSWER — never from a
+      // constant. PR #213 drew "No" in all eight unconditionally on Aaron's 5 Aug instruction;
+      // he overruled it on 6 Aug once the consequence was put to him ("We need to ask the
+      // client and anything other than a no at this stage we cannot proceed"), because a
+      // blanket No is a false declaration for any subbie with a PAYE job, a rental property or
+      // a capital gain — and it renders perfectly.
       //
-      // PRINTED ROUTE ONLY. These eight are answers we give on the subbie's behalf, and on the
-      // handwritten route we are already asking them to complete the form by hand — so they
-      // answer these themselves rather than sign our guess. That is also the direction Aaron
-      // settled on 6 Aug 2026 for the flow as a whole: "We need to ask the client and anything
-      // other than a no at this stage we cannot proceed." Question 2 above stays ticked either
-      // way: this pack encloses exactly one SA103S, which makes it structurally true.
+      // A "Yes" draws NOTHING. The route refuses such a return upstream, so this branch should
+      // be unreachable; it fails toward a visibly incomplete form rather than a convincingly
+      // wrong one, because that is the only failure a human catches.
+      //
+      // PRINTED ROUTE ONLY: the handwritten route never collected these answers (they are
+      // absent from the type), so the subbie fills TR2 in themselves against the stop condition
+      // on the cover sheet. Question 2 stays ticked either way — see above.
       if (printed) {
-        for (const tick of SA100_TR2_NO_TICKS) drawComb(tr2, "X", tick);
+        for (const [key, tick] of Object.entries(SA100_TR2_NO_TICKS)) {
+          if (!printed.supplementaryPages[key as Sa100Tr2DrawnQuestionKey]) {
+            drawComb(tr2, "X", tick);
+          }
+        }
       }
     }
 
