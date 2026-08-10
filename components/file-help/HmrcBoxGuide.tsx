@@ -47,10 +47,6 @@ function positiveOnly(value: number | null): Sa103sBoxValue {
     : { value };
 }
 
-// Muted, dotted-underline secondary link — same treatment as FileHelpIntro's Back.
-const linkClass =
-  "mt-6 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
 export function HmrcBoxGuide({
   estimate,
   taxYear,
@@ -173,7 +169,12 @@ export function HmrcBoxGuide({
         .
       </p>
 
-      <Button variant="link" onClick={onBack} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onBack}
+        className="mt-6"
+      >
         Back
       </Button>
     </div>

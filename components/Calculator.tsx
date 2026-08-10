@@ -53,13 +53,6 @@ import type { RefundEstimate } from "@/lib/engine/types";
 import { formatGBP, parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
 
-// Shared CTA styling — the chunky, full-width pill the brand uses for primary
-// actions (shadcn Button defaults to a compact h-9 rect).
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-// Muted, dotted-underline text link used for the secondary "back"/"edit" actions.
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
 /* ------------------------------------------------------------------ */
 /* Validation schemas                                                  */
 /* ------------------------------------------------------------------ */
@@ -710,7 +703,7 @@ function InputForm({
           </div>
         )}
 
-        <Button type="submit" className={ctaClass}>
+        <Button type="submit" size="cta" className="mt-5">
           See my estimate →
         </Button>
 
@@ -860,10 +853,15 @@ function ResultView({
         </p>
       )}
 
-      <Button onClick={onWantExact} className={ctaClass}>
+      <Button onClick={onWantExact} size="cta" className="mt-5">
         Want the exact figure? →
       </Button>
-      <Button variant="link" onClick={onEdit} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onEdit}
+        className="mt-3"
+      >
         Edit my numbers
       </Button>
 
@@ -895,7 +893,12 @@ function VatGateView({ onEdit }: { onEdit: () => void }) {
         properly.
       </p>
 
-      <Button variant="link" onClick={onEdit} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onEdit}
+        className="mt-3"
+      >
         Edit my numbers
       </Button>
 
@@ -1148,15 +1151,17 @@ function CaptureForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          className={ctaClass}
+          size="cta"
+          className="mt-5"
         >
           {form.formState.isSubmitting ? "Sending…" : "Send me my exact figure"}
         </Button>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back to my estimate
         </Button>
@@ -1185,7 +1190,12 @@ function DoneView({
         you don&apos;t hear from us, check your spam folder.
       </p>
 
-      <Button variant="link" onClick={onFileHelp} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onFileHelp}
+        className="mt-3"
+      >
         Help me file my return →
       </Button>
     </div>

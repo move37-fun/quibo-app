@@ -13,6 +13,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import "../../test/dom-stubs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,5 +51,41 @@ describe("the lg size scale", () => {
     expect(
       screen.getByLabelText("large select").getAttribute("data-size"),
     ).toBe("lg");
+  });
+});
+
+describe("the cta Button size", () => {
+  it("renders a full-width pill", () => {
+    render(<Button size="cta">Work out my refund</Button>);
+    const cls = screen.getByRole("button", {
+      name: "Work out my refund",
+    }).className;
+    expect(cls).toContain("rounded-full");
+    expect(cls).toContain("w-full");
+    // The base cva's rounded-lg must have been merged away by twMerge, or the pill
+    // silently loses to it depending on stylesheet order.
+    expect(cls).not.toContain("rounded-lg");
+  });
+
+  it("carries no layout margin — spacing belongs to the call site", () => {
+    render(<Button size="cta">Continue</Button>);
+    expect(
+      screen.getByRole("button", { name: "Continue" }).className,
+    ).not.toContain("mt-5");
+  });
+
+  it("renders the subtle secondary action muted and dotted", () => {
+    render(
+      <Button variant="subtle-link" size="block">
+        Edit my figures
+      </Button>,
+    );
+    const cls = screen.getByRole("button", {
+      name: "Edit my figures",
+    }).className;
+    expect(cls).toContain("text-muted-foreground");
+    expect(cls).toContain("decoration-dotted");
+    // Distinct from the upstream `link` variant, which is primary-coloured.
+    expect(cls).not.toContain("text-primary");
   });
 });

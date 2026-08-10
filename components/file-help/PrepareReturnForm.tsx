@@ -85,11 +85,6 @@ const isTradingDate = (v: string | undefined): boolean =>
 /** An unanswered Yes/No question. Never a default — see the trading questions below. */
 const UNANSWERED = "";
 
-// Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
 // SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
 // (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
 // optional; everything else is required for a postable return.
@@ -505,9 +500,10 @@ export function PrepareReturnForm({
         </p>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
@@ -908,7 +904,8 @@ export function PrepareReturnForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
-          className={ctaClass}
+          size="cta"
+          className="mt-5"
         >
           {form.formState.isSubmitting
             ? "Preparing…"
@@ -916,9 +913,10 @@ export function PrepareReturnForm({
         </Button>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
