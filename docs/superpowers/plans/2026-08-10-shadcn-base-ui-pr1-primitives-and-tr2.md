@@ -369,7 +369,7 @@ ctaClass  = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold"
 linkClass = "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
 ```
 
-All twelve call sites:
+All thirteen call sites:
 
 | File | `ctaClass` | `linkClass` |
 | --- | --- | --- |
@@ -455,6 +455,10 @@ and one entry to the `variant` variants object, after `link`:
 ```ts
         // The muted, dotted-underline secondary action ("edit", "back"). Distinct from
         // `link`, which is primary-coloured, solid and underlined only on hover.
+        // `hover:text-foreground` is a DELIBERATE addition, not carried over: the old
+        // linkClass had no hover rule, so these links did not respond to the cursor at
+        // all. Approved by Gabriel on 2026-08-10 as the one intended appearance change in
+        // an otherwise byte-for-byte refactor.
         "subtle-link":
           "text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground",
 ```
@@ -481,7 +485,10 @@ Then rewrite each call site:
 <Button variant="subtle-link" size="block" className="mt-3">
 ```
 
-The margins are carried over verbatim: `mt-5` for every `ctaClass` site, `mt-3` for every `linkClass` site, since all copies of the constants were identical. Where a call site already sets its own `className`, merge rather than replace.
+The margins are carried over **verbatim from each file's own copy** — do not assume they
+match. `mt-5` holds for every `ctaClass` site, and `mt-3` for every `linkClass` site
+**except `HmrcBoxGuide.tsx:51`, whose copy is `mt-6`**. Read each constant before deleting
+it. Where a call site already sets its own `className`, merge rather than replace.
 
 - [ ] **Step 6: Verify no orphans**
 
@@ -489,7 +496,11 @@ The margins are carried over verbatim: `mt-5` for every `ctaClass` site, `mt-3` 
 grep -rn "ctaClass\|linkClass" components app
 ```
 
-Expected: no output.
+Expected: only `components/site/Footer.tsx` and `components/billing/CardMandateForm.tsx`.
+Those two carry their **own** unrelated constants of the same name — Footer's is applied to
+a `<Link>` rather than a Button, and CardMandateForm sits in the unmounted billing flow.
+Both are outside this PR's customer-flow scope; leave them alone. Anything else in the
+output is an orphan from this task and must be fixed.
 
 ```bash
 npm run typecheck && npm run lint && npm test
