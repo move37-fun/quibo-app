@@ -120,6 +120,9 @@ function InputGroupInput({
   className,
   ...props
 }: Omit<React.ComponentProps<"input">, "size">) {
+  // `...props` forwards straight through to `Input` below, whose own `size` prop
+  // ("default" | "lg", added in Task 2) shadows the native HTML `size` attribute —
+  // so the native one is omitted here rather than silently coerced or ignored.
   return (
     <Input
       data-slot="input-group-control"

@@ -21,6 +21,10 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         // The muted, dotted-underline secondary action ("edit", "back"). Distinct from
         // `link`, which is primary-coloured, solid and underlined only on hover.
+        // `hover:text-foreground` is a DELIBERATE addition, not carried over: the old
+        // linkClass had no hover rule, so these links did not respond to the cursor at
+        // all. Approved by Gabriel on 2026-08-10 as the one intended appearance change in
+        // an otherwise byte-for-byte refactor.
         "subtle-link":
           "text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground",
       },
