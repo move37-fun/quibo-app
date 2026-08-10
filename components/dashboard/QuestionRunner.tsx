@@ -256,8 +256,22 @@ function MotorMethodQuestion({
       <Card>
         <CardHeader>
           <CardTitle>How many business miles?</CardTitle>
+          {/*
+           * TRUE AS WRITTEN, and it has to stay that way. This used to say
+           * "we'll use HMRC's mileage rate to work out your claim", which is
+           * two promises we cannot keep: MILEAGE_RATES_SIGNED_OFF is false so
+           * `mileageClaimPence` withholds the amount, and choosing mileage
+           * drops every actual motor cost. The customer was told a claim
+           * would be computed, lost their motor claim and got nothing back.
+           * The design spec's own risk section requires the opposite — they
+           * "must be told that plainly on screen rather than left to discover
+           * a missing box".
+           */}
           <CardDescription>
-            We&apos;ll use HMRC&apos;s mileage rate to work out your claim.
+            We&apos;ll record your miles now. Choosing mileage means your fuel
+            and other vehicle costs aren&apos;t claimed separately, and the
+            mileage amount itself is worked out at a later step that isn&apos;t
+            ready yet — so you won&apos;t see a figure for it here.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -411,10 +425,17 @@ function MissingVehicleCostsQuestion({
       <Card>
         <CardHeader>
           <CardTitle>Anything missing for your vehicle?</CardTitle>
+          {/*
+           * "tell us and we'll add them" was a promise this branch cannot
+           * keep: `additionalPence` is recorded and never becomes money —
+           * nothing consumes it, because recompute is not built. Says what
+           * actually happens instead.
+           */}
           <CardDescription>
             For a vehicle you use all year, tax, MOT and insurance should
-            usually show up somewhere — if they&apos;re not in what we&apos;ve
-            found, tell us and we&apos;ll add them.
+            usually show up somewhere. If they&apos;re not in what we&apos;ve
+            found, tell us — we&apos;ll record the amount now, and it goes into
+            your claim at a later step that isn&apos;t ready yet.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -563,6 +584,24 @@ function CapitalItemQuestion({
 }
 
 /**
+ * The categories a customer may route a TRANSACTION into — the nine, minus the
+ * hours-derived ones.
+ *
+ * `use_of_home` is excluded and must stay excluded. Its claim is HMRC's
+ * hours-banded flat rate applied to the hours the customer declares
+ * (`use_of_home_hours`), never a share of a transaction's value: picking it
+ * here claimed a household bill in full, bypassing the bands entirely and
+ * stacking on top of the flat-rate claim. Apportioning household bills is the
+ * one thing Aaron explicitly refused to have us do — "We don't want to get
+ * involved in calculating this" — so it is not merely a wrong figure but a
+ * method he declined. Driven off `needsCustomerHours` rather than a hard-coded
+ * id so a tenth hours-based category inherits this by construction.
+ */
+const TRANSACTION_CATEGORIES = EXPENSE_CATEGORIES.filter(
+  (c) => !c.needsCustomerHours,
+);
+
+/**
  * Category `<option>`s shared by `PlaceUnknownQuestion` and
  * `CashWithdrawalQuestion`, plus the "not for the business" escape hatch —
  * `notBusinessLabel` is a prop, not a second hard-coded string, precisely so
@@ -576,7 +615,7 @@ function CategoryOptions({ notBusinessLabel }: { notBusinessLabel: string }) {
       <option value="" disabled>
         Choose one
       </option>
-      {EXPENSE_CATEGORIES.map((c) => (
+      {TRANSACTION_CATEGORIES.map((c) => (
         <option key={c.id} value={c.id}>
           {c.label}
         </option>

@@ -68,7 +68,8 @@ export default async function QuestionsPage({
   // honest proposals list is always empty today, not just for this case.
   // With no proposals, buildQuestions's per-merchant loop has nothing to
   // iterate and its motor_method/missing_vehicle_costs branches (both gated
-  // on `hasMotorSpend(proposals)`) never fire — the ONLY question this page
+  // on `hasMotorSpend`, which has no proposal to find motor in) never fire —
+  // the ONLY question this page
   // can surface right now is the unconditional use_of_home_hours one. That is
   // correct today and becomes richer the moment the categorise step is wired
   // in, not a placeholder invented for this page.
@@ -76,7 +77,7 @@ export default async function QuestionsPage({
 
   if (questions.length === 0) {
     return (
-      <main className="mx-auto flex min-h-svh max-w-lg flex-col justify-center p-6">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
           <CardHeader>
             <CardTitle>Nothing outstanding right now</CardTitle>
@@ -93,7 +94,7 @@ export default async function QuestionsPage({
   }
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-lg flex-col justify-center p-6">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
       <LiveQuestionsFlow
         leadId={selectedCase.leadId}
         initialQuestions={questions}

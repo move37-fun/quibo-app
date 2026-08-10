@@ -37,7 +37,7 @@ export default async function DashboardPage({
 
   if (cases.length === 0) {
     return (
-      <main className="mx-auto flex min-h-svh max-w-lg flex-col justify-center p-6">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
           <CardHeader>
             <CardTitle>We haven&apos;t found a case for you yet</CardTitle>
@@ -73,7 +73,7 @@ export default async function DashboardPage({
 
   if (!selectedCase) {
     return (
-      <main className="mx-auto flex min-h-svh max-w-lg flex-col justify-center p-6">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <AdoptionInterstitial cases={cases} />
       </main>
     );
@@ -86,8 +86,12 @@ export default async function DashboardPage({
   // correct now and becomes real once that pipeline lands — it is not a
   // placeholder value invented for this page.
   return (
-    <main className="mx-auto flex min-h-svh max-w-lg flex-col justify-center p-6">
-      <CaseOverview proposalCount={0} outstanding={[]} />
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      <CaseOverview
+        leadId={selectedCase.leadId}
+        proposalCount={0}
+        outstanding={[]}
+      />
     </main>
   );
 }

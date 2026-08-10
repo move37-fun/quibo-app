@@ -1,7 +1,23 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import type { Question } from "@/lib/live-questions/types";
 
 export interface CaseOverviewProps {
+  /**
+   * The case these questions belong to. Carried through to
+   * `/dashboard/questions?case=<leadId>`, which re-checks it server-side
+   * against this session's own `findAdoptableCases` result exactly as
+   * `/dashboard` does — a link here can never widen into a way to reach a case
+   * that was not already offered to this email.
+   */
+  leadId: string;
   /**
    * How many merchant/case-level proposals exist for this case's return.
    *
@@ -30,6 +46,7 @@ export interface CaseOverviewProps {
  * why they must use different copy — see `proposalCount`'s doc above.
  */
 export function CaseOverview({
+  leadId,
   proposalCount,
   outstanding,
 }: CaseOverviewProps) {
@@ -80,6 +97,17 @@ export function CaseOverview({
           finish your return.
         </p>
       </CardContent>
+      {/*
+       * THE ONLY route into the question runner. Without it /dashboard/questions
+       * was reachable only by typing the URL — including the `?case=` param —
+       * so the "N questions waiting for you" state was a dead end and CLAUDE.md's
+       * claim that the runner is "reached from the customer dashboard" was false.
+       */}
+      <CardFooter>
+        <Button render={<Link href={`/dashboard/questions?case=${leadId}`} />}>
+          Answer them now
+        </Button>
+      </CardFooter>
     </Card>
   );
 }

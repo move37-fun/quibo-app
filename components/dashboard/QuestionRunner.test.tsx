@@ -313,6 +313,27 @@ describe("QuestionRunner", () => {
     });
   });
 
+  it("never offers use of home as something a transaction can be", () => {
+    // Its claim is HMRC's hours-banded flat rate applied to declared hours, so
+    // routing a household bill here claimed it in full AND stacked on top of
+    // the flat rate — while apportioning household bills is the one method
+    // Aaron explicitly declined.
+    render(
+      <QuestionRunner
+        questions={[placeUnknownQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    const values = Array.from(
+      screen.getByRole("combobox").querySelectorAll("option"),
+    ).map((o) => o.value);
+    expect(values).not.toContain("use_of_home");
+    // The rest of the list is intact — this is a removal of one option, not a
+    // broken picker.
+    expect(values).toContain("materials");
+    expect(values).toContain("motor_and_fuel");
+  });
+
   it("routes an unplaceable merchant to the category the customer names", () => {
     const onAnswer = vi.fn(async () => true);
     render(

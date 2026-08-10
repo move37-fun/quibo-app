@@ -42,12 +42,17 @@ subject is now on `/dashboard` and gets the banner (and a working "Cookie settin
 like any other customer page. **Do not add a second route check in a consumer** — read
 `suppressed` (to render nothing) or `analyticsGranted` (to stay off) and let the provider
 decide. That is why `MetaPixel` contains no route logic. `CookieSettingsLink` is the one
-consumer that does *not* read `suppressed` — harmless because its only mount, the site
-`Footer`, never appears in the `/admin` or `/login` trees (and now may legitimately mount
-on `/dashboard`, which is no longer suppressed anyway). If `Footer` (or an equivalent)
-ever mounts on `/admin` or `/login`, `CookieSettingsLink` would become a silently dead
-button there — don't add that check speculatively now; there's no such mount to protect
-yet.
+consumer that does *not* read `suppressed`, and it now has **two** mounts, neither of
+them suppressed: the site `Footer`, and
+[app/dashboard/layout.tsx](../../app/dashboard/layout.tsx). The dashboard mount exists
+because the banner rendering there was only half the promise — once dismissed there was
+no way back to it without navigating out to the marketing site, and withdrawal has to be
+as easy as consent. The whole site `Footer` is deliberately **not** used there (it carries
+marketing navigation into a signed-in tax surface); the layout mounts that one control and
+nothing else. If either mount ever lands on `/admin` or `/login` — or if `/dashboard` is
+ever put back on the prefix list — `CookieSettingsLink` becomes a silently dead button and
+would then need the `suppressed` check; don't add it speculatively now, there's no such
+mount to protect yet.
 
 - **Why it exists, concretely.** The banner used to cover the admin dashboard — on
   `/admin/whatsapp` it hid several conversation rows. Worse, the cookie is `Path=/`, so a
