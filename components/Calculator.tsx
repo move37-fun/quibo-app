@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
+import { DoneStep } from "@/components/calculator/steps/DoneStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
@@ -342,7 +343,7 @@ export function Calculator({
       )}
 
       {step === "done" && (
-        <DoneView
+        <DoneStep
           trade={trade}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
@@ -472,46 +473,3 @@ export function Calculator({
     </Card>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* VAT gate — out of scope for a self-serve estimate                   */
-/* ------------------------------------------------------------------ */
-
-function DoneView({
-  trade,
-  onFileHelp,
-}: {
-  trade: Trade;
-  /** Opt into the (future) guided HMRC self-assessment help step. */
-  onFileHelp: () => void;
-}) {
-  return (
-    <div className="text-center">
-      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
-        ✓
-      </div>
-      <h2 className="mt-4 text-2xl font-bold">You&apos;re on the list</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        We&apos;ll be in touch to confirm exactly what you&apos;re owed as a{" "}
-        {trade.name}. Keep your CIS statements handy — they speed things up. If
-        you don&apos;t hear from us, check your spam folder.
-      </p>
-
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onFileHelp}
-        className="mt-3"
-      >
-        Help me file my return →
-      </Button>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Small shared bits                                                   */
-/* ------------------------------------------------------------------ */
-
-// A labelled money input wired to react-hook-form, with the label/hint row and
-// per-field validation message. Used for all four calculator figures.
