@@ -128,8 +128,15 @@ on pricing is not disinterest; it is a gate.
 
 **10 Aug 2026 — state: the ball is with Plaid**, and has been since 6 Aug 15:38. Friday 7 Aug and
 Monday 10 Aug are the only working days since, so **two working days** for a determination she has to
-take internally. A chase is drafted and held; sending before roughly 13 Aug costs nothing but reads as
+take internally. A chase is drafted and **scheduled for Wednesday 12 Aug** — far enough to be
+reasonable, and before the one-week mark of Thursday 13. Sending it sooner costs nothing but reads as
 impatient with a contact who has answered same-day twice.
+
+**Check the accountant's reply before that chase goes out** (see the next section). If his ruling has
+landed it belongs in the chase, because it converts "the question is with our accountant" into a
+settled fact. If it has not, send anyway: the draft already tells Sara the point is open and that we
+will report the answer either way, so she is on notice that the description may be refined and cannot
+later say it was withheld.
 
 ### The open commitment that can invalidate the answer
 
@@ -139,8 +146,19 @@ payment must be shown individually, we will build that, and I will tell you."*
 
 **Watch the coupling.** If Aaron rules per-payment, the factual basis Sara is ruling on changes, and
 she must be told **before** she rules, not after. A determination obtained on a description we then
-revise is worth nothing. This was **not** part of the 10 Aug email to Aaron (mileage, the method lock
-and car capital allowances); it is tracked as its own task.
+revise is worth nothing.
+
+**Asked 10 Aug 2026 09:29**, deliberately as **its own thread** rather than folded into that morning's
+other email to him (mileage rates, the method lock, car capital allowances). Batching is the normal
+practice here and was wrong in this one case: that email is a build-blocking batch which can wait for a
+considered reply, whereas this question is racing an external decision that could land any day, and
+batching would have buried it behind three harder questions. The ask deliberately offers him an exit
+from a long answer — *"even 'group is fine except where a merchant is obviously mixed' would let me
+move"* — and names the hard case explicitly (supermarkets, fuel, phone bills, Amazon, where one
+merchant group can hold business and private spend side by side) so he rules on that rather than on
+Screwfix.
+
+Tracked as its own task, resurfacing 12 Aug alongside the Plaid chase.
 
 ### Commercial facts, from the onboarding wizard rather than from sales
 
