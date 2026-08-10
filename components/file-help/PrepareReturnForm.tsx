@@ -19,12 +19,13 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { type Control, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   CHOICE_UNANSWERED,
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
+import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
@@ -231,46 +232,6 @@ const prepareSchema = z
   });
 
 type PrepareValues = z.infer<typeof prepareSchema>;
-
-/**
- * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
- * the picker to the tax year the question is about, so the common mistake (a date from a
- * different year) is hard to make before validation has to catch it.
- */
-function TradingDateField({
-  control,
-  name,
-  label,
-}: {
-  control: Control<PrepareValues>;
-  name: "startDate" | "ceaseDate";
-  label: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {label}
-          </FormLabel>
-          <FormControl>
-            <Input
-              type="date"
-              min={SA103S_TAX_YEAR_START}
-              max={SA103S_TAX_YEAR_END}
-              size="lg"
-              aria-label={label}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
 
 export function PrepareReturnForm({
   figures,
