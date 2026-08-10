@@ -27,6 +27,7 @@ import { DECLARATION_VERSION } from "@/config/declaration";
 import {
   computeSa103sBoxes,
   SA103S_BOX_MAP,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
   SA103S_TAX_YEAR_END,
   type Sa103sBoxKey,
   type Sa103sFigures,
@@ -476,6 +477,30 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       ? []
       : [{ box: entry.box, label: entry.label, value }];
   });
+
+  // THE CASH-BASIS INVARIANT, asserted on the derived output rather than trusted from
+  // SA103S_BOX_MAP's contents — a value can only reach the form if it reaches this array.
+  //
+  // Fail-closed and LOUD, because the failure it guards against is silent: adding box 8 or a
+  // capital-allowance box to the map would tick "traditional accounting" or populate boxes
+  // Aaron requires empty, on a return the subbie signs, while every figure still reconciles
+  // and every existing test stays green. It also protects the box 28 = box 21 shortcut, which
+  // is only correct while boxes 22–25.2, 26, 27, 29 and 30 are empty. See
+  // SA103S_CASH_BASIS_EMPTY_BOXES for Aaron's wording and box 8's inverted polarity.
+  //
+  // A throw is right rather than a filter: silently dropping the box would keep the return
+  // internally consistent while discarding a figure someone deliberately configured, so the
+  // caller could never tell the difference between "not requested" and "refused".
+  const forbidden = sa103s.filter((box) =>
+    SA103S_CASH_BASIS_EMPTY_BOXES.includes(box.box),
+  );
+  if (forbidden.length > 0) {
+    throw new Error(
+      `SA103S cash-basis invariant violated: box(es) ${forbidden
+        .map((b) => b.box)
+        .join(", ")} must stay empty on the cash basis`,
+    );
+  }
 
   const { personal } = input;
   // What both routes carry. Everything below this is identifier-dependent.

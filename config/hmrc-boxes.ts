@@ -76,6 +76,76 @@ export const HMRC_BOXES_SIGNED_OFF = true;
 export const SA103S_FORM_VERSION = "2025-26";
 
 /**
+ * THE ACCOUNTING BASIS THIS FLOW USES. Cash basis, for everyone, with no
+ * alternative offered — Aaron, 7 Aug 2026 22:52: "we should use the cash basis for
+ * everyone", and "the software should refuse traditional accounting outright rather
+ * than half-support it."
+ *
+ * A named constant rather than a comment because until now every consequence of this
+ * decision was met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or the
+ * capital-allowance boxes, so they come out unticked and empty because nothing
+ * writes them. Nothing stated the requirement and nothing tested it, so a future
+ * change adding one of those boxes would have silently altered a declaration the
+ * subbie signs.
+ *
+ * "Refuse traditional accounting" is enforced as an ABSENCE OF ANY PATH TO IT, not
+ * as a rejected input: nothing in the flow asks the subbie for a basis, so there is
+ * no field to reject. What is enforced mechanically is the output —
+ * `SA103S_CASH_BASIS_EMPTY_BOXES` below, the guard in `prepareSa103sReturn`, and the
+ * tests that assert on a derived return.
+ */
+export const SA103S_ACCOUNTING_BASIS = "cash";
+
+/**
+ * The SA103S boxes that MUST stay empty on the cash basis, as box numbers.
+ *
+ * Aaron, 7 Aug 2026 22:52, giving the form-level consequences: "On the form that
+ * means box 8 on the SA103S must be left unticked (ticking it declares traditional
+ * accounting — unticked is cash basis), and the capital allowances boxes 23 to 25.2
+ * and the balancing charges box 26 all stay empty."
+ *
+ * BOX 8'S POLARITY IS THE TRAP HERE, and it is verified against the template rather
+ * than remembered. The 2025-26 form prints "If you've used traditional accounting
+ * rather than cash basis to calculate your income and expenses, put 'X' in the box"
+ * — so a tick declares ACCRUALS and blank declares cash. On the pre-April-2024
+ * SA103S the same box meant the OPPOSITE (cash basis was the opt-in), because the
+ * cash basis only became the default for sole traders from 6 April 2024. A session
+ * working from the older form would read this invariant as backwards and "fix" it by
+ * ticking box 8 — which would declare traditional accounting on a cash-basis return,
+ * a false statement that renders perfectly and reconciles against every figure.
+ *
+ * The other six are the capital-allowance block and the balancing charge, printed on
+ * the form as: 23 Annual Investment Allowance, 24 Allowance for small balance of
+ * unrelieved expenditure, 25 Other capital allowances, 25.1 The Structures and
+ * Buildings Allowance, 25.2 Freeport and Investment Zones Structures, 26 Total
+ * balancing charges.
+ *
+ * WHY THIS IS LOAD-BEARING RATHER THAN TIDY. `computeSa103sBoxes` collapses box 28
+ * and box 31 to box 21, and the form's real sums are
+ *     box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
+ *     box 31 = box 28 + box 30 − box 29
+ * so the collapse is only correct while those boxes are empty. Before Aaron's ruling
+ * that was an ASSUMPTION about a simplified route; his cash-basis decision makes it a
+ * RULE, which is what turns the shortcut from lucky into correct by construction.
+ *
+ * THE ONE FUTURE EXCEPTION, and it is deliberately not carved out here: a car claimed
+ * on ACTUAL COSTS has allowances that belong in box 25. That case therefore breaks
+ * both this list and the box-28 shortcut in the same change, and must implement the
+ * real formula above rather than removing "25" from this array and leaving
+ * `computeSa103sBoxes` alone. Owned by the Tax-correctness task "Build capital
+ * allowances for the car-on-actuals case only".
+ */
+export const SA103S_CASH_BASIS_EMPTY_BOXES: readonly string[] = [
+  "8",
+  "23",
+  "24",
+  "25",
+  "25.1",
+  "25.2",
+  "26",
+] as const;
+
+/**
  * The tax year `SA103S_FORM_VERSION` covers, as ISO calendar dates. Taken from the form's
  * own printed heading ("Tax year 6 April 2025 to 5 April 2026") and from the wording of
  * boxes 5Q/6Q ("start after 5 April 2025", "cease before 6 April 2026"), so the bounds a
