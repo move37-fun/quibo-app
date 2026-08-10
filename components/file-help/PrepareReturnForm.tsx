@@ -30,11 +30,13 @@ import { TradingDateField } from "@/components/file-help/fields/TradingDateField
 import { Button } from "@/components/ui/button";
 import {
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -678,20 +680,26 @@ export function PrepareReturnForm({
         </FieldSet>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
+        {/* Spinner carries role="status" aria-label="Loading", so while submitting the
+            button's accessible name becomes "Loading Preparing…" — announcing the
+            pending state on the control they just activated, which is the point. */}
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
           size="cta"
           className="mt-5"
         >
-          {form.formState.isSubmitting
-            ? "Preparing…"
-            : "Prepare my return to print"}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Preparing…
+            </>
+          ) : (
+            "Prepare my return to print"
+          )}
         </Button>
         <Button
           type="button"
