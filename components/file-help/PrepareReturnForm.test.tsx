@@ -61,6 +61,16 @@ const questionControl = (label: string) =>
     name: new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
   })[0];
 
+/**
+ * The input a field's visible <label> points at. Deliberately not `getByLabelText`:
+ * that also matches `aria-label`, which every one of these fields already carried while
+ * it was placeholder-only — so it would have passed against the markup this replaces.
+ */
+function labelled(text: string) {
+  const label = screen.getByText(text, { selector: "label" });
+  return document.getElementById(label.getAttribute("for") ?? "");
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -133,5 +143,80 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
     );
 
     expect(screen.getByText(/1 of 9 answered/i)).toBeTruthy();
+  });
+});
+
+describe("PrepareReturnForm — the personal details", () => {
+  it("groups the fields under named sections", () => {
+    renderForm();
+    for (const legend of [
+      "Your details",
+      "Your address",
+      "About your business",
+    ]) {
+      expect(screen.getByText(legend, { selector: "legend" })).toBeTruthy();
+    }
+  });
+
+  it("gives every input a visible label, not just a placeholder", () => {
+    // A placeholder is not a label: it is gone as soon as they type, on a form asking
+    // for a UTR and a National Insurance number in adjacent boxes.
+    renderForm();
+    for (const label of [
+      "Full name",
+      "Unique Taxpayer Reference (UTR)",
+      "National Insurance number",
+      "Date of birth",
+      "Address line 1",
+      "Address line 2 (optional)",
+      "Town or city",
+      "Postcode",
+      "Postcode of your business address",
+      "What work do you do?",
+    ]) {
+      expect(labelled(label)?.tagName).toBe("INPUT");
+    }
+  });
+
+  it("still prefills the business postcode from the home postcode, and never overwrites", () => {
+    // SA103S box 2 is its own question (Aaron's request), not a silent copy — but for
+    // the "I work from home" case it should be one keystroke. Prefill on focus, only
+    // ever into an empty field.
+    renderForm();
+    fireEvent.change(labelled("Postcode") as HTMLInputElement, {
+      target: { value: "NE1 4ST" },
+    });
+    const business = labelled(
+      "Postcode of your business address",
+    ) as HTMLInputElement;
+    // `focusIn`, not `focus`: React 17+ delegates onFocus to the bubbling `focusin`
+    // event, and fireEvent.focus dispatches a non-bubbling `focus` that React never
+    // sees — the handler would silently never run and the test would fail against
+    // working code.
+    fireEvent.focusIn(business);
+    expect(business.value).toBe("NE1 4ST");
+
+    fireEvent.change(business, { target: { value: "SW1A 1AA" } });
+    fireEvent.focusIn(business);
+    expect(business.value).toBe("SW1A 1AA");
+  });
+
+  it("labels the optional repayment fields and says they are optional", () => {
+    // Genuinely optional — a blank block still produces a valid, postable return — so
+    // the section has to say so rather than implying it is required.
+    renderForm();
+    expect(
+      screen.getByText("Where should HMRC send your refund?", {
+        selector: "legend",
+      }),
+    ).toBeTruthy();
+    for (const label of [
+      "Name of bank or building society",
+      "Name of account holder",
+      "Sort code",
+      "Account number",
+    ]) {
+      expect(labelled(label)?.tagName).toBe("INPUT");
+    }
   });
 });

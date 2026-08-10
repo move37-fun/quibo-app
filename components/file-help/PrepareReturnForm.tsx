@@ -19,24 +19,24 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { type Control, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   CHOICE_UNANSWERED,
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
+import { TextField } from "@/components/file-help/fields/TextField";
+import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -231,46 +231,6 @@ const prepareSchema = z
   });
 
 type PrepareValues = z.infer<typeof prepareSchema>;
-
-/**
- * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
- * the picker to the tax year the question is about, so the common mistake (a date from a
- * different year) is hard to make before validation has to catch it.
- */
-function TradingDateField({
-  control,
-  name,
-  label,
-}: {
-  control: Control<PrepareValues>;
-  name: "startDate" | "ceaseDate";
-  label: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {label}
-          </FormLabel>
-          <FormControl>
-            <Input
-              type="date"
-              min={SA103S_TAX_YEAR_START}
-              max={SA103S_TAX_YEAR_END}
-              size="lg"
-              aria-label={label}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
 
 export function PrepareReturnForm({
   figures,
@@ -477,218 +437,116 @@ export function PrepareReturnForm({
           to HMRC yourself — we don&apos;t file on your behalf.
         </p>
 
-        <div className="mt-4 grid gap-3">
-          <FormField
-            control={form.control}
-            name="fullName"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Full name"
-                    autoComplete="name"
-                    size="lg"
-                    aria-label="Full name"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="utr"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Unique Taxpayer Reference (UTR) — 10 digits"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    size="lg"
-                    aria-label="Unique Taxpayer Reference"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="nino"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="National Insurance number (e.g. AB123456C)"
-                    autoComplete="off"
-                    size="lg"
-                    aria-label="National Insurance number"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
-              already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
-          <FormField
-            control={form.control}
-            name="dateOfBirth"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-muted-foreground text-sm">
-                  Date of birth
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    type="date"
-                    autoComplete="bday"
-                    size="lg"
-                    aria-label="Date of birth"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="addressLine1"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Address line 1"
-                    autoComplete="address-line1"
-                    size="lg"
-                    aria-label="Address line 1"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="addressLine2"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Address line 2 (optional)"
-                    autoComplete="address-line2"
-                    size="lg"
-                    aria-label="Address line 2"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="town"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Town or city"
-                    autoComplete="address-level2"
-                    size="lg"
-                    aria-label="Town or city"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="postcode"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Postcode"
-                    autoComplete="postal-code"
-                    size="lg"
-                    aria-label="Postcode"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* SA103S box 2. Its OWN question, at Aaron's request ("please add that as a question
-              too"), not a silent copy of the postcode above — a subbie's business address need
-              not be their home. Prefilled from the correspondence postcode on first blur so the
-              common "I work from home" case is one keystroke, while still being an answer they
-              gave rather than one we assumed. */}
-          <FormField
-            control={form.control}
-            name="businessPostcode"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-muted-foreground text-sm">
-                  Postcode of your business address
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Postcode"
-                    autoComplete="off"
-                    size="lg"
-                    aria-label="Postcode of your business address"
-                    {...field}
-                    onFocus={() => {
-                      // Only ever fills an EMPTY field, so it can never overwrite something
-                      // they typed. Leaves the value dirty and editable either way.
-                      if (!field.value.trim()) {
-                        const home = form.getValues("postcode").trim();
-                        if (home) form.setValue("businessPostcode", home);
-                      }
-                    }}
-                  />
-                </FormControl>
-                <FormDescription>
-                  If you work from home, this is your home postcode.
-                </FormDescription>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* SA103S box 1. Pre-filled from the trade they picked, but editable — the generic
-              "other" trade would otherwise describe everyone as "Subcontractor". */}
-          <FormField
-            control={form.control}
-            name="businessDescription"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-muted-foreground text-sm">
-                  What work do you do?
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="e.g. Plumber"
-                    autoComplete="off"
-                    size="lg"
-                    aria-label="What work do you do"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+        <FieldSet className="mt-6">
+          <FieldLegend>Your details</FieldLegend>
+          <FieldDescription>
+            These go on the front page of your SA100, so they need to match what
+            HMRC already holds for you.
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
+              control={form.control}
+              name="fullName"
+              label="Full name"
+              autoComplete="name"
+            />
+            <TextField
+              control={form.control}
+              name="utr"
+              label="Unique Taxpayer Reference (UTR)"
+              placeholder="10 digits"
+              inputMode="numeric"
+              autoComplete="off"
+              description="On your HMRC letters and your CIS statements."
+            />
+            <TextField
+              control={form.control}
+              name="nino"
+              label="National Insurance number"
+              placeholder="e.g. AB123456C"
+              autoComplete="off"
+            />
+            {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
+                already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
+            <TextField
+              control={form.control}
+              name="dateOfBirth"
+              label="Date of birth"
+              type="date"
+              autoComplete="bday"
+            />
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSet className="mt-6">
+          <FieldLegend>Your address</FieldLegend>
+          <FieldDescription>
+            Where HMRC should write to you about this return.
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
+              control={form.control}
+              name="addressLine1"
+              label="Address line 1"
+              autoComplete="address-line1"
+            />
+            <TextField
+              control={form.control}
+              name="addressLine2"
+              label="Address line 2 (optional)"
+              autoComplete="address-line2"
+            />
+            <TextField
+              control={form.control}
+              name="town"
+              label="Town or city"
+              autoComplete="address-level2"
+            />
+            <TextField
+              control={form.control}
+              name="postcode"
+              label="Postcode"
+              autoComplete="postal-code"
+            />
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSet className="mt-6">
+          <FieldLegend>About your business</FieldLegend>
+          <FieldGroup>
+            {/* SA103S box 2. Its OWN question, at Aaron's request ("please add that as a
+                question too"), not a silent copy of the postcode above — a subbie's
+                business address need not be their home. Prefilled from the correspondence
+                postcode on first focus so the common "I work from home" case is one
+                keystroke, while still being an answer they gave rather than one we
+                assumed. */}
+            <TextField
+              control={form.control}
+              name="businessPostcode"
+              label="Postcode of your business address"
+              autoComplete="off"
+              description="If you work from home, this is your home postcode."
+              onFocus={() => {
+                // Only ever fills an EMPTY field, so it can never overwrite something
+                // they typed. Leaves the value dirty and editable either way.
+                if (!form.getValues("businessPostcode").trim()) {
+                  const home = form.getValues("postcode").trim();
+                  if (home) form.setValue("businessPostcode", home);
+                }
+              }}
+            />
+            {/* SA103S box 1. Pre-filled from the trade they picked, but editable — the
+                generic "other" trade would otherwise describe everyone as
+                "Subcontractor". */}
+            <TextField
+              control={form.control}
+              name="businessDescription"
+              label="What work do you do?"
+              placeholder="e.g. Plumber"
+              autoComplete="off"
+            />
+          </FieldGroup>
+        </FieldSet>
 
         {/* SA103S 5Q/6Q and their dates (boxes 5/6). The form's own wording is used verbatim,
             because these are tax questions and paraphrasing risks changing what they ask. Both
@@ -779,111 +637,69 @@ export function PrepareReturnForm({
           </div>
         </FieldSet>
 
-        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
-            produces a valid, postable return, so we say so rather than implying they're
-            required. Nothing here is stored; it goes straight onto the PDF. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">
-            Where should HMRC send your refund?
-          </h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank
+            still produces a valid, postable return, so we say so rather than implying
+            they're required. Nothing here is stored; it goes straight onto the PDF. */}
+        <FieldSet className="mt-6">
+          <FieldLegend>Where should HMRC send your refund?</FieldLegend>
+          <FieldDescription>
             Optional. Fill this in and we&apos;ll complete the bank boxes on
             your return. Leave it blank and HMRC will arrange your refund
             another way — you can also write it on by hand later.
-          </p>
-          <div className="mt-3 grid gap-3">
-            <FormField
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
               control={form.control}
               name="bankName"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of bank or building society"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Name of bank or building society"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of bank or building society"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountHolder"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of account holder"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Name of account holder"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of account holder"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="sortCode"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Sort code (6 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Branch sort code"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Sort code"
+              placeholder="6 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountNumber"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Account number (8 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      size="lg"
-                      aria-label="Account number"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Account number"
+              placeholder="8 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-          </div>
-        </div>
+          </FieldGroup>
+        </FieldSet>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
+        {/* Spinner carries role="status" aria-label="Loading", so while submitting the
+            button's accessible name becomes "Loading Preparing…" — announcing the
+            pending state on the control they just activated, which is the point. */}
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
           size="cta"
           className="mt-5"
         >
-          {form.formState.isSubmitting
-            ? "Preparing…"
-            : "Prepare my return to print"}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Preparing…
+            </>
+          ) : (
+            "Prepare my return to print"
+          )}
         </Button>
         <Button
           type="button"

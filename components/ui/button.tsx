@@ -43,8 +43,9 @@ const buttonVariants = cva(
         // The customer-flow primary action: a full-width brand pill. Promoted from a
         // duplicated className string copy-pasted into four files, which overrode the
         // whole size system including the radius. Deliberately carries no margin —
-        // spacing is the call site's job.
-        cta: "h-auto w-full rounded-full py-3.5 text-base font-bold",
+        // spacing is the call site's job. `gap-2` is for the pending-state spinner:
+        // the base cva sets no gap, and only the `default`/`sm` sizes ship one.
+        cta: "h-auto w-full gap-2 rounded-full py-3.5 text-base font-bold",
         // Dimensions for a full-width text action stacked under a CTA.
         block: "h-auto w-full p-0 text-sm font-semibold",
       },

@@ -526,9 +526,10 @@ export function Calculator({
             />
             <Button
               type="button"
-              variant="link"
+              variant="subtle-link"
+              size="block"
               onClick={() => setStep("file_help")}
-              className="mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
+              className="mt-3"
             >
               Back
             </Button>
