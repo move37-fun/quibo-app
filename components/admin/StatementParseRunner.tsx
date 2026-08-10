@@ -72,9 +72,24 @@ function messageFor(code: string | undefined, status: number): string {
   }
 }
 
-/** A file is outstanding when it has a path and has not reconciled. */
-function isOutstanding(f: BankParseFile): boolean {
-  return f.path !== null && f.status !== "reconciled";
+/**
+ * A file is outstanding when it has a path and has not reconciled — checked against
+ * BOTH the server-rendered `status` and this session's own live result. Reading only
+ * the `files` prop would leave the button showing stale work right after a run: props
+ * don't update until `router.refresh()` lands, so a second click could re-post a file
+ * this same tab just reconciled — landing a 409 the admin then reads as "another tab
+ * got there first" about a file THIS tab just finished.
+ */
+function isOutstanding(f: BankParseFile, live: LiveState | undefined): boolean {
+  if (f.path === null) return false;
+  if (
+    live?.kind === "done" &&
+    live.report.outcome === "reconciled" &&
+    live.report.stored
+  ) {
+    return false;
+  }
+  return f.status !== "reconciled";
 }
 
 export function StatementParseRunner({
@@ -127,7 +142,7 @@ export function StatementParseRunner({
     setBatchVerdict(null);
 
     const outstanding = files
-      .map((f, i) => (isOutstanding(f) ? i : -1))
+      .map((f, i) => (isOutstanding(f, live[i]) ? i : -1))
       .filter((i) => i >= 0);
 
     for (const index of outstanding) {
@@ -181,7 +196,9 @@ export function StatementParseRunner({
     );
   }
 
-  const outstandingCount = files.filter(isOutstanding).length;
+  const outstandingCount = files.filter((f, i) =>
+    isOutstanding(f, live[i]),
+  ).length;
 
   return (
     <div className="mt-3 space-y-2 border-t border-border pt-3">
@@ -223,9 +240,10 @@ export function StatementParseRunner({
 
       <ul className="space-y-1">
         {files.map((f, i) => (
-          // Keyed by index: `path` is not guaranteed unique (a `no_file` entry is
-          // always null), while this list itself never reorders, inserts, or removes —
-          // it is index-aligned 1:1 with the batch's fixed file list on every render.
+          // Keyed by index, not `path`: a non-null path carries no uniqueness
+          // guarantee across a batch, while this list itself never reorders, inserts,
+          // or removes — it is index-aligned 1:1 with the batch's fixed file list on
+          // every render, and the index IS the identity the parse route addresses.
           <FileRow
             // biome-ignore lint/suspicious/noArrayIndexKey: list order is fixed by the batch.
             key={i}
@@ -272,9 +290,8 @@ function FileRow({
           {label.text}
         </span>
         {reconciled && file.path && !busy ? (
-          // Labelled "Send again" rather than "Re-parse": the latter's accessible name
-          // contains the substring "parse", colliding with the batch button's own
-          // /parse/i query the moment any file in the batch has already reconciled.
+          // "Send again" names the irreversible act plainly, matching the confirm
+          // dialog's own wording below.
           <Button type="button" variant="ghost" size="sm" onClick={onReparse}>
             Send again
           </Button>
