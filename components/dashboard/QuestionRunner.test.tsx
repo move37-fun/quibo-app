@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CandidateLine } from "@/lib/expense-categorise/types";
 import type { Question } from "@/lib/live-questions/types";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
@@ -17,6 +18,18 @@ afterEach(() => {
   refresh.mockClear();
 });
 
+/**
+ * Three real payments, so a group's disclosure has something to disclose.
+ * `Pence` is a plain `number` alias, so these are plain literals — no casts.
+ * They sum to 10_000, which is the `totalPence` every fixture below now uses,
+ * because GroupLines' contract is that the rows account for the whole total.
+ */
+const threeLines: readonly CandidateLine[] = [
+  { date: "2025-05-02", description: "VODAFONE LTD", moneyOutPence: 3_000 },
+  { date: "2025-06-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
+  { date: "2025-07-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
+];
+
 const homeQuestion: Question = {
   id: "use_of_home_hours",
   kind: "use_of_home_hours",
@@ -28,7 +41,7 @@ const apportionQuestion: Question = {
   group: {
     merchantKey: "vodafone",
     exampleDescription: "VODAFONE",
-    lines: [],
+    lines: threeLines,
     totalPence: 10_000,
   },
   category: "phone_and_internet",
@@ -50,8 +63,8 @@ const confirmGroupQuestion: Question = {
   group: {
     merchantKey: "b&q",
     exampleDescription: "B&Q",
-    lines: [],
-    totalPence: 8_000,
+    lines: threeLines,
+    totalPence: 10_000,
   },
   category: "materials",
   reason: "Building materials merchant.",
@@ -76,8 +89,8 @@ const placeUnknownQuestion: Question = {
   group: {
     merchantKey: "mystery merchant",
     exampleDescription: "MYSTERY MERCHANT",
-    lines: [],
-    totalPence: 15_000,
+    lines: threeLines,
+    totalPence: 10_000,
   },
 };
 
@@ -87,8 +100,8 @@ const cashWithdrawalQuestion: Question = {
   group: {
     merchantKey: "cash withdrawal barclays",
     exampleDescription: "CASH WITHDRAWAL BARCLAYS",
-    lines: [],
-    totalPence: 40_000,
+    lines: threeLines,
+    totalPence: 10_000,
   },
 };
 
@@ -99,8 +112,8 @@ const batchQuestions: Question[] = [
     group: {
       merchantKey: "screwfix",
       exampleDescription: "SCREWFIX",
-      lines: [],
-      totalPence: 5_000,
+      lines: threeLines,
+      totalPence: 10_000,
     },
     category: "tools_and_equipment",
     reason: "Tool retailer.",
@@ -111,13 +124,26 @@ const batchQuestions: Question[] = [
     group: {
       merchantKey: "shell",
       exampleDescription: "SHELL",
-      lines: [],
-      totalPence: 12_000,
+      lines: threeLines,
+      totalPence: 10_000,
     },
     category: "motor_and_fuel",
     reason: "Fuel retailer.",
   },
 ];
+
+/** Looks up a single-screen fixture by its question kind, for the it.each below. */
+function questionOfKind(kind: string): Question {
+  const byKind: Record<string, Question> = {
+    confirm_group: confirmGroupQuestion,
+    place_unknown: placeUnknownQuestion,
+    cash_withdrawal: cashWithdrawalQuestion,
+    apportionment: apportionQuestion,
+  };
+  const q = byKind[kind];
+  if (q === undefined) throw new Error(`no fixture for kind ${kind}`);
+  return q;
+}
 
 describe("QuestionRunner", () => {
   it("accepts 'fewer than 25 hours' as an answer, not a validation error", () => {
@@ -499,6 +525,46 @@ describe("QuestionRunner", () => {
   it("renders a calm empty state with no crash when there is nothing to ask", () => {
     render(<QuestionRunner questions={[]} onAnswer={async () => true} />);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["confirm_group", "confirm_group"],
+    ["place_unknown", "place_unknown"],
+    ["cash_withdrawal", "cash_withdrawal"],
+    ["apportionment", "apportionment"],
+  ])(
+    "lets the customer see the individual payments before answering a %s question",
+    (_label, kind) => {
+      const question = questionOfKind(kind);
+      const { container } = render(
+        <QuestionRunner
+          questions={[question]}
+          onAnswer={vi.fn(async () => true)}
+        />,
+      );
+      fireEvent.click(screen.getByText(/3 payments/i));
+      expect(
+        container.querySelectorAll('[data-slot="group-line"]').length,
+      ).toBe(3);
+    },
+  );
+
+  // The batch sweep accepts EVERY row on one click, with every row pre-checked,
+  // so it is the screen Aaron's condition bites hardest on. `batchQuestions`
+  // already exists in this file and holds two confirm_batch questions.
+  it("lets the customer see the payments behind each row of the batch sweep", () => {
+    const { container } = render(
+      <QuestionRunner
+        questions={batchQuestions}
+        onAnswer={vi.fn(async () => true)}
+      />,
+    );
+    const triggers = screen.getAllByText(/3 payments/i);
+    expect(triggers.length).toBe(batchQuestions.length);
+    for (const trigger of triggers) fireEvent.click(trigger);
+    expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(
+      batchQuestions.length * threeLines.length,
+    );
   });
 });
 

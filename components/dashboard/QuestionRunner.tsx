@@ -52,6 +52,7 @@ import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
 import type { Answer, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
+import { GroupLines } from "./GroupLines";
 
 export interface QuestionRunnerProps {
   /** The OUTSTANDING set — already-answered questions must not appear here. */
@@ -516,6 +517,9 @@ function ConfirmQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
+        {/* Above the answer buttons: Aaron's condition is that the subbie can
+            inspect the individual payments BEFORE answering, not after. */}
+        <GroupLines group={question.group} />
         <Button
           onClick={() =>
             onAnswer({
@@ -660,7 +664,10 @@ function PlaceUnknownQuestion({
           this one out from the statement alone.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-2">
+        {/* Above the picker: the subbie must be able to inspect the payments
+            behind this merchant before naming what it sells. */}
+        <GroupLines group={question.group} />
         <select
           className={nativeSelectClass}
           value={category}
@@ -735,6 +742,9 @@ function CashWithdrawalQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {/* Above the picker: the subbie can inspect the withdrawals behind
+            this total before saying what they were for. */}
+        <GroupLines group={question.group} />
         <select
           className={nativeSelectClass}
           value={category}
@@ -791,6 +801,9 @@ function ApportionmentQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
+        {/* Above the percentage input: the subbie must be able to inspect the
+            payments before naming a private-use split for them. */}
+        <GroupLines group={question.group} />
         {question.category === "phone_and_internet" && (
           <p className="text-sm text-muted-foreground">
             {PHONE_PRIVATE_USE_GUIDANCE}
@@ -980,6 +993,9 @@ function BatchSweep({
                   {q.group.exampleDescription}
                 </span>{" "}
                 — {formatPence(q.group.totalPence)}, {category?.label}
+                {/* Per row: one click on "Confirm and continue" accepts every
+                    row, so each one needs its own way to be inspected. */}
+                <GroupLines group={q.group} />
               </span>
             </div>
           );
