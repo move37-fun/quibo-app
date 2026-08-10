@@ -22,6 +22,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
+import { FieldContent, FieldError } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -31,6 +32,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
@@ -161,15 +163,12 @@ export function StatementUploadForm({
             type="button"
             variant="outline"
             onClick={addAnother}
-            className="h-auto rounded-full px-6 py-3 text-base font-bold"
+            size="cta"
+            className="w-auto"
           >
             Add another account
           </Button>
-          <Button
-            type="button"
-            onClick={onDone}
-            className="h-auto rounded-full px-6 py-3 text-base font-bold"
-          >
+          <Button type="button" onClick={onDone} size="cta" className="w-auto">
             Continue →
           </Button>
         </div>
@@ -202,7 +201,7 @@ export function StatementUploadForm({
                   <Input
                     placeholder="e.g. Barclays current account"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -271,7 +270,8 @@ export function StatementUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                className="h-11 cursor-pointer pt-2.5"
+                size="lg"
+                className="cursor-pointer pt-2.5"
                 onChange={(e) => onFilesChange(e.target.files)}
               />
             </FormControl>
@@ -282,9 +282,7 @@ export function StatementUploadForm({
               </p>
             )}
             {fileError && (
-              <p className="text-destructive mt-1 text-sm font-medium">
-                {fileError}
-              </p>
+              <FieldError className="mt-1 font-medium">{fileError}</FieldError>
             )}
           </FormItem>
         </div>
@@ -293,44 +291,48 @@ export function StatementUploadForm({
           control={form.control}
           name="consent"
           render={({ field }) => (
-            <FormItem className="mt-5">
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                </FormControl>
-                <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
+            <FormItem orientation="horizontal" className="mt-5">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(v) => field.onChange(v === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
                   I agree to Quibo securely storing these statements to check my
                   refund.
                 </FormLabel>
-              </div>
-              <FormMessage />
+                <FormMessage />
+              </FieldContent>
             </FormItem>
           )}
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
         <div className="mt-5 flex flex-col gap-2">
           <Button
             type="submit"
             disabled={form.formState.isSubmitting || !consentGiven}
-            className="h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
+            size="cta"
           >
-            {form.formState.isSubmitting ? "Sending…" : "Send my statements"}
+            {form.formState.isSubmitting ? (
+              <>
+                <Spinner />
+                Sending…
+              </>
+            ) : (
+              "Send my statements"
+            )}
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="subtle-link"
+            size="block"
             onClick={onSkip}
-            className="h-auto w-full rounded-full px-6 py-2 text-sm font-semibold"
           >
             I&apos;ll do this later
           </Button>
