@@ -10,10 +10,16 @@
 
 import "server-only";
 import { listProfiles } from "@/lib/admin/admins";
+import {
+  type BankBatchParse,
+  toBankParseFiles,
+} from "@/lib/admin/bank-parse-view";
 import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
+import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
@@ -50,6 +56,8 @@ export interface LeadDetail {
   lead: Record<string, unknown>;
   cisDocuments: CisDocSummary[];
   bankStatements: Record<string, unknown>[];
+  /** Per-file parse state for each bank-statement batch, index-aligned with its files. */
+  bankParse: BankBatchParse[];
   payments: Record<string, unknown>[];
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
@@ -125,6 +133,30 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     listProfiles(),
   ]);
 
+  // Parse state per batch. One read per batch rather than a single lead-wide query: it
+  // reuses getParsedStatementsForBatch's null-vs-empty contract, which is what lets a
+  // read FAILURE stay distinguishable from "nothing parsed yet". A lead has one or two
+  // batches in practice, so the extra round trips are not worth losing that distinction.
+  const bankParse: BankBatchParse[] = await Promise.all(
+    bankStatements.map(async (b) => {
+      const batchId = String(b.id);
+      const files = (Array.isArray(b.files) ? b.files : []) as BankFile[];
+      const rows = await getParsedStatementsForBatch(batchId);
+      if (rows === null) {
+        return { batchId, files: [], readFailed: true };
+      }
+      const statuses = summariseParsedFiles(
+        files.map((f) => f.path ?? null),
+        rows,
+      );
+      return {
+        batchId,
+        files: toBankParseFiles(files, statuses),
+        readFailed: false,
+      };
+    }),
+  );
+
   // Prefer the live profile label (matching how owners and note authors render), then the
   // email denormalised on the row — which is what keeps the trail readable once a profile
   // is gone. Two queries rather than a PostgREST embed, per the convention in
@@ -160,6 +192,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     lead,
     cisDocuments,
     bankStatements,
+    bankParse,
     payments,
     declarations,
     events,

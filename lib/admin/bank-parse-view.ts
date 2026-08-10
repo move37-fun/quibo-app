@@ -1,0 +1,61 @@
+/**
+ * Narrow a batch's files + parse statuses to the shape the admin client component
+ * receives.
+ *
+ * ⚠️ This is a PRIVACY BOUNDARY, not just a convenience. `FileParseStatus`'s reconciled
+ * variant carries the whole transcribed statement — every transaction, every balance —
+ * and props cross to the browser. Only the operator-facing summary belongs there: the
+ * transcription itself has no use in this UI, and the staff member who needs the figures
+ * can open the source document through FileLink, which mints a 60s signed URL and writes
+ * a `file_opened` audit row.
+ *
+ * Pure, so the boundary is testable without a database or a render.
+ */
+
+import type { BankFile } from "@/lib/admin/lead-detail";
+import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
+
+/** One file as the runner sees it. Never holds a transcription. */
+export interface BankParseFile {
+  /** Null when the stored jsonb entry carries no path — that file cannot be parsed. */
+  path: string | null;
+  name: string;
+  status: FileParseStatus["kind"];
+  reconCode: string | null;
+  /**
+   * Operator-facing diagnostic. MAY name a transcribed balance (a balance-mismatch issue
+   * quotes the printed closing balance) — that is what makes a failure actionable, and
+   * the staff member reading it is already entitled to the source document.
+   */
+  detail: string | null;
+}
+
+/** A batch's files, plus whether their state could be read at all. */
+export interface BankBatchParse {
+  batchId: string;
+  files: BankParseFile[];
+  /**
+   * True when `parsed_statements` could not be read. The runner then shows nothing and
+   * offers no Parse button: without knowing what already reconciled, the only options are
+   * to guess — which risks re-transmitting — or to say so. Mirrors the parse route's own
+   * 503 `read_failed`.
+   */
+  readFailed: boolean;
+}
+
+/** Map files + statuses (index-aligned) to the client shape. Never compacts. */
+export function toBankParseFiles(
+  files: readonly BankFile[],
+  statuses: readonly FileParseStatus[],
+): BankParseFile[] {
+  return files.map((file, i) => {
+    const status = statuses[i] ?? { kind: "no_file" as const };
+    return {
+      path: file.path ?? null,
+      name: file.name ?? `File ${i + 1}`,
+      status: status.kind,
+      reconCode: status.kind === "failed" ? status.reconCode : null,
+      detail: status.kind === "failed" ? status.detail : null,
+    };
+  });
+}
