@@ -299,6 +299,9 @@ develop ────────────────────────
 
 ## Naming
 
+- **Spelling: British English, everywhere we author prose or names** — copy, comments, commit messages, PR titles and bodies, docs, and our own identifiers. The product is a UK CIS tax-refund tool: subbies read the copy, and the domain is HMRC's, so `organise`/`categorise`/`normalise`, `-our` (`behaviour`, `colour`), `analyse`, `licence` (noun) / `license` (verb), `cancelled`. **This deliberately overrides the American-English default in `~/.claude/CLAUDE.md`**, which defers to a repo's own convention on conflict — stated here explicitly so a session reading the global rule doesn't find this repo silent and switch it.
+  - **Never respell a name we don't own.** External identifiers keep their source spelling: the `authorization` HTTP header, `unauthorized` as a wire-level error code, Biome's `organizeImports`, `next/image`'s `unoptimized`, OAuth's `authorization-code` grant, npm package names, and anything quoted from a third party. The rule governs prose and *our* names, not names we have to match — respelling one of those is a bug, not a correction.
+  - **Known legacy, don't "fix" it piecemeal:** `normalizeDisplayName` / `normalizeAvatarUrl` ([lib/admin/profile-fields.ts](lib/admin/profile-fields.ts)) and `normalizeE164` ([lib/admin/phone.ts](lib/admin/phone.ts)) predate this rule and are ours. They're slated for a rename in one pass, so a *new* `normalize*` is wrong while these three stay until then.
 - **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
 - **Files:** components PascalCase (`Calculator.tsx`); config/lib modules kebab-case (`tax-rates.ts`).
 - **Git branches:** `main` (production) / `develop` (default integration); all work happens on branches cut from `develop` — see [Branching & Git Workflow](#branching--git-workflow) for the full rule.
