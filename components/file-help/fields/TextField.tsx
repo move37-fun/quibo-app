@@ -56,7 +56,9 @@ function TextField<TFieldValues extends FieldValues>({
                 value/onChange/onBlur/ref always win. */}
             <Input size="lg" {...inputProps} {...field} />
           </FormControl>
-          {description ? <FormDescription>{description}</FormDescription> : null}
+          {description ? (
+            <FormDescription>{description}</FormDescription>
+          ) : null}
           <FormMessage />
         </FormItem>
       )}
