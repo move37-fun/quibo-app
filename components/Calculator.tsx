@@ -2,9 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Control, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { MoneyField } from "@/components/calculator/fields/MoneyField";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
@@ -569,7 +570,7 @@ function InputForm({
           hint="£"
           placeholder="e.g. 42,000"
           itemClassName="mt-4"
-          inputClassName="h-12 text-lg md:text-lg"
+          scale="hero"
           autoFocus
         />
 
@@ -615,7 +616,6 @@ function InputForm({
               label="CIS tax already deducted"
               hint="optional — we assume 20%"
               placeholder="e.g. 8,400"
-              inputClassName="h-11"
             />
             <MoneyField
               control={form.control}
@@ -623,7 +623,6 @@ function InputForm({
               label="Materials in that total"
               hint="optional — CIS isn't charged on materials"
               placeholder="e.g. 5,000"
-              inputClassName="h-11"
             />
             <MoneyField
               control={form.control}
@@ -631,7 +630,6 @@ function InputForm({
               label="Your yearly expenses"
               hint="optional — we use a trade average"
               placeholder="tools, travel, gear…"
-              inputClassName="h-11"
             />
             {/* Capital items — recorded for the accountant, NOT used in the
                 estimate. Their tax treatment (AIA, written-down value, …) has no
@@ -643,7 +641,6 @@ function InputForm({
               label="Assets bought this year — van, large tools (optional)"
               hint="optional — recorded for your accountant, not used here"
               placeholder="e.g. 12,000"
-              inputClassName="h-11"
             />
             <MoneyField
               control={form.control}
@@ -651,7 +648,6 @@ function InputForm({
               label="Assets sold this year (optional)"
               hint="optional — recorded for your accountant, not used here"
               placeholder="e.g. 3,000"
-              inputClassName="h-11"
             />
           </div>
         )}
@@ -1161,53 +1157,6 @@ function DoneView({
 
 // A labelled money input wired to react-hook-form, with the label/hint row and
 // per-field validation message. Used for all four calculator figures.
-function MoneyField({
-  control,
-  name,
-  label,
-  hint,
-  placeholder,
-  itemClassName,
-  inputClassName,
-  autoFocus,
-}: {
-  control: Control<InputValues>;
-  name: keyof InputValues;
-  label: string;
-  hint?: string;
-  placeholder: string;
-  itemClassName?: string;
-  inputClassName?: string;
-  autoFocus?: boolean;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem className={itemClassName}>
-          <FormLabel className="flex w-full items-baseline justify-between font-semibold">
-            <span>{label}</span>
-            {hint && (
-              <span className="text-muted-foreground font-normal">{hint}</span>
-            )}
-          </FormLabel>
-          <FormControl>
-            <Input
-              inputMode="decimal"
-              autoFocus={autoFocus}
-              placeholder={placeholder}
-              className={inputClassName}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
-
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col">
