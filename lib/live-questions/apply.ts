@@ -50,19 +50,53 @@ function afterPrivateUse(pence: number, privateUsePercent: number): number {
 }
 
 /**
- * The mileage double-claim guard, in ONE place for both claim branches.
+ * The mileage double-claim guard — a refusal that holds WHETHER OR NOT the
+ * question was answered, because `questions.ts` stops asking about motor spend
+ * once mileage is locked. Leaving such a group merely unanswered would strand
+ * it: never asked, never excluded, invisible in all three buckets.
  *
  * Driven by the EFFECTIVE category (what the claim is filed under), never by
  * the categoriser's proposal: on mileage every motor cost is already inside the
  * mileage claim, so claiming it again is exactly what the method lock exists to
  * prevent — and invisible on the page either way.
  */
-function mileageRefusal(
+function refusalBeforeAsking(
   category: ExpenseCategoryId,
   dropMotor: boolean,
 ): string | null {
   return dropMotor && category === "motor_and_fuel"
     ? "Excluded: mileage was claimed instead."
+    : null;
+}
+
+/**
+ * The use-of-home guard — a refusal that only bites ONCE THE CUSTOMER HAS
+ * ANSWERED, and deliberately so.
+ *
+ * Same double-claim shape as mileage-plus-motor-costs: use of home is claimed
+ * from HMRC's hours-banded flat rate against the hours the customer declares
+ * (`use_of_home_hours`), so that flat rate ALREADY covers this spend and adding
+ * the transaction on top counts it twice. Apportioning household bills is also
+ * the one method Aaron explicitly declined — "We don't want to get involved in
+ * calculating this."
+ *
+ * WHY THE QUESTION IS STILL ASKED (do not "optimise" it away in questions.ts).
+ * `use_of_home` is one of the nine signed-off categories, so the categoriser can
+ * propose it — an energy bill paid from the business account is a realistic
+ * proposal. Two things follow. A group never asked about is never seen by the
+ * customer and is silently unclaimed, which is the invisible under-claim this
+ * whole branch exists to prevent; and the question is their ONLY route to
+ * correct a mis-proposed category, since a household-looking merchant that was
+ * actually materials is perfectly claimable. The categoriser proposes, the
+ * customer decides — removing the question removes the decision.
+ *
+ * The reason string is customer-readable and specific on purpose: it is shown
+ * on screen and lands in the HMRC-enquiry backup pack, so it has to read as an
+ * explanation a subbie could follow rather than a generic "not claimed".
+ */
+function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
+  return expenseCategoryById(category)?.needsCustomerHours
+    ? "Use of home is worked out from the hours you tell us you work at home, not from individual transactions — so this one isn't added separately."
     : null;
 }
 
@@ -133,7 +167,11 @@ export function applyAnswers(
         continue;
       }
 
-      const refusal = mileageRefusal(category, dropMotor);
+      // BOTH refusals apply here: this branch only ever runs once an answer
+      // exists, so there is no before/after distinction to make on it.
+      const refusal =
+        refusalBeforeAsking(category, dropMotor) ??
+        refusalAfterAnswering(category);
       if (refusal) {
         excluded.push({ group, reason: refusal });
         continue;
@@ -175,9 +213,11 @@ export function applyAnswers(
 
     // Runs whether or not the question was answered: an unanswered motor group
     // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
-    // left outstanding forever.
+    // left outstanding forever. The use-of-home refusal deliberately does NOT
+    // run here — questions.ts still asks about those, so excluding one before
+    // it has been answered would make it both excluded and outstanding.
     if (category !== null) {
-      const refusal = mileageRefusal(category, dropMotor);
+      const refusal = refusalBeforeAsking(category, dropMotor);
       if (refusal) {
         excluded.push({ group, reason: refusal });
         continue;
@@ -198,6 +238,16 @@ export function applyAnswers(
     // confirm answer's null means "no override" rather than "not business". Kept
     // as a fail-closed floor (outstanding, never a claim) instead of a cast.
     if (category === null) continue;
+
+    // Now that the customer has answered, the refusals that needed their answer
+    // apply. Placed AFTER the accept check so the group was genuinely asked
+    // about first — and after the category override, so re-categorising a
+    // household-looking merchant to something claimable still claims normally.
+    const answeredRefusal = refusalAfterAnswering(category);
+    if (answeredRefusal) {
+      excluded.push({ group, reason: answeredRefusal });
+      continue;
+    }
 
     confirmed.push({
       proposal: asConfirmed(proposal, answer),

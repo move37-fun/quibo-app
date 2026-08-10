@@ -390,6 +390,29 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
   });
 
+  it("STILL asks about a group proposed as use of home, even though it can never be claimed as one", () => {
+    // apply.ts refuses to claim under use_of_home (the hours-banded flat rate
+    // already covers that spend), but the question is the customer's ONLY route
+    // to correct a mis-proposed category — a household-looking merchant that was
+    // actually materials is perfectly claimable. Dropping the question to save a
+    // tap would silently lose it, which is the invisible under-claim direction.
+    const energy = proposal("british gas", {
+      kind: "proposed",
+      category: "use_of_home",
+      confidence: "medium",
+      reason: "Household energy.",
+    });
+    const questions = buildQuestions([energy], [], actuals);
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "confirm_group" &&
+          "group" in q &&
+          q.group.merchantKey === "british gas",
+      ),
+    ).toBe(true);
+  });
+
   it("gates missing_vehicle_costs on actuals AND motor spend", () => {
     // On mileage there are no motor costs to be missing; with no vehicle at
     // all we must not ask a subbie without one about their MOT.

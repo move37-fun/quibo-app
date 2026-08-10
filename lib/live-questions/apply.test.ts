@@ -519,6 +519,73 @@ describe("applyAnswers", () => {
     expect(applied.confirmed[0]?.claimablePence).toBe(10_000);
   });
 
+  it("refuses to claim a group whose effective category is use of home, with an explanation", () => {
+    // Same double-claim shape as mileage-plus-motor-costs. Use of home is
+    // claimed from HMRC's hours-banded flat rate against the hours the customer
+    // declares (`use_of_home_hours`), so the flat rate ALREADY covers this
+    // spend — adding the transaction on top counts it twice, and apportioning
+    // household bills is the one method Aaron explicitly declined.
+    const energy = proposal(
+      "british gas",
+      {
+        kind: "proposed",
+        category: "use_of_home",
+        confidence: "medium",
+        reason: "Household energy.",
+      },
+      24_000,
+    );
+    const applied = applyAnswers(
+      [energy],
+      [
+        {
+          questionId: "confirm_group:british gas",
+          kind: "confirm_group",
+          accepted: true,
+          category: null,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+    // Customer-readable and SPECIFIC — this reason ends up in the backup pack,
+    // so it has to read as an explanation a subbie could follow.
+    expect(applied.excluded[0]?.reason).toContain("hours you tell us");
+  });
+
+  it("claims a use-of-home group normally once the customer re-categorises it", () => {
+    // The reason the question is still asked at all: the categoriser proposes,
+    // the customer decides. A household-looking merchant that was actually
+    // materials is claimable, and never asking would silently lose it.
+    const merchant = proposal(
+      "british gas",
+      {
+        kind: "proposed",
+        category: "use_of_home",
+        confidence: "medium",
+        reason: "Household energy.",
+      },
+      24_000,
+    );
+    const applied = applyAnswers(
+      [merchant],
+      [
+        {
+          questionId: "confirm_group:british gas",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      actuals,
+    );
+    expect(applied.excluded).toHaveLength(0);
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.confirmed[0]?.category).toBe("materials");
+    expect(applied.confirmed[0]?.claimablePence).toBe(24_000);
+  });
+
   it("still confirms a cash-for-fuel claim under an actuals lock", () => {
     // The mileage guard's DIRECTION is load-bearing: over-correcting it (e.g.
     // dropping the `dropMotor &&` check) would silently deny every actuals
