@@ -62,27 +62,30 @@ Create `components/dashboard/GroupLines.test.tsx`:
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
-import type { Pence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own.
 afterEach(cleanup);
 
+// NOTE: `Pence` is a plain `number` alias (lib/statement-parse/money.ts:27), NOT a
+// branded type — so amounts are plain numeric literals here. Do not add `as Pence`
+// casts; they are no-ops and every existing fixture in this repo omits them.
+
 /** Seven payments summing EXACTLY to totalPence — the figure the customer accepts. */
 const screwfix: MerchantGroup = {
   merchantKey: "screwfix",
   exampleDescription: "SCREWFIX DIRECT 1234",
   lines: [
-    { date: "2025-04-12", description: "SCREWFIX DIRECT 1234", moneyOutPence: 4_250 as Pence },
-    { date: "2025-05-03", description: "SCREWFIX DIRECT 1234", moneyOutPence: 11_900 as Pence },
-    { date: "2025-06-21", description: "SCREWFIX DIRECT 5678", moneyOutPence: 7_015 as Pence },
-    { date: "2025-08-09", description: "SCREWFIX DIRECT 1234", moneyOutPence: 2_399 as Pence },
-    { date: "2025-10-30", description: "SCREWFIX DIRECT 9012", moneyOutPence: 6_640 as Pence },
-    { date: "2026-01-14", description: "SCREWFIX DIRECT 1234", moneyOutPence: 5_500 as Pence },
-    { date: "2026-03-02", description: "SCREWFIX DIRECT 3456", moneyOutPence: 3_496 as Pence },
+    { date: "2025-04-12", description: "SCREWFIX DIRECT 1234", moneyOutPence: 4_250 },
+    { date: "2025-05-03", description: "SCREWFIX DIRECT 1234", moneyOutPence: 11_900 },
+    { date: "2025-06-21", description: "SCREWFIX DIRECT 5678", moneyOutPence: 7_015 },
+    { date: "2025-08-09", description: "SCREWFIX DIRECT 1234", moneyOutPence: 2_399 },
+    { date: "2025-10-30", description: "SCREWFIX DIRECT 9012", moneyOutPence: 6_640 },
+    { date: "2026-01-14", description: "SCREWFIX DIRECT 1234", moneyOutPence: 5_500 },
+    { date: "2026-03-02", description: "SCREWFIX DIRECT 3456", moneyOutPence: 3_496 },
   ],
-  totalPence: 41_200 as Pence,
+  totalPence: 41_200,
 };
 
 describe("GroupLines", () => {
@@ -128,9 +131,9 @@ describe("GroupLines", () => {
       merchantKey: "toolstation",
       exampleDescription: "TOOLSTATION 77",
       lines: [
-        { date: "2025-07-01", description: "TOOLSTATION 77", moneyOutPence: 1_999 as Pence },
+        { date: "2025-07-01", description: "TOOLSTATION 77", moneyOutPence: 1_999 },
       ],
-      totalPence: 1_999 as Pence,
+      totalPence: 1_999,
     };
     render(<GroupLines group={one} />);
     expect(screen.getByText(/1 payment$/i)).toBeTruthy();
@@ -143,7 +146,7 @@ describe("GroupLines", () => {
       merchantKey: "empty",
       exampleDescription: "EMPTY",
       lines: [],
-      totalPence: 0 as Pence,
+      totalPence: 0,
     };
     const { container } = render(<GroupLines group={empty} />);
     expect(container.querySelector('[data-slot="group-lines"]')).toBe(null);
@@ -278,7 +281,12 @@ In `components/dashboard/QuestionRunner.test.tsx`, first give the existing group
 ```tsx
 import type { CandidateLine } from "@/lib/expense-categorise/types";
 
-/** Three real payments, so a group's disclosure has something to disclose. */
+/**
+ * Three real payments, so a group's disclosure has something to disclose.
+ * `Pence` is a plain `number` alias, so these are plain literals — no casts.
+ * They sum to 10_000, which is the `totalPence` every fixture below now uses,
+ * because GroupLines' contract is that the rows account for the whole total.
+ */
 const threeLines: readonly CandidateLine[] = [
   { date: "2025-05-02", description: "VODAFONE LTD", moneyOutPence: 3_000 },
   { date: "2025-06-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
@@ -286,7 +294,17 @@ const threeLines: readonly CandidateLine[] = [
 ];
 ```
 
-Then set `lines: threeLines` and `totalPence: 10_000` on `apportionQuestion.group`, and on the `group` of every `confirm_batch`, `confirm_group`, `place_unknown` and `cash_withdrawal` fixture in the file. Leave `capitalItemQuestion` alone.
+Then set `lines: threeLines` and `totalPence: 10_000` on the `group` of each of these **five existing fixtures**, which are the ones whose questions ask about a whole group:
+
+- `apportionQuestion` (line ~25)
+- `confirmGroupQuestion` (line ~47)
+- `placeUnknownQuestion` (line ~73)
+- `cashWithdrawalQuestion` (line ~84)
+- **both** entries of the `batchQuestions` array (line ~95) — screwfix and shell
+
+Leave `capitalItemQuestion` alone: the cash-basis decision deletes that question kind, so changing its fixture is work that gets reverted.
+
+Changing `totalPence` on these fixtures may break existing assertions that hard-code the old amounts (e.g. `£80.00` for `confirmGroupQuestion`). Update those assertions to the new total — do not revert the fixture to keep an old assertion passing, and do not give a fixture a `totalPence` that disagrees with the sum of its lines.
 
 Add these tests inside the existing top-level `describe`:
 
@@ -311,40 +329,27 @@ Add these tests inside the existing top-level `describe`:
   );
 
   // The batch sweep accepts EVERY row on one click, with every row pre-checked,
-  // so it is the screen Aaron's condition bites hardest on.
+  // so it is the screen Aaron's condition bites hardest on. `batchQuestions`
+  // already exists in this file and holds two confirm_batch questions.
   it("lets the customer see the payments behind each row of the batch sweep", () => {
     const { container } = render(
       <QuestionRunner
-        questions={[batchQuestionA, batchQuestionB]}
+        questions={batchQuestions}
         onAnswer={vi.fn(async () => true)}
       />,
     );
     const triggers = screen.getAllByText(/3 payments/i);
-    expect(triggers.length).toBe(2);
+    expect(triggers.length).toBe(batchQuestions.length);
     for (const trigger of triggers) fireEvent.click(trigger);
-    expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(6);
+    expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(
+      batchQuestions.length * threeLines.length,
+    );
   });
 ```
 
-Add the two batch fixtures and the `questionOfKind` helper alongside the existing fixtures — two distinct `confirm_batch` questions with different `merchantKey`s (`"screwfix"`, `"toolstation"`), each with `lines: threeLines`, and a helper that returns the existing fixture for a given kind:
+Add only the `questionOfKind` helper alongside the existing fixtures. **Do not add new batch fixtures** — `batchQuestions` (line ~95) already holds exactly the two `confirm_batch` questions this test needs; duplicating them would be the kind of near-identical fixture pair a reviewer should reject.
 
 ```tsx
-const batchQuestionA: Question = {
-  id: "confirm_batch:screwfix",
-  kind: "confirm_batch",
-  group: { merchantKey: "screwfix", exampleDescription: "SCREWFIX", lines: threeLines, totalPence: 10_000 },
-  category: "materials",
-  reason: "Trade supplier.",
-};
-
-const batchQuestionB: Question = {
-  id: "confirm_batch:toolstation",
-  kind: "confirm_batch",
-  group: { merchantKey: "toolstation", exampleDescription: "TOOLSTATION", lines: threeLines, totalPence: 10_000 },
-  category: "tools_and_equipment",
-  reason: "Tool supplier.",
-};
-
 function questionOfKind(kind: string): Question {
   const byKind: Record<string, Question> = {
     confirm_group: confirmGroupQuestion,
@@ -357,8 +362,6 @@ function questionOfKind(kind: string): Question {
   return q;
 }
 ```
-
-Use the fixture names already in the file for the three non-apportionment kinds; if a name differs, use the existing one rather than renaming it.
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -510,8 +513,13 @@ Mark "Build the live questions flow" (`AKRdvmY52z2tdkqmkza8Rx`) complete, and ap
 
 **Spec coverage.** Aaron's condition has one requirement — expand a group to see its payments before answering — covered by Tasks 1 and 2, with Task 2 extending it to all five group-disposing screens and naming `BatchSweep` as the priority. His second statement (a single private-use percentage per group is correct) requires **no change**; it endorses existing behaviour, and the Global Constraints record it so nobody "improves" it into a per-payment split. Landing #218 is Task 4.
 
-**Placeholders.** None. Every code step carries the code. Task 2's fixture edits name the exact fields to change; the one place I could not pin down from outside the file is the existing fixture *names* for the `place_unknown`/`cash_withdrawal`/`confirm_group` questions, so the step says to use whatever names the file already has rather than inventing them.
+**Placeholders.** None. Every code step carries the code, and every fixture is named at its line number after checking the file.
 
-**Type consistency.** `GroupLines({ group }: { group: MerchantGroup })` is the signature in Task 1 and the call in Task 2. `data-slot="group-line"` and `data-slot="group-line-amount"` are used identically in both tasks' tests. `CandidateLine` fields (`date`, `description`, `moneyOutPence`) match `lib/expense-categorise/types.ts`. `Pence` is imported where the fixtures assert it, since `MerchantGroup.totalPence` is branded.
+**Type consistency.** `GroupLines({ group }: { group: MerchantGroup })` is the signature in Task 1 and the call in Task 2. `data-slot="group-line"` and `data-slot="group-line-amount"` are used identically in both tasks' tests. `CandidateLine` fields (`date`, `description`, `moneyOutPence`) match `lib/expense-categorise/types.ts`.
+
+**Three errors caught in pre-flight and fixed here**, recorded so the same mistakes are not reintroduced:
+1. An earlier draft cast amounts `as Pence`. `Pence` is a plain `number` alias (`lib/statement-parse/money.ts:27`), not a branded type, so those casts were no-ops and inconsistent with every existing fixture. Removed.
+2. An earlier draft added `batchQuestionA`/`batchQuestionB`. The test file **already has** a `batchQuestions` array with exactly two `confirm_batch` fixtures (line ~95). Task 2 now reuses it.
+3. An earlier draft hedged on the existing fixture names. They are confirmed: `apportionQuestion`, `confirmGroupQuestion`, `placeUnknownQuestion`, `cashWithdrawalQuestion`, `batchQuestions`, `capitalItemQuestion`.
 
 **Known risk, stated not hidden.** `components/ui/collapsible.tsx` has **no other consumer in this repo**, so its behaviour under jsdom is unproven. Task 1 Step 4 names the fallback and its code rather than leaving it to be discovered.
