@@ -47,11 +47,15 @@ what was read or what is still outstanding.
 - **Organisation id: RESOLVED — `01cd0e9b-52d0-458b-9f39-ee165ec8646c`.** Read from the
   Anthropic Console for the organisation this project's `ANTHROPIC_API_KEY` belongs to,
   10 Aug 2026.
-- **Account email that accepted the terms: STILL OPEN.** ⚠️ This one cannot be filled in
-  from the repo: no `.dev.vars`/`.env` example, `wrangler.jsonc` binding or doc in this
-  project records an Anthropic account email — the only secret we hold is the API key
-  itself, which does not name its owner. It has to be read from the Anthropic Console →
-  Settings, from the account that completed onboarding/billing setup, and pasted here.
+- **Account email that accepted the terms: RESOLVED — `gabriel@move37.fun`**, 10 Aug 2026.
+  Recorded here because it is not derivable from anything in the repo: no `.dev.vars`/`.env`
+  example, `wrangler.jsonc` binding or doc names it, and the only Anthropic secret we hold is
+  `ANTHROPIC_API_KEY`, which does not identify its owner. Two consequences worth carrying:
+  it is the identified actor behind "we accepted the Commercial Terms" (UK GDPR Art. 5(2)
+  accountability), and it is the mailbox an Anthropic notice lands in — including a
+  sub-processor change, against a **15-day** objection window (DPA §C.1/§C.3). So whoever
+  ends up owning the monthly check below needs access to it, and a change of account owner
+  is a change to this record.
 - **Plan tier — Commercial, not Consumer: RESOLVED — Commercial, 10 Aug 2026.** Verified on
   console.anthropic.com, where the organisation manages **prepaid API credit** ("Credit
   Balance" with "Auto-recharge"). That is an API organisation billed for API usage, which is
@@ -184,15 +188,16 @@ read as clearing that step.
 
 ## What stays open
 
-Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only items 2, 6
-and 7 are still open** — everything else has been resolved.
+Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only items 6
+and 7 are still open** — everything else has been resolved, and neither remaining item can
+invalidate the DPA: both are about evidencing and watching it, not about whether it is in
+place.
 
 1. ~~The Anthropic organisation id.~~ **RESOLVED: `01cd0e9b-52d0-458b-9f39-ee165ec8646c`**,
    read from the Anthropic Console on 10 Aug 2026.
-2. ⚠️ **STILL OPEN — the account email that accepted the Commercial Terms.** Not recoverable
-   from this repo (no env example, binding or doc names it; the API key does not identify its
-   owner), so it must be read from the Anthropic Console → Settings, from the account that
-   completed onboarding/billing, and pasted into the Account evidence section above.
+2. ~~The account email that accepted the Commercial Terms.~~ **RESOLVED:
+   `gabriel@move37.fun`**, 10 Aug 2026. Note this is also the mailbox that would receive an
+   Anthropic sub-processor notice, which ties it to item 7.
 3. ~~That the plan is Commercial, not Consumer.~~ **RESOLVED: Commercial, 10 Aug 2026** —
    verified on console.anthropic.com via prepaid API credit management ("Credit Balance" /
    "Auto-recharge"), which only an API organisation has. **The stop condition did not
