@@ -95,6 +95,20 @@ export interface BankStatementStore {
    * only, never a public bucket.
    */
   createSignedUrls(uploadId: string): Promise<(string | null)[]>;
+
+  /**
+   * Sign ONE file by its index in the batch's `files` array.
+   *
+   * The parse route transmits a single file per request, so the batch-wide variant minted
+   * a dozen ten-minute URLs to use one — 144 of them across a 12-file batch. This takes an
+   * INDEX rather than a path on purpose: re-reading and indexing keeps the "this URL
+   * belongs to this batch" binding, which a path-taking variant would hand to the caller.
+   *
+   * Returns null when the batch is unreadable, the index is out of range, or that file
+   * carries no path — the same "this one file is unavailable" signal a null slot carries
+   * in createSignedUrls.
+   */
+  createSignedUrl(uploadId: string, index: number): Promise<string | null>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
@@ -158,6 +172,11 @@ class MemoryBankStatementStore implements BankStatementStore {
 
   async createSignedUrls(): Promise<(string | null)[]> {
     return [];
+  }
+
+  async createSignedUrl(): Promise<string | null> {
+    // The stub persists nothing, so there is no object to sign.
+    return null;
   }
 }
 
@@ -296,6 +315,29 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         return data?.signedUrl ?? null;
       }),
     );
+  }
+
+  async createSignedUrl(
+    uploadId: string,
+    index: number,
+  ): Promise<string | null> {
+    const { data: row, error } = await this.client
+      .from("bank_statement_uploads")
+      .select("files")
+      .eq("id", uploadId)
+      .maybeSingle();
+    if (error || !row) return null;
+
+    // Index into the SAME jsonb array createSignedUrls and getBatch read, so the caller's
+    // index selects the same file every one of those surfaces would.
+    const files = (row.files ?? []) as { path?: string }[];
+    const path = files[index]?.path;
+    if (!path) return null;
+
+    const { data } = await this.client.storage
+      .from(BUCKET)
+      .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+    return data?.signedUrl ?? null;
   }
 }
 

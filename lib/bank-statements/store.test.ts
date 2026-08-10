@@ -239,3 +239,44 @@ describe("SupabaseBankStatementStore.createSignedUrls (index alignment)", () => 
     expect(urls).toEqual(paths.map((path) => `https://signed.example/${path}`));
   });
 });
+
+describe("createSignedUrl (per index)", () => {
+  /** Minimal fake of the two Supabase surfaces the store touches. */
+  function fakeClient(files: { path: string }[]) {
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { files } }) }),
+        }),
+      }),
+      storage: {
+        from: () => ({
+          createSignedUrl: async (path: string) => ({
+            data: { signedUrl: `signed:${path}` },
+          }),
+        }),
+      },
+    } as unknown as ConstructorParameters<typeof SupabaseBankStatementStore>[0];
+  }
+
+  const FILES = [{ path: "l1/jan.pdf" }, { path: "l1/feb.pdf" }];
+
+  it("resolves the same URL the batch variant puts at that index", async () => {
+    const store = new SupabaseBankStatementStore(fakeClient(FILES));
+    const all = await store.createSignedUrls("b1");
+    expect(await store.createSignedUrl("b1", 1)).toBe(all[1]);
+    expect(await store.createSignedUrl("b1", 1)).toBe("signed:l1/feb.pdf");
+  });
+
+  it("returns null for an out-of-range index rather than throwing", async () => {
+    const store = new SupabaseBankStatementStore(fakeClient(FILES));
+    expect(await store.createSignedUrl("b1", 5)).toBeNull();
+  });
+
+  it("returns null when the indexed file carries no path", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient([{ path: "l1/jan.pdf" }, {} as { path: string }]),
+    );
+    expect(await store.createSignedUrl("b1", 1)).toBeNull();
+  });
+});
