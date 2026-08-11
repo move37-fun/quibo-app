@@ -1,0 +1,357 @@
+/**
+ * POST /api/admin/bank-statements/[batchId]/categorise — classify one batch's money-out
+ * lines into Aaron's HMRC expense categories.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY ONE REQUEST PER BATCH, THE OPPOSITE OF THE PARSE ROUTE.
+ * ---------------------------------------------------------------------------
+ * Parse splits per file because twelve sequential Opus calls cannot finish inside
+ * Cloudflare's ~100s origin timeout. Categorise is ONE call over the merged group
+ * list for the whole year, so it both fits comfortably and is the only granularity
+ * at which grouping is correct: a merchant's spend is spread across statements, so
+ * grouping per file would split one merchant into twelve unrelated questions.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A PARTIAL BATCH IS REFUSED (409 batch_incomplete), NOT PROCESSED.
+ * ---------------------------------------------------------------------------
+ * Grouping money-out is only meaningful over the whole year: categorising against
+ * an incomplete set of statements produces a box 20 total quietly missing months,
+ * reconciling against nothing that would reveal it. A read FAILURE on the way to
+ * that check is 503 read_failed — distinct from "no rows yet", because collapsing
+ * the two would let a transient blip authorise re-transmitting data already stored.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY THE AUDIT ROW IS WRITTEN BEFORE THE TRANSMISSION, AND FAILS CLOSED.
+ * ---------------------------------------------------------------------------
+ * Same reasoning as the parse route: the transmission IS the disclosure and cannot
+ * be recalled, so no audit row means no transmission. This one is a NARRATIVE
+ * disclosure (customer transaction descriptions), a separate action
+ * (categorise_proposed) from statements_parsed's document disclosure — enabling
+ * one flag must never imply the other is safe to transmit under.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A MISSING TAX YEAR IS A REFUSAL (409 lead_missing_tax_year), NEVER A DEFAULT.
+ * ---------------------------------------------------------------------------
+ * A subbie can claim four years back and the UI never displays the year, so a
+ * guessed year would be an invisible misattribution on every proposal row this
+ * batch produces. `leads.tax_year` is nullable and calculator leads have one, but
+ * cohort/Meta-import leads may not — closing that gap is a separate, tracked
+ * decision. This route just refuses rather than guessing.
+ *
+ * DEVIATION FROM THE PLAN: the plan/brief named `getLeadStore` (from
+ * lib/leads/store.ts) as the way to read the lead's tax year. That store exposes
+ * only `save()` — it is the CUSTOMER capture seam (POST /api/leads), deliberately
+ * narrow so every capture call site never branches on Supabase-vs-stub. Widening
+ * it to serve an internal admin reader would give every capture call site a
+ * method it has no use for. Every other admin surface reads `leads` through
+ * `lib/admin/data.ts` (see lib/admin/lead-detail.ts:129's `fetchById("leads", id,
+ * "*")`), so this route does the same. `fetchById` THROWS on a Supabase error
+ * rather than distinguishing "not found" from "read failed" the way
+ * getParsedStatementsForBatch/getProposalsForBatch do, so it is wrapped below and
+ * given its own discriminant (503 lead_read_failed) rather than surfacing as an
+ * unhandled 500 among a set of otherwise deliberate error codes.
+ *
+ * IMPORTANT: never log a merchant key, a transaction narrative, or an amount.
+ */
+
+import { type NextRequest, NextResponse } from "next/server";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminAction } from "@/lib/admin/audit";
+import { fetchById } from "@/lib/admin/data";
+import {
+  CATEGORISE_MODEL,
+  sendGroupsForCategorise,
+} from "@/lib/anthropic/categorise-groups";
+import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
+import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import {
+  getProposalsForBatch,
+  type ProposalRow,
+  recordProposals,
+} from "@/lib/bank-statements/proposal-store";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { readEnv } from "@/lib/env";
+import { categoriseGroups } from "@/lib/expense-categorise/categorise";
+import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+
+export const dynamic = "force-dynamic";
+
+/** Report handed back on a successful categorise run. */
+export interface CategoriseReport {
+  batchId: string;
+  merchants: number;
+  proposed: number;
+  unplaceable: number;
+  neverAllowable: number;
+  /** Whether the proposal rows were actually written — see recordProposals. */
+  stored: boolean;
+}
+
+/**
+ * Validate the optional `force` flag: re-send a batch that was already categorised.
+ *
+ * Strict boolean, never coerced — the FilingTradingPeriod precedent, mirroring the
+ * parse route's own `readForce`. A truthy string silently meaning "yes" would turn
+ * a typo into a fresh disclosure of a customer's transaction narratives.
+ */
+function readForce(
+  body: unknown,
+): { ok: true; force: boolean } | { ok: false; error: string } {
+  const force = (body as { force?: unknown } | null)?.force;
+  if (force === undefined) return { ok: true, force: false };
+  if (typeof force !== "boolean") {
+    return { ok: false, error: "force must be a boolean" };
+  }
+  return { ok: true, force };
+}
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ batchId: string }> },
+) {
+  // Step 1: the dashboard gate and the admin role, in one call.
+  const gate = await requireAdminApi();
+  if (!gate.ok) return gate.response;
+  const { profile } = gate.session;
+
+  // Step 2: the transport's own gate, separate from the dashboard's AND from
+  // AI_PARSE_ENABLED — enabling parse must never silently enable this second,
+  // distinct disclosure. Then the taxonomy sign-off: every proposal is expressed
+  // in Aaron's categories, so proposing against an unsigned taxonomy would
+  // generate regulated assertions we cannot stand behind (matches the questions
+  // page's own gate).
+  if (!EXPENSE_CATEGORISE_ENABLED) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  // Step 3: body validation.
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+  }
+  const parsedForce = readForce(body);
+  if (!parsedForce.ok) {
+    return NextResponse.json({ error: parsedForce.error }, { status: 400 });
+  }
+  const { force } = parsedForce;
+
+  // Step 4: the transport's credential.
+  const apiKey = readEnv("ANTHROPIC_API_KEY");
+  if (!apiKey) {
+    return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  }
+
+  // Step 5: the batch itself.
+  const { batchId } = await context.params;
+  const store = getBankStatementStore();
+  const batch = await store.getBatch(batchId);
+  if (!batch) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  // Step 6: the lead's tax year, never defaulted. A batch with no lead cannot
+  // have a tax year, so it takes the same refusal — no separate code, and no
+  // fetchById call with a null id.
+  if (!batch.leadId) {
+    return NextResponse.json(
+      { error: "lead_missing_tax_year" },
+      { status: 409 },
+    );
+  }
+  let leadRow: Record<string, unknown> | null;
+  try {
+    leadRow = await fetchById("leads", batch.leadId, "tax_year");
+  } catch {
+    // fetchById throws on a Supabase error; caught here so this route keeps one
+    // error vocabulary instead of an unhandled 500. Message deliberately not
+    // surfaced — it can name the table and the query.
+    return NextResponse.json({ error: "lead_read_failed" }, { status: 503 });
+  }
+  const taxYear = (leadRow?.tax_year as string | null | undefined) ?? null;
+  if (!taxYear) {
+    return NextResponse.json(
+      { error: "lead_missing_tax_year" },
+      { status: 409 },
+    );
+  }
+
+  // Step 7: EVERY file must be reconciled. summariseParsedFiles is the shared
+  // rule, and it RE-DERIVES reconciliation rather than trusting the stored
+  // `outcome` column.
+  const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    return NextResponse.json({ error: "read_failed" }, { status: 503 });
+  }
+  const statuses = summariseParsedFiles(
+    batch.files.map((f) => f.path ?? null),
+    rows,
+  );
+  const reconciled = statuses.flatMap((s) =>
+    s.kind === "reconciled" ? [s.statement] : [],
+  );
+  if (reconciled.length !== batch.files.length) {
+    return NextResponse.json(
+      {
+        error: "batch_incomplete",
+        reconciled: reconciled.length,
+        files: batch.files.length,
+      },
+      { status: 409 },
+    );
+  }
+
+  // Step 8: group every money-out line across the whole batch.
+  const groups = groupMoneyOut(reconciled);
+  if (groups.length === 0) {
+    return NextResponse.json({ error: "no_money_out" }, { status: 409 });
+  }
+
+  // Step 9: already attempted, and not forced? Refuse — with a best-effort
+  // (NOT fail-closed) denied audit row, matching the parse route's own
+  // already-reconciled guard: a refusal discloses nothing, so withholding it
+  // protects nothing.
+  const proposalRows = await getProposalsForBatch(batchId);
+  if (proposalRows === null) {
+    // Same "read failure, never []" contract as getParsedStatementsForBatch.
+    // Not named in the brief, but required for correctness: without this
+    // branch a read failure here would crash summariseProposals rather than
+    // refuse, and — worse — a transient blip would fall through as "never
+    // attempted" and authorise a fresh transmission.
+    return NextResponse.json(
+      { error: "proposals_read_failed" },
+      { status: 503 },
+    );
+  }
+  const summary = summariseProposals(groups, proposalRows);
+  if (summary.attempted && !force) {
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor: profile,
+      subjectType: "lead",
+      subjectId: batch.leadId ?? batchId,
+      leadId: batch.leadId,
+      outcome: "denied",
+      metadata: { model: CATEGORISE_MODEL },
+    });
+    return NextResponse.json({ error: "already_categorised" }, { status: 409 });
+  }
+
+  // Step 10: audit BEFORE transmitting, and fail closed. See the header.
+  const recorded = await logAdminAction({
+    action: "categorise_proposed",
+    actor: profile,
+    subjectType: "lead",
+    subjectId: batch.leadId ?? batchId,
+    leadId: batch.leadId,
+    // Metadata: the group count and the model. NEVER a merchantKey (transcribed
+    // customer narrative), never a narrative, never an amount.
+    metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+  });
+  if (!recorded) {
+    console.error(
+      "[audit] categorise withheld — audit row could not be written",
+      { actor: profile.email, batchId },
+    );
+    return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
+  }
+
+  const sent = await sendGroupsForCategorise({ groups, apiKey });
+  if (!sent.ok) {
+    // The transmission already happened (or was attempted) by the time this
+    // branch runs, so the audit row above stands; this second row records that
+    // the attempt failed, mirroring the parse route's failed-transport logging.
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor: profile,
+      subjectType: "lead",
+      subjectId: batch.leadId ?? batchId,
+      leadId: batch.leadId,
+      outcome: "failed",
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+    });
+    return NextResponse.json({ error: "transport_failed" }, { status: 502 });
+  }
+
+  // Step 11: validate the model's response against the groups it was asked
+  // about. A structural failure here means the model was not answering the
+  // question asked, so it fails the whole batch rather than persisting a
+  // partial answer.
+  const parsed = categoriseGroups(groups, sent.text);
+  if (!parsed.ok) {
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor: profile,
+      subjectType: "lead",
+      subjectId: batch.leadId ?? batchId,
+      leadId: batch.leadId,
+      outcome: "failed",
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+    });
+    return NextResponse.json({ error: "invalid_response" }, { status: 502 });
+  }
+  const proposals = parsed.value;
+
+  // Step 12: persist one row per merchant, then report the counts.
+  const rowsToStore: ProposalRow[] = proposals.map((proposal) => {
+    const { group, outcome } = proposal;
+    const common = {
+      batchId,
+      leadId: batch.leadId,
+      taxYear,
+      merchantKey: group.merchantKey,
+      model: CATEGORISE_MODEL,
+      usage: sent.usage,
+    };
+    if (outcome.kind === "proposed") {
+      return {
+        ...common,
+        outcome: "proposed" as const,
+        category: outcome.category,
+        confidence: outcome.confidence,
+        reason: outcome.reason,
+        matched: null,
+      };
+    }
+    if (outcome.kind === "unplaceable") {
+      return {
+        ...common,
+        outcome: "unplaceable" as const,
+        category: null,
+        confidence: null,
+        reason: outcome.reason,
+        matched: null,
+      };
+    }
+    return {
+      ...common,
+      outcome: "never_allowable" as const,
+      category: null,
+      confidence: null,
+      reason: null,
+      matched: outcome.matched,
+    };
+  });
+
+  const stored = await recordProposals(rowsToStore);
+
+  const report: CategoriseReport = {
+    batchId,
+    merchants: groups.length,
+    proposed: proposals.filter((p) => p.outcome.kind === "proposed").length,
+    unplaceable: proposals.filter((p) => p.outcome.kind === "unplaceable")
+      .length,
+    neverAllowable: proposals.filter(
+      (p) => p.outcome.kind === "never_allowable",
+    ).length,
+    stored,
+  };
+  return NextResponse.json(report);
+}
