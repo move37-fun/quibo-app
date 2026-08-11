@@ -472,6 +472,38 @@ describe("comb placements match the template's own cell grid (drift-proof)", () 
       }
     }
   });
+
+  it("box 8 still means TRADITIONAL ACCOUNTING, re-derived from the template", async () => {
+    // THE POLARITY GUARD for the cash-basis invariant, and the reason it is checked
+    // against the form rather than asserted as a constant.
+    //
+    // The 2025-26 SA103S prints box 8 as "If you've used traditional accounting rather
+    // than cash basis to calculate your income and expenses, put 'X' in the box" — so
+    // blank declares the cash basis and a tick declares accruals. That is why
+    // SA103S_CASH_BASIS_EMPTY_BOXES requires box 8 to stay EMPTY.
+    //
+    // On the PRE-APRIL-2024 form the same box number meant the exact opposite: the cash
+    // basis was the opt-in, so a tick declared cash. HMRC inverted it when the cash
+    // basis became the default for sole traders from 6 April 2024. A session working
+    // from the older form — or a new form year that inverted it back — would read the
+    // invariant as backwards and "fix" it by ticking box 8, declaring traditional
+    // accounting on a cash-basis return. That is a false statement on a signed return
+    // which renders perfectly and reconciles against every figure on the page, so
+    // nothing else in the suite would catch it. Hence a test on the printed words.
+    const doc = await PDF.load(templates.sa103s);
+    const page0 = doc
+      .extractText()[0]
+      .lines.map((l) =>
+        l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
+      )
+      .join(" ")
+      // The extractor interleaves adjacent columns and splits words across spans, so
+      // the label arrives with stray whitespace inside words ("I f you've used").
+      .replace(/\s+/g, "");
+
+    expect(page0).toContain("usedtraditionalaccountingratherthan");
+    expect(page0).toContain("cashbasis");
+  });
 });
 
 describe("free-text placements sit inside the template's own ruled boxes", () => {
