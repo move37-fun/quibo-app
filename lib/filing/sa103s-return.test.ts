@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { DECLARATION_VERSION } from "@/config/declaration";
-import { SA103S_TAX_YEAR_END } from "@/config/hmrc-boxes";
+import {
+  SA103S_ACCOUNTING_BASIS,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
+  SA103S_TAX_YEAR_END,
+} from "@/config/hmrc-boxes";
 import { formatGBP } from "@/lib/format";
 import {
   accountingDateFor,
@@ -461,5 +465,157 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
     expect(prepareSa103sReturn(handwritten())).toEqual(
       prepareSa103sReturn(handwritten()),
     );
+  });
+});
+
+/**
+ * THE CASH-BASIS INVARIANT — Aaron, 7 Aug 2026: "we should use the cash basis for
+ * everyone", so "box 8 on the SA103S must be left unticked (ticking it declares
+ * traditional accounting — unticked is cash basis), and the capital allowances boxes
+ * 23 to 25.2 and the balancing charges box 26 all stay empty."
+ *
+ * Every one of those requirements was already met before this suite existed — BY
+ * OMISSION, because SA103S_BOX_MAP does not list those boxes. That is exactly why the
+ * tests are worth writing: nothing stated the rule, so nothing would have caught a
+ * future change that added one of those boxes and silently altered a signed
+ * declaration while every figure still reconciled.
+ *
+ * Asserted on the DERIVED RETURN, never on the map's literal contents: a value can
+ * only be printed if it reaches `PreparedReturn.sa103s`.
+ */
+describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () => {
+  it("declares the cash basis and nothing else", () => {
+    expect(SA103S_ACCOUNTING_BASIS).toBe("cash");
+  });
+
+  /**
+   * The figure sets a subbie could realistically produce, chosen to exercise every
+   * branch that decides which boxes appear at all — boxes 28/31 drop out when the net
+   * profit is not positive, so a loss-making return has a genuinely different box list
+   * from a profitable one and needs checking separately.
+   */
+  const shapes: readonly {
+    name: string;
+    figures: {
+      turnover: number;
+      totalAllowableExpenses: number;
+      cisDeducted: number;
+    };
+  }[] = [
+    {
+      name: "a healthy profit",
+      figures: {
+        turnover: 42_000,
+        totalAllowableExpenses: 9_000,
+        cisDeducted: 8_400,
+      },
+    },
+    {
+      name: "a nil profit",
+      figures: {
+        turnover: 20_000,
+        totalAllowableExpenses: 20_000,
+        cisDeducted: 4_000,
+      },
+    },
+    {
+      name: "a loss (boxes 28/31 drop out)",
+      figures: {
+        turnover: 12_000,
+        totalAllowableExpenses: 18_000,
+        cisDeducted: 2_400,
+      },
+    },
+    {
+      name: "no expenses at all",
+      figures: {
+        turnover: 30_000,
+        totalAllowableExpenses: 0,
+        cisDeducted: 6_000,
+      },
+    },
+    {
+      name: "just under the short-form turnover limit",
+      figures: {
+        turnover: 89_999,
+        totalAllowableExpenses: 12_345,
+        cisDeducted: 17_999,
+      },
+    },
+  ];
+
+  it.each(shapes)(
+    "never populates a cash-basis-empty box — $name",
+    ({ figures }) => {
+      const prepared = prepareSa103sReturn(fixture({ figures }));
+      const printedBoxes = prepared.sa103s.map((b) => b.box);
+
+      for (const forbidden of SA103S_CASH_BASIS_EMPTY_BOXES) {
+        expect(printedBoxes).not.toContain(forbidden);
+      }
+    },
+  );
+
+  it("populates only boxes 9, 20, 21, 28, 31 and 38 — the whole printed set", () => {
+    // The positive half of the assertion above. Without it, a change that stopped
+    // printing EVERY box would pass the "no forbidden box" tests vacuously — the
+    // same vacuous-pass trap RECONCILIATION_LEAK_MARKERS has its own non-empty test
+    // for.
+    const prepared = prepareSa103sReturn(fixture());
+    expect(prepared.sa103s.map((b) => b.box)).toEqual([
+      "9",
+      "20",
+      "21",
+      "28",
+      "31",
+      "38",
+    ]);
+  });
+
+  it("lists a non-empty set of forbidden boxes, including box 8", () => {
+    // Guards the guard: an emptied SA103S_CASH_BASIS_EMPTY_BOXES would make every
+    // assertion above pass while checking nothing.
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES.length).toBeGreaterThan(0);
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
+    // The capital-allowance block and the balancing charge, per Aaron's wording.
+    for (const box of ["23", "24", "25", "25.1", "25.2", "26"]) {
+      expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
+    }
+  });
+
+  it("THROWS if a forbidden box ever reaches the prepared return", async () => {
+    // The fail-closed floor, and the only test here that proves the guard does
+    // anything. Simulates the realistic future mistake: someone adds a
+    // capital-allowance box to SA103S_BOX_MAP (say for the car-on-actuals case) and
+    // wires it to an existing value, without touching computeSa103sBoxes's
+    // box 28 = box 21 shortcut. Silent today; loud now.
+    vi.resetModules();
+    vi.doMock("@/config/hmrc-boxes", async () => {
+      const actual = await vi.importActual<
+        typeof import("@/config/hmrc-boxes")
+      >("@/config/hmrc-boxes");
+      return {
+        ...actual,
+        SA103S_BOX_MAP: [
+          ...actual.SA103S_BOX_MAP,
+          {
+            box: "25",
+            // Reuses an existing key so the value lookup resolves — the point is that
+            // a REAL FIGURE reaches box 25, not that the map is malformed.
+            key: "netProfit" as const,
+            label: "Other capital allowances",
+            hint: "Should never be filled on the cash basis.",
+          },
+        ],
+      };
+    });
+    onTestFinished(() => {
+      vi.doUnmock("@/config/hmrc-boxes");
+      vi.resetModules();
+    });
+
+    const { prepareSa103sReturn: prepare } = await import("./sa103s-return");
+    expect(() => prepare(fixture())).toThrow(/cash-basis invariant violated/i);
+    expect(() => prepare(fixture())).toThrow(/25/);
   });
 });

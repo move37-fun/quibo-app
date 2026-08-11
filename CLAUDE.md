@@ -186,7 +186,7 @@ Two upload paths — an optional bank-statement step inside [components/Calculat
 | Stage | State |
 | --- | --- |
 | Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), unset (off) by default. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor. |
-| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **UNWIRED.** Taxonomy signed off (`EXPENSE_TAXONOMY_SIGNED_OFF = true` since 5 Aug 2026), but sign-off is not wiring: no transport, table, route or flag, and no *runtime* importer. |
+| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **UNWIRED.** Taxonomy signed off (`EXPENSE_TAXONOMY_SIGNED_OFF = true` since 5 Aug 2026), but sign-off is not wiring: no transport, table, route or flag, and no *runtime* importer. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
 | Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT** — `QuestionRunner` + `POST /api/dashboard/answers`. But it is fed an empty `Proposal[]`, so the only question a real customer is asked is the unconditional `use_of_home_hours`. |
 | Recompute / second check, export to Aaron | **Not built.** |
 

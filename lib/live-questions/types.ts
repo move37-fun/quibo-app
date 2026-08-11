@@ -27,8 +27,7 @@ export type QuestionKind =
   | "cash_withdrawal"
   | "apportionment"
   | "use_of_home_hours"
-  | "missing_vehicle_costs"
-  | "capital_item";
+  | "missing_vehicle_costs";
 
 /**
  * A question's stable identity.
@@ -46,7 +45,7 @@ export type Question =
   | { id: string; kind: "missing_vehicle_costs" }
   | {
       id: string;
-      kind: "confirm_batch" | "confirm_group" | "capital_item";
+      kind: "confirm_batch" | "confirm_group";
       group: MerchantGroup;
       category: ExpenseCategoryId;
       /** The categoriser's customer-safe sentence. Rendered, never regenerated. */
@@ -94,8 +93,7 @@ export type Answer =
       category: ExpenseCategoryId | null;
       spentPence: Pence;
     }
-  | { questionId: string; kind: "apportionment"; privateUsePercent: number }
-  | { questionId: string; kind: "capital_item"; acknowledged: boolean };
+  | { questionId: string; kind: "apportionment"; privateUsePercent: number };
 
 /**
  * A claim the customer actually made.

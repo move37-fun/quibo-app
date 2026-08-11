@@ -147,12 +147,6 @@ export function applyAnswers(
       continue;
     }
 
-    if (outcome.kind === "capital_item") {
-      // Set aside, never claimed here — the AIA/WDA work owns its claim route.
-      excluded.push({ group, reason: "Set aside for capital allowances." });
-      continue;
-    }
-
     if (outcome.kind === "unplaceable") {
       const answer = decidingAnswer(proposal, byId);
       if (!answer) continue; // outstanding, not excluded

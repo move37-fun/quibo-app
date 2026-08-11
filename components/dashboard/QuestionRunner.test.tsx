@@ -70,17 +70,29 @@ const confirmGroupQuestion: Question = {
   reason: "Building materials merchant.",
 };
 
-const capitalItemQuestion: Question = {
-  id: "capital_item:plant-hire",
-  kind: "capital_item",
+/**
+ * A SECOND single-screen question, used by the navigation and save-failure tests
+ * below purely as "the next question after `homeQuestion`" — its distinctive
+ * reason text is the marker for whether the runner advanced.
+ *
+ * It was a `capital_item` question until that outcome was deleted (Aaron's
+ * cash-basis ruling, 7 Aug 2026 — plant is claimed as an ordinary expense, so
+ * there is no set-aside screen). The navigation tests it supports are unrelated
+ * to capital treatment, so the fixture was substituted rather than the tests
+ * dropped: deleting them would have quietly removed the runner's only coverage
+ * of advancing, of staying put on a failed save, and of re-deriving a set.
+ */
+const secondGroupQuestion: Question = {
+  id: "confirm_group:plant hire ltd",
+  kind: "confirm_group",
   group: {
     merchantKey: "plant hire ltd",
     exampleDescription: "PLANT HIRE LTD",
-    lines: [],
+    lines: threeLines,
     totalPence: 300_000,
   },
-  category: "other",
-  reason: "Looks like a mini-digger.",
+  category: "tools_and_equipment",
+  reason: "Plant and equipment supplier.",
 };
 
 const placeUnknownQuestion: Question = {
@@ -136,9 +148,7 @@ const batchQuestions: Question[] = [
  * Every single-screen question kind whose answer settles a CLAIM for the
  * whole merchant group, and so must render GroupLines above its answer
  * control (Aaron's condition — see GroupLines.tsx's doc). Deliberately
- * excludes `capital_item`, which also disposes of a whole group in one answer
- * but claims nothing and shows no total, so it has no disclosure by design;
- * and excludes `confirm_batch`, which settles a group claim too but renders as
+ * excludes `confirm_batch`, which settles a group claim too but renders as
  * a sweep row rather than its own screen — that one is covered separately by
  * "lets the customer see the payments behind each row of the batch sweep"
  * below.
@@ -333,20 +343,6 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("acknowledges a capital item without minting a claim", () => {
-    const onAnswer = vi.fn(async () => true);
-    render(
-      <QuestionRunner questions={[capitalItemQuestion]} onAnswer={onAnswer} />,
-    );
-    expect(screen.getByText(/mini-digger/i)).toBeTruthy();
-    fireEvent.click(screen.getByText("Got it"));
-    expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "capital_item:plant-hire",
-      kind: "capital_item",
-      acknowledged: true,
-    });
-  });
-
   it("lets the customer say an unplaceable merchant was not for the business", () => {
     const onAnswer = vi.fn(async () => true);
     render(
@@ -475,7 +471,7 @@ describe("QuestionRunner", () => {
   it("moves to the next question after one is answered AND saved", async () => {
     render(
       <QuestionRunner
-        questions={[homeQuestion, capitalItemQuestion]}
+        questions={[homeQuestion, secondGroupQuestion]}
         onAnswer={async () => true}
       />,
     );
@@ -484,7 +480,9 @@ describe("QuestionRunner", () => {
       target: { value: "10" },
     });
     fireEvent.click(screen.getByText("Continue"));
-    expect(await screen.findByText(/mini-digger/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/plant and equipment supplier/i),
+    ).toBeTruthy();
   });
 
   it("stays on the question when the answer was NOT saved", async () => {
@@ -494,7 +492,7 @@ describe("QuestionRunner", () => {
     const onAnswer = vi.fn(async () => false);
     render(
       <QuestionRunner
-        questions={[homeQuestion, capitalItemQuestion]}
+        questions={[homeQuestion, secondGroupQuestion]}
         onAnswer={onAnswer}
       />,
     );
@@ -505,7 +503,7 @@ describe("QuestionRunner", () => {
 
     await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/how many hours/i)).toBeTruthy();
-    expect(screen.queryByText(/mini-digger/i)).toBeNull();
+    expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
   });
 
   it("restarts at the top of a RE-DERIVED question set", async () => {
@@ -514,7 +512,7 @@ describe("QuestionRunner", () => {
     // index into the new list would skip straight past whatever appeared.
     const { rerender } = render(
       <QuestionRunner
-        questions={[homeQuestion, capitalItemQuestion]}
+        questions={[homeQuestion, secondGroupQuestion]}
         onAnswer={async () => true}
       />,
     );
@@ -522,13 +520,13 @@ describe("QuestionRunner", () => {
       target: { value: "10" },
     });
     fireEvent.click(screen.getByText("Continue"));
-    await screen.findByText(/mini-digger/i);
+    await screen.findByText(/plant and equipment supplier/i);
 
     // The server re-derives: the answered question is gone and an
     // apportionment question has appeared in its place.
     rerender(
       <QuestionRunner
-        questions={[apportionQuestion, capitalItemQuestion]}
+        questions={[apportionQuestion, secondGroupQuestion]}
         onAnswer={async () => true}
       />,
     );
@@ -644,7 +642,7 @@ describe("LiveQuestionsFlow", () => {
     render(
       <LiveQuestionsFlow
         leadId="lead-1"
-        initialQuestions={[homeQuestion, capitalItemQuestion]}
+        initialQuestions={[homeQuestion, secondGroupQuestion]}
       />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
@@ -656,7 +654,7 @@ describe("LiveQuestionsFlow", () => {
     // The unsaved answer keeps its question on screen — buildQuestions is
     // resumable, but skipping ahead would report progress that was not made.
     expect(screen.getByText(/how many hours/i)).toBeTruthy();
-    expect(screen.queryByText(/mini-digger/i)).toBeNull();
+    expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

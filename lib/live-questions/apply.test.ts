@@ -142,24 +142,43 @@ describe("applyAnswers", () => {
     expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
   });
 
-  it("never claims a capital item", () => {
-    const digger = proposal("plant hire ltd", {
-      kind: "capital_item",
-      reason: "Plant.",
-    });
+  it("claims a big plant purchase IN FULL — the cash basis, not a set-aside", () => {
+    // Aaron chose the cash basis for everyone, 7 Aug 2026: "payments for tools,
+    // plant and equipment are simply claimed as ordinary expenses in the year
+    // they're paid, so they go into the box 20 total like any other cost — the
+    // £3,000 digger is treated the same as the £30 drill."
+    //
+    // This test replaces one asserting the OPPOSITE ("never claims a capital
+    // item"), which excluded the spend and would have dropped a £3,000 purchase
+    // out of box 20 — an under-claim that reconciles perfectly against every
+    // other figure on the page. Amount is deliberately large: nothing in this
+    // path may branch on it.
+    const digger = proposal(
+      "plant hire ltd",
+      {
+        kind: "proposed",
+        category: "tools_and_equipment",
+        confidence: "high",
+        reason: "Plant and equipment supplier.",
+      },
+      300_000,
+    );
     const applied = applyAnswers(
       [digger],
       [
         {
-          questionId: "capital_item:plant hire ltd",
-          kind: "capital_item",
-          acknowledged: true,
+          questionId: "confirm_batch:plant hire ltd",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
         },
       ],
       actuals,
     );
-    expect(applied.confirmed).toHaveLength(0);
-    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded).toHaveLength(0);
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.confirmed[0]?.category).toBe("tools_and_equipment");
+    expect(applied.confirmed[0]?.claimablePence).toBe(300_000);
   });
 
   it("confirms the plain happy path: accepted, no apportionment", () => {

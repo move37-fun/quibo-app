@@ -115,24 +115,6 @@ export function buildQuestions(
       continue;
     }
 
-    if (outcome.kind === "capital_item") {
-      const id = questionId("capital_item", group.merchantKey);
-      if (!answered.has(id)) {
-        // Surfaced and set aside — its claim route is the unbuilt AIA/WDA work.
-        // Silently dropping it would discard a legitimate relief.
-        questions.push({
-          id,
-          kind: "capital_item",
-          group,
-          // A type-required placeholder, not a claim: a capital item never
-          // reaches `confirmed`, so no category is ever filed for it.
-          category: "other",
-          reason: outcome.reason,
-        });
-      }
-      continue;
-    }
-
     // ONE QUESTION PER MERCHANT GROUP, not per transaction — and Aaron approved
     // that on a condition the UI must keep honouring. 7 Aug 2026: "A is
     // defensible provided the subbie can expand a group to see the individual
