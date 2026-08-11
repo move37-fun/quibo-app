@@ -40,8 +40,13 @@
  *  survivor is a car on actual costs (SA103S box 25), owned by the Tax-correctness
  *  task "Build capital allowances for the car-on-actuals case only".
  *
- *  The library itself is still UNWIRED: nothing imports lib/expense-categorise/,
- *  so no figure derived from this taxonomy reaches a customer surface today.
+ *  The library itself is now WIRED: lib/expense-categorise/ is imported by the
+ *  admin categorise route (POST /api/admin/bank-statements/[batchId]/categorise,
+ *  behind EXPENSE_CATEGORISE_ENABLED — config/expense-categorise.ts) and, via its
+ *  stored proposals, by lib/live-questions/case-proposals.ts's loadCaseProposals,
+ *  which both customer dashboard pages read. A category derived from this
+ *  taxonomy CAN now reach a customer surface as a question — never as a claim,
+ *  since only live-questions can mint a Confirmed.
  *  ----------------------------------------------------------------------------
  */
 

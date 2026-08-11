@@ -24,8 +24,12 @@
  *  longer reads ADMIN_DASHBOARD_ENABLED at all. What this flag does NOT gate:
  *  it says nothing about whether a given signed-in user actually has a case
  *  (that's findAdoptableCases's job) or whether categorisation has produced
- *  any proposals yet (that pipeline is still unwired — see
- *  .claude/rules/document-intake.md).
+ *  any proposals yet for THIS case — that pipeline is now wired
+ *  (app/dashboard/page.tsx and app/dashboard/questions/page.tsx both read it
+ *  via loadCaseProposals), but it is separately gated by
+ *  EXPENSE_CATEGORISE_ENABLED (config/expense-categorise.ts) and by whether
+ *  anyone has actually run the admin categorise route against this case's
+ *  batch — see .claude/rules/document-intake.md.
  * ============================================================================
  */
 

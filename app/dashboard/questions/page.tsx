@@ -12,6 +12,7 @@
  */
 
 import { notFound, redirect } from "next/navigation";
+import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -89,10 +90,20 @@ export default async function QuestionsPage({
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const questions = buildQuestions(proposals, answers, lock);
+  // A merchant categorise attempted but couldn't rebuild into a usable
+  // Proposal (stale category id, unrecognised outcome — see
+  // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
+  // nor excluded, so it must not be dropped silently: MissingMerchantsNotice
+  // surfaces it regardless of which state below renders, since "nothing
+  // outstanding" must never be the only thing this screen says when spend is
+  // still unresolved behind the scenes.
+  const missingMerchantKeys =
+    loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
   if (questions.length === 0) {
     return (
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+        <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
         <Card>
           <CardHeader>
             <CardTitle>Nothing outstanding right now</CardTitle>
@@ -109,7 +120,8 @@ export default async function QuestionsPage({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+      <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       <LiveQuestionsFlow
         leadId={selectedCase.leadId}
         initialQuestions={questions}

@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdoptableCase } from "@/lib/live-questions/adopt";
+import type { Answer } from "@/lib/live-questions/types";
+
+/**
+ * Critical 1 fix: before this, the overview always rendered
+ * `proposalCount={0}` / `outstanding={[]}`, hard-coded, so a real customer
+ * with a categorised batch had no route into `/dashboard/questions` at all —
+ * `CaseOverview`'s own comment calls its CTA "THE ONLY route into the
+ * question runner", and that CTA only renders when `proposalCount > 0`.
+ *
+ * These tests use the REAL `CaseOverview` and `MissingMerchantsNotice`
+ * (unlike app/dashboard/questions/page.test.tsx's mocked `LiveQuestionsFlow`)
+ * because the property under test IS their rendered output — whether the
+ * overview's question count and link agree with what the runner would
+ * actually show, not just whether some props were passed.
+ */
+const flags = vi.hoisted(() => ({ customerDashboardEnabled: true }));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return flags.customerDashboardEnabled;
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  redirect: (url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  },
+}));
+
+const getCurrentProfile = vi.fn(async () => ({
+  id: "profile-1",
+  email: "subbie@example.com",
+  role: "user",
+  display_name: null,
+  avatar_url: null,
+}));
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: () => getCurrentProfile(),
+}));
+
+const findAdoptableCases = vi.fn(
+  async (_email: string): Promise<AdoptableCase[]> => [],
+);
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: (email: string) => findAdoptableCases(email),
+}));
+
+const listAnswers = vi.fn(async (_leadId: string): Promise<Answer[]> => []);
+const getMethodLock = vi.fn(async (_profileId: string) => null);
+vi.mock("@/lib/live-questions/store", () => ({
+  getLiveQuestionStore: () => ({
+    listAnswers: (leadId: string) => listAnswers(leadId),
+    getMethodLock: (profileId: string) => getMethodLock(profileId),
+  }),
+}));
+
+const loadCaseProposals = vi.fn();
+vi.mock("@/lib/live-questions/case-proposals", () => ({
+  loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
+}));
+
+import { asProposal } from "@/lib/expense-categorise/types";
+import DashboardPage from "./page";
+
+const proposal = asProposal({
+  group: {
+    merchantKey: "screwfix",
+    exampleDescription: "SCREWFIX 123",
+    lines: [
+      { date: "2026-01-01", description: "SCREWFIX 123", moneyOutPence: 5000 },
+    ],
+    totalPence: 5000,
+  },
+  outcome: {
+    kind: "proposed",
+    category: "tools_and_equipment",
+    confidence: "high",
+    reason: "Builders' merchant.",
+  },
+});
+
+beforeEach(() => {
+  flags.customerDashboardEnabled = true;
+  getCurrentProfile.mockClear();
+  findAdoptableCases.mockReset().mockResolvedValue([
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J*** S****",
+      capturedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ]);
+  listAnswers.mockReset().mockResolvedValue([]);
+  getMethodLock.mockReset().mockResolvedValue(null);
+  loadCaseProposals.mockReset();
+});
+
+afterEach(cleanup);
+
+describe("/dashboard", () => {
+  it("renders a retry card, never a false 'still reading' state, when proposals are unavailable", async () => {
+    loadCaseProposals.mockResolvedValue({ kind: "unavailable" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/can.t load your case right now/i)).toBeTruthy();
+    expect(screen.queryByText(/still reading your statements/i)).toBeNull();
+    expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
+  });
+
+  it("shows 'still reading' with no CTA when nothing has been categorised yet", async () => {
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/still reading your statements/i)).toBeTruthy();
+    expect(screen.queryByText(/answer them now/i)).toBeNull();
+  });
+
+  it("THE FIX: links to the question runner, with a matching count, when real proposals exist", async () => {
+    // The exact bug: before this fix the overview never reached this branch
+    // regardless of what loadCaseProposals returned, so a customer had no
+    // way to discover /dashboard/questions existed.
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    // buildQuestions([proposal], [], null) => confirm_batch + use_of_home_hours = 2.
+    expect(screen.getByText(/2 questions waiting for you/i)).toBeTruthy();
+    const link = screen.getByRole("button", { name: /answer them now/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
+  });
+
+  it("shows 'all done' when every question has already been answered", async () => {
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: null,
+      },
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/all done/i)).toBeTruthy();
+  });
+
+  it("surfaces missingMerchantKeys above the overview rather than dropping them", async () => {
+    // Same silent-loss shape as the questions page: a merchant that
+    // categorise attempted but couldn't turn into a usable Proposal must not
+    // make "all done" the only thing this page says.
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: null,
+      },
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: ["cash-withdrawal-x"],
+    });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/all done/i)).toBeTruthy();
+    expect(
+      screen.getByText(/still checking 1 transaction group\b/i),
+    ).toBeTruthy();
+  });
+});

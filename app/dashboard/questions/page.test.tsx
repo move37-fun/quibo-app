@@ -188,6 +188,10 @@ describe("/dashboard/questions", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByTestId("questions")).toBeNull();
+    // Pins the leadId the module boundary is called with — passing
+    // profile.id or the raw, unverified searchParams `case` value instead
+    // would satisfy every other assertion in this file.
+    expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {
@@ -204,6 +208,30 @@ describe("/dashboard/questions", () => {
     expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
     // Plus the unconditional case-level question — proposals don't gate it.
     expect(screen.getByText("use_of_home_hours")).toBeTruthy();
+    // No unusable rows this time, so no notice.
+    expect(screen.queryByText(/still checking/i)).toBeNull();
+  });
+
+  it("surfaces missingMerchantKeys instead of dropping them, even when other proposals exist", async () => {
+    // The failure this guards: 26 of 30 merchants proposed and answered, 4
+    // unusable — buildQuestions has nothing to ask about the 4, so without
+    // this notice the page would say only "all questions answered" while
+    // that spend never reached a question at all. NOT the same as the
+    // ready-empty-array case above (0 proposed, "nothing categorised yet");
+    // here proposals ARE non-empty, so the notice must appear alongside them.
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
+    expect(
+      screen.getByText(/still checking 2 transaction groups/i),
+    ).toBeTruthy();
   });
 
   it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
@@ -241,5 +269,11 @@ describe("/dashboard/questions", () => {
     render(readyEmptyElement);
     expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
+    // The one row that IS unusable still gets surfaced, even in the branch
+    // that behaves like "none" for question-building purposes — the notice
+    // and the empty state are not mutually exclusive.
+    expect(
+      screen.getByText(/still checking 1 transaction group\b/i),
+    ).toBeTruthy();
   });
 });
