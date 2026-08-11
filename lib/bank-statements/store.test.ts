@@ -337,3 +337,47 @@ describe("SupabaseBankStatementStore.listBatchIdsForLead", () => {
     expect(ids).toBeNull();
   });
 });
+
+describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
+  it("returns null, rather than letting a client-level rejection propagate, when the query throws", async () => {
+    // Unlike an `{ data, error }`-shaped Supabase failure, a REJECTED PROMISE
+    // (a network-level throw, not a query error) has no `try/catch` to land
+    // in without one being added here. Before this fix, getBatch had none —
+    // unlike its three siblings — so this would have propagated straight
+    // through loadCaseProposals (lib/live-questions/case-proposals.ts), which
+    // is now a CUSTOMER-facing caller, past its `unavailable` contract and
+    // onto Next's generic error boundary instead of a retry state.
+    const throwingClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("network unreachable");
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(throwingClient);
+
+    await expect(store.getBatch("batch-1")).resolves.toBeNull();
+  });
+
+  it("returns null (never a row) when the query errors normally", async () => {
+    const erroringClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: null,
+              error: { message: "boom" },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(erroringClient);
+
+    expect(await store.getBatch("batch-1")).toBeNull();
+  });
+});

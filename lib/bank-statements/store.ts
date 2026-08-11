@@ -74,7 +74,13 @@ export interface BankStatementStore {
 
   /**
    * Read one batch's metadata. Used by the parse route to learn which objects to
-   * fetch. Returns null when the batch does not exist.
+   * fetch, and by the live-questions join (lib/live-questions/case-proposals.ts)
+   * to learn the batch's authoritative file list. Returns null when the batch
+   * does not exist OR the read itself failed (Supabase unconfigured, a query
+   * error, or an unexpected throw) — never throws, mirroring
+   * listBatchIdsForLead/getParsedStatementsForBatch's contract. A caller that
+   * needs to distinguish "no such batch" from "could not look" cannot do so
+   * from this method alone.
    */
   getBatch(uploadId: string): Promise<BatchRow | null>;
 
@@ -296,18 +302,40 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     return { ok: true, id: String(row.id) };
   }
 
+  /**
+   * Never throws — wrapped like listBatchIdsForLead/getParsedStatementsForBatch,
+   * because live-questions/case-proposals.ts is now a CUSTOMER-facing caller: an
+   * uncaught rejection here would propagate past its own (deliberately null-based,
+   * not try/catch-based) unavailable check straight to Next's generic error
+   * boundary, rather than the retry state the questions page renders for a read
+   * failure.
+   */
   async getBatch(uploadId: string): Promise<BatchRow | null> {
-    const { data, error } = await this.client
-      .from("bank_statement_uploads")
-      .select("id, lead_id, files")
-      .eq("id", uploadId)
-      .maybeSingle();
-    if (error || !data) return null;
-    return {
-      id: String(data.id),
-      leadId: data.lead_id ? String(data.lead_id) : null,
-      files: (data.files ?? []) as BatchRow["files"],
-    };
+    try {
+      const { data, error } = await this.client
+        .from("bank_statement_uploads")
+        .select("id, lead_id, files")
+        .eq("id", uploadId)
+        .maybeSingle();
+      if (error) {
+        // Message only — never the row.
+        console.error("[bank-statements] getBatch read failed", error.message);
+        return null;
+      }
+      if (!data) return null;
+      return {
+        id: String(data.id),
+        leadId: data.lead_id ? String(data.lead_id) : null,
+        files: (data.files ?? []) as BatchRow["files"],
+      };
+    } catch (err) {
+      // Belt and braces, same contract as the rest of this class: never throws.
+      console.error(
+        "[bank-statements] unexpected failure reading batch",
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
   }
 
   /**
