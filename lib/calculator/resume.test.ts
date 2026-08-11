@@ -66,7 +66,9 @@ describe("writeResumeState / readResumeState", () => {
   it("persists NOTHING beyond the allow-list", () => {
     // The guard that matters: if someone later adds `name` or `email` to the
     // persisted slice, this fails instead of quietly writing PII to the browser.
-    writeResumeState(storedState({ captured: true, leadId: "lead-1" }));
+    writeResumeState(
+      storedState({ captured: true, leadId: "lead-1", region: "scotland" }),
+    );
     const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(
@@ -74,6 +76,7 @@ describe("writeResumeState / readResumeState", () => {
         "captured",
         "figures",
         "leadId",
+        "region",
         "showAdvanced",
         "slug",
         "taxYear",
@@ -156,6 +159,38 @@ describe("writeResumeState / readResumeState", () => {
     window.sessionStorage.setItem(
       RESUME_STORAGE_KEY,
       JSON.stringify({ ...storedState(), taxYear: "1999/00" }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("round-trips the region", () => {
+    const state = storedState({ region: "scotland" });
+    writeResumeState(state);
+    expect(readResumeState(SLUG)?.region).toBe("scotland");
+  });
+
+  it("still restores a payload written before the region question existed", () => {
+    // THE backward-compatibility guard. `region` is deliberately optional: this
+    // schema is a strictObject that CLEARS storage on any parse failure, so making
+    // it required would wipe every in-flight session on the deploy that shipped it.
+    // `storedState()` has no region, which is exactly the old payload shape.
+    const legacy = storedState();
+    expect("region" in legacy).toBe(false);
+    window.sessionStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(legacy));
+
+    const restored = readResumeState(SLUG);
+    expect(restored).not.toBeNull();
+    // Absent, not defaulted, at this layer — Calculator.tsx applies
+    // DEFAULT_TAX_REGION, which is what those sessions were estimated against.
+    expect(restored?.region).toBeUndefined();
+  });
+
+  it("rejects a region the calculator doesn't offer", () => {
+    // Same reasoning as taxYear above, with more at stake: region SELECTS THE
+    // BAND TABLE, so a hand-edited value would change the figure on screen.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), region: "wales" }),
     );
     expect(readResumeState(SLUG)).toBeNull();
   });

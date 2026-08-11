@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import { isTaxRegion } from "@/config/tax-rates";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -95,6 +96,11 @@ export async function POST(request: Request) {
     // Tax year the subbie is claiming for; capture-only metadata, never affects the
     // estimate (always computed on 2025/26 rates). Optional.
     taxYear: isNonEmpty(body.taxYear) ? body.taxYear.trim() : undefined,
+    // Which income tax regime the estimate used. Validated against the offered
+    // regions rather than trimmed-and-trusted like taxYear: an unrecognised value
+    // here would be a claim about which band table produced the figure, so anything
+    // off the list becomes undefined (→ null on save, i.e. "never asked").
+    taxRegion: isTaxRegion(body.taxRegion) ? body.taxRegion : undefined,
     // Capture-only capital items — stored for the accountant, never used in the
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),

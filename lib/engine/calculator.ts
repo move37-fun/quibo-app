@@ -13,13 +13,15 @@ import {
   CLASS4_NIC_BANDS,
   DEFAULT_CIS_RATE,
   DEFAULT_EXPENSE_RATE,
+  DEFAULT_TAX_REGION,
   ESTIMATE_RANGE_SPREAD,
-  INCOME_TAX_BANDS,
+  incomeTaxBandsFor,
   lowFigureNudge,
   MAX_DEFAULT_EXPENSE_RATE,
   multiYearBand,
   PERSONAL_ALLOWANCE,
   type TaxBand,
+  type TaxRegion,
   TRADE_EXPENSE_RATES,
 } from "@/config/tax-rates";
 import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
@@ -60,12 +62,27 @@ export function applyBands(amount: number, bands: readonly TaxBand[]): number {
   return total;
 }
 
-/** Income tax on taxable income (profit AFTER the personal allowance). */
-export function incomeTaxOn(taxableIncome: number): number {
-  return applyBands(taxableIncome, INCOME_TAX_BANDS);
+/**
+ * Income tax on taxable income (profit AFTER the personal allowance).
+ *
+ * `region` selects the band table — Scotland's income tax is devolved. It is an
+ * OPTIONAL trailing parameter defaulting to rest-of-UK so pre-existing callers keep
+ * their previous behaviour, and it goes through `incomeTaxBandsFor` rather than
+ * picking a table here, so the sign-off gate can't be bypassed.
+ */
+export function incomeTaxOn(
+  taxableIncome: number,
+  region: TaxRegion = DEFAULT_TAX_REGION,
+): number {
+  return applyBands(taxableIncome, incomeTaxBandsFor(region));
 }
 
-/** Class 4 NIC on profit (bands are expressed against profit directly). */
+/**
+ * Class 4 NIC on profit (bands are expressed against profit directly).
+ *
+ * Deliberately takes NO region: National Insurance is reserved UK-wide, so a
+ * Scottish subbie pays the same rates on the same thresholds.
+ */
 export function class4NicOn(profit: number): number {
   return applyBands(profit, CLASS4_NIC_BANDS);
 }
@@ -168,7 +185,14 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
       ? 0 // already inside a user-entered annualExpenses figure
       : materials; // labour-only expenses exclude materials → deduct once here
   const profit = atLeastZero(total - expenses - separatelyDeductibleMaterials);
-  const incomeTax = incomeTaxOn(atLeastZero(profit - PERSONAL_ALLOWANCE));
+  // Income tax is DEVOLVED: a Scottish taxpayer runs the same profit through a
+  // different band table. Class 4 NIC and the personal allowance are reserved
+  // UK-wide, so only this one line is region-aware.
+  const region = input.region ?? DEFAULT_TAX_REGION;
+  const incomeTax = incomeTaxOn(
+    atLeastZero(profit - PERSONAL_ALLOWANCE),
+    region,
+  );
   const class4Nic = class4NicOn(profit);
   const taxDue = incomeTax + class4Nic;
   const refund = cisDeducted - taxDue;
@@ -187,6 +211,7 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
       materials: roundPounds(materials),
       expenses: roundPounds(expenses),
       profit: roundPounds(profit),
+      region,
       incomeTax: roundPounds(incomeTax),
       class4Nic: roundPounds(class4Nic),
       taxDue: roundPounds(taxDue),

@@ -20,6 +20,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import type { TaxRegion } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import { useConsent } from "@/lib/consent/context";
@@ -67,6 +68,7 @@ function CaptureStep({
   refValue,
   sessionId,
   taxYear,
+  region,
   assetPurchases,
   assetDisposals,
   onBack,
@@ -78,6 +80,12 @@ function CaptureStep({
   sessionId: string;
   /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
   taxYear: string;
+  /**
+   * Income tax regime the estimate was computed against, persisted on the lead.
+   * Unlike taxYear this one DID affect the figures, so the accountant needs it to
+   * reproduce what the subbie was shown.
+   */
+  region: TaxRegion;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
   assetDisposals?: number;
@@ -131,6 +139,9 @@ function CaptureStep({
           // Capture-only: which tax year the subbie is claiming for. Never affects
           // the estimate (always computed on the signed-off 2025/26 rates).
           taxYear,
+          // Which income tax regime the estimate used. NOT capture-only — this one
+          // moved the figures, so it is stored to reproduce them later.
+          taxRegion: region,
           // Capture-only capital items; omitted from JSON when undefined. Never
           // used in the estimate — stored for the accountant's case-by-case call.
           assetPurchases,
@@ -158,6 +169,9 @@ function CaptureStep({
         selfDescribedTrade: values.selfDescribedTrade || undefined,
         // Which tax year the subbie is claiming for (capture-only metadata).
         taxYear,
+        // Which income tax regime the estimate used, so Scottish and rUK cohorts
+        // are separable in analytics.
+        region,
       },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },

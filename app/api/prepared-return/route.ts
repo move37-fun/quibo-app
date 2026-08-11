@@ -33,6 +33,7 @@ import {
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { isTaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
@@ -191,6 +192,12 @@ export async function POST(request: Request) {
   const postcode = asRequired(addr.postcode);
   const businessPostcode = asRequired(p.businessPostcode);
   const taxYear = asRequired(p.taxYear);
+  // Which income tax bands the SA110 figures are computed against. Anything that
+  // isn't a region we offer is REJECTED below rather than defaulted: silently
+  // falling back to rest-of-UK would print understated tax for a Scottish subbie on
+  // a return they sign and post, which is the same class of failure as the
+  // wrong-tax-year trap this route already guards.
+  const region = isTaxRegion(p.region) ? p.region : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
   // line2 is optional — keep it only when it's a usable string.
@@ -243,6 +250,15 @@ export async function POST(request: Request) {
   if (!taxYear) {
     return NextResponse.json(
       { ok: false, error: "Please choose a tax year." },
+      { status: 400 },
+    );
+  }
+  // FAIL CLOSED on the region too, for the same reason as the tax year below: the
+  // SA110 income tax figures depend on it, and a missing value must not quietly
+  // become rest-of-UK on a return the subbie signs.
+  if (!region) {
+    return NextResponse.json(
+      { ok: false, error: "Please tell us where your main home is." },
       { status: 400 },
     );
   }
@@ -532,6 +548,7 @@ export async function POST(request: Request) {
     businessPostcode,
     businessDescription,
     taxYear,
+    region,
     trading,
     supplementaryPages,
     // Omit the key entirely when not given, so the filler leaves boxes 4–7 untouched.

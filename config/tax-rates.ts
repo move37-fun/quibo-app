@@ -55,14 +55,70 @@ export const TAX_YEAR_OPTIONS = [
  * treats it as flat because our users are well below that threshold.)
  *
  * 2025/26 confirmed: £12,570 (frozen through to April 2028).
+ *
+ * ⚠️ RESERVED, UK-WIDE — the same £12,570 applies to a Scottish taxpayer. Only the
+ * BANDS above the allowance are devolved, which is why SCOTTISH_INCOME_TAX_BANDS
+ * subtracts this very figure to express itself against taxable income.
  */
 export const PERSONAL_ALLOWANCE = 12_570;
 
 /**
- * Income tax bands, expressed against TAXABLE INCOME (i.e. profit *after* the
- * personal allowance has been removed). `from` therefore starts at 0.
+ * Which income tax regime applies to the subbie. Income tax on non-savings,
+ * non-dividend income is DEVOLVED to Scotland, so a Scottish taxpayer is charged
+ * against a different band table entirely (six bands, not three).
  *
- * 2025/26 confirmed figures (England/Wales/NI):
+ * "rest_of_uk" covers England, Wales and Northern Ireland. Wales has the power to
+ * set its own rates but currently matches rUK exactly, so it needs no table of its
+ * own — see `incomeTaxBandsFor`.
+ *
+ * Status is set by where the subbie's MAIN HOME is, not where they work: a subbie
+ * living in Carlisle and working in Glasgow is a rest-of-UK taxpayer. That is why
+ * the calculator asks rather than inferring it from the pSEO town.
+ */
+export type TaxRegion = "rest_of_uk" | "scotland";
+
+/** The regime assumed when the subbie hasn't told us. Keeps every existing call site
+ *  (and every stored session written before the question existed) on rUK bands. */
+export const DEFAULT_TAX_REGION: TaxRegion = "rest_of_uk";
+
+/**
+ * The regions the calculator offers, with their display copy.
+ *
+ * Exported here (not kept local to the client component) for the same reason as
+ * TAX_YEAR_OPTIONS: lib/calculator/resume.ts validates a restored sessionStorage
+ * `region` against the same list the UI offers, without importing from a
+ * "use client" module or duplicating the list.
+ */
+export const TAX_REGION_OPTIONS: readonly {
+  value: TaxRegion;
+  label: string;
+}[] = [
+  { value: "rest_of_uk", label: "England, Wales or Northern Ireland" },
+  { value: "scotland", label: "Scotland" },
+] as const;
+
+/**
+ * Is this unknown value one of the regions we offer?
+ *
+ * A type guard, so callers narrow to `TaxRegion` instead of casting. Used wherever
+ * a region arrives from outside the type system — a restored sessionStorage payload
+ * (lib/calculator/resume.ts) and a request body (app/api/leads/route.ts) — so an
+ * unrecognised string can never reach the engine or the database.
+ */
+export function isTaxRegion(value: unknown): value is TaxRegion {
+  return TAX_REGION_OPTIONS.some((option) => option.value === value);
+}
+
+/**
+ * Income tax bands for a REST-OF-UK taxpayer (England/Wales/NI), expressed against
+ * TAXABLE INCOME (i.e. profit *after* the personal allowance has been removed).
+ * `from` therefore starts at 0.
+ *
+ * ⚠️ Not the whole story any more — a Scottish taxpayer uses
+ * SCOTTISH_INCOME_TAX_BANDS. Read the table through `incomeTaxBandsFor(region)`
+ * rather than importing this constant directly, or Scotland silently gets rUK rates.
+ *
+ * 2025/26 confirmed figures:
  *  - basic 20% on the first £37,700 of taxable income
  *  - higher 40% from £37,700 up to £112,570 (= £125,140 gross − £12,570 PA)
  *  - additional 45% above £112,570
@@ -74,6 +130,55 @@ export const INCOME_TAX_BANDS: readonly TaxBand[] = [
 ] as const;
 
 /**
+ * Gate on the Scottish band table below.
+ *
+ * Kept as a ONE-LINE ROLLBACK: flip to `false` and every Scottish taxpayer falls
+ * back to the rUK table, i.e. exactly the behaviour that shipped before this
+ * feature. Unlike RATES_SIGNED_OFF in config/trade-rates.ts this ships OPEN, by
+ * explicit product decision, so the figures below are live in customer-facing
+ * estimates. They are sourced and cited per-band from gov.uk/gov.scot and are
+ * awaiting Aaron's written confirmation — until that lands, this constant is the
+ * kill switch.
+ */
+export const SCOTTISH_RATES_SIGNED_OFF = true;
+
+/**
+ * Income tax bands for a SCOTTISH taxpayer, 2025/26. Same convention as
+ * INCOME_TAX_BANDS: expressed against taxable income, `to` exclusive, so each
+ * band's `to` is its upper GROSS bound minus the £12,570 personal allowance.
+ *
+ * Sources (they agree exactly):
+ *  - https://www.gov.uk/scottish-income-tax/2025-to-2026-tax-year
+ *  - https://www.gov.scot/publications/scottish-income-tax-rates-and-bands/pages/proposed-rates-and-bands-2025-to-2026/
+ *
+ * Only non-savings, non-dividend income is devolved — which is all a CIS subbie's
+ * trading profit is, so the whole profit runs through this table.
+ */
+export const SCOTTISH_INCOME_TAX_BANDS: readonly TaxBand[] = [
+  { from: 0, to: 2_827, rate: 0.19 }, // Starter (gross £12,571–£15,397)
+  { from: 2_827, to: 14_921, rate: 0.2 }, // Basic (gross £15,398–£27,491)
+  { from: 14_921, to: 31_092, rate: 0.21 }, // Intermediate (gross £27,492–£43,662)
+  { from: 31_092, to: 62_430, rate: 0.42 }, // Higher (gross £43,663–£75,000)
+  { from: 62_430, to: 112_570, rate: 0.45 }, // Advanced (gross £75,001–£125,140)
+  { from: 112_570, to: null, rate: 0.48 }, // Top (gross above £125,140)
+] as const;
+
+/**
+ * THE sanctioned way to get an income tax band table. Callers pass a region and
+ * never touch the tables directly, so a new regime can't be half-wired.
+ *
+ * Falls back to the rUK table both for a rest-of-UK taxpayer and whenever the
+ * Scottish gate is closed — the fallback direction is deliberate: rUK rates are the
+ * long-standing signed-off figures, so a closed gate degrades to the behaviour that
+ * shipped before Scotland existed rather than to no answer at all.
+ */
+export function incomeTaxBandsFor(region: TaxRegion): readonly TaxBand[] {
+  if (region !== "scotland") return INCOME_TAX_BANDS;
+  if (!SCOTTISH_RATES_SIGNED_OFF) return INCOME_TAX_BANDS;
+  return SCOTTISH_INCOME_TAX_BANDS;
+}
+
+/**
  * Class 4 National Insurance — charged on PROFIT (not on taxable income).
  * Bands are expressed against profit directly, so the first band starts at the
  * lower profits limit.
@@ -81,6 +186,11 @@ export const INCOME_TAX_BANDS: readonly TaxBand[] = [
  * 2025/26 confirmed: 6% main rate between the £12,570 lower profits limit and
  * the £50,270 upper profits limit, 2% above. Profit below £12,570 is implicitly
  * unNIC'd — `applyBands` only charges the slice above each band's `from`.
+ *
+ * ⚠️ RESERVED, UK-WIDE — deliberately NOT region-aware. National Insurance is not
+ * devolved, so a Scottish taxpayer pays exactly these rates on exactly these
+ * thresholds. There is no Scottish NIC table to add; giving this one a `TaxRegion`
+ * parameter would be inventing a tax that doesn't exist.
  */
 export const CLASS4_NIC_BANDS: readonly TaxBand[] = [
   { from: 12_570, to: 50_270, rate: 0.06 }, // Main rate (lower → upper profits limit)

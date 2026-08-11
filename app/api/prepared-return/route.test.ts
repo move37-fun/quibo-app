@@ -87,6 +87,9 @@ function validBody() {
       businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
       taxYear: "2025/26",
+      // Income tax regime — required, and rejected rather than defaulted when
+      // missing, because it selects the band table behind the SA110 figures.
+      region: "rest_of_uk",
       // SA103S 5Q/6Q — both required. "No" to both is the whole-year case.
       trading: { startedInYear: false, ceasedInYear: false },
       // The nine TR2 answers — all required. Self-employment Yes with everything
