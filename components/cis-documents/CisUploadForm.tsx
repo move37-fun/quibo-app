@@ -27,6 +27,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldContent, FieldError } from "@/components/ui/field";
@@ -115,6 +116,9 @@ type Step = "form" | "declaration" | "finalizing";
 
 export function CisUploadForm({ token }: { token: string }) {
   const form = useForm<UploadValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(uploadSchema),
     defaultValues: {
       fullName: "",
@@ -275,6 +279,8 @@ export function CisUploadForm({ token }: { token: string }) {
         onSubmit={form.handleSubmit(onSubmit)}
         className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
       >
+        <FormErrorSummary className="mb-4" />
+
         <div className="grid gap-4">
           <FormField
             control={form.control}

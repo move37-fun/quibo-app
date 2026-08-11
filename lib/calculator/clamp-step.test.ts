@@ -34,6 +34,7 @@ function estimateStub(expensesWereDefaulted = false): RefundEstimate {
       materials: 0,
       expenses: 10500,
       profit: 31500,
+      region: "rest_of_uk",
       incomeTax: 3766,
       class4Nic: 0,
       taxDue: 3766,

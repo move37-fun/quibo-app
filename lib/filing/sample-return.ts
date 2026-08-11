@@ -31,6 +31,10 @@ export const SAMPLE_RETURN_INPUT = {
     // looking entirely genuine. Never pair this block with real figures — a return for someone
     // whose identifiers we do not hold belongs on the `handwritten` route.
     identifiers: "printed",
+    // Rest-of-UK, so the sample exercises the same bands the great majority of
+    // subbies get. A Scottish sample would quietly change every SA110 figure Aaron
+    // reviews against, which is not what this preview is for.
+    region: "rest_of_uk",
     fullName: "Sample Subbie",
     utr: "1234567890",
     nino: "QQ123456C",

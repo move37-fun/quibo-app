@@ -26,6 +26,7 @@ import {
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,6 +51,7 @@ import {
   SA100_TR2_QUESTIONS,
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
+import type { TaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -235,6 +237,7 @@ type PrepareValues = z.infer<typeof prepareSchema>;
 export function PrepareReturnForm({
   figures,
   taxYear,
+  region,
   businessDescription,
   onBack,
 }: {
@@ -242,12 +245,21 @@ export function PrepareReturnForm({
   figures: FilingFigures;
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
+  /**
+   * Income tax regime, chosen upstream on the input step — like taxYear it is
+   * carried, not re-asked. The route rejects a missing or unrecognised value
+   * rather than defaulting, so this must be threaded through.
+   */
+  region: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
 }) {
   const form = useForm<PrepareValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(prepareSchema),
     defaultValues: {
       fullName: "",
@@ -315,6 +327,7 @@ export function PrepareReturnForm({
             businessPostcode: values.businessPostcode,
             businessDescription: values.businessDescription,
             taxYear,
+            region,
             // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
             // carries a valid in-year date; a date typed then switched back to "no" is dropped
             // rather than sent, so it can never reach box 5 / box 6.
@@ -430,6 +443,8 @@ export function PrepareReturnForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
+        <FormErrorSummary className="mb-4" />
+
         <h2 className="text-2xl font-bold">Prepare your return to post</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year

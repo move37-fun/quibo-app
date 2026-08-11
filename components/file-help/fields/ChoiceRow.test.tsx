@@ -6,7 +6,13 @@
  * PrepareReturnForm about pre-selected answers on a signed return.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useForm } from "react-hook-form";
 import { afterEach, describe, expect, it } from "vitest";
 import "../../../test/dom-stubs";
@@ -53,6 +59,39 @@ describe("ChoiceRow", () => {
       .getAllByRole("radio")
       .map((r) => r.textContent?.trim());
     expect(names).toEqual(["No", "Yes"]);
+  });
+
+  it("can be focused by react-hook-form, so a failed submit can reach it", async () => {
+    // Without a forwarded ref, RHF's setFocus/shouldFocusError silently does nothing on
+    // this control — and an unanswered tax question is exactly what a failed submit
+    // needs to take the customer to.
+    //
+    // `waitFor` is required, not defensive: react-hook-form 7.80 defers setFocus into a
+    // setTimeout (`e.focus && setTimeout(() => { e.focus() })` in its bundle), so a
+    // synchronous assertion here reads document.body every time and looks exactly like
+    // a missing ref.
+    let focusIt: (() => void) | undefined;
+    function FocusHarness() {
+      const form = useForm<{ ceased: string }>({
+        defaultValues: { ceased: CHOICE_UNANSWERED },
+      });
+      focusIt = () => form.setFocus("ceased");
+      return (
+        <Form {...form}>
+          <ChoiceRow control={form.control} name="ceased" question={QUESTION} />
+        </Form>
+      );
+    }
+    render(<FocusHarness />);
+    focusIt?.();
+
+    const group = screen.getByRole("radiogroup", { name: QUESTION });
+    await waitFor(() => {
+      expect(group.contains(document.activeElement)).toBe(true);
+    });
+    // Focus lands on a radio, not the group: the group is a <div role="radiogroup">
+    // with no tabIndex, and arrow-key navigation only works from an item.
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
   });
 
   it("writes the chosen answer into the form", () => {

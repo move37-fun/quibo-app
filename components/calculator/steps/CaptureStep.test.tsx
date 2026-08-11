@@ -27,6 +27,7 @@ function renderStep(over: { trade?: Trade } = {}) {
         trade={over.trade ?? trade}
         sessionId="s-1"
         taxYear="2025/26"
+        region="rest_of_uk"
         onBack={() => {}}
         onCaptured={() => {}}
       />

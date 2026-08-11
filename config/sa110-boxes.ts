@@ -27,7 +27,7 @@
  *  ----------------------------------------------------------------------------
  */
 
-import { PERSONAL_ALLOWANCE } from "@/config/tax-rates";
+import { PERSONAL_ALLOWANCE, type TaxRegion } from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
 
 /**
@@ -85,6 +85,13 @@ export interface Sa110Input {
   netProfit: number;
   /** SA103S box 38 — CIS deducted at source. */
   cisDeducted: number;
+  /**
+   * Which income tax regime applies. REQUIRED, with no default, deliberately:
+   * this feeds a real posted return, and a defaulted region would quietly print
+   * rest-of-UK tax for a Scottish taxpayer on a form they sign. An omission is a
+   * compile error instead — the same reasoning as FilingTradingPeriod's 5Q/6Q.
+   */
+  region: TaxRegion;
 }
 
 /**
@@ -126,7 +133,10 @@ const toPence = (value: number): number => Math.round(value * 100) / 100;
  */
 export function computeSa110Figures(input: Sa110Input): Sa110Figures {
   const incomeTax = toPence(
-    incomeTaxOn(Math.max(0, input.netProfit - PERSONAL_ALLOWANCE)),
+    incomeTaxOn(
+      Math.max(0, input.netProfit - PERSONAL_ALLOWANCE),
+      input.region,
+    ),
   );
   const class4Nic = toPence(class4NicOn(input.netProfit));
   const totalTaxDue = toPence(incomeTax + class4Nic);

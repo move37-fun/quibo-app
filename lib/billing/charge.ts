@@ -22,6 +22,7 @@ import {
   isBillingEligible,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
+  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getStripe } from "@/lib/stripe/server";
@@ -101,6 +102,9 @@ export async function chargeFilingFee(
         // off_session + confirm: charge the saved card now, customer not present.
         off_session: true,
         confirm: true,
+        // Shared Stripe account: the account-wide descriptor belongs to another
+        // product, so this suffix is the only way "QUIBO" reaches the statement.
+        statement_descriptor_suffix: QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
         metadata: { paymentId: record.id, leadId: record.leadId ?? "" },
       },
       // Stable per intended charge → a retry returns the same PaymentIntent

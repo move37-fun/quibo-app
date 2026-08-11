@@ -19,7 +19,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { TAX_YEAR_OPTIONS } from "@/config/tax-rates";
+import {
+  TAX_REGION_OPTIONS,
+  TAX_YEAR_OPTIONS,
+  type TaxRegion,
+} from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
@@ -42,6 +46,8 @@ function InputStep({
   trade,
   taxYear,
   onTaxYearChange,
+  region,
+  onRegionChange,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
@@ -51,6 +57,9 @@ function InputStep({
   /** Chosen tax year (capture-only; never affects the calculation). */
   taxYear: string;
   onTaxYearChange: (year: string) => void;
+  /** Chosen income tax regime. UNLIKE taxYear this DOES change the estimate. */
+  region: TaxRegion;
+  onRegionChange: (region: TaxRegion) => void;
 }) {
   return (
     <Form {...form}>
@@ -98,6 +107,45 @@ function InputStep({
               ))}
             </SelectContent>
           </Select>
+        </Field>
+
+        {/* Income tax regime. Unlike the tax-year selector above, this one DOES move
+            the estimate — Scotland sets its own income tax bands — so the container
+            keeps it in the estimate's dependency list. Same lifted-state, outside-RHF
+            treatment as tax year, hence the explicit htmlFor.
+
+            A <Select> rather than the SegmentedRadio primitive, deliberately: the
+            options have to spell "Northern Ireland" out in full, because in a tax
+            product "NI" reads as National Insurance, and that much text doesn't fit
+            two side-by-side segments. Defaulting to rest-of-UK is right HERE (an
+            estimate must work without asking, and the default is the larger
+            population) even though SegmentedRadio's own note argues against
+            pre-selection — that note is about signed declarations, not estimates. */}
+        <Field className="mt-4">
+          <FieldLabel htmlFor="tax-region">Where's your main home?</FieldLabel>
+          <Select
+            value={region}
+            onValueChange={(value) => {
+              // Base UI hands back `null` when a selection is cleared; ignore that
+              // rather than widening the state to accept it — there is always a region.
+              if (value) onRegionChange(value as TaxRegion);
+            }}
+          >
+            <SelectTrigger id="tax-region" size="lg" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TAX_REGION_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>
+            Scotland sets its own income tax rates. This is about where you
+            live, not where you work.
+          </FieldDescription>
         </Field>
 
         {/* `w-auto` cancels the `block` size's `w-full`: this toggle hugs its text and

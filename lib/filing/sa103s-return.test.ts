@@ -34,6 +34,7 @@ function fixture(
     personal: {
       // The default route: we print every identifier the subbie gave us.
       identifiers: "printed",
+      region: "rest_of_uk",
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
@@ -365,6 +366,7 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
       },
       personal: {
         identifiers: "handwritten",
+        region: "rest_of_uk",
         fullName: "Jordan Reyes",
         businessDescription: "Plumber",
         taxYear: "2025-26",

@@ -26,6 +26,7 @@ function estimateWith(
     materials: 0,
     expenses: 6_600,
     profit: 23_400,
+    region: "rest_of_uk",
     incomeTax: 0,
     class4Nic: 0,
     taxDue: 0,

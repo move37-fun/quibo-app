@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_EXPENSE_RATE,
   INCOME_TAX_BANDS,
+  incomeTaxBandsFor,
   MAX_DEFAULT_EXPENSE_RATE,
+  SCOTTISH_INCOME_TAX_BANDS,
+  SCOTTISH_RATES_SIGNED_OFF,
+  type TaxBand,
   TRADE_EXPENSE_RATES,
 } from "@/config/tax-rates";
 import {
@@ -590,5 +594,161 @@ describe("shouldShowLowFigureNudge — config-driven", () => {
   it("returns false when disabled, regardless of figure", async () => {
     const fn = await withNudgeConfig({ enabled: false });
     expect(fn(0, 0)).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Scottish income tax (devolved)                                      */
+/* ------------------------------------------------------------------ */
+
+describe("income tax band tables", () => {
+  // Six bands are far easier to fat-finger than three, and a gap or overlap
+  // wouldn't throw — `applyBands` would just silently under- or double-charge a
+  // slice. So the SHAPE is asserted directly rather than inferred from sampled
+  // figures.
+  const tables: [string, readonly TaxBand[]][] = [
+    ["rest of UK", INCOME_TAX_BANDS],
+    ["Scotland", SCOTTISH_INCOME_TAX_BANDS],
+  ];
+
+  for (const [name, bands] of tables) {
+    it(`${name}: starts at 0, is contiguous, and ends uncapped`, () => {
+      expect(bands[0]?.from).toBe(0);
+      expect(bands.at(-1)?.to).toBeNull();
+      for (let i = 1; i < bands.length; i++) {
+        // Every band must start exactly where the previous one stopped — a gap
+        // leaves a slice untaxed, an overlap taxes it twice.
+        expect(bands[i]?.from, `${name} band ${i} is not contiguous`).toBe(
+          bands[i - 1]?.to,
+        );
+      }
+    });
+
+    it(`${name}: charges a strictly higher rate in each successive band`, () => {
+      for (let i = 1; i < bands.length; i++) {
+        expect(
+          bands[i]?.rate,
+          `${name} band ${i} does not increase`,
+        ).toBeGreaterThan(bands[i - 1]?.rate as number);
+      }
+    });
+  }
+});
+
+describe("incomeTaxOn — Scotland", () => {
+  it("applies the starter/basic/intermediate bands below the higher threshold", () => {
+    // £30,000 profit → taxable 30,000 − 12,570 = 17,430
+    //   starter        2,827 @ 19% =   537.13
+    //   basic         12,094 @ 20% = 2,418.80  (14,921 − 2,827)
+    //   intermediate   2,509 @ 21% =   526.89  (17,430 − 14,921)
+    expect(incomeTaxOn(17_430, "scotland")).toBeCloseTo(3_482.82);
+  });
+
+  it("reaches the 42% higher band above £43,662 gross", () => {
+    // £45,000 profit → taxable 32,430
+    //   537.13 + 2,418.80
+    //   intermediate 16,171 @ 21% = 3,395.91  (31,092 − 14,921)
+    //   higher        1,338 @ 42% =   561.96  (32,430 − 31,092)
+    expect(incomeTaxOn(32_430, "scotland")).toBeCloseTo(6_913.8);
+  });
+
+  it("defaults to rest-of-UK bands when no region is given", () => {
+    // The optional trailing parameter is what keeps every pre-existing caller
+    // (config/sa110-boxes.ts among them) on its previous behaviour.
+    expect(incomeTaxOn(32_430)).toBe(incomeTaxOn(32_430, "rest_of_uk"));
+    expect(incomeTaxOn(32_430)).toBeCloseTo(6_486); // 32,430 @ 20%
+  });
+});
+
+describe("Scotland vs rest of UK — the crossover", () => {
+  // Scottish tax is LOWER on modest profits and HIGHER above the crossover, so
+  // "Scotland pays more" is only true past this point. The exact figure matters:
+  // it is where the Scottish estimate stops flattering and starts over-promising.
+  //   rUK:      0.20 × T
+  //   Scotland: 0.21 × T − 177.48   (for T inside the intermediate band)
+  //   equal when 0.01 × T = 177.48  ⇒  T = 17,748 taxable = £30,318 profit
+  const CROSSOVER_TAXABLE = 17_748;
+
+  it("charges exactly the same at the crossover", () => {
+    expect(incomeTaxOn(CROSSOVER_TAXABLE, "scotland")).toBeCloseTo(
+      incomeTaxOn(CROSSOVER_TAXABLE, "rest_of_uk"),
+    );
+    expect(incomeTaxOn(CROSSOVER_TAXABLE, "scotland")).toBeCloseTo(3_549.6);
+  });
+
+  it("charges LESS below the crossover and MORE above it", () => {
+    expect(incomeTaxOn(CROSSOVER_TAXABLE - 1_000, "scotland")).toBeLessThan(
+      incomeTaxOn(CROSSOVER_TAXABLE - 1_000, "rest_of_uk"),
+    );
+    expect(incomeTaxOn(CROSSOVER_TAXABLE + 1_000, "scotland")).toBeGreaterThan(
+      incomeTaxOn(CROSSOVER_TAXABLE + 1_000, "rest_of_uk"),
+    );
+  });
+});
+
+describe("calculateRefund — region", () => {
+  const base = {
+    totalPaidBeforeDeductions: 45_000,
+    annualExpenses: 0,
+    cisDeducted: 12_000,
+    trade: "plumber",
+  } satisfies RefundInput;
+
+  it("charges the same Class 4 NIC in both regions — NIC is reserved", () => {
+    // National Insurance is NOT devolved, and `class4NicOn` deliberately takes no
+    // region. This asserts the consequence end-to-end, so wiring a region into
+    // NIC later fails here rather than quietly inventing a Scottish NIC rate.
+    // (45,000 − 12,570) @ 6% = 1,945.80 → 1,946, whichever region.
+    const scotland = calculateRefund({ ...base, region: "scotland" });
+    const restOfUk = calculateRefund({ ...base, region: "rest_of_uk" });
+    expect(scotland.breakdown.class4Nic).toBe(1_946);
+    expect(restOfUk.breakdown.class4Nic).toBe(scotland.breakdown.class4Nic);
+  });
+
+  it("returns a SMALLER refund in Scotland above the crossover", () => {
+    // profit 45,000; taxable 32,430; class 4 = 1,945.80 in both regions.
+    //   rUK      6,486.00 + 1,945.80 = 8,431.80 → refund 12,000 − that = 3,568.20
+    //   Scotland 6,913.80 + 1,945.80 = 8,859.60 → refund               = 3,140.40
+    const scotland = calculateRefund({ ...base, region: "scotland" });
+    const restOfUk = calculateRefund({ ...base, region: "rest_of_uk" });
+
+    expect(restOfUk.breakdown.incomeTax).toBe(6_486);
+    expect(scotland.breakdown.incomeTax).toBe(6_914);
+    expect(restOfUk.central).toBe(3_568);
+    expect(scotland.central).toBe(3_140);
+    // The whole point of the change: this is what we were over-promising a
+    // Scottish subbie on these figures.
+    expect(restOfUk.central - scotland.central).toBe(428);
+  });
+
+  it("is unchanged when no region is given", () => {
+    // The regression guard. Every call site that predates the region question
+    // must produce exactly what it did before, or this change isn't additive.
+    expect(calculateRefund(base)).toEqual(
+      calculateRefund({ ...base, region: "rest_of_uk" }),
+    );
+  });
+
+  it("echoes the region it used back on the breakdown", () => {
+    // Otherwise a stored or logged estimate can't say which table produced it.
+    expect(calculateRefund(base).breakdown.region).toBe("rest_of_uk");
+    expect(
+      calculateRefund({ ...base, region: "scotland" }).breakdown.region,
+    ).toBe("scotland");
+  });
+});
+
+describe("incomeTaxBandsFor — the sign-off gate", () => {
+  it("hands out the Scottish table only while the gate is open", () => {
+    // ONE unconditional assertion that TRACKS the flag, rather than an
+    // `if (SIGNED_OFF)` body that would silently stop asserting when it flips.
+    expect(incomeTaxBandsFor("scotland")).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? SCOTTISH_INCOME_TAX_BANDS : INCOME_TAX_BANDS,
+    );
+  });
+
+  it("always hands rest-of-UK the rest-of-UK table", () => {
+    // Not gated — closing the gate must never disturb the majority path.
+    expect(incomeTaxBandsFor("rest_of_uk")).toBe(INCOME_TAX_BANDS);
   });
 });

@@ -15,7 +15,11 @@ import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { TAX_YEAR } from "@/config/tax-rates";
+import {
+  DEFAULT_TAX_REGION,
+  TAX_YEAR,
+  type TaxRegion,
+} from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import { type InputValues, inputSchema } from "@/lib/calculator/input-schema";
@@ -76,18 +80,26 @@ export function Calculator({
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
+  // Which income tax regime applies. UNLIKE taxYear this DOES feed the engine —
+  // Scotland's income tax is devolved — so it has to be in the estimate's
+  // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
+  // exactly as it did before the question existed.
+  const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
   // through the same estimateFrom call. The VAT-gate half of `outcome` needs no
   // bound variable — the only places that set `step` to "vat" (onCalculate below,
   // and clampStep's restore path) already gate on `outcome.kind === "vat"` first.
+  // `region` MUST stay in the dependency list: it changes the income tax band table,
+  // so omitting it would leave a stale figure on screen after the subbie switches
+  // region. (taxYear is absent for the opposite reason — it never moves the maths.)
   const outcome = useMemo(
     () =>
       submitted
-        ? estimateFrom(submitted, { trade: trade.id, expenseRate })
+        ? estimateFrom(submitted, { trade: trade.id, expenseRate, region })
         : ({ kind: "none" } as const),
-    [submitted, trade.id, expenseRate],
+    [submitted, trade.id, expenseRate, region],
   );
   const estimate = outcome.kind === "estimate" ? outcome.estimate : null;
   // Capital items — CAPTURE ONLY, derived from the submitted figures. They are
@@ -152,6 +164,9 @@ export function Calculator({
     if (stored) {
       setSubmitted(stored.figures);
       setTaxYear(stored.taxYear);
+      // Absent on any session stored before the region question shipped; those were
+      // estimated against rest-of-UK, which is exactly what the default restores.
+      setRegion(stored.region ?? DEFAULT_TAX_REGION);
       setShowAdvanced(stored.showAdvanced);
       setCaptured(stored.captured);
       if (stored.leadId) setLeadId(stored.leadId);
@@ -163,7 +178,11 @@ export function Calculator({
     // haven't landed yet. `restore` no-ops when the URL carries no step, and
     // normalises the URL when it carries one we can't honour.
     const rebuilt = stored
-      ? estimateFrom(stored.figures, { trade: trade.id, expenseRate })
+      ? estimateFrom(stored.figures, {
+          trade: trade.id,
+          expenseRate,
+          region: stored.region,
+        })
       : ({ kind: "none" } as const);
     restore({
       outcome: rebuilt,
@@ -182,11 +201,12 @@ export function Calculator({
       slug: resumeSlug,
       figures: submitted,
       taxYear,
+      region,
       showAdvanced,
       captured,
       leadId: leadId ?? undefined,
     });
-  }, [resumeSlug, submitted, taxYear, showAdvanced, captured, leadId]);
+  }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured, leadId]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -226,7 +246,11 @@ export function Calculator({
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
     // deterministic, so the figures we track and the figures we render can't disagree.
-    const result = estimateFrom(values, { trade: trade.id, expenseRate });
+    const result = estimateFrom(values, {
+      trade: trade.id,
+      expenseRate,
+      region,
+    });
 
     if (result.kind === "vat") {
       // VAT gate: at or above the registration threshold the subbie is out of scope
@@ -271,6 +295,9 @@ export function Calculator({
         // materials or trade-average expense is interpretable in analytics.
         expensesWereDefaulted: result.estimate.expensesWereDefaulted,
         cisWasDefaulted: result.estimate.cisWasDefaulted,
+        // Which income tax regime produced these figures. Read off the breakdown,
+        // not the state variable, so it can never disagree with the maths above.
+        region: result.estimate.breakdown.region,
       },
       // Anonymous — no leadId yet; the session id ties this to a later capture.
       { sessionId },
@@ -288,6 +315,8 @@ export function Calculator({
           trade={trade}
           taxYear={taxYear}
           onTaxYearChange={setTaxYear}
+          region={region}
+          onRegionChange={setRegion}
         />
       )}
 
@@ -313,6 +342,7 @@ export function Calculator({
           refValue={ref}
           sessionId={sessionId}
           taxYear={taxYear}
+          region={region}
           // Capture-only capital items, remembered from the input step (undefined
           // if not entered) — sent with the lead, never used in the estimate.
           assetPurchases={assetPurchases}
@@ -449,6 +479,9 @@ export function Calculator({
               cisDeducted: estimate.breakdown.cisDeducted,
             }}
             taxYear={taxYear}
+            // Read off the breakdown rather than the state variable, so the return is
+            // prepared against the same bands that produced the estimate on screen.
+            region={estimate.breakdown.region}
             // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
             // by contract, so capitalise it for the form; the field stays editable because the
             // generic "other" trade would otherwise describe everyone as "Subcontractor".

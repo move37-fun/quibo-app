@@ -14,7 +14,11 @@ import { useForm } from "react-hook-form";
 import { afterEach, describe, expect, it } from "vitest";
 import "../../../test/dom-stubs";
 import { InputStep } from "@/components/calculator/steps/InputStep";
-import { TAX_YEAR } from "@/config/tax-rates";
+import {
+  DEFAULT_TAX_REGION,
+  TAX_YEAR,
+  type TaxRegion,
+} from "@/config/tax-rates";
 import { getTradeById, type Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
@@ -36,6 +40,7 @@ function Harness() {
   });
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [taxYear, setTaxYear] = useState(TAX_YEAR);
+  const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
   return (
     <InputStep
       form={form}
@@ -45,6 +50,8 @@ function Harness() {
       trade={trade}
       taxYear={taxYear}
       onTaxYearChange={setTaxYear}
+      region={region}
+      onRegionChange={setRegion}
     />
   );
 }

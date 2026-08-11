@@ -37,6 +37,7 @@ import {
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
 import { computeSa110Figures, type Sa110Figures } from "@/config/sa110-boxes";
+import type { TaxRegion } from "@/config/tax-rates";
 import { formatGBP } from "@/lib/format";
 
 /** Real filing figures for the return. Reuses the box-config figure shape (the SSOT). */
@@ -188,6 +189,16 @@ interface FilingCommonDetails {
   businessDescription: string;
   /** Tax year the return is for, e.g. "2025-26". */
   taxYear: string;
+  /**
+   * Which income tax regime the taxpayer falls under. REQUIRED — see `Sa110Input`
+   * in config/sa110-boxes.ts for why there is no default: it drives the SA110 tax
+   * figures on a return the subbie signs and posts.
+   *
+   * Note this changes no BOX on the form. HMRC derives Scottish taxpayer status
+   * from the address it holds, so there is nothing to tick — it only has to be
+   * right in the arithmetic.
+   */
+  region: TaxRegion;
 }
 
 /**
@@ -549,6 +560,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     sa110: computeSa110Figures({
       netProfit: boxes.box21,
       cisDeducted: boxes.box38,
+      region: personal.region,
     }),
     notice: PREPARE_AND_POST_NOTICE,
     declarationVersion: DECLARATION_VERSION,

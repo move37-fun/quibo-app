@@ -21,6 +21,7 @@ vi.mock("@/config/billing", () => ({
   QUIBO_FEE_AMOUNT: 9900,
   QUIBO_FEE_CURRENCY: "gbp",
   PAID_COHORT: "test-2",
+  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX: "QUIBO",
 }));
 vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
 vi.mock("@/lib/billing/store", () => ({ getPaymentStore: () => h.store }));
@@ -85,6 +86,19 @@ describe("chargeFilingFee", () => {
     await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
     const [, options] = h.stripeMock.paymentIntents.create.mock.calls[0];
     expect(options).toEqual({ idempotencyKey: "filing-fee-pay_1" });
+  });
+
+  // The Stripe account is shared with other products, so its account-wide
+  // descriptor is not ours to change. The suffix is what puts "QUIBO" on the
+  // subbie's statement line at all.
+  it("passes a statement_descriptor_suffix so the charge is recognisable on a shared account", async () => {
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_ok",
+      status: "succeeded",
+    });
+    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    const [params] = h.stripeMock.paymentIntents.create.mock.calls[0];
+    expect(params.statement_descriptor_suffix).toBe("QUIBO");
   });
 
   it("returns a failed status (does NOT throw) on a declined card", async () => {

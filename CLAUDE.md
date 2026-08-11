@@ -128,7 +128,8 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
   taxDue  = incomeTax(profit − personalAllowance) + class4NIC(profit)
   refund  = cisDeducted − taxDue
   ```
-- **Inputs:** `totalPaidBeforeDeductions` (required); `cisDeducted` (optional, defaults to the standard CIS rate × total); `annualExpenses` (optional, defaults to the trade-average %); `trade`.
+- **Inputs:** `totalPaidBeforeDeductions` (required); `cisDeducted` (optional, defaults to the standard CIS rate × total); `annualExpenses` (optional, defaults to the trade-average %); `region` (optional, defaults to rest-of-UK); `trade`.
+- **Region-aware income tax.** Income tax on non-savings, non-dividend income is **devolved to Scotland**, so `incomeTaxOn(taxable, region)` reads its band table through `incomeTaxBandsFor(region)` — never from `INCOME_TAX_BANDS` directly. **`CLASS4_NIC_BANDS` and `PERSONAL_ALLOWANCE` are reserved UK-wide and must stay region-blind.** The calculator asks "Where's your main home?" (HMRC sets Scottish taxpayer status by main residence, so it is never inferred from the pSEO town). `SCOTTISH_RATES_SIGNED_OFF` is the one-line rollback; the 2025/26 Scottish figures are cited to gov.uk/gov.scot per band and still await Aaron's written confirmation.
 - **Output is a RANGE** (`low` / `central` / `high`), never a single figure, always carrying the disclaimer **"Estimate — confirm before you file."** Helpers `applyBands`, `incomeTaxOn`, `class4NicOn`, `expenseRateForTrade` are exported and tested.
 - **Tests:** [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts) — hand-computed expected values cover bands, NIC, defaults, overrides, no-refund, sub-allowance, clamping, and invalid input. Add a test alongside any engine change; `npm test` must stay green.
 
