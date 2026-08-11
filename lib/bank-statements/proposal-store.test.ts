@@ -1,5 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { buildProposalInsert, type ProposalRow } from "./proposal-store";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// getProposalsForBatch/recordProposals call getServiceSupabase() internally (not
+// injected), so mock the module to control "unconfigured" (null) vs a fake client
+// per test — same pattern as lib/bank-statements/parsed-store.test.ts.
+vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+
+import {
+  buildProposalInsert,
+  getProposalsForBatch,
+  type ProposalRow,
+  recordProposals,
+} from "@/lib/bank-statements/proposal-store";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+const mockGetClient = vi.mocked(getServiceSupabase);
 
 const base: ProposalRow = {
   batchId: "b1",
@@ -52,5 +67,150 @@ describe("buildProposalInsert", () => {
     });
     expect(insert.matched).toBe("parking fine");
     expect(insert.category).toBeNull();
+  });
+
+  it("carries only reason, with category/confidence/matched all null, for unplaceable", () => {
+    // unplaceable is a merchant the model couldn't place at all — it becomes a
+    // question for the customer, not a proposal, so nothing but the reason fills.
+    const insert = buildProposalInsert({
+      ...base,
+      outcome: "unplaceable",
+      category: null,
+      confidence: null,
+      reason: "No matching category for this merchant.",
+      matched: null,
+    });
+    expect(insert.reason).toBe("No matching category for this merchant.");
+    expect(insert.category).toBeNull();
+    expect(insert.confidence).toBeNull();
+    expect(insert.matched).toBeNull();
+  });
+});
+
+/** Minimal fake covering the insert and select→eq→order chains this module uses. */
+function fakeClient(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): SupabaseClient {
+  const chain: Record<string, unknown> = {
+    insert: () => Promise.resolve(result),
+    select: () => chain,
+    eq: () => chain,
+    order: () => Promise.resolve(result),
+  };
+  return { from: () => chain } as unknown as SupabaseClient;
+}
+
+describe("recordProposals", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("returns true for an empty array WITHOUT calling getServiceSupabase", async () => {
+    // No merchants to record means nothing to write — and nothing to configure
+    // either; a caller with Supabase unset must not be penalised for an empty batch.
+    await expect(recordProposals([])).resolves.toBe(true);
+    expect(mockGetClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("getProposalsForBatch", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("returns null (a read FAILURE, not an empty batch) when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(getProposalsForBatch("b1")).resolves.toBeNull();
+  });
+
+  it("returns null (never throws, and never []) when the query errors", async () => {
+    // [] is reserved for "this batch genuinely has zero rows" — see the doc comment.
+    // A caller must be able to tell a read failure apart from that, or a transient
+    // error gets reported as "nothing was ever sent", which would re-authorise
+    // sending a customer's data to Anthropic a second time.
+    mockGetClient.mockReturnValue(
+      fakeClient({ data: null, error: { message: "JWT expired" } }),
+    );
+
+    await expect(getProposalsForBatch("b1")).resolves.toBeNull();
+  });
+
+  it("returns an empty array (not null) when the batch genuinely has no rows yet", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ data: [], error: null }));
+
+    const rows = await getProposalsForBatch("b1");
+
+    expect(rows).not.toBeNull();
+    expect(rows).toEqual([]);
+  });
+
+  it("maps snake_case columns to the domain shape, including proposed_at → proposedAt", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        data: [
+          {
+            batch_id: "b1",
+            lead_id: "l1",
+            tax_year: "2025/26",
+            merchant_key: "screwfix",
+            outcome: "proposed",
+            category: "tools_and_equipment",
+            confidence: "high",
+            reason: "Trade tool merchant.",
+            matched: null,
+            model: "claude-opus-5",
+            usage: { inputTokens: 1, outputTokens: 2 },
+            proposed_at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
+    );
+
+    const rows = await getProposalsForBatch("b1");
+
+    expect(rows).not.toBeNull();
+    expect(rows).toHaveLength(1);
+    expect(rows?.[0]).toEqual({
+      batchId: "b1",
+      leadId: "l1",
+      taxYear: "2025/26",
+      merchantKey: "screwfix",
+      outcome: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Trade tool merchant.",
+      matched: null,
+      model: "claude-opus-5",
+      usage: { inputTokens: 1, outputTokens: 2 },
+      proposedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("never logs a row or a merchant_key on error — only the message", async () => {
+    // merchant_key is transcribed customer narrative; only error.message may reach a log.
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        data: null,
+        error: { message: "permission denied for table categorise_proposals" },
+      }),
+    );
+
+    await getProposalsForBatch("b1");
+
+    for (const call of consoleError.mock.calls) {
+      for (const arg of call) {
+        expect(arg).not.toContain("screwfix");
+        if (typeof arg === "object" && arg !== null) {
+          expect(JSON.stringify(arg)).not.toContain("merchant_key");
+        }
+      }
+    }
+    consoleError.mockRestore();
   });
 });
