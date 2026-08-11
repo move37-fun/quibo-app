@@ -25,7 +25,12 @@ import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { PAID_COHORT, QUIBO_FEE_AMOUNT } from "@/config/billing";
+import {
+  PAID_COHORT,
+  QUIBO_FEE_AMOUNT,
+  QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
+  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
+} from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
 const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
@@ -167,6 +172,25 @@ function MandateFields({
         {formatGBP(QUIBO_FEE_AMOUNT / 100)} to this card when your tax return is
         filed. This is a one-off charge — no subscription, and nothing is taken
         until filing.
+      </p>
+
+      {/*
+        Statement-line disclosure. Quibo bills through a Stripe account shared
+        with other products, whose account-wide descriptor is not ours to change,
+        so the charge reads MOVE37 first and QUIBO only as a suffix. Saying so
+        here is what stops an unrecognised bank-statement line becoming a
+        chargeback — the suffix alone does not. See
+        QUIBO_STATEMENT_DESCRIPTOR_SUFFIX in config/billing.ts; do not remove one
+        without the other.
+      */}
+      <p className="text-muted-foreground mt-2 text-xs leading-snug">
+        On your bank statement this payment appears as{" "}
+        <span className="text-foreground font-semibold">
+          {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
+          {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}
+        </span>{" "}
+        — {QUIBO_STATEMENT_DESCRIPTOR_PREFIX} is the payment account Quibo bills
+        through.
       </p>
 
       {error && (
