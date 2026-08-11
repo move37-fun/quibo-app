@@ -77,7 +77,7 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
-> ⛔ **The DPA is in place; the bank-statement transport is wired; categorisation is still unwired.** Anthropic's DPA is
+> ⛔ **The DPA is in place; both the bank-statement and categorisation transports are wired.** Anthropic's DPA is
 > incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
 > evidence and the recurring sub-processor check live in [docs/anthropic-dpa.md](../../docs/anthropic-dpa.md).
 > Anthropic is listed in [config/subprocessors.ts](../../config/subprocessors.ts) as **`active`** —
@@ -87,9 +87,16 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 > This applies equally to categorisation below — it is the same one-model-vendor posture, not a
 > second thing to track.
 
-## Expense categorisation — built as a pure library, UNWIRED
+## Expense categorisation — wired behind EXPENSE_CATEGORISE_ENABLED
 
-[lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the money-out lines of a reconciled bank statement. Same posture as statement parsing: **pure**, no network, no secrets, and **nothing imports it** — no transport, table, route or feature flag, so no narrative is sent anywhere and no category reaches a customer surface.
+[lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the money-out lines of a reconciled bank statement. The library itself keeps the same posture as statement parsing: **pure**, no network, no secrets. Unlike when this heading said UNWIRED, it is no longer unimported — the transport lives in [lib/anthropic/categorise-groups.ts](../../lib/anthropic/categorise-groups.ts), reached through the admin route `POST /api/admin/bank-statements/[batchId]/categorise`, gated by `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](../../config/expense-categorise.ts)), which is unset (off) by default and deliberately separate from `AI_PARSE_ENABLED` — enabling parse must never silently enable this second, distinct disclosure. Proposals land in the append-only `categorise_proposals` table via [lib/bank-statements/proposal-store.ts](../../lib/bank-statements/proposal-store.ts). Two things hold unchanged from when this library sent nothing anywhere: `Reconciled<T>` still makes an unreconciled statement a compile error before it can reach `groupMoneyOut`, and `Proposal` is still never a claim — only the live-questions step (below) can mint a `Confirmed`.
+
+### The route's wiring — four things worth knowing before running it
+
+- **Default-closed, twice over.** `EXPENSE_CATEGORISE_ENABLED` gates the transport and `EXPENSE_TAXONOMY_SIGNED_OFF` gates the taxonomy it proposes against; either false 404s the route. Neither substitutes for the other — one says "we are permitted to transmit", the other says "the categories we'd transmit against are sound".
+- **Audit BEFORE transmission, fail-closed.** Same posture as the parse route: the transmission is the disclosure and cannot be recalled, so `logAdminAction` is called and checked *before* `sendGroupsForCategorise` runs — a failed audit write returns `503 audit_unavailable` and nothing is sent. The narrower "already categorised, no `force`" refusal at step 9 is the opposite deliberately: that audit write is best-effort, because a refusal discloses nothing and withholding it would protect nothing.
+- **The whole batch or nothing.** Every file the batch holds must be `reconciled` (re-derived via `summariseParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete` rather than categorising a partial year — the same rule `loadCaseProposals` re-implements for the customer-facing read, above.
+- **A lead with no tax year is REFUSED, not defaulted — the fact most likely to look like a bug.** `leads.tax_year` is nullable (calculator leads have one; cohort/Meta-import leads may not), and a subbie can claim four years back with no year ever shown on screen, so guessing one would be an invisible misattribution on every proposal row the batch produces. Running the route against such a lead — a plausible First-20 case — returns `409 lead_missing_tax_year`, correctly, not a stalled request. Closing that gap for cohort leads is a separate, tracked decision, not something to "fix" at this route.
 
 | Module | Responsibility |
 | --- | --- |
@@ -123,6 +130,7 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 | [method-lock.ts](../../lib/live-questions/method-lock.ts) | The mileage-vs-actuals choice, keyed on the PERSON not the case, and never switchable once made |
 | [adopt.ts](../../lib/live-questions/adopt.ts) | `findAdoptableCases` — binds a signed-in customer's verified email to their `leads` rows; see its module doc for the enumeration risk every caller must guard against |
 | [store.ts](../../lib/live-questions/store.ts) | Append-only persistence for answers and the method lock (Supabase-backed, in-memory stub otherwise) |
+| [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins a lead's newest bank-statement batch to its categorise proposals for the questions page; `unavailable` on any read failure, never folded into `none` |
 
 **The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
 
@@ -133,9 +141,9 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 **The route trusts nothing from its own body.** `lead_id` is re-checked against `findAdoptableCases(profile.email)` — the session's own verified email, never anything read from the request — before any row is written; a claimed id outside that set 404s rather than confirming or denying its existence. The batch sweep writes **one row per merchant group**, never one row for the whole screen, which is what keeps `question_id` derivable per merchant for the backup pack.
 
-**What this does NOT mean.** Categorisation above is still unwired, so `app/dashboard/questions/page.tsx` always calls `buildQuestions` with an empty `Proposal[]` — the only question a real customer is asked today is the unconditional `use_of_home_hours` one (see `buildQuestions`'s own comment on why that one is never gated on a proposal existing). The other eight question kinds are real, tested code with no live proposals to exercise them yet, not stubs.
+**What this does NOT mean.** Categorisation above is now wired, so `app/dashboard/questions/page.tsx` calls `buildQuestions` with the real `Proposal[]` that [lib/live-questions/case-proposals.ts](../../lib/live-questions/case-proposals.ts) `loadCaseProposals` joins from the case's newest reconciled batch — a real customer whose categorised batch produced proposals is now asked real per-merchant questions, not only the unconditional `use_of_home_hours` one. The limit that survives: `EXPENSE_CATEGORISE_ENABLED` is off by default, so a lead nobody has run the admin categorise route against is still asked only that one unconditional question — and, separately, a lead with no `tax_year` can never have been categorised at all (the route refuses rather than guessing one). `loadCaseProposals` also never folds a read failure into "nothing outstanding": it returns `unavailable`, and the page renders a distinct retry card rather than the empty state.
 
-> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — a `Confirmed` claim exists once the customer answers, but nothing yet turns it into a return figure — the categorise step is still unwired so no AI-derived proposal reaches a real customer, and no handoff/export to Aaron.
+> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — a `Confirmed` claim exists once the customer answers, but nothing yet turns it into a return figure, so no proposal derived through this wiring reaches an actual filed return — and no handoff/export to Aaron.
 
 ## Traps
 

@@ -18,6 +18,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 
@@ -63,17 +64,31 @@ export default async function QuestionsPage({
     store.getMethodLock(profile.id),
   ]);
 
-  // Categorisation is still UNWIRED (.claude/rules/document-intake.md) — no
-  // pipeline anywhere produces a real Proposal[] for a lead yet, so an
-  // honest proposals list is always empty today, not just for this case.
-  // With no proposals, buildQuestions's per-merchant loop has nothing to
-  // iterate and its motor_method/missing_vehicle_costs branches (both gated
-  // on `hasMotorSpend`, which has no proposal to find motor in) never fire —
-  // the ONLY question this page
-  // can surface right now is the unconditional use_of_home_hours one. That is
-  // correct today and becomes richer the moment the categorise step is wired
-  // in, not a placeholder invented for this page.
-  const questions = buildQuestions([], answers, lock);
+  // Categorise is now WIRED: proposals for this case's newest reconciled batch
+  // become the per-merchant questions. `unavailable` is deliberately NOT folded
+  // into `none`: telling a customer "nothing outstanding" during a read outage is
+  // a false statement about their own return, so it renders as a retry instead.
+  const loaded = await loadCaseProposals(selectedCase.leadId);
+  if (loaded.kind === "unavailable") {
+    return (
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>We can&apos;t load your questions right now</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>
+              Something went wrong on our side. Please refresh in a minute —
+              nothing you&apos;ve already answered has been lost.
+            </p>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+  const questions = buildQuestions(proposals, answers, lock);
 
   if (questions.length === 0) {
     return (
