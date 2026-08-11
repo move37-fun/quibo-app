@@ -51,6 +51,7 @@ import {
   SA100_TR2_QUESTIONS,
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
+import type { TaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -236,6 +237,7 @@ type PrepareValues = z.infer<typeof prepareSchema>;
 export function PrepareReturnForm({
   figures,
   taxYear,
+  region,
   businessDescription,
   onBack,
 }: {
@@ -243,6 +245,12 @@ export function PrepareReturnForm({
   figures: FilingFigures;
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
+  /**
+   * Income tax regime, chosen upstream on the input step — like taxYear it is
+   * carried, not re-asked. The route rejects a missing or unrecognised value
+   * rather than defaulting, so this must be threaded through.
+   */
+  region: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
@@ -319,6 +327,7 @@ export function PrepareReturnForm({
             businessPostcode: values.businessPostcode,
             businessDescription: values.businessDescription,
             taxYear,
+            region,
             // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
             // carries a valid in-year date; a date typed then switched back to "no" is dropped
             // rather than sent, so it can never reach box 5 / box 6.

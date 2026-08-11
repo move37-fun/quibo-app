@@ -84,6 +84,18 @@ export interface Lead {
    */
   taxYear?: string;
   /**
+   * Income tax regime the estimate was computed against ("rest_of_uk" |
+   * "scotland"), chosen on the calculator.
+   *
+   * NOT follow-up metadata, unlike `taxYear` above: this one SELECTED THE BAND
+   * TABLE behind the figure the subbie was shown (Scotland's income tax is
+   * devolved), so it is what makes that figure reproducible. Absent for leads
+   * captured before the question existed — which all used rest-of-UK bands, but
+   * are left absent rather than assumed, so "never asked" stays distinguishable
+   * from "answered rest-of-UK".
+   */
+  taxRegion?: string;
+  /**
    * Capital items entered in the calculator's advanced block (£): assets bought
    * and assets sold this year. CAPTURE ONLY — never read by the calculation
    * engine and never feed the estimate. Capital assets have no single tax
@@ -174,6 +186,7 @@ export class SupabaseLeadStore implements LeadStore {
         session_id: lead.sessionId ?? null,
         self_described_trade: lead.selfDescribedTrade ?? null,
         tax_year: lead.taxYear ?? null,
+        tax_region: lead.taxRegion ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.
         asset_purchases: lead.assetPurchases ?? null,

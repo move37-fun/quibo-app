@@ -19,7 +19,9 @@
 import { z } from "zod";
 
 import {
+  isTaxRegion,
   TAX_YEAR_OPTIONS,
+  type TaxRegion,
   VAT_REGISTRATION_THRESHOLD,
 } from "@/config/tax-rates";
 import type { Step } from "@/lib/calculator/steps";
@@ -63,6 +65,23 @@ const resumeStateSchema = z.strictObject({
     .refine((v) => (TAX_YEAR_OPTIONS as readonly string[]).includes(v), {
       message: "taxYear must be one of the years the calculator offers",
     }),
+  // Which income tax regime the subbie picked. OPTIONAL, and that is load-bearing:
+  // this schema is a strictObject that CLEARS storage on any parse failure, so a
+  // required key would wipe every session written before the region question
+  // existed — mid-journey, on the deploy that shipped it. Optional keeps `v: 1`
+  // valid in both directions, so no version bump is needed. A missing value reads
+  // as DEFAULT_TAX_REGION, which is what those sessions were estimated against.
+  // Validated against the same TAX_REGION_OPTIONS the UI renders, for the reason
+  // spelled out on taxYear above.
+  // The predicate form of `.refine` narrows the inferred type to TaxRegion, which
+  // (unlike taxYear, free-form follow-up metadata) is what the engine demands — so
+  // a restored value flows into calculateRefund with no cast.
+  region: z
+    .string()
+    .refine((v): v is TaxRegion => isTaxRegion(v), {
+      message: "region must be one of the regions the calculator offers",
+    })
+    .optional(),
   showAdvanced: z.boolean(),
   /** A lead was captured in this session. */
   captured: z.boolean(),
@@ -159,7 +178,7 @@ export type EstimateOutcome =
  */
 export function estimateFrom(
   figures: ResumeFigures,
-  opts: { trade: string; expenseRate?: number },
+  opts: { trade: string; expenseRate?: number; region?: TaxRegion },
 ): EstimateOutcome {
   const total = parseMoney(figures.total);
   if (total === null || total <= 0) return { kind: "none" };
@@ -179,6 +198,10 @@ export function estimateFrom(
       materials: parseMoney(figures.materials) ?? undefined,
       annualExpenses: parseMoney(figures.expenses) ?? undefined,
       expenseRate: opts.expenseRate,
+      // Undefined here means the engine's DEFAULT_TAX_REGION (rest-of-UK) — the
+      // right reading both for a session stored before the question existed and
+      // for a caller that never asks it (the pSEO worked example).
+      region: opts.region,
       trade: opts.trade,
     }),
   };

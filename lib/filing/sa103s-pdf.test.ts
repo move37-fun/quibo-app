@@ -1278,6 +1278,7 @@ describe("handwritten identifiers — what reaches the page", () => {
     figures: SAMPLE_RETURN_INPUT.figures,
     personal: {
       identifiers: "handwritten",
+      region: SAMPLE_RETURN_INPUT.personal.region,
       fullName: SAMPLE_RETURN_INPUT.personal.fullName,
       businessDescription: SAMPLE_RETURN_INPUT.personal.businessDescription,
       taxYear: SAMPLE_RETURN_INPUT.personal.taxYear,

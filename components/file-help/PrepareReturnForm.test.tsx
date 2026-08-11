@@ -44,6 +44,7 @@ function renderForm() {
     <PrepareReturnForm
       figures={figures}
       taxYear="2025/26"
+      region="rest_of_uk"
       businessDescription="Plumber"
       onBack={() => {}}
     />,

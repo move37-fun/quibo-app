@@ -16,6 +16,7 @@ describe("computeSa110Figures", () => {
     const figures = computeSa110Figures({
       netProfit: 31_776,
       cisDeducted: 7_592,
+      region: "rest_of_uk",
     });
 
     // (31,776 − 12,570) × 20%
@@ -28,6 +29,31 @@ describe("computeSa110Figures", () => {
     expect(figures.stillOwed).toBe(0);
   });
 
+  it("charges Scottish income tax — but the same Class 4 — for a Scottish taxpayer", () => {
+    // Same subbie as the anchor test above, on the devolved bands. `region` is a
+    // REQUIRED field precisely so this can't be reached by accident: an omission
+    // is a compile error, not a quietly rest-of-UK return.
+    //
+    // Net profit £31,776 → taxable 19,206
+    //   starter        2,827 @ 19% =   537.13
+    //   basic         12,094 @ 20% = 2,418.80
+    //   intermediate   4,285 @ 21% =   899.85  (19,206 − 14,921)
+    //                               = 3,855.78  (vs 3,841.20 rest-of-UK)
+    const figures = computeSa110Figures({
+      netProfit: 31_776,
+      cisDeducted: 7_592,
+      region: "scotland",
+    });
+
+    expect(figures.incomeTax).toBe(3_855.78);
+    // Reserved UK-wide — identical to the rest-of-UK anchor test above.
+    expect(figures.class4Nic).toBe(1_152.36);
+    expect(figures.totalTaxDue).toBe(5_008.14);
+    // More tax due ⇒ LESS overpaid than the £2,598.44 rest-of-UK figure.
+    expect(figures.overpaid).toBe(2_583.86);
+    expect(figures.stillOwed).toBe(0);
+  });
+
   it("carries pence, unlike the whole-pound SA103S combs", () => {
     // SA110's boxes have editable pence cells, so this must read the engine's
     // UNROUNDED helpers. Routing through the engine's roundPounds output would
@@ -35,6 +61,7 @@ describe("computeSa110Figures", () => {
     const figures = computeSa110Figures({
       netProfit: 31_776,
       cisDeducted: 7_592,
+      region: "rest_of_uk",
     });
     expect(Number.isInteger(figures.class4Nic)).toBe(false);
     expect(Number.isInteger(figures.overpaid)).toBe(false);
@@ -46,6 +73,7 @@ describe("computeSa110Figures", () => {
     const figures = computeSa110Figures({
       netProfit: 31_776,
       cisDeducted: 100,
+      region: "rest_of_uk",
     });
     expect(figures.stillOwed).toBe(4_893.56);
     expect(figures.overpaid).toBe(0);
@@ -55,7 +83,11 @@ describe("computeSa110Figures", () => {
     // Both non-zero would be a self-contradicting return. Checked across a range
     // rather than at one point, because the boundary is where it would break.
     for (const cisDeducted of [0, 1_000, 4_993, 4_993.56, 5_000, 20_000]) {
-      const f = computeSa110Figures({ netProfit: 31_776, cisDeducted });
+      const f = computeSa110Figures({
+        netProfit: 31_776,
+        cisDeducted,
+        region: "rest_of_uk",
+      });
       expect(f.overpaid > 0 && f.stillOwed > 0).toBe(false);
     }
   });
@@ -66,6 +98,7 @@ describe("computeSa110Figures", () => {
     const figures = computeSa110Figures({
       netProfit: 31_776,
       cisDeducted: 4_993.56,
+      region: "rest_of_uk",
     });
     expect(figures.overpaid).toBe(0);
     expect(figures.stillOwed).toBe(0);
@@ -74,7 +107,11 @@ describe("computeSa110Figures", () => {
   it("charges no income tax below the personal allowance, but still charges Class 4", () => {
     // The two thresholds are not the same figure, and clamping income tax at zero
     // must not clamp Class 4 with it.
-    const figures = computeSa110Figures({ netProfit: 10_000, cisDeducted: 0 });
+    const figures = computeSa110Figures({
+      netProfit: 10_000,
+      cisDeducted: 0,
+      region: "rest_of_uk",
+    });
     expect(figures.incomeTax).toBe(0);
     expect(figures.class4Nic).toBe(0);
   });
@@ -85,7 +122,11 @@ describe("computeSa110Figures", () => {
     // 115235.99999999999), so that check would fail on a perfectly rounded value
     // and wrongly implicate the code. What matters is the printed representation.
     for (const netProfit of [12_571, 20_000.55, 31_776, 49_999.99]) {
-      const f = computeSa110Figures({ netProfit, cisDeducted: 0 });
+      const f = computeSa110Figures({
+        netProfit,
+        cisDeducted: 0,
+        region: "rest_of_uk",
+      });
       for (const value of [f.incomeTax, f.class4Nic, f.totalTaxDue]) {
         expect(Number(value.toFixed(2))).toBe(value);
       }
