@@ -117,9 +117,11 @@ chargeback.
 - `STRIPE_SECRET_KEY` and (in §5) `STRIPE_WEBHOOK_SECRET` are **secrets**, set with
   `npx wrangler secret put <NAME> --env production`.
 - `STRIPE_PUBLISHABLE_KEY` is **not** a secret and goes in `wrangler.jsonc` as a production
-  `var` — the file already reserves the slot. It is surfaced to the browser through the
-  setup-intent route response rather than a `NEXT_PUBLIC_` build-time var, because this app
-  reads env at runtime on the Worker.
+  `var`. It must be **added** — the production `vars` block does not contain the key today;
+  lines 79–82 are a comment saying Gabriel/Rich add it manually at go-live. (Staging's is
+  present but still `pk_test_REPLACE_ME`, so Stripe is unwired in test mode too.) It is
+  surfaced to the browser through the setup-intent route response rather than a
+  `NEXT_PUBLIC_` build-time var, because this app reads env at runtime on the Worker.
 - **Run `wrangler secret put` in a real terminal.** With no TTY it reads the value from
   stdin, uploads an **empty string**, and still prints `✨ Success! Uploaded secret`. The
   name then appears in `wrangler secret list` and the binding in `wrangler versions view`,
@@ -175,9 +177,12 @@ authorisation to go live.
 
 ## Part 3 — `docs/deployment.md` and the Things log
 
-`docs/deployment.md` currently contains **zero** Stripe content, which is why the Things
-task's "following the existing wrangler/env pattern" points at a pattern that does not
-exist for Stripe. It gains a short section: the three environment keys, which environment
+`docs/deployment.md` currently contains **zero** Stripe content. The pattern is not entirely
+absent — `wrangler.jsonc` lines 34–43 already list the `wrangler secret put` commands for
+`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` and say production live keys are left for
+Gabriel/Rich — but it lives in a config file's comments, where a human following a runbook
+will not find it, and it says nothing about the webhook URL or which events to register.
+So deployment.md gains a short section: the three environment keys, which environment
 gets which key mode, the webhook URL per environment, and a link to the runbook. The
 detail stays in the runbook; deployment.md is the index.
 
