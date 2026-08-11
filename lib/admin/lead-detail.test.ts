@@ -17,7 +17,14 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
 
-import { summariseBatchParse } from "@/lib/admin/lead-detail";
+import type {
+  BankBatchParse,
+  BankParseFile,
+} from "@/lib/admin/bank-parse-view";
+import {
+  categoriseDisabledReason,
+  summariseBatchParse,
+} from "@/lib/admin/lead-detail";
 import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
@@ -134,5 +141,91 @@ describe("summariseBatchParse", () => {
 
     expect(result.alreadyCategorised).toBe(false);
     expect(result.readFailed).toBe(false);
+  });
+});
+
+/** A fully-reconciled, single-file batch — the baseline every test below mutates. */
+function reconciledFile(): BankParseFile {
+  return {
+    path: "lead-1/batch-1/statement.pdf",
+    name: "statement.pdf",
+    status: "reconciled",
+    reconCode: null,
+    detail: null,
+  };
+}
+
+function parse(over: Partial<BankBatchParse>): BankBatchParse {
+  return {
+    batchId: "batch-1",
+    files: [reconciledFile()],
+    readFailed: false,
+    alreadyCategorised: false,
+    ...over,
+  };
+}
+
+describe("categoriseDisabledReason", () => {
+  it("is null (enabled) when the tax year is present and every file reconciled", () => {
+    expect(categoriseDisabledReason(parse({}), "2025/26")).toBeNull();
+  });
+
+  it("names the missing tax year, independently of the reconciled state", () => {
+    // Files are still fully reconciled here — isolating the tax-year condition
+    // from the reconciled-files condition, per the Minor-3 instruction to test
+    // each condition independently.
+    expect(categoriseDisabledReason(parse({}), null)).toBe(
+      "This lead has no tax year on file, so it cannot be categorised yet.",
+    );
+    expect(categoriseDisabledReason(parse({}), undefined)).toBe(
+      "This lead has no tax year on file, so it cannot be categorised yet.",
+    );
+  });
+
+  it("names an unreadable parse state, when the tax year IS present", () => {
+    expect(
+      categoriseDisabledReason(
+        parse({ readFailed: true, files: [] }),
+        "2025/26",
+      ),
+    ).toBe("Couldn't check this batch's reconciled state — retry.");
+  });
+
+  it("names an unreconciled file, when the tax year IS present and the read succeeded", () => {
+    expect(
+      categoriseDisabledReason(
+        parse({
+          files: [
+            reconciledFile(),
+            { ...reconciledFile(), status: "unparsed" },
+          ],
+        }),
+        "2025/26",
+      ),
+    ).toBe("Every file in this batch must be reconciled first.");
+  });
+
+  it("names an unreconciled batch for an empty file list too", () => {
+    expect(categoriseDisabledReason(parse({ files: [] }), "2025/26")).toBe(
+      "Every file in this batch must be reconciled first.",
+    );
+  });
+
+  it("names a missing parse lookup", () => {
+    expect(categoriseDisabledReason(undefined, "2025/26")).toBe(
+      "This batch's state hasn't loaded — retry.",
+    );
+  });
+
+  it("orders the tax-year check BEFORE the reconciled-files check, matching the route's own step order", () => {
+    // Both conditions fail here (no tax year AND an unreconciled file) — the
+    // route's step 6 (tax year) runs before its step 7 (reconciled files), so
+    // this must report the tax-year reason, never the reconciled-files one.
+    const bothFail = parse({
+      files: [{ ...reconciledFile(), status: "unparsed" }],
+    });
+    expect(categoriseDisabledReason(bothFail, null)).toBe(
+      "This lead has no tax year on file, so it cannot be categorised yet.",
+    );
   });
 });

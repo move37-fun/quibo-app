@@ -36,7 +36,11 @@ import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
 import { displayNameFor } from "@/lib/admin/display-name";
-import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
+import {
+  type BankFile,
+  categoriseDisabledReason,
+  getLeadDetail,
+} from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
 
@@ -468,16 +472,16 @@ export default async function LeadDetailPage({
                   ? (b.files as BankFile[])
                   : [];
                 const parse = bankParse.find((p) => p.batchId === String(b.id));
-                // Categorise is disabled unless every file in the batch is
-                // reconciled — the route refuses a partial batch anyway (409
-                // batch_incomplete), but a button that always 409s reads as
-                // broken software. An unreadable parse state (readFailed) or no
-                // files at all count as "not ready" too.
-                const categoriseDisabled =
-                  !parse ||
-                  parse.readFailed ||
-                  parse.files.length === 0 ||
-                  parse.files.some((f) => f.status !== "reconciled");
+                // Models every always-refuse path the categorise route checks
+                // (tax year, parse read failure, unreconciled files) — see
+                // categoriseDisabledReason's own header for what's deliberately
+                // left out (no_money_out, which needs line-item data this page
+                // doesn't have).
+                const categoriseDisabledReasonForBatch =
+                  categoriseDisabledReason(
+                    parse,
+                    (lead.tax_year as string | null | undefined) ?? null,
+                  );
                 return (
                   <div
                     key={String(b.id)}
@@ -527,7 +531,7 @@ export default async function LeadDetailPage({
                     parse ? (
                       <CategoriseButton
                         batchId={parse.batchId}
-                        disabled={categoriseDisabled}
+                        disabledReason={categoriseDisabledReasonForBatch}
                         alreadyCategorised={parse.alreadyCategorised}
                       />
                     ) : null}

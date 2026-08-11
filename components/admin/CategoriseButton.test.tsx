@@ -2,11 +2,14 @@
 
 /**
  * What matters here is the three requirements from the brief: the button is
- * disabled with a reason shown when the batch isn't fully reconciled; `force`
- * requires a confirm naming the cost before ANY fetch fires; and an error response
- * renders only the route's `error` discriminant — never a merchant key, narrative,
- * or amount. None of these are visible in a screenshot alone, so each gets its own
- * assertion here.
+ * disabled with a reason shown when the route would refuse it; `force` requires a
+ * confirm naming the cost before ANY fetch fires; and an error response renders
+ * only the route's `error` discriminant — never a merchant key, narrative, or
+ * amount. None of these are visible in a screenshot alone, so each gets its own
+ * assertion here. `disabledReason` itself (which condition wins, in what order) is
+ * covered separately in lib/admin/lead-detail.test.ts, alongside
+ * categoriseDisabledReason — this file only checks that CategoriseButton renders
+ * whatever string it's given and disables the button whenever it's non-null.
  */
 
 import {
@@ -50,11 +53,11 @@ afterEach(() => {
 });
 
 describe("CategoriseButton", () => {
-  it("is enabled when the batch is fully reconciled", () => {
+  it("is enabled when disabledReason is null", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={false}
       />,
     );
@@ -62,18 +65,18 @@ describe("CategoriseButton", () => {
     expect((categoriseButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("is disabled with a visible reason when the batch is not fully reconciled", () => {
+  it("is disabled and shows whatever reason it's given", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={true}
+        disabledReason="This lead has no tax year on file, so it cannot be categorised yet."
         alreadyCategorised={false}
       />,
     );
 
     expect((categoriseButton() as HTMLButtonElement).disabled).toBe(true);
     expect(
-      screen.getByText(/every file in this batch must be reconciled first/i),
+      screen.getByText(/this lead has no tax year on file/i),
     ).toBeDefined();
   });
 
@@ -83,7 +86,7 @@ describe("CategoriseButton", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={false}
       />,
     );
@@ -103,7 +106,7 @@ describe("CategoriseButton", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={true}
       />,
     );
@@ -122,7 +125,7 @@ describe("CategoriseButton", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={true}
       />,
     );
@@ -153,7 +156,7 @@ describe("CategoriseButton", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={false}
       />,
     );
@@ -179,7 +182,7 @@ describe("CategoriseButton", () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={false}
       />,
     );
@@ -192,11 +195,11 @@ describe("CategoriseButton", () => {
     expect(screen.getByText(/3 merchants/i)).toBeDefined();
   });
 
-  it("refreshes the server tree after a run, so disabled/alreadyCategorised catch up", async () => {
+  it("refreshes the server tree after a run, so disabledReason/alreadyCategorised catch up", async () => {
     render(
       <CategoriseButton
         batchId="b1"
-        disabled={false}
+        disabledReason={null}
         alreadyCategorised={false}
       />,
     );

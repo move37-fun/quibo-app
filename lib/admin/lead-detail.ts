@@ -145,6 +145,53 @@ export async function summariseBatchParse(
   }
 }
 
+/**
+ * Why CategoriseButton should be disabled for one batch, and the human-readable
+ * reason to show — or `null` when the route will actually accept the request.
+ *
+ * Models every ALWAYS-REFUSE path the categorise route checks before it needs
+ * anything this function doesn't already have (see the route's own step
+ * ordering): batch not found in this page's view, the lead has no tax year
+ * (409 `lead_missing_tax_year`), the parse state couldn't be read, and not every
+ * file has reconciled (409 `batch_incomplete`). Order matches the route's own
+ * (tax year before the reconciled-files check), so when two conditions both
+ * fail, the reason shown is the one the route would actually hit first.
+ *
+ * DELIBERATELY NOT MODELLED: the route's 409 `no_money_out` (empty
+ * `groupMoneyOut` result). Whether a fully-reconciled batch's money-out lines
+ * group to zero depends on the actual transaction data, which this function —
+ * fed only server-rendered summary props, no DB call — does not have. Giving it
+ * that data just to light up a button would mean shipping line-item detail to
+ * the client for no other reason, which is a worse trade than leaving this one
+ * case to the route: `CategoriseButton`'s `messageFor` already renders
+ * `no_money_out` as a clear, count-free message rather than a broken-looking
+ * failure, so nothing here needs to pre-empt it.
+ *
+ * Extracted (beside `summariseBatchParse`) so each condition is independently
+ * testable without rendering the page.
+ */
+export function categoriseDisabledReason(
+  parse: BankBatchParse | undefined,
+  taxYear: string | null | undefined,
+): string | null {
+  if (!parse) {
+    return "This batch's state hasn't loaded — retry.";
+  }
+  if (!taxYear) {
+    return "This lead has no tax year on file, so it cannot be categorised yet.";
+  }
+  if (parse.readFailed) {
+    return "Couldn't check this batch's reconciled state — retry.";
+  }
+  if (
+    parse.files.length === 0 ||
+    parse.files.some((f) => f.status !== "reconciled")
+  ) {
+    return "Every file in this batch must be reconciled first.";
+  }
+  return null;
+}
+
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const lead = await fetchById("leads", id, "*");
   if (!lead) return null;

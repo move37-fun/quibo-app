@@ -8,12 +8,14 @@
  * unrelated files), so there is no per-file loop to mirror.
  *
  * ---------------------------------------------------------------------------
- * DISABLED UNTIL EVERY FILE IS RECONCILED.
+ * DISABLED UNLESS THE ROUTE WILL ACTUALLY ACCEPT IT.
  * ---------------------------------------------------------------------------
- * The route refuses a partial batch anyway (409 batch_incomplete), but a button that
- * always 409s reads as broken software. `disabled` is computed by the page from the
- * SAME per-file reconciled state the parse card already renders — this component
- * trusts that prop rather than re-deriving it from `BankParseFile[]` a second time.
+ * The route refuses several ways (409 batch_incomplete, 409 lead_missing_tax_year, ...)
+ * anyway, but a button that always fails reads as broken software. `disabledReason` is
+ * computed server-side by `categoriseDisabledReason` (lib/admin/lead-detail.ts), which
+ * models every one of the route's always-refuse paths this component doesn't need a DB
+ * call to check — this component just renders it, it never re-derives readiness.
+ * `null` means the route should accept the request.
  *
  * ---------------------------------------------------------------------------
  * FORCE SITS BEHIND A CONFIRM THAT NAMES THE COST.
@@ -95,11 +97,12 @@ function messageFor(code: string | undefined, status: number): string {
 
 export function CategoriseButton({
   batchId,
-  disabled,
+  disabledReason,
   alreadyCategorised,
 }: {
   batchId: string;
-  disabled: boolean;
+  /** Why the button can't be used yet, or `null` when the route should accept it. */
+  disabledReason: string | null;
   alreadyCategorised: boolean;
 }) {
   const router = useRouter();
@@ -165,7 +168,7 @@ export function CategoriseButton({
           type="button"
           variant="outline"
           size="sm"
-          disabled={disabled || running}
+          disabled={disabledReason !== null || running}
           onClick={onClick}
         >
           <Sparkles />
@@ -176,10 +179,8 @@ export function CategoriseButton({
               : "Categorise"}
         </Button>
       </div>
-      {disabled ? (
-        <p className="text-xs text-muted-foreground">
-          Every file in this batch must be reconciled first.
-        </p>
+      {disabledReason !== null ? (
+        <p className="text-xs text-muted-foreground">{disabledReason}</p>
       ) : null}
       {state.kind === "error" ? (
         <p className="text-xs text-destructive" role="alert">
