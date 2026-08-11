@@ -22,6 +22,13 @@ export interface MissingMerchantsNoticeProps {
  * notification mechanism behind this yet, so the copy states the fact and
  * asks for nothing from the customer, rather than committing to a timeline
  * this pipeline cannot keep.
+ *
+ * ⚠️ THE COUNT IS BUSINESSES, NOT PAYMENTS, and the copy must keep saying so.
+ * Each entry is a merchant GROUP, which may hold any number of transactions —
+ * `groupMoneyOut` buckets a whole year's spend at one merchant into a single
+ * key. Calling one such entry "1 payment" understates unresolved spend to the
+ * customer in the reassuring direction: a single unplaced builders' merchant
+ * could be seven payments and most of their materials.
  */
 export function MissingMerchantsNotice({
   missingMerchantKeys,
@@ -33,16 +40,18 @@ export function MissingMerchantsNotice({
     <Card>
       <CardHeader>
         <CardTitle>
-          We couldn&apos;t place {count} payment{count === 1 ? "" : "s"}
+          We couldn&apos;t place {count} business
+          {count === 1 ? "" : "es"} you paid
         </CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         <p>
           {count === 1
-            ? "A payment on your statements"
-            : "A few payments on your statements"}{" "}
-          didn&apos;t match anywhere we could ask you about it. This isn&apos;t
-          something you need to do anything about right now.
+            ? "One business on your statements"
+            : "A few businesses on your statements"}{" "}
+          didn&apos;t match anywhere we could ask you about, so any payments to{" "}
+          {count === 1 ? "it" : "them"} aren&apos;t included yet. This
+          isn&apos;t something you need to do anything about right now.
         </p>
       </CardContent>
     </Card>

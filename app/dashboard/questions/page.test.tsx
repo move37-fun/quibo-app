@@ -234,7 +234,9 @@ describe("/dashboard/questions", () => {
     });
     render(element);
     expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
-    expect(screen.getByText(/couldn.t place 2 payments/i)).toBeTruthy();
+    // "businesses", not "payments": one entry is a merchant GROUP, which may hold
+    // any number of transactions — see MissingMerchantsNotice.
+    expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();
   });
 
   it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
@@ -275,6 +277,6 @@ describe("/dashboard/questions", () => {
     // The one row that IS unusable still gets surfaced, even in the branch
     // that behaves like "none" for question-building purposes — the notice
     // and the empty state are not mutually exclusive.
-    expect(screen.getByText(/couldn.t place 1 payment\b/i)).toBeTruthy();
+    expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
   });
 });

@@ -271,6 +271,6 @@ describe("/dashboard", () => {
     });
     render(element);
     expect(screen.getByText(/all done/i)).toBeTruthy();
-    expect(screen.getByText(/couldn.t place 1 payment\b/i)).toBeTruthy();
+    expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
   });
 });
