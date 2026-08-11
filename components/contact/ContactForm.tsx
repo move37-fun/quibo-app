@@ -16,6 +16,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FieldContent, FieldError } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -32,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { TRADES } from "@/config/trades";
 
@@ -145,7 +147,7 @@ export function ContactForm() {
                   <Input
                     placeholder="Full name"
                     autoComplete="name"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -165,7 +167,7 @@ export function ContactForm() {
                     placeholder="you@example.com"
                     inputMode="email"
                     autoComplete="email"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -190,7 +192,7 @@ export function ContactForm() {
                     placeholder="Mobile number"
                     inputMode="tel"
                     autoComplete="tel"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -212,7 +214,7 @@ export function ContactForm() {
                 </FormLabel>
                 <Select value={field.value} onValueChange={field.onChange}>
                   <FormControl>
-                    <SelectTrigger className="h-11 w-full">
+                    <SelectTrigger size="lg" className="w-full">
                       <SelectValue placeholder="Select your trade" />
                     </SelectTrigger>
                   </FormControl>
@@ -243,6 +245,7 @@ export function ContactForm() {
                 <FormControl>
                   <Textarea
                     placeholder="Tell us how we can help."
+                    size="lg"
                     className="min-h-28"
                     {...field}
                   />
@@ -257,36 +260,41 @@ export function ContactForm() {
           control={form.control}
           name="consent"
           render={({ field }) => (
-            <FormItem className="mt-5">
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                </FormControl>
-                <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
+            <FormItem orientation="horizontal" className="mt-5">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(v) => field.onChange(v === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
                   I&apos;m happy for Quibo to use these details to reply to me.
                 </FormLabel>
-              </div>
-              <FormMessage />
+                <FormMessage />
+              </FieldContent>
             </FormItem>
           )}
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
+          size="cta"
+          className="mt-5"
         >
-          {form.formState.isSubmitting ? "Sending…" : "Send message"}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Sending…
+            </>
+          ) : (
+            "Send message"
+          )}
         </Button>
       </form>
     </Form>
