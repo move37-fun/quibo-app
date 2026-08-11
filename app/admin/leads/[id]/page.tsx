@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { CategoriseButton } from "@/components/admin/CategoriseButton";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { FileLink } from "@/components/admin/FileLink";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
@@ -32,6 +33,8 @@ import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { type BankFile, getLeadDetail } from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
@@ -464,6 +467,17 @@ export default async function LeadDetailPage({
                 const files = Array.isArray(b.files)
                   ? (b.files as BankFile[])
                   : [];
+                const parse = bankParse.find((p) => p.batchId === String(b.id));
+                // Categorise is disabled unless every file in the batch is
+                // reconciled — the route refuses a partial batch anyway (409
+                // batch_incomplete), but a button that always 409s reads as
+                // broken software. An unreadable parse state (readFailed) or no
+                // files at all count as "not ready" too.
+                const categoriseDisabled =
+                  !parse ||
+                  parse.readFailed ||
+                  parse.files.length === 0 ||
+                  parse.files.some((f) => f.status !== "reconciled");
                 return (
                   <div
                     key={String(b.id)}
@@ -496,20 +510,27 @@ export default async function LeadDetailPage({
                     {/* The parse trigger renders ONLY while the transport is enabled:
                         both routes 404 when AI_PARSE_ENABLED is unset, so a visible
                         control would assert a capability this environment lacks. */}
-                    {AI_PARSE_ENABLED
-                      ? (() => {
-                          const parse = bankParse.find(
-                            (p) => p.batchId === String(b.id),
-                          );
-                          return parse ? (
-                            <StatementParseRunner
-                              batchId={parse.batchId}
-                              files={parse.files}
-                              readFailed={parse.readFailed}
-                            />
-                          ) : null;
-                        })()
-                      : null}
+                    {AI_PARSE_ENABLED && parse ? (
+                      <StatementParseRunner
+                        batchId={parse.batchId}
+                        files={parse.files}
+                        readFailed={parse.readFailed}
+                      />
+                    ) : null}
+                    {/* Same reasoning, separate gate: EXPENSE_CATEGORISE_ENABLED and
+                        EXPENSE_TAXONOMY_SIGNED_OFF are the route's OWN two 404 checks
+                        (step 2), distinct from AI_PARSE_ENABLED — enabling parse must
+                        never look like it also enabled this second, distinct
+                        narrative disclosure. */}
+                    {EXPENSE_CATEGORISE_ENABLED &&
+                    EXPENSE_TAXONOMY_SIGNED_OFF &&
+                    parse ? (
+                      <CategoriseButton
+                        batchId={parse.batchId}
+                        disabled={categoriseDisabled}
+                        alreadyCategorised={parse.alreadyCategorised}
+                      />
+                    ) : null}
                   </div>
                 );
               })

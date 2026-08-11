@@ -41,6 +41,14 @@ export interface BankBatchParse {
    * 503 `read_failed`.
    */
   readFailed: boolean;
+  /**
+   * Whether ANY categorise_proposals row exists for this batch — i.e.
+   * summariseProposals(...).attempted (lib/bank-statements/proposal-status.ts), which is
+   * itself derived from nothing but the row count, so no group list is needed to compute
+   * it. Drives CategoriseButton's confirm-before-force gate; never carries a merchant key
+   * or narrative, only this boolean.
+   */
+  alreadyCategorised: boolean;
 }
 
 /** Map files + statuses (index-aligned) to the client shape. Never compacts. */

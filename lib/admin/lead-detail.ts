@@ -20,6 +20,8 @@ import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
 import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
+import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
@@ -95,14 +97,31 @@ export interface LeadDetail {
  *
  * Extracted from `getLeadDetail` so this guard is unit-testable without mocking the
  * whole aggregation (Supabase reads, profiles, WhatsApp thread, ...).
+ *
+ * Also computes `alreadyCategorised`, via the SAME `summariseProposals` the
+ * categorise route's own re-send guard uses (lib/bank-statements/proposal-status.ts
+ * names this function — the admin lead detail — as one of its three intended
+ * callers). `attempted` is derived purely from the row count, so the `groups` arg
+ * doesn't affect it here and an empty array is deliberately passed rather than
+ * re-deriving `groupMoneyOut` from the reconciled statements just for this boolean —
+ * that would cost a second read/computation for a value the function already gives
+ * for free. A `getProposalsForBatch` read failure degrades to `false` (unknown, not
+ * "definitely not attempted"): the CategoriseButton is one caller among several
+ * (curl, another tab), so an over-eager confirm is a false negative here, never a
+ * suppressed refusal — the route's own guard still fires either way.
  */
 export async function summariseBatchParse(
   batchId: string,
   files: BankFile[],
 ): Promise<BankBatchParse> {
-  const rows = await getParsedStatementsForBatch(batchId);
+  const [rows, proposalRows] = await Promise.all([
+    getParsedStatementsForBatch(batchId),
+    getProposalsForBatch(batchId),
+  ]);
+  const alreadyCategorised =
+    proposalRows !== null && summariseProposals([], proposalRows).attempted;
   if (rows === null) {
-    return { batchId, files: [], readFailed: true };
+    return { batchId, files: [], readFailed: true, alreadyCategorised };
   }
   try {
     const statuses = summariseParsedFiles(
@@ -113,6 +132,7 @@ export async function summariseBatchParse(
       batchId,
       files: toBankParseFiles(files, statuses),
       readFailed: false,
+      alreadyCategorised,
     };
   } catch (err) {
     // Message only — never the caught value, which may carry a transcribed row
@@ -121,7 +141,7 @@ export async function summariseBatchParse(
       "[admin] bank-parse summarisation failed for batch",
       err instanceof Error ? err.message : String(err),
     );
-    return { batchId, files: [], readFailed: true };
+    return { batchId, files: [], readFailed: true, alreadyCategorised };
   }
 }
 
