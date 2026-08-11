@@ -42,10 +42,10 @@ The consequence, stated plainly: **a lead with no tax year cannot be categorised
 - `lib/anthropic/categorise-groups.test.ts`
 - `supabase/migrations/20260811090000_categorise_proposals.sql` — the table.
 - `supabase/migrations/20260811090100_audit_categorise_proposed_vocabulary.sql` — column comment only.
-- `lib/expense-categorise/proposal-store.ts` — append + read back. Server-side.
-- `lib/expense-categorise/proposal-store.test.ts`
-- `lib/expense-categorise/proposal-status.ts` — the shared pure summariser.
-- `lib/expense-categorise/proposal-status.test.ts`
+- `lib/bank-statements/proposal-store.ts` — append + read back. Server-side.
+- `lib/bank-statements/proposal-store.test.ts`
+- `lib/bank-statements/proposal-status.ts` — the shared pure summariser.
+- `lib/bank-statements/proposal-status.test.ts`
 - `app/api/admin/bank-statements/[batchId]/categorise/route.ts`
 - `app/api/admin/bank-statements/[batchId]/categorise/route.test.ts`
 - `components/admin/CategoriseButton.tsx`
@@ -470,8 +470,8 @@ git commit -m "feat(categorise): add the transport and its default-closed gate"
 
 **Files:**
 - Create: `supabase/migrations/20260811090000_categorise_proposals.sql`
-- Create: `lib/expense-categorise/proposal-store.ts`
-- Test: `lib/expense-categorise/proposal-store.test.ts`
+- Create: `lib/bank-statements/proposal-store.ts`
+- Test: `lib/bank-statements/proposal-store.test.ts`
 
 **Interfaces:**
 - Consumes: `ExpenseCategoryId` from `@/config/expense-categories`; `ConfidenceBand` from `@/lib/expense-categorise/types`; `getServiceSupabase` from `@/lib/supabase/server`.
@@ -605,7 +605,7 @@ comment on table public.categorise_proposals is
 
 - [ ] **Step 2: Write the failing test**
 
-Create `lib/expense-categorise/proposal-store.test.ts`:
+Create `lib/bank-statements/proposal-store.test.ts`:
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -668,12 +668,12 @@ describe("buildProposalInsert", () => {
 
 - [ ] **Step 3: Run it to make sure it fails**
 
-Run: `npx vitest run lib/expense-categorise/proposal-store.test.ts`
+Run: `npx vitest run lib/bank-statements/proposal-store.test.ts`
 Expected: FAIL — `Cannot find module './proposal-store'`.
 
 - [ ] **Step 4: Write the store**
 
-Create `lib/expense-categorise/proposal-store.ts`:
+Create `lib/bank-statements/proposal-store.ts`:
 
 ```ts
 /**
@@ -687,11 +687,14 @@ Create `lib/expense-categorise/proposal-store.ts`:
  * unit-testable without a database, in particular the assertion that no amount
  * and no raw model response ever reaches a column.
  *
- * NOTE this module is the ONE part of lib/expense-categorise/ that is not pure —
- * it imports the Supabase client. It sits here rather than in lib/bank-statements/
- * because it is the categorise step's own storage, and the pure library's
- * purity claim is about the files that build prompts and validate responses
- * (protocol.ts, categorise.ts, merchant.ts, types.ts), which this does not touch.
+ * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorise/. The
+ * categorise library is PURE — no network, no secrets, no server-only — and this
+ * module imports the service-role Supabase client, so putting it there would break
+ * that guarantee for every consumer and every test that relies on it. The parse
+ * step already set the precedent: lib/statement-parse/ is pure and its storage
+ * lives here as parsed-store.ts. A reader looking for "where do categorise rows
+ * get written" therefore finds it next to the parse equivalent rather than in a
+ * library documented as sending nothing.
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
@@ -858,7 +861,7 @@ export async function getProposalsForBatch(
 
 - [ ] **Step 5: Run the tests and make sure they pass**
 
-Run: `npx vitest run lib/expense-categorise/proposal-store.test.ts`
+Run: `npx vitest run lib/bank-statements/proposal-store.test.ts`
 Expected: PASS, 3 tests.
 
 - [ ] **Step 6: Confirm the migration-uniqueness test still passes**
@@ -870,7 +873,7 @@ Expected: PASS. If it fails on a duplicate prefix, rename **this** (unapplied) f
 
 ```bash
 npm test && npm run typecheck && npm run lint
-git add supabase/migrations/20260811090000_categorise_proposals.sql lib/expense-categorise/proposal-store.ts lib/expense-categorise/proposal-store.test.ts
+git add supabase/migrations/20260811090000_categorise_proposals.sql lib/bank-statements/proposal-store.ts lib/bank-statements/proposal-store.test.ts
 git commit -m "feat(categorise): add the append-only categorise_proposals table and its store"
 ```
 
@@ -881,8 +884,8 @@ git commit -m "feat(categorise): add the append-only categorise_proposals table 
 This is the load-bearing task. Everything else is plumbing; this file decides whether a customer's data gets sent again.
 
 **Files:**
-- Create: `lib/expense-categorise/proposal-status.ts`
-- Test: `lib/expense-categorise/proposal-status.test.ts`
+- Create: `lib/bank-statements/proposal-status.ts`
+- Test: `lib/bank-statements/proposal-status.test.ts`
 
 **Interfaces:**
 - Consumes: `ProposalRecord` from `./proposal-store`; `MerchantGroup`, `Proposal`, `asProposal` from `./types`.
@@ -892,7 +895,7 @@ This is the load-bearing task. Everything else is plumbing; this file decides wh
 
 - [ ] **Step 1: Write the failing test**
 
-Create `lib/expense-categorise/proposal-status.test.ts`:
+Create `lib/bank-statements/proposal-status.test.ts`:
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -1035,12 +1038,12 @@ describe("summariseProposals", () => {
 
 - [ ] **Step 2: Run it to make sure it fails**
 
-Run: `npx vitest run lib/expense-categorise/proposal-status.test.ts`
+Run: `npx vitest run lib/bank-statements/proposal-status.test.ts`
 Expected: FAIL — `Cannot find module './proposal-status'`.
 
 - [ ] **Step 3: Write the summariser**
 
-Create `lib/expense-categorise/proposal-status.ts`:
+Create `lib/bank-statements/proposal-status.ts`:
 
 ```ts
 /**
@@ -1150,7 +1153,7 @@ export function summariseProposals(
 
 - [ ] **Step 4: Run the tests and make sure they pass**
 
-Run: `npx vitest run lib/expense-categorise/proposal-status.test.ts`
+Run: `npx vitest run lib/bank-statements/proposal-status.test.ts`
 Expected: PASS, 7 tests.
 
 - [ ] **Step 5: Mutation-check the two rules that matter**
@@ -1164,7 +1167,7 @@ Both must fail when broken, or the tests are decorative:
 
 ```bash
 npm test && npm run typecheck && npm run lint
-git add lib/expense-categorise/proposal-status.ts lib/expense-categorise/proposal-status.test.ts
+git add lib/bank-statements/proposal-status.ts lib/bank-statements/proposal-status.test.ts
 git commit -m "feat(categorise): add the shared proposal summariser that re-mints the brand"
 ```
 
@@ -1253,7 +1256,7 @@ async function load(overrides: {
   // ...doMock @/config/expense-categorise, @/config/expense-categories,
   // @/lib/admin/api-guard, @/lib/admin/audit, @/lib/bank-statements/store,
   // @/lib/bank-statements/parsed-store, @/lib/bank-statements/parsed-status,
-  // @/lib/leads/store, @/lib/expense-categorise/proposal-store,
+  // @/lib/leads/store, @/lib/bank-statements/proposal-store,
   // @/lib/anthropic/categorise-groups, and @/lib/env per `overrides`.
   return await import("./route");
 }
@@ -1628,9 +1631,23 @@ With `EXPENSE_CATEGORISE_ENABLED=true` and a fully-parsed batch on a lead **that
 
 - [ ] **Step 3: Update the docs**
 
-In `CLAUDE.md`, the categorise paragraph currently opens **"Categorisation exists as a pure library but is UNWIRED"** and states "there is still no transport, table, route or flag, nothing imports the library, and no figure reaches a customer surface." Every clause of that is false after Step 1. Rewrite to say it is wired behind `EXPENSE_CATEGORISE_ENABLED` (default off), name the route and the table, and keep the two claims that are still true: it emits `Proposal` and never a claim, and **no recompute step exists**, so a `Confirmed` claim still becomes no return figure. Update the "Still not built" line to drop the categorise clause and keep recompute and the Aaron export.
+PR #238 restructured this section into a **table**, so these are the exact targets — do not go looking for the old paragraph form.
 
-Make the same corrections in `.claude/rules/document-intake.md`.
+**`CLAUDE.md`, the "Current state of the pipeline" table.** Two rows become false at Step 1:
+
+- The **Categorisation** row currently reads `**UNWIRED.** Taxonomy signed off (…), but sign-off is not wiring: no transport, table, route or flag, and no *runtime* importer.` Every clause after "Taxonomy signed off" is now false. Rewrite the row to say it is **wired behind `EXPENSE_CATEGORISE_ENABLED`** ([config/expense-categorise.ts](../../../config/expense-categorise.ts)), unset (off) by default, naming the route (`POST /api/admin/bank-statements/[batchId]/categorise`) and the table (`categorise_proposals`, append-only). Keep the cash-basis sentence — it is still true.
+- The **Live questions** row currently reads `But it is fed an empty Proposal[], so the only question a real customer is asked is the unconditional use_of_home_hours.` Both clauses are false at Step 1. Rewrite to say it is fed real proposals from the newest reconciled batch, and state the limit that IS still true: **a lead with no `tax_year` is refused, not defaulted**, so such a lead is asked nothing.
+
+Leave the **Recompute / second check, export to Aaron | Not built.** row exactly as it is — that is the one status this plan does not change, and it is the claim that keeps a reader from thinking a figure now reaches a return.
+
+**`.claude/rules/document-intake.md`.** Two places:
+
+- The heading at line 90, `## Expense categorisation — built as a pure library, UNWIRED` — the last word is now wrong.
+- The paragraph immediately under it, which says `**nothing imports it** — no transport, table, route or feature flag, so no narrative is sent anywhere and no category reaches a customer surface.` Replace with the wired description: the transport in `lib/anthropic/categorise-groups.ts`, the gate, the route, the append-only table, and the shared summariser — plus the two claims that survive unchanged: `Reconciled<T>` still makes an unreconciled statement a compile error, and `Proposal`-never-a-claim still holds because only live-questions mints `Confirmed`.
+
+Add a short new subsection to that rule describing the wiring: the gate's default-closed posture, the audit-before-transmit fail-closed rule, the whole-batch requirement, and **the tax-year refusal** — that last one is the operational fact most likely to be mistaken for a bug by whoever next runs the route against a First-20 lead.
+
+Do **not** touch the `NEVER_ALLOWABLE` / use-of-home blockquotes further down; they were corrected in #235 and are accurate.
 
 - [ ] **Step 4: Full gauntlet and commit**
 
