@@ -121,8 +121,12 @@ function isValidAnswer(value: unknown): value is Answer {
         v.privateUsePercent >= 0 &&
         v.privateUsePercent <= 100
       );
-    case "capital_item":
-      return typeof v.acknowledged === "boolean";
+    // No `capital_item` case: the outcome was deleted with Aaron's cash-basis
+    // ruling (7 Aug 2026), so plant is claimed as an ordinary expense through
+    // the confirm_* kinds. A stale client still posting that kind falls to
+    // `default` and is REJECTED rather than stored — the right direction, since
+    // an acknowledged-only answer mints no claim and would leave the spend
+    // neither claimed nor excluded.
     default:
       return false;
   }

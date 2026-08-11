@@ -108,24 +108,6 @@ describe("buildQuestions", () => {
     ).toBe(true);
   });
 
-  it("surfaces a capital item rather than dropping it", () => {
-    // Silently dropping it would discard a legitimate capital-allowances
-    // claim — the invisible under-claim direction.
-    const plant = proposal("plant hire ltd", {
-      kind: "capital_item",
-      reason: "Plant.",
-    });
-    const questions = buildQuestions([plant], [], null);
-    expect(
-      questions.some(
-        (q) =>
-          q.kind === "capital_item" &&
-          "group" in q &&
-          q.group.merchantKey === "plant hire ltd",
-      ),
-    ).toBe(true);
-  });
-
   it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {
     // Confidence only changes HOW something is asked, never WHETHER — a
     // low-confidence guess must not be silently discarded.
