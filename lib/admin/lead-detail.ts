@@ -18,7 +18,10 @@ import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
-import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import {
+  assessBatchForGrouping,
+  summariseParsedFiles,
+} from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
@@ -109,10 +112,22 @@ export interface LeadDetail {
  * "definitely not attempted"): the CategoriseButton is one caller among several
  * (curl, another tab), so an over-eager confirm is a false negative here, never a
  * suppressed refusal — the route's own guard still fires either way.
+ *
+ * Also computes `chainHeld` from the SAME `assessBatchForGrouping` the categorise
+ * route and `loadCaseProposals` use, so all three agree about whether a batch's
+ * money-out lines may be grouped at all. Only the boolean crosses to the client —
+ * the verdict's `statements` carry the whole transcription (see bank-parse-view.ts's
+ * privacy note). Both read-failure branches report `false`: a batch whose state
+ * cannot be determined must not offer a control that could transmit.
+ *
+ * `isNewest` is passed in rather than derived: only the caller knows this batch's
+ * position in the lead's newest-first list, and re-reading `listBatchIdsForLead`
+ * here would cost a query per batch to learn something the caller already has.
  */
 export async function summariseBatchParse(
   batchId: string,
   files: BankFile[],
+  isNewest: boolean,
 ): Promise<BankBatchParse> {
   const [rows, proposalRows] = await Promise.all([
     getParsedStatementsForBatch(batchId),
@@ -121,7 +136,14 @@ export async function summariseBatchParse(
   const alreadyCategorised =
     proposalRows !== null && summariseProposals([], proposalRows).attempted;
   if (rows === null) {
-    return { batchId, files: [], readFailed: true, alreadyCategorised };
+    return {
+      batchId,
+      files: [],
+      readFailed: true,
+      alreadyCategorised,
+      chainHeld: false,
+      isNewest,
+    };
   }
   try {
     const statuses = summariseParsedFiles(
@@ -133,6 +155,8 @@ export async function summariseBatchParse(
       files: toBankParseFiles(files, statuses),
       readFailed: false,
       alreadyCategorised,
+      chainHeld: assessBatchForGrouping(statuses).kind === "ready",
+      isNewest,
     };
   } catch (err) {
     // Message only — never the caught value, which may carry a transcribed row
@@ -141,7 +165,14 @@ export async function summariseBatchParse(
       "[admin] bank-parse summarisation failed for batch",
       err instanceof Error ? err.message : String(err),
     );
-    return { batchId, files: [], readFailed: true, alreadyCategorised };
+    return {
+      batchId,
+      files: [],
+      readFailed: true,
+      alreadyCategorised,
+      chainHeld: false,
+      isNewest,
+    };
   }
 }
 
@@ -151,10 +182,12 @@ export async function summariseBatchParse(
  *
  * Models every ALWAYS-REFUSE path the categorise route checks before it needs
  * anything this function doesn't already have (see the route's own step
- * ordering): batch not found in this page's view, the lead has no tax year
- * (409 `lead_missing_tax_year`), the parse state couldn't be read, and not every
- * file has reconciled (409 `batch_incomplete`). Order matches the route's own
- * (tax year before the reconciled-files check), so when two conditions both
+ * ordering): batch not found in this page's view, the batch has been superseded
+ * by a newer upload (409 `batch_superseded`), the lead has no tax year (409
+ * `lead_missing_tax_year`), the parse state couldn't be read, not every file has
+ * reconciled (409 `batch_incomplete`), and the batch doesn't chain (409
+ * `batch_unchained`). Order matches the route's own — superseded, then tax year,
+ * then the reconciled-files check, then the chain — so when several conditions
  * fail, the reason shown is the one the route would actually hit first.
  *
  * DELIBERATELY NOT MODELLED: the route's 409 `no_money_out` (empty
@@ -177,6 +210,9 @@ export function categoriseDisabledReason(
   if (!parse) {
     return "This batch's state hasn't loaded — retry.";
   }
+  if (!parse.isNewest) {
+    return "A newer upload supersedes this batch — categorise that one instead.";
+  }
   if (!taxYear) {
     return "This lead has no tax year on file, so it cannot be categorised yet.";
   }
@@ -188,6 +224,12 @@ export function categoriseDisabledReason(
     parse.files.some((f) => f.status !== "reconciled")
   ) {
     return "Every file in this batch must be reconciled first.";
+  }
+  if (!parse.chainHeld) {
+    // Every file reconciled and the batch still doesn't join up — a missing
+    // month, an overlap, or a balance break. Names no file, date or balance:
+    // the batch-chain route is where an operator reads which pair is at fault.
+    return "These statements don't join up — check the batch chain first.";
   }
   return null;
 }
@@ -252,11 +294,18 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // reuses getParsedStatementsForBatch's null-vs-empty contract, which is what lets a
   // read FAILURE stay distinguishable from "nothing parsed yet". A lead has one or two
   // batches in practice, so the extra round trips are not worth losing that distinction.
+  //
+  // `index === 0` IS "newest": fetchWhere defaults to `ascending: false`, so this list is
+  // newest-first by `uploaded_at` — the same ordering `listBatchIdsForLead` uses, which is
+  // what the route's own `batch_superseded` check compares against. Flip either ordering
+  // and the button would be offered on the superseded batch and withheld on the current
+  // one, so the two must stay in step.
   const bankParse: BankBatchParse[] = await Promise.all(
-    bankStatements.map((b) =>
+    bankStatements.map((b, index) =>
       summariseBatchParse(
         String(b.id),
         (Array.isArray(b.files) ? b.files : []) as BankFile[],
+        index === 0,
       ),
     ),
   );

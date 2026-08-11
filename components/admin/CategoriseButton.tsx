@@ -76,6 +76,15 @@ function messageFor(code: string | undefined, status: number): string {
       return "Can't check what's already categorised — retry";
     case "batch_incomplete":
       return "Not every file in this batch is reconciled yet";
+    case "batch_unchained":
+      // Distinct from batch_incomplete on purpose: every file HAS reconciled, and
+      // the run still has a hole, an overlap or a balance break. Names no file,
+      // date or balance — the batch-chain runner above is where that is read.
+      return "These statements don't join up — check the batch chain first";
+    case "batch_superseded":
+      return "A newer upload supersedes this batch — categorise that one instead";
+    case "batches_read_failed":
+      return "Can't check whether this is the lead's latest batch — retry";
     case "no_money_out":
       return "No money-out lines to categorise";
     case "already_categorised":

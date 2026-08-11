@@ -16,7 +16,10 @@
  */
 
 import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
-import { reconcileBankStatement } from "@/lib/statement-parse/bank-statement";
+import {
+  reconcileBankBatch,
+  reconcileBankStatement,
+} from "@/lib/statement-parse/bank-statement";
 import type {
   ParsedBankStatement,
   Reconciled,
@@ -42,14 +45,23 @@ export function summariseParsedFiles(
   filePaths: readonly (string | null)[],
   rows: readonly ParsedStatementRecord[],
 ): FileParseStatus[] {
-  // Rows arrive oldest-first (getParsedStatementsForBatch), so the last `.set()` wins.
+  // Self-sufficient rather than trusting the caller's ORDER BY: parsedAt is on the
+  // record for exactly this decision (the same fix proposal-status.ts carries). ISO-8601
+  // UTC from timestamptz, so lexicographic ordering is chronological.
+  // getParsedStatementsForBatch already sorts oldest-first, but that sort living in a
+  // sibling file is not a guarantee this function can rely on — if it were ever flipped,
+  // an OLDER transcription would win for every file, and the spend figures two new
+  // consumers group from it would be silently stale with no test catching it.
+  //
   // The two maps are deliberately separate: `latestRow` answers "was this attempted at
   // all", while `latestParsed` answers "what is the newest actual transcription". A
   // single map would let a later parsed-null failure erase an earlier good attempt, and
   // the file would then count as neither reconciled nor unparsed — silently vanishing.
   const latestRow = new Map<string, ParsedStatementRecord>();
   const latestParsed = new Map<string, ParsedBankStatement>();
-  for (const row of rows) {
+  for (const row of [...rows].sort((a, b) =>
+    a.parsedAt.localeCompare(b.parsedAt),
+  )) {
     latestRow.set(row.filePath, row);
     if (row.parsed) latestParsed.set(row.filePath, row.parsed);
   }
@@ -79,4 +91,61 @@ export function summariseParsedFiles(
     // invalid response). The stored row is the only record of what went wrong.
     return { kind: "failed", reconCode: row.reconCode, detail: row.detail };
   });
+}
+
+/**
+ * Whether a batch may be GROUPED — i.e. whether its money-out lines can honestly
+ * be treated as one continuous run of trading.
+ *
+ * ⚠️ "EVERY FILE RECONCILED" IS NOT SUFFICIENT, AND THAT IS THE WHOLE POINT OF
+ * THIS FUNCTION. `reconcileBankBatch` exists because a subbie who uploads
+ * April–June and August–March passes every individual file's balance gate while
+ * silently understating a year of trading, and because the same statement
+ * uploaded twice under two filenames reconciles twice over — `groupMoneyOut` has
+ * no dedup, so those lines are counted twice. One is an UNDER-claim, the other an
+ * OVER-claim, and neither leaves anything on screen looking wrong.
+ *
+ * Shared for the same reason `summariseParsedFiles` above is shared: three
+ * surfaces must reach the same verdict — the admin categorise route (which
+ * transmits), `loadCaseProposals` (which shows a customer the totals), and
+ * `categoriseDisabledReason` (which decides whether to offer the button at all).
+ * What a second copy would drift about is whether a customer's spend figures are
+ * complete, so there is exactly one copy.
+ *
+ * `statuses` is index-aligned with the batch's own file list (that is what
+ * `summariseParsedFiles` returns), so its length IS the batch's file count — a
+ * zero-length batch is reported `incomplete`, never vacuously ready.
+ *
+ * Costs no model call and no read: it is arithmetic over statements already in
+ * memory.
+ */
+export type BatchGroupingVerdict =
+  /** Every file reconciled AND the run joins up. `statements` is period-ordered. */
+  | { kind: "ready"; statements: readonly Reconciled<ParsedBankStatement>[] }
+  /** At least one file is unparsed, failed or pathless — or the batch is empty. */
+  | { kind: "incomplete"; reconciled: number; files: number }
+  /** Every file reconciled, but the run has a hole, an overlap or a balance break. */
+  | { kind: "unchained" };
+
+export function assessBatchForGrouping(
+  statuses: readonly FileParseStatus[],
+): BatchGroupingVerdict {
+  const reconciled = statuses.flatMap((status) =>
+    status.kind === "reconciled" ? [status.statement] : [],
+  );
+  if (statuses.length === 0 || reconciled.length !== statuses.length) {
+    return {
+      kind: "incomplete",
+      reconciled: reconciled.length,
+      files: statuses.length,
+    };
+  }
+
+  // Only meaningful over a complete set — the chain joins each statement to the
+  // next, which says nothing across a file that was never transcribed.
+  const outcome = reconcileBankBatch(reconciled);
+  if (outcome.status !== "reconciled") return { kind: "unchained" };
+  // The batch outcome's `statements` are sorted by period start, so grouping and
+  // any figure derived from it reads the run in the order it happened.
+  return { kind: "ready", statements: outcome.statements };
 }

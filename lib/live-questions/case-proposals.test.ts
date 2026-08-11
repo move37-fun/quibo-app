@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Every dependency is mocked at the module level, mirroring
@@ -20,9 +20,17 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 }));
 
 const summariseParsedFiles = vi.fn();
+const assessBatchForGrouping = vi.fn();
 vi.mock("@/lib/bank-statements/parsed-status", () => ({
   summariseParsedFiles: (paths: unknown, rows: unknown) =>
     summariseParsedFiles(paths, rows),
+  // The "may this batch be grouped at all" verdict — every file reconciled AND
+  // the run joins up — is one shared derivation, tested against the real
+  // reconcileBankBatch in lib/bank-statements/parsed-status.test.ts. Mocked here
+  // for the same reason as summariseParsedFiles: what is under test is which
+  // verdict maps to which CaseProposals kind.
+  assessBatchForGrouping: (statuses: unknown) =>
+    assessBatchForGrouping(statuses),
 }));
 
 const getProposalsForBatch = vi.fn();
@@ -79,6 +87,15 @@ describe("loadCaseProposals", () => {
   // an earlier test's setup leak into a later assertion.
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  beforeEach(() => {
+    // Default: a complete, chained batch — the only verdict that permits
+    // grouping. Every test about an incomplete or unchained batch overrides it.
+    assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      statements: [RECONCILED_STATEMENT],
+    });
   });
 
   it("returns the newest batch's proposals, regrouped from the live parse", async () => {
@@ -206,6 +223,11 @@ describe("loadCaseProposals", () => {
       { kind: "reconciled", statement: RECONCILED_STATEMENT },
       { kind: "failed", reconCode: "balance_mismatch", detail: null },
     ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 2,
+    });
 
     const result = await loadCaseProposals("lead-1");
 
@@ -228,6 +250,11 @@ describe("loadCaseProposals", () => {
       { kind: "unparsed" },
       { kind: "unparsed" },
     ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 3,
+    });
 
     const result = await loadCaseProposals("lead-1");
 
@@ -243,6 +270,66 @@ describe("loadCaseProposals", () => {
       ["a.pdf", "b.pdf", "c.pdf"],
       [parsedRow("a.pdf")],
     );
+  });
+
+  it("returns 'none' when every file reconciled but the batch does not JOIN UP", async () => {
+    // The case per-file reconciliation cannot see, and the one that reaches a
+    // customer: a MISSING MONTH (April–June plus August–March) would group a
+    // partial year, so every merchant total shown is understated and the customer
+    // confirms understated spend; the same statement uploaded TWICE reconciles
+    // twice and groupMoneyOut has no dedup, so that month's lines are counted
+    // twice and they confirm a doubled total. Both arrive here as `unchained` —
+    // the gap/overlap distinction is made against real statements in
+    // lib/bank-statements/parsed-status.test.ts — and both must be `none` rather
+    // than figures nobody can tell are wrong.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("a.pdf"),
+      parsedRow("b.pdf"),
+    ]);
+    const STATUSES = [
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ];
+    summariseParsedFiles.mockReturnValue(STATUSES);
+    assessBatchForGrouping.mockReturnValue({ kind: "unchained" });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(getProposalsForBatch).not.toHaveBeenCalled();
+    // Fed the shared summariser's own statuses, never a second derivation of its
+    // own — the drift a single verdict exists to prevent.
+    expect(assessBatchForGrouping).toHaveBeenCalledWith(STATUSES);
+  });
+
+  it("groups the CHAIN-ORDERED statements the verdict returns", async () => {
+    // reconcileBankBatch sorts by period start, so the verdict's statements read
+    // the run in the order it happened — not the order the files were uploaded.
+    const ORDERED = [{ sentinel: "period-ordered" }];
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      statements: ORDERED,
+    });
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+    summariseProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    await loadCaseProposals("lead-1");
+
+    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED);
   });
 
   it("returns 'none' when the reconciled batch has no money-out lines", async () => {
@@ -281,16 +368,21 @@ describe("loadCaseProposals", () => {
   // immediately above, using the same mocked-null path).
 
   it("returns 'none' when the batch holds zero files", async () => {
-    // An edge the `statuses.length > 0` guard exists for: with no files,
+    // The edge `assessBatchForGrouping` handles explicitly: with no files,
     // filePaths is `[]`, so `summariseParsedFiles` returns `[]` too, and
-    // `[].every(...)` is vacuously true — without the explicit length check,
-    // a zero-file batch would read as "fully reconciled" and fall through to
-    // `groupMoneyOut([])`, which happens to also return `none` today but for
-    // the WRONG reason (no money-out lines, not "nothing here at all").
+    // `[].every(...)` would be vacuously true — a zero-file batch would read as
+    // "fully reconciled" and fall through to `groupMoneyOut([])`, which happens
+    // to also return `none` today but for the WRONG reason (no money-out lines,
+    // not "nothing here at all"). The verdict reports it `incomplete` instead.
     listBatchIdsForLead.mockResolvedValue(["batch-1"]);
     getBatch.mockResolvedValue(batchRow([]));
     getParsedStatementsForBatch.mockResolvedValue([]);
     summariseParsedFiles.mockReturnValue([]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 0,
+      files: 0,
+    });
 
     const result = await loadCaseProposals("lead-1");
 
@@ -311,6 +403,11 @@ describe("loadCaseProposals", () => {
       { kind: "no_file" },
       { kind: "reconciled", statement: RECONCILED_STATEMENT },
     ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 2,
+    });
 
     const result = await loadCaseProposals("lead-1");
 

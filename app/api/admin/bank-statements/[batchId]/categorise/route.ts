@@ -12,13 +12,34 @@
  * grouping per file would split one merchant into twelve unrelated questions.
  *
  * ---------------------------------------------------------------------------
- * WHY A PARTIAL BATCH IS REFUSED (409 batch_incomplete), NOT PROCESSED.
+ * WHY A PARTIAL BATCH IS REFUSED (409 batch_incomplete), NOT PROCESSED — AND WHY
+ * "EVERY FILE RECONCILED" IS NOT THE SAME QUESTION (409 batch_unchained).
  * ---------------------------------------------------------------------------
  * Grouping money-out is only meaningful over the whole year: categorising against
  * an incomplete set of statements produces a box 20 total quietly missing months,
  * reconciling against nothing that would reveal it. A read FAILURE on the way to
  * that check is 503 read_failed — distinct from "no rows yet", because collapsing
  * the two would let a transient blip authorise re-transmitting data already stored.
+ *
+ * Per-file reconciliation alone does NOT establish that. A subbie who uploads
+ * April–June and August–March passes every individual gate, and the same statement
+ * uploaded twice under two filenames reconciles twice — so the batch CHAIN
+ * (`reconcileBankBatch`, reached through `assessBatchForGrouping`) is what catches
+ * the missing month and the double count. Both are refused as 409 batch_unchained,
+ * because a hole under-claims and an overlap over-claims, and neither leaves
+ * anything on screen looking wrong.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A SUPERSEDED BATCH IS REFUSED (409 batch_superseded).
+ * ---------------------------------------------------------------------------
+ * The customer-facing read takes the NEWEST batch only (`loadCaseProposals`), so
+ * categorising an older one transmits every merchant narrative to Anthropic —
+ * irreversibly, audited and chargeable — for a set of proposals no screen will
+ * ever read. The admin sees a success report while the customer's dashboard says
+ * "we're still reading your statements" forever, and that spend is then never
+ * asked about: an invisible under-claim behind two healthy-looking surfaces. The
+ * refusal lives HERE and not only in the UI because curl works and a stale tab is
+ * a second caller.
  *
  * ---------------------------------------------------------------------------
  * WHY THE AUDIT ROW IS WRITTEN BEFORE THE TRANSMISSION, AND FAILS CLOSED.
@@ -69,7 +90,10 @@ import {
   CATEGORISE_MODEL,
   sendGroupsForCategorise,
 } from "@/lib/anthropic/categorise-groups";
-import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import {
+  assessBatchForGrouping,
+  summariseParsedFiles,
+} from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import {
@@ -176,6 +200,19 @@ export async function POST(
       { status: 409 },
     );
   }
+  // Step 6b: this batch must be the lead's CURRENT one. listBatchIdsForLead is
+  // newest-first and returns null (never []) on a read failure, so a transient
+  // blip is 503 rather than a confident refusal — the same null-vs-empty rule the
+  // parsed and proposal reads follow, and for the same reason: the wrong answer
+  // here either blocks a legitimate run or authorises a pointless disclosure.
+  const batchIds = await store.listBatchIdsForLead(batch.leadId);
+  if (batchIds === null) {
+    return NextResponse.json({ error: "batches_read_failed" }, { status: 503 });
+  }
+  if (batchIds[0] !== batchId) {
+    return NextResponse.json({ error: "batch_superseded" }, { status: 409 });
+  }
+
   let leadRow: Record<string, unknown> | null;
   try {
     leadRow = await fetchById("leads", batch.leadId, "tax_year");
@@ -193,12 +230,12 @@ export async function POST(
     );
   }
 
-  // Step 7: EVERY file must be reconciled. summariseParsedFiles is the shared
-  // rule, and it RE-DERIVES reconciliation rather than trusting the stored
-  // `outcome` column. NOTE: a zero-file batch satisfies `reconciled.length
-  // === batch.files.length` (0 === 0) VACUOUSLY — that is caught by the
-  // no_money_out check below, not by design here, so do not rely on this
-  // step to reject an empty batch.
+  // Step 7: EVERY file must be reconciled AND the batch must chain. Both live in
+  // `assessBatchForGrouping` (lib/bank-statements/parsed-status.ts), shared with
+  // `loadCaseProposals` and `categoriseDisabledReason` so the three cannot disagree
+  // about whether a customer's spend figures are complete. It RE-DERIVES
+  // reconciliation rather than trusting the stored `outcome` column, and a
+  // zero-file batch is reported `incomplete` rather than passing vacuously.
   const rows = await getParsedStatementsForBatch(batchId);
   if (rows === null) {
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
@@ -207,22 +244,27 @@ export async function POST(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
-  const reconciled = statuses.flatMap((s) =>
-    s.kind === "reconciled" ? [s.statement] : [],
-  );
-  if (reconciled.length !== batch.files.length) {
+  const verdict = assessBatchForGrouping(statuses);
+  if (verdict.kind === "incomplete") {
     return NextResponse.json(
       {
         error: "batch_incomplete",
-        reconciled: reconciled.length,
-        files: batch.files.length,
+        reconciled: verdict.reconciled,
+        files: verdict.files,
       },
       { status: 409 },
     );
   }
+  if (verdict.kind === "unchained") {
+    // No detail in the body: a chain issue's `detail` quotes a closing balance and
+    // its `discrepancyPence` is a figure, and this route's vocabulary is
+    // closed-set codes throughout. The admin batch-chain route is where an
+    // operator reads which files do not join up.
+    return NextResponse.json({ error: "batch_unchained" }, { status: 409 });
+  }
 
   // Step 8: group every money-out line across the whole batch.
-  const groups = groupMoneyOut(reconciled);
+  const groups = groupMoneyOut(verdict.statements);
   if (groups.length === 0) {
     return NextResponse.json({ error: "no_money_out" }, { status: 409 });
   }

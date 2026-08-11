@@ -63,8 +63,9 @@ vi.mock("@/lib/admin/data", () => ({
 }));
 
 const getBatch = vi.fn();
+const listBatchIdsForLead = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
-  getBankStatementStore: () => ({ getBatch }),
+  getBankStatementStore: () => ({ getBatch, listBatchIdsForLead }),
 }));
 
 const getParsedStatementsForBatch = vi.fn();
@@ -73,9 +74,17 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 }));
 
 const summariseParsedFiles = vi.fn();
+const assessBatchForGrouping = vi.fn();
 vi.mock("@/lib/bank-statements/parsed-status", () => ({
   summariseParsedFiles: (paths: unknown, rows: unknown) =>
     summariseParsedFiles(paths, rows),
+  // The batch-grouping verdict — "every file reconciled AND the run joins up" —
+  // is a single shared derivation (lib/bank-statements/parsed-status.ts), so it is
+  // mocked here exactly like summariseParsedFiles. Its own gap/overlap behaviour
+  // is unit-tested against the real reconcileBankBatch in that module's test; what
+  // is under test HERE is which verdict maps to which refusal.
+  assessBatchForGrouping: (statuses: unknown) =>
+    assessBatchForGrouping(statuses),
 }));
 
 const getProposalsForBatch = vi.fn();
@@ -194,6 +203,11 @@ beforeEach(() => {
     files: [makeFile("lead-1/batch-1/a.pdf")],
   });
 
+  listBatchIdsForLead.mockReset();
+  // Newest-first, and this batch IS the newest — the baseline every test but the
+  // superseded ones needs.
+  listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+
   getParsedStatementsForBatch.mockReset();
   getParsedStatementsForBatch.mockResolvedValue(PARSED_ROWS_FIXTURE);
 
@@ -201,6 +215,12 @@ beforeEach(() => {
   summariseParsedFiles.mockReturnValue([
     { kind: "reconciled", statement: RECONCILED_STATEMENT },
   ]);
+
+  assessBatchForGrouping.mockReset();
+  assessBatchForGrouping.mockReturnValue({
+    kind: "ready",
+    statements: [RECONCILED_STATEMENT],
+  });
 
   getProposalsForBatch.mockReset();
   getProposalsForBatch.mockResolvedValue(PROPOSAL_ROWS_FIXTURE);
@@ -292,16 +312,101 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
         makeFile("lead-1/batch-1/b.pdf"),
       ],
     });
-    summariseParsedFiles.mockReturnValue([
+    const STATUSES = [
       { kind: "reconciled", statement: RECONCILED_STATEMENT },
       { kind: "unparsed" },
-    ]);
+    ];
+    summariseParsedFiles.mockReturnValue(STATUSES);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 2,
+    });
 
     const res = await callPost();
 
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe("batch_incomplete");
+    await expect(res.json()).resolves.toEqual({
+      error: "batch_incomplete",
+      reconciled: 1,
+      files: 2,
+    });
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    // Fed the shared summariser's own output, not a second derivation — the drift
+    // this single verdict exists to prevent.
+    expect(assessBatchForGrouping).toHaveBeenCalledWith(STATUSES);
+  });
+
+  it("409s batch_unchained when every file reconciled but the batch does not join up", async () => {
+    // A MISSING MONTH (April–June plus August–March passes every individual
+    // balance gate while silently understating a year of trading) and an OVERLAP
+    // (the same statement under two filenames, whose lines groupMoneyOut counts
+    // twice) reach this route as the SAME `unchained` verdict — one under-claims,
+    // one over-claims, and neither is safe to group. The two are told apart with
+    // real statements where the rule lives, lib/bank-statements/parsed-status.test.ts;
+    // what is pinned here is that this route refuses on the verdict rather than
+    // re-implementing the weaker per-file half of it.
+    assessBatchForGrouping.mockReturnValue({ kind: "unchained" });
+
+    const res = await callPost();
+
+    expect(res.status).toBe(409);
+    // No detail in the body: a chain issue quotes a closing balance and carries a
+    // discrepancy in pence, and this route's vocabulary is closed-set codes.
+    await expect(res.json()).resolves.toEqual({ error: "batch_unchained" });
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+
+  it("groups the CHAIN-ORDERED statements the verdict returns, not the raw status list", async () => {
+    // reconcileBankBatch sorts by period start, so the verdict's statements read
+    // the run in the order it happened. Passing the unsorted flatMap instead
+    // would work by accident today and stop being period-ordered the moment a
+    // batch's files are uploaded out of order.
+    const ORDERED = [{ sentinel: "period-ordered" }];
+    assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      statements: ORDERED,
+    });
+
+    const res = await callPost();
+
+    expect(res.status).toBe(200);
+    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED);
+  });
+
+  it("409s batch_superseded when a newer batch exists, before transmitting anything", async () => {
+    // The customer-facing read takes the newest batch only, so categorising an
+    // older one is an irreversible, audited, chargeable disclosure of every
+    // merchant narrative for proposals no screen will ever read — and the spend
+    // is then never asked about. The refusal is HERE, not only in the UI, because
+    // curl works and a stale tab is a second caller.
+    listBatchIdsForLead.mockResolvedValue(["batch-newer", "batch-1"]);
+
+    const res = await callPost();
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "batch_superseded" });
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+    // Checked before the lead's tax year is even read — nothing about the lead
+    // can make categorising a superseded batch worth doing.
+    expect(fetchById).not.toHaveBeenCalled();
+  });
+
+  it("503s batches_read_failed rather than guessing when the batch list read fails", async () => {
+    // listBatchIdsForLead returns null (never []) on a read failure. Treating
+    // that as "no newer batch" would authorise a transmission on a guess;
+    // treating it as superseded would block a legitimate run.
+    listBatchIdsForLead.mockResolvedValue(null);
+
+    const res = await callPost();
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({
+      error: "batches_read_failed",
+    });
     expect(sendGroupsForCategorise).not.toHaveBeenCalled();
   });
 

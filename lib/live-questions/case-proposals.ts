@@ -26,13 +26,28 @@
  *    batch's own file list (`getBatch`), not just the files a parse attempt
  *    happens to have a row for — a file nobody has parsed yet has no row at
  *    all, and judging completeness from rows alone would miss exactly that
- *    file and silently group only the others.
+ *    file and silently group only the others. And it is NOT the whole rule:
+ *    the batch must also CHAIN, which is why the verdict comes from the
+ *    shared `assessBatchForGrouping` rather than an `every(reconciled)` here
+ *    — see its own doc for the missing-month and double-count cases that
+ *    pass per-file reconciliation while misstating a year of spend.
  * 4. No batch, or a batch nobody has categorised yet, is `none` — both are
  *    honestly "nothing to ask about yet", the same empty state the page
  *    already renders today.
+ *
+ * `categorise_proposals.tax_year` is deliberately NOT filtered on here, even
+ * though the write path refuses a lead with no year (409
+ * `lead_missing_tax_year`). The column records which year a proposal was made
+ * FOR, and the batch id it is joined on already scopes the read to one upload —
+ * a batch belongs to exactly one year's worth of statements, so filtering by
+ * year could only ever drop rows, never disambiguate them. If a case ever
+ * spans years, the batch is the unit that splits, not this query.
  */
 
-import { summariseParsedFiles } from "@/lib/bank-statements/parsed-status";
+import {
+  assessBatchForGrouping,
+  summariseParsedFiles,
+} from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
@@ -84,18 +99,19 @@ export async function loadCaseProposals(
   if (parsedRows === null) return { kind: "unavailable" };
 
   // Rule 3: re-derive reconciliation for every file the batch holds — not
-  // just the ones a row happens to exist for.
+  // just the ones a row happens to exist for — and require the batch to
+  // CHAIN, not merely to have every file reconcile individually. Both live in
+  // `assessBatchForGrouping`, shared with the admin categorise route and
+  // `categoriseDisabledReason`. A batch with a hole (or the same month twice)
+  // is `none`: showing a customer merchant totals derived from it would ask
+  // them to confirm spend that is understated or double-counted, and nothing
+  // on the screen would look wrong.
   const filePaths = batch.files.map((file) => file.path ?? null);
   const statuses = summariseParsedFiles(filePaths, parsedRows);
-  const allReconciled =
-    statuses.length > 0 &&
-    statuses.every((status) => status.kind === "reconciled");
-  if (!allReconciled) return { kind: "none" };
-  const reconciled = statuses.flatMap((status) =>
-    status.kind === "reconciled" ? [status.statement] : [],
-  );
+  const verdict = assessBatchForGrouping(statuses);
+  if (verdict.kind !== "ready") return { kind: "none" };
 
-  const groups = groupMoneyOut(reconciled);
+  const groups = groupMoneyOut(verdict.statements);
   if (groups.length === 0) return { kind: "none" };
 
   // Rule 4: a fully-reconciled batch nobody has categorised yet is
