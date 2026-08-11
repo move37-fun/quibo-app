@@ -58,16 +58,21 @@ describe("summariseProposals", () => {
   });
 
   it("keeps the LATEST row per merchant when a re-run appended a second", () => {
+    // Rows passed newest-first in the ARRAY, oldest-first by `proposedAt` — the
+    // reverse of getProposalsForBatch's ORDER BY. This makes the assertion
+    // depend on summariseProposals sorting by `proposedAt` itself rather than on
+    // array order: without the defensive sort, the LAST array element
+    // ("materials", the older row) would win instead of the newer one.
     const summary = summariseProposals(
       [group("screwfix")],
       [
         row("screwfix", {
-          category: "materials",
-          proposedAt: "2026-08-11T09:00:00.000Z",
-        }),
-        row("screwfix", {
           category: "tools_and_equipment",
           proposedAt: "2026-08-11T10:00:00.000Z",
+        }),
+        row("screwfix", {
+          category: "materials",
+          proposedAt: "2026-08-11T09:00:00.000Z",
         }),
       ],
     );
@@ -122,6 +127,9 @@ describe("summariseProposals", () => {
     );
     const kinds = summary.proposals.map((p) => p.outcome.kind).sort();
     expect(kinds).toEqual(["never_allowable", "unplaceable"]);
+    // A regression that rebuilds both outcomes but ALSO reports either merchant
+    // as missing would still pass the assertion above; this catches that.
+    expect(summary.missingMerchantKeys).toEqual([]);
   });
 
   it("drops a row whose stored fields cannot form a valid outcome", () => {
@@ -134,6 +142,36 @@ describe("summariseProposals", () => {
     );
     expect(summary.proposals).toEqual([]);
     expect(summary.missingMerchantKeys).toEqual(["screwfix"]);
+  });
+
+  it("drops a row whose category id is stale (no longer in the taxonomy)", () => {
+    // "capital_item" was a real outcome kind before Aaron chose the cash basis
+    // on 7 Aug 2026, which deleted it from ExpenseCategoryId entirely — see
+    // config/expense-categories.ts. A row written by that earlier build still
+    // carries the string in the database (no CHECK constraint), so this must
+    // fail closed rather than mint a Proposal with an id nothing recognises.
+    const summary = summariseProposals(
+      [group("wickes")],
+      [
+        row("wickes", {
+          category: "capital_item" as ProposalRecord["category"],
+        }),
+      ],
+    );
+    expect(summary.proposals).toEqual([]);
+    expect(summary.missingMerchantKeys).toEqual(["wickes"]);
+  });
+
+  it("drops a row whose outcome string this build does not recognise", () => {
+    // No CHECK constraint on the column, on purpose. A row written by a build that
+    // still had `capital_item` must fail closed, not become a claim.
+    const summary = summariseProposals(
+      [group("wickes")],
+      [row("wickes", { outcome: "capital_item" as ProposalRecord["outcome"] })],
+    );
+    expect(summary.proposals).toEqual([]);
+    expect(summary.missingMerchantKeys).toEqual(["wickes"]);
+    expect(summary.attempted).toBe(true);
   });
 
   it("distinguishes 'never attempted' from 'attempted, all missing'", () => {

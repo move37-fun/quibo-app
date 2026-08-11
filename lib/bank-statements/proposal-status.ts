@@ -27,12 +27,22 @@
  * tax year, and nothing on screen looks wrong.
  */
 
+import { expenseCategoryById } from "@/config/expense-categories";
 import {
   asProposal,
+  type ConfidenceBand,
   type MerchantGroup,
   type Proposal,
 } from "@/lib/expense-categorise/types";
 import type { ProposalRecord } from "./proposal-store";
+
+/**
+ * The three bands the classifier can emit. Checked at runtime for the same reason
+ * `category` is checked against `expenseCategoryById` below: `confidence` reaches
+ * here as an unchecked cast from a column with no CHECK constraint, so the type
+ * alone is not a guarantee the stored string is actually one of these.
+ */
+const CONFIDENCE_BANDS: readonly ConfidenceBand[] = ["high", "medium", "low"];
 
 export interface BatchProposalSummary {
   /** Re-branded proposals, one per merchant that has a usable row. */
@@ -52,7 +62,17 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
   if (row.outcome === "proposed") {
     // A proposed outcome needs all three, so a partial row is unusable rather
     // than coerced into a question with nothing in it.
-    if (!row.category || !row.confidence || row.reason === null) return null;
+    if (!row.category || !row.confidence || !row.reason) return null;
+    // The stored id may be stale — e.g. `capital_item`, deleted when Aaron chose
+    // the cash basis (7 Aug 2026) — or `confidence` may not be one of the three
+    // known bands. Either way, drop rather than mint: the producer already fails
+    // toward `unplaceable` for an unrecognised category (categoriseGroups), and a
+    // STORED row is less trustworthy than a fresh model response, not more.
+    // Downstream, an unknown category silently reads as
+    // `needsCustomerApportionment: false` (questions.ts), which would skip the
+    // private-use question and confirm the group at 100% business.
+    if (expenseCategoryById(row.category) === undefined) return null;
+    if (!CONFIDENCE_BANDS.includes(row.confidence)) return null;
     return {
       kind: "proposed",
       category: row.category,
@@ -61,11 +81,11 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
     };
   }
   if (row.outcome === "unplaceable") {
-    if (row.reason === null) return null;
+    if (!row.reason) return null;
     return { kind: "unplaceable", reason: row.reason };
   }
   if (row.outcome === "never_allowable") {
-    if (row.matched === null) return null;
+    if (!row.matched) return null;
     return { kind: "never_allowable", matched: row.matched };
   }
   // An outcome kind this build does not know. Fail closed: the vocabulary has no
@@ -81,14 +101,28 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
  * `groups` is authoritative. A stored row for a merchant that is no longer in the
  * batch is IGNORED — a re-parse can change how a narrative normalises, and an
  * orphaned row must not conjure a group (with no amounts) out of nothing.
+ *
+ * PRECONDITION: `groups` is expected to be unique-keyed by `merchantKey` — the
+ * caller (regrouping the batch's reconciled statements) guarantees this. A
+ * duplicate key would collide on `questionId` downstream and double-count that
+ * merchant's spend.
  */
 export function summariseProposals(
   groups: readonly MerchantGroup[],
   rows: readonly ProposalRecord[],
 ): BatchProposalSummary {
-  // Rows arrive oldest-first (getProposalsForBatch), so the last `.set()` wins.
+  // Self-sufficient rather than trusting the caller's ORDER BY: proposedAt is on
+  // the record for exactly this decision. ISO-8601 UTC from timestamptz, so
+  // lexicographic ordering is chronological. getProposalsForBatch already sorts
+  // oldest-first, but that sort living in a sibling file is not a guarantee this
+  // function can rely on — if it were ever flipped, every merchant would
+  // silently revert to its OLDEST proposal (a stale category on a return) with
+  // no test catching it.
   const latest = new Map<string, ProposalRecord>();
-  for (const row of rows) latest.set(row.merchantKey, row);
+  for (const row of [...rows].sort((a, b) =>
+    a.proposedAt.localeCompare(b.proposedAt),
+  ))
+    latest.set(row.merchantKey, row);
 
   const proposals: Proposal[] = [];
   const missingMerchantKeys: string[] = [];
