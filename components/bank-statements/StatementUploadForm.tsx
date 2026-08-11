@@ -19,6 +19,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -67,6 +68,9 @@ export function StatementUploadForm({
   onSkip: () => void;
 }) {
   const form = useForm<UploadValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(uploadSchema),
     defaultValues: {
       accountLabel: "",
@@ -179,6 +183,8 @@ export function StatementUploadForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="p-1">
+        <FormErrorSummary className="mb-4" />
+
         <h2 className="text-2xl font-bold">Send us your bank statements</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Upload one account at a time (PDF or photo). We store these securely

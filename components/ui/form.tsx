@@ -11,12 +11,7 @@ import {
   useFormContext,
   useFormState,
 } from "react-hook-form";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 const Form = FormProvider;
@@ -164,21 +159,22 @@ function FormDescription({
 }
 
 /**
- * Inherited behaviour change, recorded rather than fixed: the registry's `FieldError`
- * renders `role="alert"`, where the old plain `<p>` this replaced had no role. `role="alert"`
- * implies `aria-live="assertive"`, so every validation message in the app is now an
- * assertive live region — on a blank submit of the TR2 form alone, roughly 19 messages
- * (9 TR2 questions + 2 trading-period + 8 text fields) insert at once, which a screen
- * reader will either interrupt itself over repeatedly or mostly drop. Kept deliberately,
- * the same call already made for `Field`'s `role="group"`: staying aligned with the
- * registry, and an assertive flood is not obviously worse than the previous total
- * silence. The real fix is a submit-time error summary with focus management, tracked
- * separately, not a change here.
+ * One field's validation message. Deliberately NOT a live region.
+ *
+ * This used to delegate to the registry's `FieldError`, which renders `role="alert"` —
+ * so every validation message in the app was assertive, and a blank submit of the TR2
+ * form inserted roughly 19 of them at once (9 TR2 questions + 2 trading-period + 8 text
+ * fields). A screen reader either interrupts itself over that repeatedly or drops most
+ * of it, and the subbie learns nothing actionable about a form they have to complete
+ * correctly for a legal filing.
+ *
+ * The single live region is now `components/forms/FormErrorSummary.tsx`. This stays
+ * passive text, wired to its control through `aria-describedby` (see `FormControl`),
+ * which is what makes it discoverable when focus reaches the field — and what satisfies
+ * WCAG 3.3.1. `FieldError` itself keeps its role and is still used directly for server
+ * errors, where a single announcement is exactly right.
  */
-function FormMessage({
-  className,
-  ...props
-}: React.ComponentProps<typeof FieldError>) {
+function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
   const { error, formMessageId } = useFormField();
   const body = error ? String(error?.message ?? "") : props.children;
 
@@ -188,14 +184,14 @@ function FormMessage({
 
   return (
     // The id is explicit and load-bearing: FormControl's aria-describedby points at it.
-    <FieldError
+    <p
       data-slot="form-message"
       id={formMessageId}
-      className={className}
+      className={cn("text-sm font-normal text-destructive", className)}
       {...props}
     >
       {body}
-    </FieldError>
+    </p>
   );
 }
 

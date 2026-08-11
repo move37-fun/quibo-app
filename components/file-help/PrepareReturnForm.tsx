@@ -26,6 +26,7 @@ import {
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import {
@@ -248,6 +249,9 @@ export function PrepareReturnForm({
   onBack: () => void;
 }) {
   const form = useForm<PrepareValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(prepareSchema),
     defaultValues: {
       fullName: "",
@@ -430,6 +434,8 @@ export function PrepareReturnForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
+        <FormErrorSummary className="mb-4" />
+
         <h2 className="text-2xl font-bold">Prepare your return to post</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year

@@ -66,6 +66,29 @@ function ChoiceRow<TFieldValues extends FieldValues>({
           </div>
           <FormControl>
             <SegmentedRadio
+              // Registered with react-hook-form so `setFocus`/`shouldFocusError` can
+              // reach this question — an unanswered one is the single most likely
+              // reason a submit fails on this form, and without a ref focus could
+              // never land on it.
+              //
+              // RHF calls `.focus()` on whatever it is handed. Handing it the group
+              // itself does nothing: the group is a <div role="radiogroup"> with no
+              // tabIndex, so it is not focusable. This hands over a shim that focuses
+              // the first radio instead — a <button>, so focusable regardless — which
+              // is where the arrow keys work and what a screen reader announces as
+              // "1 of 2" together with the group's name.
+              ref={(node: HTMLDivElement | null) => {
+                field.ref(
+                  node
+                    ? {
+                        focus: () =>
+                          node
+                            .querySelector<HTMLElement>('[role="radio"]')
+                            ?.focus(),
+                      }
+                    : null,
+                );
+              }}
               aria-label={question}
               // The ARIA attribute, not Base UI's `required` prop: RadioRoot forwards a
               // group's `required` onto each visually-hidden (not display:none) native
