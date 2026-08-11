@@ -13,21 +13,55 @@ Design behind this document:
 
 ## Status
 
-**Live-mode activation: NOT YET VERIFIED** as of 2026-08-11.
+**Live-mode activation: FULLY ACTIVATED.** Verified against the live Stripe API on
+2026-08-11 with a read-only restricted key. Account `acct_1T6DGUAnoseFtqQt`.
 
-Since 10 Aug the plan has rested on Rich's "There is a live stripe account". On 11 Aug we
-established that David's and Paul's products are in **sandbox**, not live — so it is likely
-that no real payment has ever been taken on this account, and possible that live mode was
-never activated. Stripe requires a completed business profile and an attached payout bank
-account before it accepts live charges, which would make §2 and §3 the blocker rather than
-later paperwork.
+| Field | Value |
+| --- | --- |
+| `charges_enabled` | `true` |
+| `payouts_enabled` | `true` |
+| `details_submitted` | `true` |
+| `requirements.currently_due` / `past_due` | `[]` / `[]` (`disabled_reason: null`) |
+| `card_payments` capability | `active` |
+| `company.name` | **Allen Living Limited** (`private_corporation`, tax id provided) |
+| `country` / `default_currency` | `GB` / `gbp` |
 
-Run the check in [§0](#0-verify-live-mode-activation-do-this-first) and record the verdict
-here before actioning §2–§5.
+**So §2 and §3 are already done, and nothing here is blocked on Rich.** The business profile
+is complete, a payout bank account is attached, and the account can take live charges today.
+
+**Two things this check disproved**, both of which had been treated as settled:
+
+1. **The account is not dormant.** It has taken **5 live charges** (3 succeeded, £99.97
+   gross, 2026-03-02 to 2026-08-11 — the most recent on the day of the check), with £19.49
+   pending. It also has **5 live webhook endpoints**, four enabled, belonging to
+   `gpsrmate.com` (×3) and `getflorri.com` (disabled), plus a Supabase edge function. Our
+   payments will sit beside another product's live revenue, paying out to the same bank
+   account. See [§6](#6-shared-account-hygiene--gabriel-and-rich) — that risk is real, not
+   theoretical.
+2. **The account presents as MOVE37, not Quibo or Allen Living.** `business_profile.name`
+   and `settings.dashboard.display_name` are both `move37.fun`, the account email is
+   `f3importers@gmail.com`, MCC is 5817, and the statement descriptor is **`MOVE37`**. The
+   legal entity underneath is still Allen Living Limited. See
+   [§2](#2-business-profile--done-nothing-for-rich).
+
+The earlier reading — that everything on the account was in sandbox, so no real payment had
+ever been taken and live mode might not be activated — came from switching the dashboard to
+sandbox to find the other products, then treating what sandbox showed as evidence about live
+mode. Worth not repeating.
+
+**Rich's decision** (11 Aug, in reply to the email raising this): use the Allen Living
+account, run the old and new accounts in parallel through any migration, and treat the
+recurring-card churn as answering the saved-card constraint in [§7](#7-the-move-to-a-fresh-ltd--a-constraint-not-a-task).
 
 ## 0. Verify live-mode activation (do this first)
 
 **Owner: Gabriel.** Read-only; no Stripe object is created or changed.
+
+> **Already run once — 2026-08-11, verdict in [Status](#status).** Kept here because it is
+> the procedure for re-checking after any account change, and because it must be re-run in
+> full against a new account if billing ever moves (§7). One finding from that run: a
+> **restricted key can read `GET /v1/account`** — all four reads returned 200 — so the
+> dashboard fallback below was not needed.
 
 Access is a **restricted read-only live key** (`rk_live_…`) — Read on account information,
 webhook endpoints, products, prices, payment intents and balance; Write on nothing. Register
@@ -85,28 +119,59 @@ Verified by Gabriel on 11 Aug 2026: the account is registered to **Allen Living*
 **14787139**, ICO registration **ZC177345**.
 
 Not Move37, not Rich personally, and not the existing TaxBrain account. Entity cleanliness
-is a hard constraint: subbie card payments sit under Allen Living.
+is a hard constraint: subbie card payments sit under Allen Living. Confirmed from the API on
+11 Aug 2026 (`company.name`), not just from a dashboard reading.
 
-## 2. Business profile — Rich
+> ⚠️ **Address discrepancy, unresolved.** The Stripe account's registered company address
+> reads **Balm Road, Peterborough PE1 5DD**, while §2 below and the Things task say **C/O
+> ABLM Associates Ltd, Regus Stuart House, St Johns Street, Peterborough PE1 5DD**. Same
+> postcode, different street — so one of them is wrong. Companies House is authoritative;
+> settle it before the registered address is quoted anywhere customer-facing.
 
-Stripe will not accept live charges without this.
+## 2. Business profile — DONE (nothing for Rich)
 
-- Legal business name: **Allen Living Limited**
-- Registered address: **C/O ABLM Associates Ltd, Regus Stuart House, St Johns Street,
-  Peterborough PE1 5DD**
+`details_submitted` is `true` and there are no outstanding requirements, so Stripe has
+everything it needs to accept live charges. Recorded for reference:
+
+- Legal business name: **Allen Living Limited** (`company.name` on the account)
+- Registered address: **see the discrepancy warning in §1**
 - Companies House number: **14787139**
 - ICO registration: **ZC177345**
-- Support contact: the Quibo support email and phone
-- **Statement descriptor: `QUIBO`**
+- Business profile display name: **`move37.fun`** — the account is branded for Move37, not
+  Quibo or Allen Living
 
-The descriptor is not cosmetic. It is the one piece of our configuration a customer
-actually sees, and on a shared account the default could read as Allen Living or as one of
-David's or Paul's product names. An unrecognised name on a card line is a chargeback.
+### The statement descriptor is NOT a step here
 
-## 3. Payout bank account — Rich
+An earlier version of this runbook said to set the descriptor to `QUIBO` and tagged it to
+Rich. **That was wrong, and doing it would have been harmful.** `statement_descriptor` is an
+**account-wide** setting, currently `MOVE37`; changing it would change what GPSRmate's and
+Florri's customers see on their statements. It is not ours to change.
 
-Allen Living's own account. Rich sets or verifies this as director and UBO. Claude Code
-never touches it, and neither does anyone who is not Rich.
+The descriptor still matters — it is the one piece of our configuration a customer actually
+sees, and an unrecognised name on a card line is a chargeback rather than a support call. So
+it is handled **in code, not in the dashboard**, in two halves that only work together:
+
+- `statement_descriptor_suffix` on the PaymentIntent puts `QUIBO` on the line
+  ([lib/billing/charge.ts](../lib/billing/charge.ts), value in
+  [config/billing.ts](../config/billing.ts)).
+- The card-capture form **tells the customer what they will see**
+  ([components/billing/CardMandateForm.tsx](../components/billing/CardMandateForm.tsx)).
+
+Both are needed because `settings.card_payments.statement_descriptor_prefix` is unset on the
+account, so Stripe derives the card prefix from `MOVE37` — the line reads `MOVE37 QUIBO`,
+never `QUIBO` alone. The suffix makes the charge recognisable; the disclosure is what removes
+the chargeback risk. Don't remove one and keep the other.
+
+## 3. Payout bank account — DONE (nothing for Rich)
+
+`payouts_enabled` is `true` and the account carries `external_accounts`, so a payout
+destination is attached and verified. Nothing to action.
+
+Note it is **the shared account's** payout destination: Quibo's fees will land in the same
+bank account as the other products' revenue (see §6). If that is not acceptable for
+bookkeeping, that is an argument for the dedicated account in §7 — not something to fix by
+editing this account's payout settings, which are not ours. Claude Code never touches payout
+settings either way.
 
 ## 4. Live API keys — Gabriel
 
@@ -139,8 +204,10 @@ var, because this app reads env at runtime on the Worker.
 ## 5. Webhook endpoint — Gabriel
 
 - URL: **`https://quibo.co.uk/api/stripe/webhook`**, registered in **live** mode.
-- Name it **`quibo-production`**. Namespacing matters because the account is shared, and it
-  stops mattering only for as long as nothing of theirs runs in live mode.
+- Name it **`quibo-production`**. Namespacing is not optional: as of 11 Aug 2026 the account
+  already carries **five live endpoints**, four enabled, for `gpsrmate.com` (×3),
+  `getflorri.com` (disabled) and a Supabase edge function. Ours has to be identifiable at a
+  glance among theirs, and theirs must never be edited by us.
 - Events: **`payment_intent.succeeded`** and **`payment_intent.payment_failed`** only.
 
 That event list is read off the handler's `switch` in
@@ -162,14 +229,23 @@ on **test** mode.
 
 ## 6. Shared-account hygiene — Gabriel and Rich
 
-The account holds David's and Paul's products as well as ours.
+The account holds David's and Paul's products as well as ours, **live and taking money
+today** — 5 live charges to 11 Aug 2026, and four enabled live webhook endpoints for
+`gpsrmate.com` and a Supabase edge function. This is not a dormant account we are the first
+to use.
 
-- Everything we create is Quibo-namespaced: `quibo-production` for the endpoint, a `QUIBO`
-  descriptor, Quibo-prefixed product and price names.
-- We never modify or delete their objects, in either mode.
+- Everything we create is Quibo-namespaced: `quibo-production` for the endpoint,
+  Quibo-prefixed product and price names, `QUIBO` as the per-payment descriptor suffix.
+- We never modify or delete their objects, in either mode. That specifically includes the
+  **account-wide statement descriptor** (§2) and the **payout settings** (§3) — both look
+  like ours to configure and are not.
 - Sandbox is theirs. Our test-mode work belongs on staging keys.
-- Their products being in sandbox is what makes configuring live low-risk today. That
-  changes the moment one of them ships to live, so the namespacing above is not optional.
+- Read access is a **restricted, read-only key**. That is a mechanism rather than a promise,
+  and on an account carrying someone else's live revenue it is the whole point — the same
+  reasoning as `--read-only` on the `supabase-live` MCP server.
+- Consequences of sharing, worth being clear-eyed about: our fees pay out to the same bank
+  account as their revenue, disputes and refunds sit in one dashboard, and a chargeback
+  pattern on any product affects the standing of the account all of us depend on.
 
 ## 7. The move to a fresh Ltd — a constraint, not a task
 
@@ -189,6 +265,18 @@ their card.
 
 This has no build implication today and must not delay September. It is written down because
 the moment before the first live mandate is taken is the only moment it is cheap to know.
+
+**Rich has decided, 11 Aug 2026** — use the Allen Living account now, and *"we can keep these
+customers on allen living and run them both together while we migrate, people will want
+accounts every 3 months so need change cards anyhow"*. So: no migration of saved cards is
+planned; the two accounts run in parallel, and the recurring-membership card churn is
+expected to re-collect cards anyway. For a membership product that largely does answer the
+constraint. It does **not** answer it for a subbie who pays a one-off filing fee and is then
+sold the other three years — that upsell is exactly the case where we would want a card we no
+longer hold, so keep the parallel-running promise in mind when that flow is built.
+
+Note the descriptor problem in §2 was found **after** he decided, and was deliberately not
+re-opened with him: it is solved in code rather than by choosing a different account.
 
 ## 8. Go-live gate — Gabriel
 

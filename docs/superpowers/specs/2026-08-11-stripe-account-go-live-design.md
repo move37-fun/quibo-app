@@ -107,6 +107,14 @@ than describing steps in the abstract. Then, owner-tagged:
 
 ### §2 — the statement descriptor is not cosmetic
 
+> **Superseded on 2026-08-11, the same day.** Running the Part 1 check showed
+> `statement_descriptor` is an **account-wide** setting reading `MOVE37`, so setting it to
+> `QUIBO` would change what the other products' customers see. It is not ours to change and
+> is **not** a Rich step. Handled in code instead — a per-payment
+> `statement_descriptor_suffix` plus disclosure at card capture. The reasoning below still
+> explains *why* it matters; only the mechanism was wrong. See
+> [docs/stripe-go-live.md](../../stripe-go-live.md) §2.
+
 A subbie's bank statement should read **Quibo**, not "Allen Living" and certainly not one of
 David's or Paul's product names. On a shared account the descriptor is the one piece of our
 configuration a customer actually sees, and an unrecognised name on a card line is a

@@ -247,8 +247,11 @@ Signature verification uses `constructEventAsync` with a SubtleCrypto provider �
 the Workers runtime, where the synchronous `constructEvent` throws — and reads the raw body
 verbatim, so anything that re-parses the request body breaks it.
 
-The Stripe account is **shared** with two other businesses, so name our endpoint
-`quibo-production` (or `quibo-staging`) rather than accepting a default.
+The Stripe account is **shared** with two other businesses — verified 11 Aug 2026: five live
+endpoints already registered on it, four enabled — so name our endpoint `quibo-production`
+(or `quibo-staging`) rather than accepting a default, and never edit theirs. The account-wide
+statement descriptor is theirs too; Quibo's name reaches the customer's statement through a
+per-payment suffix instead. See [docs/stripe-go-live.md](stripe-go-live.md) §2 and §6.
 
 ## WhatsApp / SMS inbox (Twilio)
 
