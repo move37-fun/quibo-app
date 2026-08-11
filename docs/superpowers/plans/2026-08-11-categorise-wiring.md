@@ -1433,10 +1433,17 @@ Change the `if (!recorded)` branch to fall through instead of returning 503. Re-
 
 - [ ] **Step 7: Full gauntlet plus the Worker bundle, then commit**
 
-The route is new server code, so the Cloudflare bundle must be validated too:
+The route is new server code, so the Cloudflare bundle must be validated too.
+
+**Use `npx opennextjs-cloudflare build`, NOT `npm run preview`.** That script is
+`opennextjs-cloudflare build && opennextjs-cloudflare preview`, and its second half boots a dev
+server that never exits — so as a pass/fail gate it hangs forever waiting for a completion event
+that cannot arrive. The `build` half alone is what catches code the Workers runtime rejects
+(Node-only APIs, unsupported middleware) after a green `next build`, which is the whole point of
+running it here.
 
 ```bash
-npm test && npm run typecheck && npm run lint && npm run build && npm run preview
+npm test && npm run typecheck && npm run lint && npm run build && npx opennextjs-cloudflare build
 git add app/api/admin/bank-statements/\[batchId\]/categorise lib/admin/audit.ts supabase/migrations/20260811090100_audit_categorise_proposed_vocabulary.sql
 git commit -m "feat(categorise): add the admin categorise route, fail-closed on audit"
 ```
