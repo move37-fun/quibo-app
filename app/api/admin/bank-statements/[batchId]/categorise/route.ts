@@ -51,6 +51,11 @@
  * given its own discriminant (503 lead_read_failed) rather than surfacing as an
  * unhandled 500 among a set of otherwise deliberate error codes.
  *
+ * KNOWN LIMIT: the step-9 "already attempted" guard is unlocked, same as the
+ * parse route's equivalent (see .claude/rules/document-intake.md). Two admin
+ * tabs can both pass it before either has written a row, and both will
+ * transmit. Recorded as a known limit rather than fixed here.
+ *
  * IMPORTANT: never log a merchant key, a transaction narrative, or an amount.
  */
 
@@ -86,7 +91,12 @@ export interface CategoriseReport {
   proposed: number;
   unplaceable: number;
   neverAllowable: number;
-  /** Whether the proposal rows were actually written — see recordProposals. */
+  /**
+   * Whether the proposal rows were actually written — see recordProposals.
+   * False means the work happened — and the narratives WERE transmitted — but
+   * nothing persisted. Reporting the outcome without this would be a success
+   * claim with no row behind it.
+   */
   stored: boolean;
 }
 
@@ -185,7 +195,10 @@ export async function POST(
 
   // Step 7: EVERY file must be reconciled. summariseParsedFiles is the shared
   // rule, and it RE-DERIVES reconciliation rather than trusting the stored
-  // `outcome` column.
+  // `outcome` column. NOTE: a zero-file batch satisfies `reconciled.length
+  // === batch.files.length` (0 === 0) VACUOUSLY — that is caught by the
+  // no_money_out check below, not by design here, so do not rely on this
+  // step to reject an empty batch.
   const rows = await getParsedStatementsForBatch(batchId);
   if (rows === null) {
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
@@ -232,14 +245,19 @@ export async function POST(
   }
   const summary = summariseProposals(groups, proposalRows);
   if (summary.attempted && !force) {
+    // subjectId is `batch.leadId` (proven non-null above), NOT a fallback to
+    // batchId — that fallback was dead code. batchId instead goes in metadata
+    // on every row this route writes: a lead can have several batches, and a
+    // denied/failed row has no categorise_proposals rows to correlate
+    // against, so batchId is what makes THIS disclosure attempt identifiable.
     await logAdminAction({
       action: "categorise_proposed",
       actor: profile,
       subjectType: "lead",
-      subjectId: batch.leadId ?? batchId,
+      subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "denied",
-      metadata: { model: CATEGORISE_MODEL },
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
     });
     return NextResponse.json({ error: "already_categorised" }, { status: 409 });
   }
@@ -249,11 +267,13 @@ export async function POST(
     action: "categorise_proposed",
     actor: profile,
     subjectType: "lead",
-    subjectId: batch.leadId ?? batchId,
+    subjectId: batch.leadId,
     leadId: batch.leadId,
-    // Metadata: the group count and the model. NEVER a merchantKey (transcribed
-    // customer narrative), never a narrative, never an amount.
-    metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+    // Metadata: the group count, the model, and the batch id (a uuid — never
+    // a merchantKey, never a narrative, never an amount). batchId is what
+    // lets this row be matched to a specific disclosure when a lead has more
+    // than one batch.
+    metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
   });
   if (!recorded) {
     console.error(
@@ -272,11 +292,17 @@ export async function POST(
       action: "categorise_proposed",
       actor: profile,
       subjectType: "lead",
-      subjectId: batch.leadId ?? batchId,
+      subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
     });
+    // sent.error is deliberately DISCARDED here, not surfaced to the client or
+    // logged: the transport's error strings are operator diagnostics, not
+    // proven narrative-free by contract in the way a merchantKey is, and this
+    // route's error vocabulary is closed-set codes throughout. An operator who
+    // needs to tell a token-ceiling truncation from a network blip should read
+    // the Worker's own request logs, not this response.
     return NextResponse.json({ error: "transport_failed" }, { status: 502 });
   }
 
@@ -290,10 +316,10 @@ export async function POST(
       action: "categorise_proposed",
       actor: profile,
       subjectType: "lead",
-      subjectId: batch.leadId ?? batchId,
+      subjectId: batch.leadId,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { merchants: groups.length, model: CATEGORISE_MODEL },
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
     });
     return NextResponse.json({ error: "invalid_response" }, { status: 502 });
   }

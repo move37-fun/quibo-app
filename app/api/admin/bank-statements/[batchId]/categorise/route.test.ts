@@ -144,6 +144,18 @@ function callPostRaw(
  * so nothing ever inspects its shape. */
 const RECONCILED_STATEMENT = { sentinel: "reconciled-statement" };
 
+/**
+ * Sentinels distinct from `[]`, mirroring parse/route.test.ts's ROWS_FIXTURE.
+ * Asserting the route forwards THESE references (not a fresh array it
+ * invented) is what catches an argument swap — e.g.
+ * `summariseProposals([], proposalRows)` — which `[]` as a default would
+ * silently let pass.
+ */
+const PARSED_ROWS_FIXTURE = [{ sentinel: "parsed-rows-fixture" }] as unknown[];
+const PROPOSAL_ROWS_FIXTURE = [
+  { sentinel: "proposal-rows-fixture" },
+] as unknown[];
+
 const GROUP = {
   merchantKey: "screwfix",
   exampleDescription: "SCREWFIX DIRECT",
@@ -183,7 +195,7 @@ beforeEach(() => {
   });
 
   getParsedStatementsForBatch.mockReset();
-  getParsedStatementsForBatch.mockResolvedValue([]);
+  getParsedStatementsForBatch.mockResolvedValue(PARSED_ROWS_FIXTURE);
 
   summariseParsedFiles.mockReset();
   summariseParsedFiles.mockReturnValue([
@@ -191,7 +203,7 @@ beforeEach(() => {
   ]);
 
   getProposalsForBatch.mockReset();
-  getProposalsForBatch.mockResolvedValue([]);
+  getProposalsForBatch.mockResolvedValue(PROPOSAL_ROWS_FIXTURE);
 
   recordProposals.mockReset();
   recordProposals.mockResolvedValue(true);
@@ -321,6 +333,12 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       expect.objectContaining({
         action: "categorise_proposed",
         outcome: "denied",
+        subjectId: "lead-1",
+        metadata: {
+          merchants: 1,
+          model: "claude-opus-5-test",
+          batchId: "batch-1",
+        },
       }),
     );
   });
@@ -359,14 +377,136 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
 
   it("puts NO merchant key, narrative or amount in the audit metadata", async () => {
     // merchant_key is transcribed customer narrative. Assert the metadata object
-    // contains only the group count and the model.
+    // contains only the group count, the model, and the batch id (a uuid,
+    // never a merchantKey/narrative/amount) — toEqual so an extra key fails.
     await callPost();
 
-    const entry = logAdminAction.mock.calls[0][0] as { metadata: unknown };
+    const entry = logAdminAction.mock.calls[0][0] as {
+      subjectId: unknown;
+      metadata: unknown;
+    };
+    // subjectId must be the lead id itself, never a fallback to batchId — the
+    // route proves leadId non-null before this call, so a `?? batchId` here
+    // would be dead code masking the real subject.
+    expect(entry.subjectId).toBe("lead-1");
     expect(entry.metadata).toEqual({
       merchants: 1,
       model: "claude-opus-5-test",
+      batchId: "batch-1",
     });
+  });
+
+  it("passes the GROUPED merchants — never the raw reconciled statements — to every collaborator", async () => {
+    // The one mistake this file must never make: a route that transmitted the
+    // reconciled statements (amounts, balances) instead of the grouped
+    // narratives, or a stale/empty group list, would pass every other test
+    // here. Pin the exact arguments at each hand-off.
+    await callPost();
+
+    expect(fetchById).toHaveBeenCalledWith("leads", "lead-1", "tax_year");
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      ["lead-1/batch-1/a.pdf"],
+      PARSED_ROWS_FIXTURE,
+    );
+    expect(groupMoneyOut).toHaveBeenCalledWith([RECONCILED_STATEMENT]);
+    expect(summariseProposals).toHaveBeenCalledWith(
+      [GROUP],
+      PROPOSAL_ROWS_FIXTURE,
+    );
+    expect(sendGroupsForCategorise).toHaveBeenCalledWith({
+      groups: [GROUP],
+      apiKey: "sk-ant-test",
+    });
+    expect(categoriseGroups).toHaveBeenCalledWith([GROUP], "raw-text");
+  });
+
+  it("re-transmits when force is true, and writes no denied audit row", async () => {
+    // force authorises a SECOND irreversible disclosure, so only its
+    // rejection path being tested (above) is not enough.
+    summariseProposals.mockReturnValue({
+      proposals: [],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    const res = await callPost({ force: true });
+
+    expect(res.status).toBe(200);
+    expect(sendGroupsForCategorise).toHaveBeenCalledTimes(1);
+    expect(logAdminAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "denied" }),
+    );
+  });
+
+  it("409s no_money_out when groupMoneyOut finds nothing, before any transmission", async () => {
+    groupMoneyOut.mockReturnValue([]);
+
+    const res = await callPost();
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: "no_money_out" });
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+
+  it("502s transport_failed when the transport itself fails, and writes a failed audit row with no-narrative metadata", async () => {
+    sendGroupsForCategorise.mockResolvedValue({
+      ok: false,
+      error: "network blip",
+    });
+
+    const res = await callPost();
+
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toEqual({ error: "transport_failed" });
+    // Two logAdminAction calls: the pre-transmit success row, then this failed one.
+    expect(logAdminAction).toHaveBeenCalledTimes(2);
+    const failedEntry = logAdminAction.mock.calls[1][0] as {
+      outcome: string;
+      metadata: unknown;
+    };
+    expect(failedEntry.outcome).toBe("failed");
+    expect(failedEntry.metadata).toEqual({
+      merchants: 1,
+      model: "claude-opus-5-test",
+      batchId: "batch-1",
+    });
+  });
+
+  it("502s invalid_response when categoriseGroups fails validation, and writes a failed audit row with no-narrative metadata", async () => {
+    categoriseGroups.mockReturnValue({
+      ok: false,
+      error: "response omitted a merchant",
+    });
+
+    const res = await callPost();
+
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toEqual({ error: "invalid_response" });
+    expect(logAdminAction).toHaveBeenCalledTimes(2);
+    const failedEntry = logAdminAction.mock.calls[1][0] as {
+      outcome: string;
+      metadata: unknown;
+    };
+    expect(failedEntry.outcome).toBe("failed");
+    expect(failedEntry.metadata).toEqual({
+      merchants: 1,
+      model: "claude-opus-5-test",
+      batchId: "batch-1",
+    });
+  });
+
+  it("reports stored: false when persistence fails after a successful categorise", async () => {
+    // False means the work happened — and the narratives WERE transmitted —
+    // but nothing persisted. Reporting the outcome without this would be a
+    // success claim with no row behind it.
+    recordProposals.mockResolvedValue(false);
+
+    const res = await callPost();
+    const body = (await res.json()) as { stored: boolean };
+
+    expect(res.status).toBe(200);
+    expect(body.stored).toBe(false);
   });
 
   it("stores one row per merchant and reports the counts", async () => {
