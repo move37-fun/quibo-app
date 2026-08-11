@@ -1,0 +1,181 @@
+/**
+ * Persistence for categorise proposals: append (recordProposals) and read back
+ * (getProposalsForBatch).
+ *
+ * Server-side only (service-role client). One row per MERCHANT GROUP — see the
+ * migration header for why a batch-level row would be the wrong shape.
+ *
+ * The row-building half is split out as a pure function so the column mapping is
+ * unit-testable without a database, in particular the assertion that no amount
+ * and no raw model response ever reaches a column.
+ *
+ * WHY THIS LIVES IN lib/bank-statements/ AND NOT lib/expense-categorise/. The
+ * categorise library is PURE — no network, no secrets, no server-only — and this
+ * module imports the service-role Supabase client, so putting it there would break
+ * that guarantee for every consumer and every test that relies on it. The parse
+ * step already set the precedent: lib/statement-parse/ is pure and its storage
+ * lives here as parsed-store.ts. A reader looking for "where do categorise rows
+ * get written" therefore finds it next to the parse equivalent rather than in a
+ * library documented as sending nothing.
+ */
+
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import type { ConfidenceBand } from "@/lib/expense-categorise/types";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+export interface ProposalRow {
+  batchId: string;
+  leadId: string | null;
+  /** e.g. "2025/26". Never defaulted — see the migration header. */
+  taxYear: string;
+  /** Normalised merchant key. Transcribed narrative: never goes in an audit row. */
+  merchantKey: string;
+  outcome: "proposed" | "unplaceable" | "never_allowable";
+  /** Null unless `outcome` is "proposed". */
+  category: ExpenseCategoryId | null;
+  /** Null unless `outcome` is "proposed". */
+  confidence: ConfidenceBand | null;
+  /** The model's customer-safe sentence. Null for never_allowable. */
+  reason: string | null;
+  /** The deny-list entry that matched. Null unless never_allowable. */
+  matched: string | null;
+  model: string;
+  usage: { inputTokens: number; outputTokens: number } | null;
+}
+
+/** Map the domain shape to the table's columns. Pure, so the mapping is testable. */
+export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
+  return {
+    batch_id: row.batchId,
+    lead_id: row.leadId,
+    tax_year: row.taxYear,
+    merchant_key: row.merchantKey,
+    outcome: row.outcome,
+    category: row.category,
+    confidence: row.confidence,
+    reason: row.reason,
+    matched: row.matched,
+    model: row.model,
+    usage: row.usage,
+  };
+}
+
+/**
+ * Append every proposal row for one batch, in a single insert.
+ *
+ * Never throws: a persistence failure must not turn a completed categorise into
+ * a 500, because the narratives have already been transmitted by that point and
+ * the caller needs to report that truthfully. Mirrors recordParsedStatement.
+ *
+ * ONE insert for the whole batch rather than a loop: a partial write would leave
+ * some merchants proposed and others silently absent, and the summariser would
+ * then read the missing ones as never attempted.
+ */
+export async function recordProposals(
+  rows: readonly ProposalRow[],
+): Promise<boolean> {
+  if (rows.length === 0) return true;
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) {
+      console.error(
+        "[categorise] Supabase not configured; results not recorded",
+      );
+      return false;
+    }
+
+    const { error } = await svc
+      .from("categorise_proposals")
+      .insert(rows.map(buildProposalInsert));
+
+    if (error) {
+      // Message only — never the rows, which hold transcribed narrative.
+      console.error(
+        "[categorise] categorise_proposals insert failed",
+        error.message,
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(
+      "[categorise] unexpected failure",
+      err instanceof Error ? err.message : String(err),
+    );
+    return false;
+  }
+}
+
+/** One row read back, plus when it was written. */
+export interface ProposalRecord extends ProposalRow {
+  /** Needed to pick the LATEST row per merchant when a re-run has appended. */
+  proposedAt: string;
+}
+
+/**
+ * Read every categorise_proposals row for a batch, oldest first.
+ *
+ * The table is append-only, so more than one row can share a `merchantKey`. This
+ * function deliberately does NOT dedupe — that decision belongs to
+ * `summariseProposals`, which also holds the rule about what "latest" means.
+ *
+ * ⚠️ The rows this returns are PLAIN JSON: nothing here is a branded `Proposal`.
+ * The brand cannot survive a round trip through the database, so a caller must
+ * re-brand through `asProposal` — which `summariseProposals` is the one place to do.
+ *
+ * Returns `null` when the read itself could not be performed — NEVER an empty
+ * array. The distinction is load-bearing for exactly the reason
+ * getParsedStatementsForBatch documents: collapsing a transient read failure into
+ * the empty array a fresh batch returns would drive a re-transmission of data
+ * that was already stored successfully.
+ */
+export async function getProposalsForBatch(
+  batchId: string,
+): Promise<ProposalRecord[] | null> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) {
+      console.error(
+        "[categorise] Supabase not configured; cannot read proposals",
+      );
+      return null;
+    }
+
+    const { data, error } = await svc
+      .from("categorise_proposals")
+      .select(
+        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at",
+      )
+      .eq("batch_id", batchId)
+      .order("proposed_at", { ascending: true });
+
+    if (error) {
+      console.error(
+        "[categorise] categorise_proposals read failed",
+        error.message,
+      );
+      return null;
+    }
+
+    return (data ?? []).map((row) => ({
+      batchId: row.batch_id,
+      leadId: row.lead_id,
+      taxYear: row.tax_year,
+      merchantKey: row.merchant_key,
+      outcome: row.outcome as ProposalRow["outcome"],
+      category: row.category as ExpenseCategoryId | null,
+      confidence: row.confidence as ConfidenceBand | null,
+      reason: row.reason,
+      matched: row.matched,
+      model: row.model,
+      usage: row.usage as { inputTokens: number; outputTokens: number } | null,
+      proposedAt: row.proposed_at,
+    }));
+  } catch (err) {
+    console.error(
+      "[categorise] unexpected failure reading categorise_proposals",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
