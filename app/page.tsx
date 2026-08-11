@@ -46,10 +46,11 @@ const STEPS = [
   },
   {
     title: "Upload your statements",
-    // Both claims are "coming soon": AI_PARSE_ENABLED ships off in production (so the
-    // review claim isn't true at merge), and "find the expenses you can claim" describes
-    // categorisation, which lib/expense-categorise/ is unwired (see CLAUDE.md). Re-split
-    // only alongside the PR that turns the flag on in production.
+    // Both claims are "coming soon" because both FLAGS ship off in production, not
+    // because the code is missing: AI_PARSE_ENABLED gates the statement transport and
+    // EXPENSE_CATEGORISE_ENABLED gates categorisation (lib/expense-categorise/ is now
+    // wired through app/api/admin/bank-statements/[batchId]/categorise). Re-split this
+    // copy only alongside the PR that turns those flags on in production.
     body: "Send us your bank statements and our AI will read every transaction to find the expenses you can claim. Both the AI review and a one-tap bank connection via UK Open Banking are coming soon.",
   },
   {

@@ -91,11 +91,12 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 [lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the money-out lines of a reconciled bank statement. The library itself keeps the same posture as statement parsing: **pure**, no network, no secrets. Unlike when this heading said UNWIRED, it is no longer unimported — the transport lives in [lib/anthropic/categorise-groups.ts](../../lib/anthropic/categorise-groups.ts), reached through the admin route `POST /api/admin/bank-statements/[batchId]/categorise`, gated by `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](../../config/expense-categorise.ts)), which is unset (off) by default and deliberately separate from `AI_PARSE_ENABLED` — enabling parse must never silently enable this second, distinct disclosure. Proposals land in the append-only `categorise_proposals` table via [lib/bank-statements/proposal-store.ts](../../lib/bank-statements/proposal-store.ts). Two things hold unchanged from when this library sent nothing anywhere: `Reconciled<T>` still makes an unreconciled statement a compile error before it can reach `groupMoneyOut`, and `Proposal` is still never a claim — only the live-questions step (below) can mint a `Confirmed`.
 
-### The route's wiring — four things worth knowing before running it
+### The route's wiring — five things worth knowing before running it
 
 - **Two gates, only one of them currently closed.** `EXPENSE_CATEGORISE_ENABLED` gates the transport and `EXPENSE_TAXONOMY_SIGNED_OFF` gates the taxonomy it proposes against; either false 404s the route, and neither substitutes for the other — one says "we are permitted to transmit", the other says "the categories we'd transmit against are sound". `EXPENSE_TAXONOMY_SIGNED_OFF` has been `true` since 5 Aug 2026, so in practice `EXPENSE_CATEGORISE_ENABLED` — unset (off) by default — is the gate actually holding this route closed.
 - **Audit BEFORE transmission, fail-closed.** Same posture as the parse route: the transmission is the disclosure and cannot be recalled, so `logAdminAction` is called and checked *before* `sendGroupsForCategorise` runs — a failed audit write returns `503 audit_unavailable` and nothing is sent. The narrower "already categorised, no `force`" refusal at step 9 is the opposite deliberately: that audit write is best-effort, because a refusal discloses nothing and withholding it would protect nothing.
-- **The whole batch or nothing.** Every file the batch holds must be `reconciled` (re-derived via `summariseParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete` rather than categorising a partial year — the same rule `loadCaseProposals` re-implements for the customer-facing read, below.
+- **The whole batch or nothing, and "whole" means CHAINED as well as complete.** Every file the batch holds must be `reconciled` (re-derived via `summariseParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete`. That alone is NOT "not a partial year" — an earlier version of this bullet claimed it was, and a batch with a hole is exactly a partial year that passed it. So the verdict comes from `assessBatchForGrouping` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)), which additionally runs `reconcileBankBatch`: April–June plus August–March passes every individual file's gate while understating a year (**under-claim**), and the same statement under two filenames reconciles twice while `groupMoneyOut` has no dedup (**over-claim**). Both are `409 batch_unchained`. That one function is shared by all three surfaces that ask the question — this route, `loadCaseProposals` for the customer read, and `categoriseDisabledReason` for the button — rather than re-implemented, for the same reason `summariseParsedFiles` is shared: what a second copy would drift about is whether a customer's spend figures are complete.
+- **A SUPERSEDED batch is refused (`409 batch_superseded`).** `loadCaseProposals` takes the newest batch only, so categorising an older one is an irreversible, audited, chargeable disclosure of every merchant narrative for proposals no screen will ever read — the admin sees a success report while the customer's dashboard says "we're still reading your statements", and that spend is then never asked about. The route compares the batch id against `listBatchIdsForLead(leadId)[0]`; a `null` read there is `503 batches_read_failed`, never a guess in either direction. The refusal is in the route, not only in the disabled button, because curl works and a stale tab is a second caller.
 - **A lead with no tax year is REFUSED, not defaulted — the fact most likely to look like a bug.** `leads.tax_year` is nullable (calculator leads have one; cohort/Meta-import leads may not), and a subbie can claim four years back with no year ever shown on screen, so guessing one would be an invisible misattribution on every proposal row the batch produces. Running the route against such a lead — a plausible First-20 case — returns `409 lead_missing_tax_year`, correctly, not a stalled request. Closing that gap for cohort leads is a separate, tracked decision, not something to "fix" at this route.
 
 | Module | Responsibility |
@@ -149,7 +150,7 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 **`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
 
-> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — a `Confirmed` claim exists once the customer answers, but nothing yet turns it into a return figure, so no proposal derived through this wiring reaches an actual filed return — and no handoff/export to Aaron.
+> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — an ANSWER is recorded once the customer answers, and nothing yet turns it into a return figure, so no proposal derived through this wiring reaches an actual filed return — and no handoff/export to Aaron. Note the wording: no `Confirmed` is minted at runtime either. `applyAnswers` is the only thing that mints one and nothing calls it outside its own tests, so the answer rows in `live_question_answers` are the whole of what exists today.
 
 ## Traps
 
@@ -174,3 +175,22 @@ belongs to this area.
   swearing it never would; that is acceptable in that table only (the sibling `parsed`
   column holds the whole transcription) and must never be copied into
   `admin_audit_log.metadata`, whose no-figures rule is real.
+
+- **Assuming a force re-categorise re-asks the merchants it re-categorised** — it does
+  not, and that is correct: `questionId` is merchant-keyed
+  ([lib/live-questions/types.ts](../../lib/live-questions/types.ts)) precisely so an
+  answer survives a re-parse, and `buildQuestions` skips any question already answered.
+  So an admin re-running `POST .../categorise` with `force: true` can move a merchant
+  from `tools_and_equipment` to `motor_and_fuel`, and the customer who already answered
+  that merchant is **never asked again**. While the answer recorded `category: null`
+  ("no override"), `effectiveCategory` fell back to the *stored* proposal — so the claim
+  was filed under a category the customer never saw, and the append-only
+  `live_question_answers` row, which is the HMRC-enquiry evidence, could not even say
+  which proposal had been accepted. Nothing rendered wrong. Fixed at the producer:
+  `QuestionRunner` now sends the **proposed** category explicitly on both the accept and
+  the decline path, so the claim matches what was on screen and the row is
+  self-describing. `category: null` remains legal on `confirm_*` (older rows carry it,
+  and `effectiveCategory`'s fallback is what reads them) — the fix is that no NEW row is
+  written that way. If a "pick a different category" control is ever added to a confirm
+  screen, it sends a different id through the same field; do not reintroduce `null` as
+  "no override".

@@ -5,9 +5,15 @@ import { describe, expect, it } from "vitest";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "../config/expense-categories";
 
 /**
- * Repo-hygiene guard over the categorise library's unwired state — not domain
- * logic, which is why it lives in test/ alongside subprocessors-gate.test.ts
- * rather than in lib/expense-categorise/.
+ * Repo-hygiene guard binding the categorise library's WIRING to the taxonomy's
+ * sign-off — not domain logic, which is why it lives in test/ alongside
+ * subprocessors-gate.test.ts rather than in lib/expense-categorise/.
+ *
+ * The library IS wired now (the transport, the admin categorise route and both
+ * customer dashboard pages import it), and this gate is satisfied by that being
+ * ALLOWED: a signed-off taxonomy may be wired. What it still forbids — and that is
+ * the whole point, since sign-off can be withdrawn as well as given — is the
+ * library reaching the app while `EXPENSE_TAXONOMY_SIGNED_OFF` is false.
  *
  * WHY THIS EXISTS: `EXPENSE_TAXONOMY_SIGNED_OFF` is the gate that says no figure
  * derived from the taxonomy may reach a customer surface or a return — but
@@ -155,7 +161,7 @@ describe("the expense-categorise wiring gate", () => {
     ).toBe(false);
   });
 
-  it("keeps the library unwired while the taxonomy is unsigned", () => {
+  it("allows the library to be wired ONLY while the taxonomy is signed off", () => {
     // ONE UNCONDITIONAL assertion, not `if (!SIGNED_OFF) { expect(...) }` — the
     // same reasoning config/expense-categories.test.ts spells out for its own
     // gate: a conditional body asserts nothing on the branch it is not taking,

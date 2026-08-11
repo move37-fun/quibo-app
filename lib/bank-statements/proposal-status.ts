@@ -86,6 +86,18 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
   }
   if (row.outcome === "never_allowable") {
     if (!row.matched) return null;
+    // `matched` is deliberately NOT validated against the live NEVER_ALLOWABLE
+    // list, which is the opposite decision to `category` and `confidence` above —
+    // so it is stated rather than left to be read as an oversight. Those two are
+    // re-checked because they are ASSERTIONS about the future: a stale category id
+    // silently reads as "no apportionment needed" and would confirm a group at
+    // 100% business. `matched` is a RECORD of what fired at the time, shown to the
+    // customer as the reason a group is excluded, and the failure directions are
+    // not symmetric — an exclusion under a phrase we have since reworded is a
+    // safe (if slightly stale) under-claim, whereas dropping the row would move
+    // that merchant into `missingMerchantKeys` and out of the excluded set, i.e.
+    // remove a refusal Aaron's deny list made. Re-derivation, not validation, is
+    // the fix if the wording ever needs to track the list: re-run categorise.
     return { kind: "never_allowable", matched: row.matched };
   }
   // An outcome kind this build does not know. Fail closed: the vocabulary has no
