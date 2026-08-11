@@ -20,7 +20,7 @@
 - **Exact entity facts** (verified in repo copy — `app/privacy/page.tsx:112,115`, `app/terms/page.tsx:69`, `components/site/Footer.tsx:129`): Allen Living Limited, Companies House number **14787139**, ICO registration **ZC177345**. Registered address (from the Things task note, not in repo copy): **C/O ABLM Associates Ltd, Regus Stuart House, St Johns Street, Peterborough PE1 5DD**.
 - **Exact URLs** (from `wrangler.jsonc` `routes`): production `https://quibo.co.uk/api/stripe/webhook`, staging `https://staging.quibo.co.uk/api/stripe/webhook`.
 - **Exact webhook events:** `payment_intent.succeeded` and `payment_intent.payment_failed`, and nothing else.
-- **Branch discipline:** work is already on `worktree-docs+stripe-go-live`, cut from `develop`. Never commit to `develop` or `main` — a PreToolUse hook blocks it. The PR title is the squashed commit message and must be a Conventional Commit.
+- **Branch discipline:** work is already on `docs/stripe-go-live`, cut from `develop`. Never commit to `develop` or `main` — a PreToolUse hook blocks it. The PR title is the squashed commit message and must be a Conventional Commit.
 
 ---
 
@@ -483,7 +483,7 @@ If a `useContext` null cascade appears in the component tests, suspect a leftove
 - [ ] **Step 4: Push and open the PR**
 
 ```bash
-git push -u origin worktree-docs+stripe-go-live
+git push -u origin docs/stripe-go-live
 gh pr create --base develop \
   --title "docs(billing): runbook for the manual Allen Living Stripe account setup" \
   --body "..."
