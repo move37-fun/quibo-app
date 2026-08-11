@@ -61,6 +61,26 @@ describe("CaseOverview", () => {
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-42");
   });
 
+  it("shows the CTA when proposalCount is 0 but the unconditional question is still outstanding", () => {
+    // The fix for the under-claim: buildQuestions asks use_of_home_hours
+    // with ZERO merchant proposals (lib/live-questions/questions.ts), so
+    // gating this card on proposalCount > 0 used to hide that question's
+    // only route in behind "nothing to answer right now" for every case
+    // nobody has run categorise on — which is every case while
+    // EXPENSE_CATEGORISE_ENABLED defaults off.
+    render(
+      <CaseOverview
+        leadId="lead-7"
+        proposalCount={0}
+        outstanding={[{ id: "use_of_home_hours", kind: "use_of_home_hours" }]}
+      />,
+    );
+    expect(screen.getByText(/1 question/i)).toBeTruthy();
+    expect(screen.queryByText(/still reading your statements/i)).toBeNull();
+    const link = screen.getByRole("button", { name: /answer them now/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-7");
+  });
+
   it("offers no question link in the two states that have nothing to answer", () => {
     render(<CaseOverview leadId="lead-1" proposalCount={0} outstanding={[]} />);
     expect(screen.queryByText(/answer them now/i)).toBeNull();

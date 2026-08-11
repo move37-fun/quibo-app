@@ -14,6 +14,7 @@ import { CaseOverview } from "@/components/dashboard/CaseOverview";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -29,6 +30,13 @@ export default async function DashboardPage({
   searchParams: Promise<{ case?: string }>;
 }) {
   if (!CUSTOMER_DASHBOARD_ENABLED) notFound();
+
+  // Mirrors app/dashboard/questions/page.tsx's own gate (spec §12): this page
+  // can now link straight into that one via CaseOverview's CTA, so the two
+  // must agree on when the whole flow is reachable. If the taxonomy is ever
+  // re-closed for a re-sign-off, the overview must not offer "Answer them
+  // now" into a page that would immediately 404 it.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");

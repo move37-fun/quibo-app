@@ -189,8 +189,13 @@ describe("/dashboard/questions", () => {
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByTestId("questions")).toBeNull();
     // Pins the leadId the module boundary is called with — passing
-    // profile.id or the raw, unverified searchParams `case` value instead
-    // would satisfy every other assertion in this file.
+    // `profile.id` ("profile-1" in this fixture) instead would fail this
+    // specific assertion, though not the others in this file. It does NOT
+    // distinguish the verified `selectedCase.leadId` from the raw
+    // `searchParams` `case` value: this fixture's `case` param and the
+    // matched case's `leadId` are the same string by construction
+    // (`cases.find(c => c.leadId === selectedId)`), so both are "lead-1"
+    // here regardless of which one the page actually passes through.
     expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
   });
 
@@ -209,7 +214,7 @@ describe("/dashboard/questions", () => {
     // Plus the unconditional case-level question — proposals don't gate it.
     expect(screen.getByText("use_of_home_hours")).toBeTruthy();
     // No unusable rows this time, so no notice.
-    expect(screen.queryByText(/still checking/i)).toBeNull();
+    expect(screen.queryByText(/couldn.t place/i)).toBeNull();
   });
 
   it("surfaces missingMerchantKeys instead of dropping them, even when other proposals exist", async () => {
@@ -229,9 +234,7 @@ describe("/dashboard/questions", () => {
     });
     render(element);
     expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
-    expect(
-      screen.getByText(/still checking 2 transaction groups/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/couldn.t place 2 payments/i)).toBeTruthy();
   });
 
   it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
@@ -272,8 +275,6 @@ describe("/dashboard/questions", () => {
     // The one row that IS unusable still gets surfaced, even in the branch
     // that behaves like "none" for question-building purposes — the notice
     // and the empty state are not mutually exclusive.
-    expect(
-      screen.getByText(/still checking 1 transaction group\b/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/couldn.t place 1 payment\b/i)).toBeTruthy();
   });
 });

@@ -262,10 +262,15 @@ export function useOfHomeMonthlyRate(hoursPerMonth: number): number | null {
  *
  * What this flag does and does not say. It says the TAXONOMY is signed off — the
  * categories, their rules, the deny list, and (since his 7 Aug 2026 "1. Agreed")
- * the use-of-home band FIGURES in USE_OF_HOME_FLAT_RATE_BANDS. It does NOT mean the
- * library is wired: nothing imports lib/expense-categorise/, so no figure derived
- * from this taxonomy reaches a customer surface today. Output remains an estimate
- * and the UI must say so, which never depended on this flag.
+ * the use-of-home band FIGURES in USE_OF_HOME_FLAT_RATE_BANDS. The library IS now
+ * wired — the admin categorise route (POST /api/admin/bank-statements/[batchId]/
+ * categorise, behind EXPENSE_CATEGORISE_ENABLED in config/expense-categorise.ts)
+ * imports lib/expense-categorise/ directly, and both customer dashboard pages
+ * read its stored proposals back via lib/live-questions/case-proposals.ts's
+ * loadCaseProposals. A category derived from this taxonomy CAN reach a customer
+ * surface as a QUESTION; it never reaches a return as a CLAIM on its own — only
+ * the live-questions step can mint a Confirmed. Output remains an estimate and
+ * the UI must say so, which never depended on this flag.
  */
 export const EXPENSE_TAXONOMY_SIGNED_OFF = true;
 

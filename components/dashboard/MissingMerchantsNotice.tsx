@@ -27,20 +27,22 @@ export function MissingMerchantsNotice({
   missingMerchantKeys,
 }: MissingMerchantsNoticeProps) {
   if (missingMerchantKeys.length === 0) return null;
+  const count = missingMerchantKeys.length;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          We&apos;re still checking {missingMerchantKeys.length} transaction
-          group{missingMerchantKeys.length === 1 ? "" : "s"}
+          We couldn&apos;t place {count} payment{count === 1 ? "" : "s"}
         </CardTitle>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
         <p>
-          A few of your transactions need a closer look on our side before we
-          can ask you about them. This isn&apos;t something you need to do
-          anything about right now.
+          {count === 1
+            ? "A payment on your statements"
+            : "A few payments on your statements"}{" "}
+          didn&apos;t match anywhere we could ask you about it. This isn&apos;t
+          something you need to do anything about right now.
         </p>
       </CardContent>
     </Card>

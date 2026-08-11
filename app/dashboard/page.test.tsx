@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Profile } from "@/lib/admin/session";
 import type { AdoptableCase } from "@/lib/live-questions/adopt";
 import type { Answer } from "@/lib/live-questions/types";
 
@@ -17,12 +18,28 @@ import type { Answer } from "@/lib/live-questions/types";
  * overview's question count and link agree with what the runner would
  * actually show, not just whether some props were passed.
  */
-const flags = vi.hoisted(() => ({ customerDashboardEnabled: true }));
+const flags = vi.hoisted(() => ({
+  customerDashboardEnabled: true,
+  taxonomySignedOff: true,
+}));
 vi.mock("@/config/customer-dashboard", () => ({
   get CUSTOMER_DASHBOARD_ENABLED() {
     return flags.customerDashboardEnabled;
   },
 }));
+// N2: this page now mirrors the questions page's own EXPENSE_TAXONOMY_SIGNED_OFF
+// gate, so if the CTA it renders is ever offered while that flag is re-closed
+// for a re-sign-off, this page must refuse too rather than link into a 404.
+vi.mock("@/config/expense-categories", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/config/expense-categories")>();
+  return {
+    ...actual,
+    get EXPENSE_TAXONOMY_SIGNED_OFF() {
+      return flags.taxonomySignedOff;
+    },
+  };
+});
 
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -33,13 +50,15 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const getCurrentProfile = vi.fn(async () => ({
-  id: "profile-1",
-  email: "subbie@example.com",
-  role: "user",
-  display_name: null,
-  avatar_url: null,
-}));
+const getCurrentProfile = vi.fn(
+  async (): Promise<Profile | null> => ({
+    id: "profile-1",
+    email: "subbie@example.com",
+    role: "user",
+    display_name: null,
+    avatar_url: null,
+  }),
+);
 vi.mock("@/lib/admin/session", () => ({
   getCurrentProfile: () => getCurrentProfile(),
 }));
@@ -87,6 +106,7 @@ const proposal = asProposal({
 
 beforeEach(() => {
   flags.customerDashboardEnabled = true;
+  flags.taxonomySignedOff = true;
   getCurrentProfile.mockClear();
   findAdoptableCases.mockReset().mockResolvedValue([
     {
@@ -104,6 +124,31 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/dashboard", () => {
+  it("404s while the customer dashboard is dark", async () => {
+    flags.customerDashboardEnabled = false;
+    await expect(
+      DashboardPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+  });
+
+  it("404s when the expense taxonomy is not signed off", async () => {
+    // N2: must agree with app/dashboard/questions/page.tsx's own gate — this
+    // page's CTA now links straight into that one.
+    flags.taxonomySignedOff = false;
+    await expect(
+      DashboardPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(getCurrentProfile).not.toHaveBeenCalled();
+  });
+
+  it("redirects to /login when there is no session", async () => {
+    getCurrentProfile.mockResolvedValueOnce(null);
+    await expect(
+      DashboardPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("NEXT_REDIRECT:/login");
+  });
+
   it("renders a retry card, never a false 'still reading' state, when proposals are unavailable", async () => {
     loadCaseProposals.mockResolvedValue({ kind: "unavailable" });
     const element = await DashboardPage({
@@ -115,7 +160,36 @@ describe("/dashboard", () => {
     expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
   });
 
-  it("shows 'still reading' with no CTA when nothing has been categorised yet", async () => {
+  it("N1 FIX: shows the CTA for the unconditional question even when nothing is categorised yet", async () => {
+    // buildQuestions asks use_of_home_hours unconditionally, with ZERO
+    // proposals (lib/live-questions/questions.ts) — before the fix,
+    // CaseOverview hid the CTA whenever proposalCount === 0, so a real
+    // customer with an uncategorised (or clean) statement — every customer,
+    // while EXPENSE_CATEGORISE_ENABLED defaults off — was told there was
+    // nothing to answer while this one question sat unreachable.
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/1 question waiting for you/i)).toBeTruthy();
+    expect(screen.queryByText(/still reading your statements/i)).toBeNull();
+    const link = screen.getByRole("button", { name: /answer them now/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
+  });
+
+  it("shows 'still reading' with no CTA only once the unconditional question is itself answered", async () => {
+    // The genuine "nothing categorised AND nothing outstanding" state: with
+    // use_of_home_hours already answered, buildQuestions([], answers, null)
+    // returns [], so proposalCount === 0 && outstanding.length === 0 and the
+    // page correctly has nothing to offer.
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
@@ -197,8 +271,6 @@ describe("/dashboard", () => {
     });
     render(element);
     expect(screen.getByText(/all done/i)).toBeTruthy();
-    expect(
-      screen.getByText(/still checking 1 transaction group\b/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/couldn.t place 1 payment\b/i)).toBeTruthy();
   });
 });
