@@ -111,6 +111,19 @@ export interface BankStatementStore {
    * in createSignedUrls.
    */
   createSignedUrl(uploadId: string, index: number): Promise<string | null>;
+
+  /**
+   * List a lead's batch ids, NEWEST FIRST — a re-upload supersedes an earlier attempt,
+   * so a consumer (e.g. the live-questions page) must see the current picture, not the
+   * first one ever submitted.
+   *
+   * Returns `null` on a read failure, NEVER `[]` — the same distinction
+   * `getParsedStatementsForBatch` documents. An empty array means "this lead has
+   * uploaded nothing", which a caller renders differently from "we could not look";
+   * collapsing a transient failure into that state would tell a lead with perfectly
+   * good data that they never uploaded anything.
+   */
+  listBatchIdsForLead(leadId: string): Promise<string[] | null>;
 }
 
 /** Friendly, non-revealing message when the lead/session binding fails. */
@@ -179,6 +192,12 @@ class MemoryBankStatementStore implements BankStatementStore {
   async createSignedUrl(): Promise<string | null> {
     // The stub persists nothing, so there is no object to sign.
     return null;
+  }
+
+  async listBatchIdsForLead(): Promise<string[] | null> {
+    // The stub persists nothing across calls, so every lead genuinely has zero
+    // batches — that is the "[]" case, not a read failure, so null is wrong here.
+    return [];
   }
 }
 
@@ -340,6 +359,41 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .from(BUCKET)
       .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
     return data?.signedUrl ?? null;
+  }
+
+  /**
+   * List a lead's batch ids, newest first (uploaded_at descending — NOT created_at;
+   * the table has no such column, and PostgREST 400s on an unknown order column,
+   * which this method would then report as a false `null`).
+   *
+   * Never throws, mirroring getParsedStatementsForBatch's contract: a read failure
+   * returns `null` so the caller can tell "could not look" from "uploaded nothing",
+   * rather than an exception the caller would have to remember to catch.
+   */
+  async listBatchIdsForLead(leadId: string): Promise<string[] | null> {
+    try {
+      const { data, error } = await this.client
+        .from("bank_statement_uploads")
+        .select("id")
+        .eq("lead_id", leadId)
+        .order("uploaded_at", { ascending: false });
+      if (error) {
+        // Message only — never the row.
+        console.error(
+          "[bank-statements] listBatchIdsForLead read failed",
+          error.message,
+        );
+        return null;
+      }
+      return (data ?? []).map((row) => String(row.id));
+    } catch (err) {
+      // Belt and braces, same contract as the rest of this class: never throws.
+      console.error(
+        "[bank-statements] unexpected failure listing batch ids",
+        err instanceof Error ? err.message : String(err),
+      );
+      return null;
+    }
   }
 }
 
