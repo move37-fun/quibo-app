@@ -120,12 +120,41 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
 
     // Nine TR2 questions plus SA103S 5Q/6Q, which share the wording — every
     // Yes/No question on the form must be flagged, not just the pre-existing two.
+    //
+    // Scoped to the per-field messages by data-slot: FormErrorSummary now carries the
+    // same wording once more, as the grouped row, so an unscoped text count is one
+    // higher and would drift again the next time the summary's copy changes.
     await waitFor(() => {
-      expect(screen.getAllByText(/please answer yes or no/i).length).toBe(
-        SA100_TR2_QUESTIONS.length + 2,
-      );
+      const perField = screen
+        .getAllByText(/please answer yes or no/i)
+        .filter((el) => el.getAttribute("data-slot") === "form-message");
+      expect(perField.length).toBe(SA100_TR2_QUESTIONS.length + 2);
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("announces a failed submit once, not once per field", async () => {
+    // The defect this replaced: every FormMessage was a live region, so a blank submit
+    // fired ~19 assertive announcements at once. A screen reader either interrupts
+    // itself repeatedly or drops most of them, and the subbie learns nothing actionable
+    // about a form they must complete correctly for a legal filing.
+    renderForm();
+
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: /prepare/i })
+        .closest("form") as HTMLFormElement,
+    );
+
+    const summary = await screen.findByRole("alert");
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    // And it says how much is outstanding rather than leaving them to count: 11 Yes/No
+    // questions plus the 8 empty text fields.
+    expect(summary.textContent).toMatch(/\d+ answers need/);
+    // The eleven identical Yes/No messages collapse to one row with a count.
+    expect(summary.textContent).toContain(
+      `(${SA100_TR2_QUESTIONS.length + 2})`,
+    );
   });
 
   it("shows how many of the nine have been answered", () => {
