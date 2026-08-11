@@ -4,6 +4,7 @@ paths:
   - "components/cis-documents/**"
   - "components/declaration/**"
   - "lib/bank-statements/**"
+  - "lib/statement-parse/**"
   - "lib/cis-documents/**"
   - "lib/declarations/**"
   - "app/upload/**"
@@ -135,3 +136,39 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 **What this does NOT mean.** Categorisation above is still unwired, so `app/dashboard/questions/page.tsx` always calls `buildQuestions` with an empty `Proposal[]` — the only question a real customer is asked today is the unconditional `use_of_home_hours` one (see `buildQuestions`'s own comment on why that one is never gated on a proposal existing). The other eight question kinds are real, tested code with no live proposals to exercise them yet, not stubs.
 
 > **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — a `Confirmed` claim exists once the customer answers, but nothing yet turns it into a return figure — the categorise step is still unwired so no AI-derived proposal reaches a real customer, and no handoff/export to Aaron.
+
+## Traps
+
+Moved out of CLAUDE.md's running corrections list so they load with the code they
+concern rather than in every session. Same rules apply: append a new one here when it
+belongs to this area.
+
+- **"Helpfully" telling the statement-parse model what the reconciliation gate checks** — adding `opening + money in − money out must equal the closing balance` to a prompt in [lib/statement-parse/](lib/statement-parse/) reads like an accuracy improvement and is the one edit that destroys the whole design. A model that knows the identity will **satisfy** it, inventing the transaction that closes the gap — so the gate passes, the figures look complete, and a fabricated expense lands on a tax return. Independent verification only works while the verifier's rule is unknown to the producer, which is why the prompt states absolute prohibitions ("every number must be printed on the document") and never a relationship between figures. Nothing about the output *looks* wrong when this breaks — that is the danger. `RECONCILIATION_LEAK_MARKERS` in [lib/statement-parse/protocol.ts](lib/statement-parse/protocol.ts) plus a "NEVER states the reconciliation rule" test per document type now fail CI on any such phrase; the marker list has its own non-empty test, because emptying it would make those assertions pass vacuously. Related trap in the same directory: reintroducing float money (`Math.round(parseFloat(s) * 100)`, or amounts as JSON numbers) silently forces a tolerance onto an equality check, and a tolerance is exactly what lets a small genuinely-missing transaction through.
+
+- **Trusting `parsed_statements.outcome` as the answer to "did this file parse?"** — the
+  column is a snapshot from whenever the row was written, and the `Reconciled<T>` brand
+  cannot survive jsonb, so a stored `reconciled` may disagree with what the gate says
+  today. Worse, the table is **append-only**: a retry that dies at the signed-URL mint
+  writes a `failed` row with `parsed: null` *after* a good attempt, so a naive "latest row
+  per path" drops that file out of the batch entirely — neither reconciled nor unparsed,
+  silently vanishing from a tax year. Both rules now live in one place,
+  `summariseParsedFiles` ([lib/bank-statements/parsed-status.ts](lib/bank-statements/parsed-status.ts)),
+  shared by the chain route, the admin lead page and the parse route's re-transmission
+  guard — because a second surface with its own copy would drift, and what it would drift
+  about is whether to send a customer's bank statement to a third party again. Related:
+  `parsed_statements.detail` **does** contain a transcribed balance despite its old comment
+  swearing it never would; that is acceptable in that table only (the sibling `parsed`
+  column holds the whole transcription) and must never be copied into
+  `admin_audit_log.metadata`, whose no-figures rule is real.
+
+## Pipeline detail (moved from CLAUDE.md)
+
+**Statement parsing exists as a pure library, wired behind `AI_PARSE_ENABLED`** — [lib/statement-parse/](lib/statement-parse/) holds the prompt contracts, strict response validation and the reconciliation gates for both bank and CIS statements. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](lib/anthropic/), is reached through the
+admin route `POST /api/admin/bank-statements/[batchId]/parse` — now driven from a UI in the
+Bank statements card on the admin lead detail, one file per request — and is gated by
+`AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) by default. The gate is what makes parsed output trustworthy (never the temperature), and an unreconciled statement is blocked from downstream steps by the `Reconciled<T>` brand — a compile error, not a convention. Anthropic is covered by a DPA and named as an **active** sub-processor in [app/privacy/page.tsx](app/privacy/page.tsx) — sending a customer's statements to a third-party model makes that vendor a processor of their financial data.
+
+**Categorisation exists as a pure library but is UNWIRED** — [lib/expense-categorise/](lib/expense-categorise/) proposes an HMRC trade-expense category per merchant, with the taxonomy in [config/expense-categories.ts](config/expense-categories.ts) behind `EXPENSE_TAXONOMY_SIGNED_OFF`, **signed off and `true` since 5 Aug 2026** (Aaron: "Agree with all"). Sign-off is not wiring: there is still no transport, table, route or flag, no *runtime* importer — [components/dashboard/GroupLines.tsx](components/dashboard/GroupLines.tsx)
+imports `MerchantGroup` as a **type only**, which is erased at build time, and no figure reaches a customer surface. It consumes `Reconciled<ParsedBankStatement>`, so unreconciled figures cannot reach it — a compile error, not a convention. It emits `Proposal` values and **never** a claim: only the live-questions step (below) can produce `Confirmed`, which is what stops an AI-suggested category landing on a return unconfirmed. `NEVER_ALLOWABLE` is filled from Aaron's confirmed list, but is deliberately **narrow**, and three of his seven items are not reachable by substring matching: **client entertaining has no machine-checkable backstop at all** (indistinguishable from allowable subsistence by narrative), ordinary clothing and non-business food rely on customer confirmation, and **capital items are excluded on purpose** — denying them would discard a legitimate AIA/WDA claim, so they route to the `capital_item` outcome, whose constructor is owned by the unbuilt asset-treatment work. Use-of-home is HMRC's hours-banded flat rate: Aaron confirmed the **method**, while the band **figures** are gov.uk-sourced and still awaiting his confirmation.
+
+**The live-questions flow is now BUILT** — [lib/live-questions/](lib/live-questions/) turns a categoriser `Proposal[]` plus the customer's own answers into `Confirmed` claims (`applyAnswers`), and [components/dashboard/QuestionRunner.tsx](components/dashboard/QuestionRunner.tsx) + `POST /api/dashboard/answers` ([app/dashboard/questions/page.tsx](app/dashboard/questions/page.tsx)) is the screen that actually asks and persists them, reached from the customer dashboard. **What this does NOT mean:** categorisation is still unwired (above), so `app/dashboard/questions/page.tsx` always calls `buildQuestions` with an empty `Proposal[]` — the only question any real customer is asked today is the unconditional `use_of_home_hours` one, and no recompute step exists to turn a `Confirmed` claim into a return figure. Building the runner ahead of that wiring is deliberate: every other question kind is real, tested code waiting for proposals to flow into it, not a stub.
