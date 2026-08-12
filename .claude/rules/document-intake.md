@@ -53,8 +53,9 @@ sends only behind a confirm naming the cost. The guard is in the route, not just
 because curl still works and two tabs are two callers.
 
 **Still not built:** no lock (two tabs can both pass the guard before either writes a
-row), CIS statement parsing is still unwired, and a reconciled batch still feeds no
-recompute and no return figure.
+row), and CIS statement parsing is still unwired. A reconciled batch still feeds no
+return figure in practice: `lib/recompute/` now exists, but nothing mounts it, and its
+turnover input has to come from the CIS side that is not yet wired.
 
 | Module | Responsibility |
 | --- | --- |
@@ -116,7 +117,7 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 >
 > **Use-of-home: the method AND the figures are both signed off.** Aaron confirmed the *method* on 5 Aug 2026 (HMRC's hours-banded simplified rate, not the "£6p/w" employee allowance he first quoted, which is the employee working-from-home allowance rather than the sole-trader simplified rate), and the *figures* on 7 Aug 2026 ("1. Agreed") — see the provenance comment on `USE_OF_HOME_FLAT_RATE_BANDS` in [config/expense-categories.ts](../../config/expense-categories.ts), which is the authority here. The bands carry £10/£18/£26 with the gov.uk URL and retrieval date, and a 25-hour monthly minimum below which `useOfHomeMonthlyRate` returns `null` — the bands are not a continuous function, and reading them as one would over-claim for a mostly-on-site subbie.
 
-**Bank statements only.** CIS statements are out of scope for this library — it consumes `ParsedBankStatement`, not `ParsedCisStatement`. That leaves a **double-count risk** for the (unbuilt) recompute step to resolve: a CIS statement's `materialsPence` and a bank-statement payment to the same builders' merchant can be the same spend counted twice. Each `Proposal` retains its group's underlying transaction lines precisely so a future recompute step has what it needs to detect the overlap.
+**Bank statements only.** CIS statements are out of scope for this library — it consumes `ParsedBankStatement`, not `ParsedCisStatement`. That leaves a **double-count risk** that recompute does **not** resolve: a CIS statement's `materialsPence` and a bank-statement payment to the same builders' merchant can be the same spend counted twice. `lib/recompute/` is built but sums `ConfirmedClaim[]` as given — it has no overlap detection, so this remains open and must be closed before a figure derived from both sources reaches a return. Each `Proposal` retains its group's underlying transaction lines precisely so that detection has what it needs.
 
 ## Live questions — the customer-facing screen and its answer route, BUILT
 
@@ -150,13 +151,40 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 **`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
 
-> **Still not built (and not needed for the First-20 launch):** no recompute / second-check pass — an ANSWER is recorded once the customer answers, and nothing yet turns it into a return figure, so no proposal derived through this wiring reaches an actual filed return — and no handoff/export to Aaron. Note the wording: no `Confirmed` is minted at runtime either. `applyAnswers` is the only thing that mints one and nothing calls it outside its own tests, so the answer rows in `live_question_answers` are the whole of what exists today.
+> **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron. Recompute and the second check now exist as pure libraries (below) but are **not mounted** — nothing constructs their input from a live case, so no proposal derived through this wiring reaches an actual filed return. Note the wording: no `Confirmed` is minted at runtime either. `applyAnswers` is the only thing that mints one and nothing calls it outside its own tests, so the answer rows in `live_question_answers` are still the whole of what exists today.
+
+## Recompute and the auto second-check — BUILT, pure, NOT mounted
+
+[lib/recompute/](../../lib/recompute/) turns `ConfirmedClaim[]` plus the case-level answers into the SA103S box figures a customer authorises. Pure in the same sense as its siblings: no network, no secrets, no clock, deterministic.
+
+| Module | Responsibility |
+| --- | --- |
+| [types.ts](../../lib/recompute/types.ts) | `RecomputeInput`/`RecomputeResult`/`RecomputeOutcome`, plus the `WithheldReason` and `RecomputeRefusal` unions |
+| [expenses.ts](../../lib/recompute/expenses.ts) | `computeExpenseComponents` — confirmed claims, mileage, missing vehicle costs, use of home, each able to be withheld |
+| [recompute.ts](../../lib/recompute/recompute.ts) | `recompute` — the two refusals, the pence→pounds boundary, the boxes, the tax |
+| [second-check.ts](../../lib/recompute/second-check.ts) | `evaluateSecondCheck` (pure, ungated) and `runSecondCheck` (the gated door) |
+
+**It refuses rather than approximates, in two places.** An unsupported tax year (`config/tax-rates.ts` holds **2025/26 only** while `TAX_YEAR_OPTIONS` offers four years, because a subbie can claim four years back) and a missing turnover both return `{ ok: false, refusal }`. Both matter for the same reason: a 2022/23 figure computed from 2025/26 bands, or a return declaring no income because the CIS side was absent, **renders perfectly and reconciles against every other figure on the page**, so nothing downstream would ever reveal it.
+
+**Box 9 cannot come from the claims.** `ConfirmedClaim[]` is money *out* only, so turnover and CIS deducted are explicit required inputs sourced from the reconciled CIS statements. There is no default.
+
+**Withholding is not a nil claim.** A component we hold no signed-off figure for returns `null` and names itself in `withheld` — the same instinct as `mileageClaimPence` and `computeSa103sBoxes`'s boxes 28/31. `AuthorisationSummary` renders that reason, so a total lower than the customer's receipts explains itself instead of inviting the question.
+
+**`monthsWorkedFromHome` is required and never defaulted to 12.** HMRC's use-of-home flat rate is per month; assuming a full year would over-claim for a subbie who started trading part-way through it.
+
+**The second check is rules, never a model.** Whether a claim is over-claimed is a regulated judgement, and an over-claim a model waved through renders identically to one it never saw. `SECOND_CHECK_SIGNED_OFF` ([config/second-check.ts](../../config/second-check.ts)) is `false` and the thresholds are **provisional placeholders, not Aaron's**. `evaluateSecondCheck` takes thresholds as an argument so the arithmetic is asserted unconditionally — the same split as `tieredMileagePence` vs `mileageClaimPence`, and for the same reason. Flags carry a merchant key and route back into the questions; they never adjust a figure, because only the questions step can mint `Confirmed`.
+
+**No third Anthropic transport was added.** The design proposed a model writing the explanation for a fired check; that would be a third irreversible disclosure after parse and categorise, needing its own gate, audit trail and sub-processor entry. Explanations are deterministic strings.
 
 ## Traps
 
 Moved out of CLAUDE.md's running corrections list so they load with the code they
 concern rather than in every session. Same rules apply: append a new one here when it
 belongs to this area.
+
+- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at two of the five `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
+
+- **Treating a recompute component's `null` as a nil claim** — `mileagePence` and `useOfHomePence` in [lib/recompute/types.ts](lib/recompute/types.ts) are `Pence | null`, and `null` means **withheld**, not zero: we hold no signed-off figure, so the total is knowingly incomplete. Coercing with `?? 0` at a render site (or summing them as numbers) turns "we can't tell you this yet" into "you're claiming nothing here" — an under-claim that reconciles against every other figure on the page, and one the customer has no way to spot. `ExpenseComponents.withheld` carries the reason precisely so the surface can say which component is missing; [components/dashboard/AuthorisationSummary.tsx](components/dashboard/AuthorisationSummary.tsx)'s `WITHHELD_TEXT` is a `Record` keyed on the union so adding a reason without wording it is a compile error rather than a blank line. Same instinct as `computeSa103sBoxes` returning `null` for boxes 28/31 and `mileageClaimPence` returning `null` for an unsigned year — zero is a positive assertion, null is a refusal to assert.
 
 - **"Helpfully" telling the statement-parse model what the reconciliation gate checks** — adding `opening + money in − money out must equal the closing balance` to a prompt in [lib/statement-parse/](lib/statement-parse/) reads like an accuracy improvement and is the one edit that destroys the whole design. A model that knows the identity will **satisfy** it, inventing the transaction that closes the gap — so the gate passes, the figures look complete, and a fabricated expense lands on a tax return. Independent verification only works while the verifier's rule is unknown to the producer, which is why the prompt states absolute prohibitions ("every number must be printed on the document") and never a relationship between figures. Nothing about the output *looks* wrong when this breaks — that is the danger. `RECONCILIATION_LEAK_MARKERS` in [lib/statement-parse/protocol.ts](lib/statement-parse/protocol.ts) plus a "NEVER states the reconciliation rule" test per document type now fail CI on any such phrase; the marker list has its own non-empty test, because emptying it would make those assertions pass vacuously. Related trap in the same directory: reintroducing float money (`Math.round(parseFloat(s) * 100)`, or amounts as JSON numbers) silently forces a tolerance onto an equality check, and a tolerance is exactly what lets a small genuinely-missing transaction through.
 
