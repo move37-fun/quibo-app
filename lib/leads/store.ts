@@ -77,12 +77,24 @@ export interface Lead {
    */
   selfDescribedTrade?: string;
   /**
-   * Tax year the subbie said they're claiming for ("2024/25", "2023/24", …),
-   * chosen on the calculator's tax-year selector. Follow-up metadata ONLY — never
-   * read by the calculation engine and never feeds the estimate (the on-screen
-   * figure is always computed on the signed-off 2025/26 rates). Absent if not set.
+   * Tax year the subbie is claiming for ("2024/25", "2023/24", …), chosen on the
+   * calculator's tax-year selector.
+   *
+   * REQUIRED, and `leads.tax_year` is NOT NULL to match. Still never read by the
+   * calculation engine and still never feeds the estimate (the on-screen figure is
+   * always computed on the signed-off 2025/26 rates) — but it stopped being merely
+   * follow-up metadata: the admin categorise route refuses a lead without one (409
+   * lead_missing_tax_year) because every proposal it writes is stamped with the year
+   * whose rules it was made under, and lib/recompute refuses a year it holds no
+   * signed-off figures for. A lead with no year can't be worked, so it can't be
+   * captured. Required here rather than defaulted so a new call site that has no
+   * year to offer is a compile error, not a silent assumption about which year's
+   * rules the subbie's claim runs under.
+   *
+   * Validated against TAX_YEAR_OPTIONS at the API boundary (`isTaxYearOption`), not
+   * typed as that union: the calculator's state is a plain `useState<string>`.
    */
-  taxYear?: string;
+  taxYear: string;
   /**
    * Income tax regime the estimate was computed against ("rest_of_uk" |
    * "scotland"), chosen on the calculator.
@@ -185,7 +197,9 @@ export class SupabaseLeadStore implements LeadStore {
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
         self_described_trade: lead.selfDescribedTrade ?? null,
-        tax_year: lead.taxYear ?? null,
+        // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
+        // there is no lead without a year to fall back for.
+        tax_year: lead.taxYear,
         tax_region: lead.taxRegion ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.
