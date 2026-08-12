@@ -1,5 +1,16 @@
 -- Re-key the mileage-vs-actuals method lock to the VEHICLE, not the person.
 --
+-- RENAMED 12 Aug 2026, from version 20260812130000 to 20260812150000. It merged
+-- (#264) carrying the same 14-digit version as 20260812130000_leads_cohort.sql
+-- (#262); the two PRs were green independently and the collision only existed
+-- once both were on develop. `version` is the PRIMARY KEY of
+-- supabase_migrations.schema_migrations, so `db push` would have aborted on the
+-- second one — and because migrations run BEFORE the worker ships, that strands
+-- the environment on stale code with every later migration skipped. Renaming was
+-- safe because neither file had been applied to any project yet (checked against
+-- quibo-test, whose newest row was 20260812120000); `--include-all` in deploy.yml
+-- tolerates the resulting out-of-order insert. Never rename an APPLIED migration.
+--
 -- WHY THIS CHANGED. 20260810130000 keyed the lock on profile_id and said so in
 -- its comment, because the only rule recorded from Aaron at the time was "do not
 -- switch between mileage and actuals from year to year". He ruled on 2026-08-10
