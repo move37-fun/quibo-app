@@ -1,0 +1,125 @@
+/**
+ * Record that a customer authorised their computed return figure.
+ *
+ * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a lead id and
+ * nothing else: this route re-loads the answers and proposals and RECOMPUTES
+ * server-side, then stores what it computed. A client-supplied box 20 would let
+ * anyone authorise any number against their own case — and it would render
+ * perfectly on every later screen, because nothing downstream re-derives it.
+ * Same instinct as `POST /api/dashboard/answers` re-deriving ownership from the
+ * session rather than trusting `leadId`.
+ *
+ * A refusal from recompute is a 409, not a 500: an unsupported tax year or
+ * region is a legitimate state for a case to be in, not a fault.
+ */
+import { NextResponse } from "next/server";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
+import { getCurrentProfile } from "@/lib/admin/session";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { applyAnswers } from "@/lib/live-questions/apply";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
+import { recompute } from "@/lib/recompute/recompute";
+
+export async function POST(request: Request) {
+  // Both gates first, before the session is read — same posture as the answers
+  // route, and a 404 for both so this route does not confirm it exists while
+  // the flow is dark.
+  if (!CUSTOMER_DASHBOARD_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  let body: { leadId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+
+  // Re-derive ownership from the VERIFIED session email, never the body — a
+  // claimed id outside that set 404s rather than confirming it exists.
+  const cases = profile.email ? await findAdoptableCases(profile.email) : [];
+  const selectedCase = cases.find((c) => c.leadId === claimedLeadId);
+  if (!selectedCase) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  // Refused rather than defaulted, exactly as the answers route does: a subbie
+  // can claim four years back and the year is never shown, so a misattribution
+  // would be invisible.
+  if (!selectedCase.taxYear) {
+    return NextResponse.json(
+      { error: "lead_missing_tax_year" },
+      { status: 400 },
+    );
+  }
+
+  const store = getLiveQuestionStore();
+  const [answers, lock, loaded] = await Promise.all([
+    store.listAnswers(selectedCase.leadId),
+    store.getMethodLock(profile.id),
+    loadCaseProposals(selectedCase.leadId),
+  ]);
+
+  // A read outage must not authorise a figure computed over a partial set: the
+  // missing proposals would simply be absent from box 20, an under-claim that
+  // reconciles against everything else on the row.
+  if (loaded.kind === "unavailable") {
+    return NextResponse.json({ error: "unavailable" }, { status: 503 });
+  }
+  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+
+  const applied = applyAnswers(proposals, answers, lock);
+
+  // Nothing outstanding, or there is no final figure to authorise. Provisional
+  // totals are silent under-claims, which is why the screen hides the control —
+  // this is the server-side half of that rule, since the screen can be bypassed.
+  if (applied.outstanding.length > 0) {
+    return NextResponse.json(
+      { error: "questions_outstanding" },
+      { status: 409 },
+    );
+  }
+
+  const built = recomputeInputFromAnswers({
+    applied,
+    answers,
+    taxYear: selectedCase.taxYear,
+    region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
+  });
+  if (!built.ok) {
+    return NextResponse.json({ error: built.missing }, { status: 409 });
+  }
+
+  const outcome = recompute(built.input);
+  if (!outcome.ok) {
+    // A legitimate state for a case to be in (unsupported year or region), not
+    // a fault — so 409 rather than 500, and the reason is passed through.
+    return NextResponse.json({ error: outcome.refusal }, { status: 409 });
+  }
+
+  const saved = await getAuthorisationStore().saveAuthorisation({
+    leadId: selectedCase.leadId,
+    profileId: profile.id,
+    taxYear: selectedCase.taxYear,
+    taxRegion: built.input.region,
+    result: outcome.result,
+    claimCount: applied.confirmed.length,
+  });
+
+  if (!saved) {
+    return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true }, { status: 201 });
+}

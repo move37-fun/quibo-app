@@ -12,7 +12,7 @@
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorisationSummary } from "@/components/dashboard/AuthorisationSummary";
+import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -131,7 +131,8 @@ export default async function QuestionsPage({
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <AuthorisationSummary
+          <AuthorisationFlow
+            leadId={selectedCase.leadId}
             result={outcome.result}
             applied={applied}
             // Already filtered through the CLOSED sign-off gate, so this is
