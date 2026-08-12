@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SA103S_BOX_MAP } from "@/config/hmrc-boxes";
 import {
   type FilingPersonalDetails,
   prepareSa103sReturn,
@@ -53,15 +54,40 @@ function handover(figures = PROFIT, who: FilingPersonalDetails = personal()) {
 }
 
 describe("onlineHandoverFrom — the figure rows", () => {
-  it("lists the money boxes in the form's reading order", () => {
-    expect(handover().figures.map((r) => r.box)).toEqual([
-      "9",
-      "20",
-      "21",
-      "28",
-      "31",
-      "38",
-    ]);
+  it("derives every money row from SA103S_BOX_MAP, in the map's own order", () => {
+    // Compared against the MAP, deliberately, and not against a literal ["9","20",…]: that
+    // literal is exactly what this assertion replaced. The handover used to iterate its own
+    // copy of the list, so a box added to the map (box 25, for a car claimed on actual costs,
+    // is the planned one) would print on the paper return and be missing from the online
+    // handover — an online-filed return short a box, with nothing failing.
+    expect(handover().figures.map((r) => r.box)).toEqual(
+      SA103S_BOX_MAP.map((b) => b.box),
+    );
+  });
+
+  it("carries each box's plain-English hint, not just the bare form label", () => {
+    // Boxes 21, 28 and 31 are the SAME figure on this route. The hint is the only thing on
+    // screen that says so — HmrcBoxGuide has always shown it, and the online surface (the one
+    // the subbie actually types from) showed three identical amounts under three bare labels,
+    // which reads as three separate amounts to add up.
+    const rows = handover().figures;
+    for (const entry of SA103S_BOX_MAP) {
+      expect(rows.find((r) => r.box === entry.box)?.hint).toBe(entry.hint);
+    }
+    expect(rows.find((r) => r.box === "28")?.hint).toContain(
+      "same figure as box 21",
+    );
+  });
+
+  it("keeps the hint on a box it tells the subbie to leave blank", () => {
+    // The blank rows are 28 and 31, whose hints end with "Leave it blank if box 21 isn't a
+    // profit" — the row most in need of an explanation is the one with no figure on it.
+    const rows = handover({
+      turnover: 42_000,
+      totalAllowableExpenses: 42_000,
+      cisDeducted: 8_400,
+    }).figures;
+    expect(rows.find((r) => r.box === "28")?.hint).toBeTruthy();
   });
 
   it("copies money as bare digits — no currency symbol, no separators", () => {
@@ -195,14 +221,21 @@ describe("onlineHandoverFrom — the PII allow-list", () => {
         }),
       ),
     );
+    // Every value the fixture supplies that has no business in a payload sent to the browser.
+    // The home town and home POSTCODE are on the list even though the BUSINESS postcode is
+    // legitimately shown (SA103S box 2) — the fixture gives the two different postcodes, so
+    // asserting on "NE1 1AA" still detects a leak of the correspondence address.
     for (const secret of [
-      "Jordan Reyes",
-      "1234567890",
-      "AB123456C",
-      "1985-03-07",
-      "12 Example Row",
-      "004455",
-      "01234567",
+      "Jordan Reyes", // fullName, and the account holder's name
+      "1234567890", // UTR
+      "AB123456C", // NI number
+      "1985-03-07", // date of birth
+      "12 Example Row", // address line 1
+      "Newcastle", // home town
+      "NE1 1AA", // home postcode — NOT the business postcode, which box 2 does show
+      "Example Bank plc", // bank name
+      "004455", // sort code
+      "01234567", // account number
     ]) {
       expect(json).not.toContain(secret);
     }

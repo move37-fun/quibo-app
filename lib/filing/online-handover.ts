@@ -7,7 +7,9 @@
  * IT READS `prepareSa103sReturn`'S OUTPUT AND COMPUTES NOTHING. That is the whole point —
  * Rich's scope reminder was "the figures presented must be the same ones the paper pack would
  * carry, from the same computation — not a second implementation that can drift". There is no
- * arithmetic here to drift: box values arrive already computed and already ordered.
+ * arithmetic here to drift: box values arrive already computed, and the rows themselves (number,
+ * label, hint, order) are read from `SA103S_BOX_MAP` / `SA103S_DETAIL_BOX_MAP` rather than
+ * restated — so the online surface cannot fall behind the printed one when a box is added.
  *
  * THE RETURN VALUE IS AN ALLOW-LIST, BUILT FIELD BY FIELD. `PreparedReturn` carries the
  * subbie's name, UTR, NI number, date of birth, address and bank details; this payload is sent
@@ -54,7 +56,11 @@ export interface OnlineHandover {
   taxYear: string;
   /** Boxes 1, 2, 5Q, (5), 6Q, (6), 7, 8 — empty on the handwritten route (see below). */
   business: readonly HandoverRow[];
-  /** Boxes 9, 20, 21, 28, 31, 38, in the box map's reading order. */
+  /**
+   * Every money box in `SA103S_BOX_MAP`, in the map's own reading order (9, 20, 21, 28, 31,
+   * 38 today). DERIVED from the map rather than listed here, so a box added there appears in
+   * the online handover as well as on the printed form.
+   */
   figures: readonly HandoverRow[];
 }
 
@@ -74,17 +80,27 @@ function detail(key: string): { box: string; label: string; hint: string } {
 export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
   const { sa100, sa103s } = prepared;
 
-  // Money rows: value and order come from `prepared.sa103s`, which is already built from
-  // SA103S_BOX_MAP. A box the form wants only when positive is ABSENT there, and absence
-  // becomes the "leave it blank" instruction rather than a zero.
+  // Money rows: the ROWS come from SA103S_BOX_MAP (box, label and hint), the VALUES from
+  // `prepared.sa103s`, which is itself built from that same map. Iterating the map rather
+  // than a literal list of box numbers is what stops the two surfaces drifting: add a box to
+  // the map — the planned box 25 for a car claimed on actual costs, say — and it appears here
+  // as well as on the printed form, instead of an online-filed return quietly missing a box
+  // the paper subbie gets.
+  //
+  // The HINT is carried for the same reason it exists on HmrcBoxGuide's rows: boxes 21, 28 and
+  // 31 are the SAME figure on this route, and the hint ("the same figure as box 21…") is the
+  // only thing on screen saying so. Without it a subbie reads three identical amounts under
+  // three bare form labels and can add them up into a wrong return.
+  //
+  // A box the form wants only when positive is ABSENT from `sa103s`, and that absence becomes
+  // the "leave it blank" instruction rather than a zero.
   const present = new Map(sa103s.map((b) => [b.box, b]));
-  const figures: HandoverRow[] = [];
-  for (const box of ["9", "20", "21", "28", "31", "38"]) {
-    const filled = present.get(box);
-    const label = filled?.label ?? labelForFigureBox(box);
-    figures.push({
-      box,
-      label,
+  const figures: HandoverRow[] = SA103S_BOX_MAP.map((entry) => {
+    const filled = present.get(entry.box);
+    return {
+      box: entry.box,
+      label: entry.label,
+      hint: entry.hint,
       action: filled
         ? {
             kind: "copy",
@@ -93,8 +109,8 @@ export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
             copyValue: String(filled.value),
           }
         : { kind: "blank" },
-    });
-  }
+    };
+  });
 
   // The business group is OMITTED WHOLESALE on the handwritten route rather than rendered
   // with empty rows. That route never asked 5Q/6Q — and box 7's date is derived from 6Q — so
@@ -158,17 +174,4 @@ export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
   });
 
   return { taxYear: sa100.taxYear, business, figures };
-}
-
-/**
- * The printed label for a figure box that is ABSENT from `prepared.sa103s`.
- *
- * Only boxes 28 and 31 can be absent (the form completes them if positive), and the row still
- * has to say which box to leave blank — so the label is read from the box map rather than
- * left empty.
- */
-function labelForFigureBox(box: string): string {
-  const entry = SA103S_BOX_MAP.find((b) => b.box === box);
-  if (!entry) throw new Error(`No SA103S box in the map for: ${box}`);
-  return entry.label;
 }
