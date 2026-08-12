@@ -239,6 +239,44 @@ describe("/dashboard/questions", () => {
     expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();
   });
 
+  it("renders NO figure for a tax year we hold no signed-off rates for", async () => {
+    // The load-bearing case. config/tax-rates.ts holds 2025/26 only, while a
+    // subbie can claim four years back, so recompute REFUSES 2023/24 — and a
+    // refusal must fall back to the plain card rather than rendering a figure
+    // computed from the wrong year's bands, which would reconcile perfectly.
+    findAdoptableCases.mockResolvedValue([
+      {
+        leadId: "lead-1",
+        taxYear: "2023/24",
+        maskedName: "J*** S****",
+        capturedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    expect(container.querySelector('[data-slot="authorisation-summary"]')).toBe(
+      null,
+    );
+    expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+  });
+
   it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
     // Task 7's report: `ready` can legitimately carry an empty array (every
     // stored proposal row turned out unusable). buildQuestions has no
@@ -266,8 +304,13 @@ describe("/dashboard/questions", () => {
     const noneElement = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
-    render(noneElement);
-    expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+    const { container: noneContainer } = render(noneElement);
+    // With every question answered — including the declared turnover — this
+    // branch now renders the FIGURE rather than an empty state. What the two
+    // kinds must agree on is the outcome, whatever that outcome is.
+    expect(
+      noneContainer.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
     cleanup();
 
     loadCaseProposals.mockResolvedValue({
@@ -278,8 +321,10 @@ describe("/dashboard/questions", () => {
     const readyEmptyElement = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
-    render(readyEmptyElement);
-    expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+    const { container: readyContainer } = render(readyEmptyElement);
+    expect(
+      readyContainer.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     // The one row that IS unusable still gets surfaced, even in the branch
     // that behaves like "none" for question-building purposes — the notice

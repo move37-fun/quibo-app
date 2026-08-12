@@ -34,7 +34,7 @@ export function computeExpenseComponents(
   applied: AppliedAnswers,
   answers: readonly Answer[],
   taxYear: string,
-  monthsWorkedFromHome: number,
+  monthsWorkedFromHome: number | null,
 ): ExpenseComponents {
   const withheld: WithheldReason[] = [];
 
@@ -77,6 +77,11 @@ export function computeExpenseComponents(
     const monthlyRate = useOfHomeMonthlyRate(hours.hoursPerMonth);
     if (monthlyRate === null) {
       withheld.push("use_of_home_below_minimum");
+    } else if (monthsWorkedFromHome === null) {
+      // Qualifying hours but no month count yet. Withheld rather than computed
+      // at zero: a £0 line here reads as a decided nil claim, when in fact we
+      // are waiting on them.
+      withheld.push("use_of_home_months_not_answered");
     } else {
       // The band rate is whole £/month; × 100 to reach pence.
       useOfHomePence = Math.round(monthlyRate * 100 * monthsWorkedFromHome);

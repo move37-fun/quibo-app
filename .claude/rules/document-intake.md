@@ -151,9 +151,9 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 **`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
 
-> **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron. Recompute and the second check now exist as pure libraries (below) but are **not mounted** — nothing constructs their input from a live case, so no proposal derived through this wiring reaches an actual filed return. Note the wording: no `Confirmed` is minted at runtime either. `applyAnswers` is the only thing that mints one and nothing calls it outside its own tests, so the answer rows in `live_question_answers` are still the whole of what exists today.
+> **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron, and **no authorisation action** — `AuthorisationSummary` renders the figure but its `onAuthorise` handler is deliberately omitted at the only call site, because the step it would trigger does not exist. Nothing files. `applyAnswers` IS now called at runtime (the questions page runs it once every question is answered), so `Confirmed` values are minted in-process to compute a figure — but they are never persisted and never reach a return.
 
-## Recompute and the auto second-check — BUILT, pure, NOT mounted
+## Recompute and the auto second-check — BUILT, pure, MOUNTED read-only
 
 [lib/recompute/](../../lib/recompute/) turns `ConfirmedClaim[]` plus the case-level answers into the SA103S box figures a customer authorises. Pure in the same sense as its siblings: no network, no secrets, no clock, deterministic.
 
@@ -163,10 +163,17 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 | [expenses.ts](../../lib/recompute/expenses.ts) | `computeExpenseComponents` — confirmed claims, mileage, missing vehicle costs, use of home, each able to be withheld |
 | [recompute.ts](../../lib/recompute/recompute.ts) | `recompute` — the two refusals, the pence→pounds boundary, the boxes, the tax |
 | [second-check.ts](../../lib/recompute/second-check.ts) | `evaluateSecondCheck` (pure, ungated) and `runSecondCheck` (the gated door) |
+| [from-answers.ts](../../lib/recompute/from-answers.ts) | `recomputeInputFromAnswers` — the seam from the live-questions flow, reading only the case-level answers |
+
+**Where it is mounted.** [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) renders `AuthorisationSummary` in place of the old "nothing outstanding" card once `buildQuestions` returns empty. **Every refusal falls back to that plain card** rather than rendering a figure — pinned by a test using a 2023/24 case, the year recompute refuses.
+
+**Two case-level questions exist only to feed it** — `turnover_declared` and `use_of_home_months` (see the live-questions section). Neither can be answered by a bank line, and neither has a stored fallback.
 
 **It refuses rather than approximates, in two places.** An unsupported tax year (`config/tax-rates.ts` holds **2025/26 only** while `TAX_YEAR_OPTIONS` offers four years, because a subbie can claim four years back) and a missing turnover both return `{ ok: false, refusal }`. Both matter for the same reason: a 2022/23 figure computed from 2025/26 bands, or a return declaring no income because the CIS side was absent, **renders perfectly and reconciles against every other figure on the page**, so nothing downstream would ever reveal it.
 
-**Box 9 cannot come from the claims.** `ConfirmedClaim[]` is money *out* only, so turnover and CIS deducted are explicit required inputs sourced from the reconciled CIS statements. There is no default.
+**Box 9 cannot come from the claims, and is DECLARED rather than derived.** `ConfirmedClaim[]` is money *out* only, so turnover and CIS deducted are explicit required inputs — supplied by the customer through the `turnover_declared` question, which is the same source the shipped paper-return route already uses (`app/api/prepared-return/route.ts` reads both from its request body). There is no default and nothing stored to fall back on: `leads` holds no turnover, the calculator's figures live only in the `calc_done` analytics payload, and an imported cohort lead never saw a calculator.
+
+> **Correction (12 Aug 2026).** An earlier version of this rule said box 9 came from "the reconciled CIS statements". That was wrong in the dangerous direction and is not merely a scope change: CIS statements cover **CIS work only**, so any non-CIS income would be missing, understating turnover, understating profit and **overstating the refund** — the one direction this product must never err in. CIS statements are corroboration (and the natural source for box 38), not the origin of box 9.
 
 **Withholding is not a nil claim.** A component we hold no signed-off figure for returns `null` and names itself in `withheld` — the same instinct as `mileageClaimPence` and `computeSa103sBoxes`'s boxes 28/31. `AuthorisationSummary` renders that reason, so a total lower than the customer's receipts explains itself instead of inviting the question.
 
