@@ -4,6 +4,8 @@ import {
   deriveSa103sValues,
   HMRC_BOXES_SIGNED_OFF,
   SA103S_BOX_MAP,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
+  SA103S_DETAIL_BOX_MAP,
   SA103S_FORM_VERSION,
   SA103S_SHORT_FORM_TURNOVER_LIMIT,
   SA103S_TAX_YEAR_END,
@@ -227,5 +229,43 @@ describe("deriveSa103sValues", () => {
 describe("sign-off gate", () => {
   it("is live once the box mapping is signed off", () => {
     expect(HMRC_BOXES_SIGNED_OFF).toBe(true);
+  });
+});
+
+describe("SA103S_DETAIL_BOX_MAP", () => {
+  it("lists the six non-figure boxes in the form's reading order", () => {
+    expect(SA103S_DETAIL_BOX_MAP.map((b) => b.box)).toEqual([
+      "1",
+      "2",
+      "5Q",
+      "6Q",
+      "7",
+      "8",
+    ]);
+  });
+
+  it("keys each row to the prepared-return field it reads", () => {
+    expect(SA103S_DETAIL_BOX_MAP.map((b) => b.key)).toEqual([
+      "businessDescription",
+      "businessPostcode",
+      "startedInYear",
+      "ceasedInYear",
+      "accountingDate",
+      "accountingBasis",
+    ]);
+  });
+
+  it("never collides with a figure box", () => {
+    const figures = new Set(SA103S_BOX_MAP.map((b) => b.box));
+    for (const detail of SA103S_DETAIL_BOX_MAP) {
+      expect(figures.has(detail.box)).toBe(false);
+    }
+  });
+
+  it("keeps box 8 as the cash-basis box the form says must stay empty", () => {
+    const box8 = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "8");
+    expect(box8?.key).toBe("accountingBasis");
+    // The polarity trap: a TICK declares traditional accounting, blank declares cash.
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
   });
 });
