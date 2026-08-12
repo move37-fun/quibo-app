@@ -100,6 +100,24 @@ function isValidAnswer(value: unknown): value is Answer {
       );
     case "use_of_home_hours":
       return isNonNegativeFinite(v.hoursPerMonth);
+    // A count of months, so finite-and-in-range rather than integer: a subbie
+    // who started mid-month can legitimately answer 7.5. Capped at 12 because a
+    // tax year has twelve months and a larger figure would inflate a flat-rate
+    // claim without anything downstream noticing.
+    case "use_of_home_months":
+      return (
+        isNonNegativeFinite(v.monthsWorkedFromHome) &&
+        v.monthsWorkedFromHome <= 12
+      );
+    // Money, so integer pence on both fields — and BOTH are required, because a
+    // turnover with no CIS figure would silently compute a refund of the whole
+    // tax due. Neither may be null: recompute refuses a missing turnover, and
+    // an absent CIS deduction is a real answer of zero, not an unknown.
+    case "turnover_declared":
+      return (
+        isNonNegativeInteger(v.turnoverPence) &&
+        isNonNegativeInteger(v.cisDeductedPence)
+      );
     case "missing_vehicle_costs":
       return (
         v.additionalPence === null || isNonNegativeInteger(v.additionalPence)

@@ -108,6 +108,60 @@ describe("buildQuestions", () => {
     ).toBe(true);
   });
 
+  it("always asks turnover, because nothing stored carries it", () => {
+    // `leads` holds no turnover, the calculator's figures live only in an
+    // analytics payload, and an imported cohort lead never saw a calculator —
+    // so recompute has no figure at all unless this is asked. Gating it on a
+    // proposal existing would make a clean-statement subbie unrecomputable.
+    expect(
+      buildQuestions([], [], null).some((q) => q.kind === "turnover_declared"),
+    ).toBe(true);
+  });
+
+  it("asks for use-of-home MONTHS once the hours answer clears the floor", () => {
+    // HMRC's flat rate is per month, so the duration is a separate question —
+    // assuming twelve would over-claim for a part-year trader.
+    const questions = buildQuestions(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 60,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(true);
+  });
+
+  it("does NOT ask for months when the hours answer earns no claim", () => {
+    // Below 25 hours useOfHomeMonthlyRate returns null, so there is no
+    // flat-rate claim for a month count to scale — asking would be friction on
+    // a question they have already effectively answered "no" to.
+    const questions = buildQuestions(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 10,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(false);
+  });
+
+  it("does NOT ask for months before the hours question is answered at all", () => {
+    // Unanswered is not the same as "answered below the floor": asking for a
+    // duration before knowing whether there is a claim puts the questions in a
+    // nonsensical order.
+    expect(
+      buildQuestions([], [], null).some((q) => q.kind === "use_of_home_months"),
+    ).toBe(false);
+  });
+
   it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {
     // Confidence only changes HOW something is asked, never WHETHER — a
     // low-confidence guess must not be silently discarded.

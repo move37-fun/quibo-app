@@ -181,9 +181,20 @@ function SingleQuestion({
       return (
         <UseOfHomeHoursQuestion questionId={question.id} onAnswer={onAnswer} />
       );
+    case "use_of_home_months":
+      return (
+        <UseOfHomeMonthsQuestion questionId={question.id} onAnswer={onAnswer} />
+      );
     case "missing_vehicle_costs":
       return (
         <MissingVehicleCostsQuestion
+          questionId={question.id}
+          onAnswer={onAnswer}
+        />
+      );
+    case "turnover_declared":
+      return (
+        <TurnoverDeclaredQuestion
           questionId={question.id}
           onAnswer={onAnswer}
         />
@@ -396,6 +407,156 @@ function UseOfHomeHoursQuestion({
               questionId,
               kind: "use_of_home_hours",
               hoursPerMonth: parsed as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * How many months of the year they worked from home.
+ *
+ * Only ever reached once the hours answer cleared the 25-hour floor
+ * (`questions.ts` gates it), so the copy can assume a claim exists and ask only
+ * about duration. HMRC's flat rate is charged per month, and assuming twelve
+ * would over-claim for anyone who started trading part-way through the year —
+ * which is why this is asked rather than defaulted.
+ */
+function UseOfHomeMonthsQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: Answer) => void;
+}) {
+  const [months, setMonths] = useState("");
+  const parsed = months.trim() === "" ? null : Number(months);
+  // Bounded at 12 to match the server rule: a tax year has twelve months, and a
+  // larger figure would inflate the flat-rate claim with nothing downstream
+  // noticing. Fractional is allowed — starting mid-month is ordinary.
+  const valid =
+    parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 12;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          How many months of the year did you work from home like that?
+        </CardTitle>
+        <CardDescription>
+          Count only the months you were trading and working those hours at
+          home. If that was the whole year, say 12.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={12}
+          value={months}
+          onChange={(e) => setMonths(e.target.value)}
+          placeholder="e.g. 12"
+        />
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "use_of_home_months",
+              monthsWorkedFromHome: parsed as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * The customer's declaration of turnover and CIS deducted.
+ *
+ * Both figures are asked together because they come off the same statements and
+ * a turnover with no CIS figure would compute a refund of the entire tax due.
+ * Nothing here is derived: `leads` stores neither, the calculator's figures live
+ * only in an analytics payload, and an imported cohort lead never saw a
+ * calculator — see the `Answer` union's doc.
+ */
+function TurnoverDeclaredQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: Answer) => void;
+}) {
+  const [turnover, setTurnover] = useState("");
+  const [cis, setCis] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE — it parses bank
+  // statements, where a debit is printed both ways. The API rejects negatives,
+  // so the button must be disabled rather than the request 400ing on a figure
+  // the screen appeared to accept. Same reasoning as MissingVehicleCosts above.
+  const turnoverPence =
+    turnover.trim() === "" ? null : parseAmountToPence(turnover);
+  const cisPence = cis.trim() === "" ? null : parseAmountToPence(cis);
+  const valid =
+    turnoverPence !== null &&
+    turnoverPence > 0 &&
+    cisPence !== null &&
+    cisPence >= 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>What were you paid, and how much tax was taken?</CardTitle>
+        <CardDescription>
+          The totals for the whole tax year, across every contractor — your CIS
+          statements are the place to check. Enter what you were paid BEFORE any
+          deductions.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">Total paid before deductions</span>
+          <Input
+            inputMode="decimal"
+            value={turnover}
+            onChange={(e) => setTurnover(e.target.value)}
+            placeholder="e.g. 32000"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">CIS tax deducted</span>
+          <Input
+            inputMode="decimal"
+            value={cis}
+            onChange={(e) => setCis(e.target.value)}
+            placeholder="e.g. 6400"
+          />
+        </div>
+        {/* Static, never conditional and never an error state: zero is a real
+            answer (gross-payment status), and a subbie who reads this as a
+            validation failure will invent a figure instead. */}
+        <p className="text-sm text-muted-foreground">
+          If no CIS tax was taken off, enter 0.
+        </p>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "turnover_declared",
+              turnoverPence: turnoverPence as number,
+              cisDeductedPence: cisPence as number,
             })
           }
         >

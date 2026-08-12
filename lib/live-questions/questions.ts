@@ -17,7 +17,10 @@
  */
 
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { expenseCategoryById } from "@/config/expense-categories";
+import {
+  expenseCategoryById,
+  useOfHomeMonthlyRate,
+} from "@/config/expense-categories";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
@@ -170,6 +173,33 @@ export function buildQuestions(
   const homeId = questionId("use_of_home_hours");
   if (!answered.has(homeId))
     questions.push({ id: homeId, kind: "use_of_home_hours" });
+
+  // The month count, asked ONLY once the hours answer actually yields a rate.
+  //
+  // Conditional, unlike the hours question above, and the asymmetry is
+  // deliberate: below the 25-hour floor there is no flat-rate claim at all
+  // (useOfHomeMonthlyRate returns null), so asking how many months they did
+  // something that earns nothing is pure friction on a question they have
+  // already answered "no" to. Gating it the other way — asking months
+  // unconditionally — is the mirror mistake and merely wastes a screen.
+  const homeAnswer = byId.get(homeId);
+  if (
+    homeAnswer?.kind === "use_of_home_hours" &&
+    // biome-ignore lint/correctness/useHookAtTopLevel: not a React hook — a pure rate lookup in config/expense-categories.ts that Biome matches on the `use` prefix alone.
+    useOfHomeMonthlyRate(homeAnswer.hoursPerMonth) !== null
+  ) {
+    const monthsId = questionId("use_of_home_months");
+    if (!answered.has(monthsId))
+      questions.push({ id: monthsId, kind: "use_of_home_months" });
+  }
+
+  // UNCONDITIONAL, and the one question without which recompute cannot produce
+  // anything at all: no bank line, no proposal and no stored lead field carries
+  // turnover (see the Answer union's doc for why it is asked rather than
+  // derived). A subbie with an empty statement still has a turnover to declare.
+  const turnoverId = questionId("turnover_declared");
+  if (!answered.has(turnoverId))
+    questions.push({ id: turnoverId, kind: "turnover_declared" });
 
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only when

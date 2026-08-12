@@ -244,14 +244,21 @@ describe("/dashboard/questions", () => {
     // stored proposal row turned out unusable). buildQuestions has no
     // special case for this — an empty proposals array behaves identically
     // regardless of which CaseProposals kind supplied it. Answering the one
-    // unconditional question up front removes the only question that does
+    // unconditional questions up front removes the only questions that do
     // NOT depend on proposals, so the two kinds can be compared against the
-    // same "nothing outstanding" outcome.
+    // same "nothing outstanding" outcome. `hoursPerMonth: 10` is below the
+    // 25-hour floor, so use_of_home_months is not asked either.
     listAnswers.mockResolvedValue([
       {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
       },
     ]);
 

@@ -172,22 +172,31 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText(/1 question waiting for you/i)).toBeTruthy();
+    // TWO unconditional questions with zero proposals: use_of_home_hours and
+    // turnover_declared. Neither can be answered by a bank line.
+    expect(screen.getByText(/2 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
   it("shows 'still reading' with no CTA only once the unconditional question is itself answered", async () => {
-    // The genuine "nothing categorised AND nothing outstanding" state: with
-    // use_of_home_hours already answered, buildQuestions([], answers, null)
-    // returns [], so proposalCount === 0 && outstanding.length === 0 and the
-    // page correctly has nothing to offer.
+    // The genuine "nothing categorised AND nothing outstanding" state: BOTH
+    // unconditional questions answered, so buildQuestions([], answers, null)
+    // returns [], proposalCount === 0 && outstanding.length === 0, and the page
+    // correctly has nothing to offer. `hoursPerMonth: 10` is below the 25-hour
+    // floor, so use_of_home_months is not asked either.
     listAnswers.mockResolvedValue([
       {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
       },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
@@ -212,8 +221,9 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // buildQuestions([proposal], [], null) => confirm_batch + use_of_home_hours = 2.
-    expect(screen.getByText(/2 questions waiting for you/i)).toBeTruthy();
+    // buildQuestions([proposal], [], null) =>
+    // confirm_batch + use_of_home_hours + turnover_declared = 3.
+    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -230,6 +240,12 @@ describe("/dashboard", () => {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -259,6 +275,12 @@ describe("/dashboard", () => {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
       },
     ]);
     loadCaseProposals.mockResolvedValue({
