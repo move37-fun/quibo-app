@@ -544,6 +544,11 @@ export function PrepareReturnForm({
         }}
         downloading={downloading}
         error={pdfError}
+        // Return to the form. `handover` is what gates which branch renders below, so
+        // clearing it re-mounts the form JSX — but the SAME `form` (react-hook-form)
+        // instance keeps every typed value, because it lives in this component's state
+        // and was never torn down; only the returned JSX changed between renders.
+        onBack={() => setHandover(null)}
       />
     );
   }
@@ -553,11 +558,16 @@ export function PrepareReturnForm({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
 
-        <h2 className="text-2xl font-bold">Prepare your return to post</h2>
+        {/* Route-neutral: the subbie hasn't chosen how to file yet — that happens on the
+            choice screen once the return is prepared (FilingRouteChoice) — so this
+            screen names neither medium and carries no deadline. The one line that must
+            survive verbatim is "we don't file on your behalf": that's the product's
+            legal posture (software, not an agent), not decoration. */}
+        <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. You print it, check every box, sign it and post it
-          to HMRC yourself — we don&apos;t file on your behalf.
+          from your figures. Once they&apos;re ready, you choose how to send
+          them to HMRC — we don&apos;t file on your behalf.
         </p>
 
         <FieldSet className="mt-6">
@@ -821,7 +831,7 @@ export function PrepareReturnForm({
               Preparing…
             </>
           ) : (
-            "Prepare my return to print"
+            "Prepare my return"
           )}
         </Button>
         <Button
@@ -836,8 +846,8 @@ export function PrepareReturnForm({
 
         <p className="text-muted-foreground mt-3 text-center text-xs">
           These figures are a preparation aid, not a filed return. Check every
-          box against your own records before you sign and post it. You can also
-          file free at gov.uk.
+          box against your own records before you file. You can also file free
+          at gov.uk.
         </p>
       </form>
     </Form>

@@ -131,8 +131,8 @@ async function fillAndSubmit(
     answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
   }
 
-  // Found by label: if the submit button's copy stops containing "prepare" (task 7b reworks
-  // this form's paper-only wording), update this query with it or every test below fails here.
+  // Found by label: if the submit button's copy ever stops containing "prepare", update
+  // this query to match, or every test below fails here.
   fireEvent.submit(
     screen
       .getByRole("button", { name: /prepare/i })
@@ -518,6 +518,30 @@ describe("PrepareReturnForm — the filing route choice", () => {
     expect(
       screen.queryByRole("button", { name: /show me my figures/i }),
     ).toBeNull();
+  });
+
+  it("goes back to the form from the route choice, keeping what was typed", async () => {
+    // The whole point of the fix: a subbie who spots a typo (e.g. in their UTR) on the
+    // choice screen must be able to return to the form WITHOUT losing every field they
+    // already filled in. The two screens are early returns inside the same component
+    // instance, so react-hook-form's state was never torn down — going back just
+    // re-renders the form branch against the same `form` object.
+    vi.stubGlobal("fetch", preparedOk());
+
+    await fillAndSubmit();
+    expect(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect((labelled("Full name") as HTMLInputElement).value).toBe(
+      "Dave Smith",
+    );
+    expect(
+      (labelled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
+    ).toBe("1234567890");
+    expect((labelled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
   });
 
   it("treats a 200 with no handover as a failure, not a route", async () => {

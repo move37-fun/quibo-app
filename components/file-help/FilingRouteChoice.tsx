@@ -32,6 +32,7 @@ export function FilingRouteChoice({
   onDownloadPdf,
   downloading,
   error,
+  onBack,
 }: {
   taxYear: string;
   /** Show the box-by-box handover. No request — the rows are already loaded. */
@@ -41,6 +42,14 @@ export function FilingRouteChoice({
   downloading: boolean;
   /** A failed PDF download. Shown without disabling the online route — the two routes fail independently. */
   error: string | null;
+  /**
+   * Return to the prepare-return form. Optional so a caller without a way back (there
+   * isn't one today) can render this screen unchanged. A subbie who spots a mistake in
+   * their UTR/NI/address has no other route back to it — a reload lands them on the
+   * declaration gate instead (`clampStep` never restores `prepare_return`), which would
+   * make them re-confirm the declaration and re-type every field.
+   */
+  onBack?: () => void;
 }) {
   return (
     <div>
@@ -100,6 +109,20 @@ export function FilingRouteChoice({
           </ItemFooter>
         </Item>
       </ul>
+
+      {/* Same subtle-link/block shape as the "Back" control everywhere else in
+          components/file-help/ (see OnlineHandover.tsx, HmrcBoxGuide.tsx). */}
+      {onBack && (
+        <Button
+          type="button"
+          variant="subtle-link"
+          size="block"
+          onClick={onBack}
+          className="mt-3"
+        >
+          Back
+        </Button>
+      )}
     </div>
   );
 }

@@ -39,9 +39,10 @@ export function FileHelpIntro({
    */
   onShowBoxGuide?: () => void;
   /**
-   * Advance to the "prepare my return to print & post" step (collects SA100 PII, renders a
-   * print-ready return). Optional — the parent only passes it when PAPER_POST_FLOW_ENABLED is
-   * on AND we hold real (non-defaulted) expenses, so the CTA is dark otherwise.
+   * Advance to the "prepare my return" step (collects SA100 PII, then lets the subbie choose
+   * how to file — post the printed forms, or type the figures into HMRC online — on the
+   * screen that follows). Optional — the parent only passes it when PAPER_POST_FLOW_ENABLED
+   * is on AND we hold real (non-defaulted) expenses, so the CTA is dark otherwise.
    */
   onPrepareReturn?: () => void;
 }) {
@@ -67,8 +68,9 @@ export function FileHelpIntro({
         </Button>
       )}
 
-      {/* Prepare-and-post: the fuller offering (collects your details, hands you a print-ready
-          return). Gated behind PAPER_POST_FLOW_ENABLED by the parent, so it's dark by default. */}
+      {/* Prepare-and-file: the fuller offering (collects your details, then lets them choose
+          how to file). Gated behind PAPER_POST_FLOW_ENABLED by the parent, so it's dark by
+          default. */}
       {onPrepareReturn && (
         <Button
           onClick={onPrepareReturn}
@@ -76,7 +78,7 @@ export function FileHelpIntro({
           size="cta"
           className="mt-3"
         >
-          Prepare my return to print & post →
+          Prepare my return →
         </Button>
       )}
 

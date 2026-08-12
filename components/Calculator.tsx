@@ -471,7 +471,7 @@ export function Calculator({
             <DeclarationGate
               framed={false}
               heading="Before we prepare your return"
-              intro="Please confirm each of these. All four are required before we prepare your return to print and post."
+              intro="Please confirm each of these. All four are required before we prepare your return."
               ctaLabel="Confirm and continue"
               leadId={leadId ?? undefined}
               product={trade.id}
