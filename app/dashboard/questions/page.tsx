@@ -117,11 +117,13 @@ export default async function QuestionsPage({
       applied,
       answers,
       taxYear: selectedCase.taxYear ?? "",
-      // The region gate is CLOSED (SCOTTISH_RATES_SIGNED_OFF is false), so
-      // incomeTaxBandsFor returns rest-of-UK bands for everyone and this value
-      // is inert today. Threading `leads.tax_region` through
-      // findAdoptableCases is the follow-up if Scotland is ever served.
-      region: DEFAULT_TAX_REGION,
+      // The lead's OWN region, not a default — recompute refuses a region we
+      // hold no signed-off bands for, and it can only do that if it is told
+      // the truth. A lead captured before the region question existed has
+      // null, which falls back to rest-of-UK: the same assumption the
+      // calculator makes for an unanswered region, and the one that was
+      // already live for every such lead.
+      region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
     });
     const outcome = built.ok ? recompute(built.input) : null;
 

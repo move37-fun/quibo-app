@@ -10,7 +10,11 @@
  */
 import { computeSa103sBoxes } from "@/config/hmrc-boxes";
 import { canonicalTaxYear } from "@/config/live-questions";
-import { PERSONAL_ALLOWANCE, TAX_YEAR } from "@/config/tax-rates";
+import {
+  isSupportedTaxRegion,
+  PERSONAL_ALLOWANCE,
+  TAX_YEAR,
+} from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
 import type { Pence } from "@/lib/statement-parse/money";
 import { computeExpenseComponents } from "./expenses";
@@ -45,6 +49,16 @@ function penceToPounds(pence: Pence): number {
 export function recompute(input: RecomputeInput): RecomputeOutcome {
   if (!recomputeSupportsTaxYear(input.taxYear)) {
     return { ok: false, refusal: "unsupported_tax_year" };
+  }
+
+  // The region gate, checked HERE rather than at each call site so every caller
+  // inherits it. `incomeTaxBandsFor` deliberately DEGRADES a closed gate to
+  // rest-of-UK so internal callers always get an answer; that is exactly what
+  // makes it unsafe as a customer-facing decision, so the refusal reads
+  // `isSupportedTaxRegion` instead — the same predicate the calculator and
+  // POST /api/prepared-return use.
+  if (!isSupportedTaxRegion(input.region)) {
+    return { ok: false, refusal: "unsupported_tax_region" };
   }
 
   // A zero or non-finite turnover is a MISSING one, not a nil-turnover year:

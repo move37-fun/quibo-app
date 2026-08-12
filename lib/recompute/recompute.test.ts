@@ -55,6 +55,23 @@ describe("recompute", () => {
     expect(out).toEqual({ ok: false, refusal: "unsupported_tax_year" });
   });
 
+  it("REFUSES a region we hold no signed-off bands for", () => {
+    // The gate is CLOSED for Scotland. `incomeTaxBandsFor` would happily
+    // degrade to rest-of-UK bands and produce a figure that reconciles against
+    // every other box on the form — while the calculator refuses to estimate
+    // for the same person. Recompute must refuse too, from the SAME predicate,
+    // so re-opening Scotland re-opens both surfaces at once.
+    const out = recompute(input({ region: "scotland" }));
+    expect(out).toEqual({ ok: false, refusal: "unsupported_tax_region" });
+  });
+
+  it("still serves rest-of-UK while that gate is closed", () => {
+    // The companion assertion: the refusal must be specific to the unsupported
+    // region, not a blanket one that would silently stop serving everybody.
+    const out = recompute(input({ region: "rest_of_uk" }));
+    expect(out.ok).toBe(true);
+  });
+
   it("REFUSES a missing turnover rather than filing a nil return", () => {
     const out = recompute(input({ turnoverPence: 0 }));
     expect(out).toEqual({ ok: false, refusal: "missing_turnover" });
