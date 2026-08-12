@@ -16,10 +16,13 @@ import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -132,6 +135,19 @@ export default async function QuestionsPage({
     const outcome = built.ok ? recompute(built.input) : null;
 
     if (outcome?.ok) {
+      // Does this customer have to save a card before authorising? Decided here,
+      // server-side, and only at the point they are actually about to authorise —
+      // which is also where their cohort is first assigned, so their price is
+      // fixed the moment they reach this step rather than drifting with the
+      // served-client count afterwards. Anyone not billing-eligible (the free
+      // cohort, or billing switched off) gets `false` and sees exactly the screen
+      // they saw before.
+      const cohort = await resolveCohortForLead(selectedCase.leadId);
+      const needsCard =
+        isBillingEligible(cohort) &&
+        (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
+          null;
+
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -142,6 +158,7 @@ export default async function QuestionsPage({
             // Already filtered through the CLOSED sign-off gate, so this is
             // empty today — the component never runs the check itself.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
+            needsCard={needsCard}
           />
         </main>
       );

@@ -17,6 +17,8 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { chargeFilingFee } from "@/lib/billing/charge";
+import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -146,5 +148,33 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_saved" }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true }, { status: 201 });
+  // ── The charge, at handover ────────────────────────────────────────────────
+  // Rich, 12 Aug 2026: "once we give them the file to load into HMRC website we
+  // charge, if for any reason they choose not generate file we dont". Authorising
+  // is that moment in this flow — it is the point the customer commits and the
+  // return becomes theirs, and it is the same event that counts them as a served
+  // client (lib/billing/cohort.ts), so the two can never disagree about who was
+  // charged and who counted.
+  //
+  // ORDER MATTERS: the authorisation is saved FIRST and its success is never
+  // conditional on the charge. A failed card must not lose an authorisation the
+  // customer has given — they authorised, that is a fact, and it is recorded.
+  //
+  // The payment record is found from the lead the SERVER resolved, never from a
+  // `paymentId` in the body: that would let one customer name another's mandate
+  // and charge their card. `chargeFilingFee` re-checks the stored cohort and
+  // never throws on a decline, so `charge` below is an outcome, not an error path.
+  // No mandate (the common case — First-20, or billing off) means no charge and
+  // nothing to report.
+  const payment = await getPaymentStore().latestMandateForLead(
+    selectedCase.leadId,
+  );
+  const charge = payment
+    ? await chargeFilingFee({ paymentId: payment.id })
+    : null;
+
+  return NextResponse.json(
+    { ok: true, charge: charge?.status ?? "none" },
+    { status: 201 },
+  );
 }
