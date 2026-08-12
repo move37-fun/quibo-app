@@ -293,7 +293,13 @@ describe("loadCaseProposals", () => {
       { kind: "reconciled", statement: RECONCILED_STATEMENT },
     ];
     summariseParsedFiles.mockReturnValue(STATUSES);
-    assessBatchForGrouping.mockReturnValue({ kind: "unchained" });
+    // The reason is irrelevant HERE on purpose: every unchained verdict is `none`
+    // to the customer, because a reason that names a missing month is operator
+    // vocabulary, not something to show the person whose spend it misstates.
+    assessBatchForGrouping.mockReturnValue({
+      kind: "unchained",
+      reason: "broken",
+    });
 
     const result = await loadCaseProposals("lead-1");
 

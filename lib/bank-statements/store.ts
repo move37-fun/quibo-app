@@ -309,6 +309,16 @@ export class SupabaseBankStatementStore implements BankStatementStore {
    * not try/catch-based) unavailable check straight to Next's generic error
    * boundary, rather than the retry state the questions page renders for a read
    * failure.
+   *
+   * KNOWN AND ACCEPTED: `null` means three things — no such row, a query error, or
+   * an unexpected throw — so the three admin routes that read `!batch` as 404
+   * report `not_found` for what may be a transient outage. That ambiguity PREDATES
+   * the try/catch (a query error already returned null); the wrap widened it by one
+   * case rather than introducing it, and `console.error` still gives an operator the
+   * real cause. Reviewed again on 2026-08-12 and left as is: the fix is a
+   * discriminated result instead of `null`, which changes this interface, its
+   * in-memory stub, all three routes and `loadCaseProposals` — worth doing when a
+   * staff member is actually misled by a `not_found`, not before.
    */
   async getBatch(uploadId: string): Promise<BatchRow | null> {
     try {

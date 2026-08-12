@@ -162,6 +162,33 @@ describe("summariseProposals", () => {
     expect(summary.missingMerchantKeys).toEqual(["wickes"]);
   });
 
+  it("drops a row whose confidence band this build does not recognise", () => {
+    // The `category` guard above had a test from the day it was written and this
+    // one did not, so deleting the CONFIDENCE_BANDS line left the suite green —
+    // the definition of an unasserted guard. Same reasoning as its sibling: the
+    // column carries no CHECK constraint and the type is an unchecked cast, so a
+    // band written by another build (or by hand) reaches here as a plain string.
+    //
+    // Degrading safely is WHY this was carried rather than fixed before merge, and
+    // is not a reason to leave it untested: an unrecognised band would otherwise
+    // flow into `confidence === "high" ? confirm_batch : confirm_group`, which
+    // sends it down the more cautious individually-asked path. Dropping the row
+    // instead is more cautious still — the merchant surfaces in
+    // missingMerchantKeys rather than being asked about under a confidence nobody
+    // can interpret.
+    const summary = summariseProposals(
+      [group("wickes")],
+      [
+        row("wickes", {
+          confidence: "very-high" as ProposalRecord["confidence"],
+        }),
+      ],
+    );
+    expect(summary.proposals).toEqual([]);
+    expect(summary.missingMerchantKeys).toEqual(["wickes"]);
+    expect(summary.attempted).toBe(true);
+  });
+
   it("drops a row whose outcome string this build does not recognise", () => {
     // No CHECK constraint on the column, on purpose. A row written by a build that
     // still had `capital_item` must fail closed, not become a claim.

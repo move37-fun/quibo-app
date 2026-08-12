@@ -113,11 +113,11 @@ export interface LeadDetail {
  * (curl, another tab), so an over-eager confirm is a false negative here, never a
  * suppressed refusal — the route's own guard still fires either way.
  *
- * Also computes `chainHeld` from the SAME `assessBatchForGrouping` the categorise
+ * Also computes `chain` from the SAME `assessBatchForGrouping` the categorise
  * route and `loadCaseProposals` use, so all three agree about whether a batch's
- * money-out lines may be grouped at all. Only the boolean crosses to the client —
+ * money-out lines may be grouped at all. Only the LABEL crosses to the client —
  * the verdict's `statements` carry the whole transcription (see bank-parse-view.ts's
- * privacy note). Both read-failure branches report `false`: a batch whose state
+ * privacy note). Both read-failure branches report `"unknown"`: a batch whose state
  * cannot be determined must not offer a control that could transmit.
  *
  * `isNewest` is passed in rather than derived: only the caller knows this batch's
@@ -141,7 +141,7 @@ export async function summariseBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorised,
-      chainHeld: false,
+      chain: "unknown",
       isNewest,
     };
   }
@@ -150,12 +150,21 @@ export async function summariseBatchParse(
       files.map((f) => f.path ?? null),
       rows,
     );
+    const verdict = assessBatchForGrouping(statuses);
     return {
       batchId,
       files: toBankParseFiles(files, statuses),
       readFailed: false,
       alreadyCategorised,
-      chainHeld: assessBatchForGrouping(statuses).kind === "ready",
+      // `incomplete` maps to "broken" only in the sense that the button stays
+      // disabled; the files check above it in categoriseDisabledReason reports that
+      // case in its own words, so this label is never the one shown for it.
+      chain:
+        verdict.kind === "ready"
+          ? "held"
+          : verdict.kind === "incomplete"
+            ? "broken"
+            : verdict.reason,
       isNewest,
     };
   } catch (err) {
@@ -170,7 +179,7 @@ export async function summariseBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorised,
-      chainHeld: false,
+      chain: "unknown",
       isNewest,
     };
   }
@@ -185,10 +194,13 @@ export async function summariseBatchParse(
  * ordering): batch not found in this page's view, the batch has been superseded
  * by a newer upload (409 `batch_superseded`), the lead has no tax year (409
  * `lead_missing_tax_year`), the parse state couldn't be read, not every file has
- * reconciled (409 `batch_incomplete`), and the batch doesn't chain (409
- * `batch_unchained`). Order matches the route's own — superseded, then tax year,
- * then the reconciled-files check, then the chain — so when several conditions
- * fail, the reason shown is the one the route would actually hit first.
+ * reconciled (409 `batch_incomplete`), and the batch doesn't chain — either
+ * because a lone statement's period dates could not be read (409
+ * `batch_period_unreadable`) or because the run genuinely has a hole, an overlap
+ * or a balance break (409 `batch_unchained`). Order matches the route's own —
+ * superseded, then tax year, then the reconciled-files check, then the chain — so
+ * when several conditions fail, the reason shown is the one the route would
+ * actually hit first.
  *
  * DELIBERATELY NOT MODELLED: the route's 409 `no_money_out` (empty
  * `groupMoneyOut` result). Whether a fully-reconciled batch's money-out lines
@@ -225,7 +237,14 @@ export function categoriseDisabledReason(
   ) {
     return "Every file in this batch must be reconciled first.";
   }
-  if (!parse.chainHeld) {
+  if (parse.chain === "period_unreadable") {
+    // A batch of one whose period line could not be read. Says so plainly rather
+    // than sending an operator to hunt the missing month the message below
+    // describes — with a single statement there is no pair to join, so that
+    // wording was never true here.
+    return "Couldn't read this statement's period dates — re-parse the file.";
+  }
+  if (parse.chain !== "held") {
     // Every file reconciled and the batch still doesn't join up — a missing
     // month, an overlap, or a balance break. Names no file, date or balance:
     // the batch-chain route is where an operator reads which pair is at fault.

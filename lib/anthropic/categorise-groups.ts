@@ -48,7 +48,16 @@ const MAX_TOKENS = 16000;
 const EFFORT = "medium" as const;
 
 /** The seam tests inject in place of the SDK. Typed as the SDK's own shape so a
- * misspelled field fails `tsc` rather than 400ing on the first real batch. */
+ * misspelled field fails `tsc` rather than 400ing on the first real batch.
+ *
+ * DUPLICATED WITH lib/anthropic/parse-statement.ts ON PURPOSE — `MessageCreator`
+ * and `FinalMessage` below are byte-for-byte the same there. Both are thin readers
+ * of one SDK shape, so a drift between them surfaces as a type error at the call
+ * site rather than as a wrong figure, and the indirection of a shared
+ * lib/anthropic/message.ts costs more than the two copies do. Extract if a THIRD
+ * transport ever lands; two is not enough to earn it. (Recorded here so this is
+ * read as a decision, not an oversight — #251 deliberately added no third
+ * transport, so the trigger has not fired.) */
 export type MessageCreator = (
   params: Anthropic.MessageStreamParams,
 ) => Promise<unknown>;

@@ -98,6 +98,17 @@ export default async function DashboardPage({
   // disagree about how many there are. `unavailable` gets its own retry card
   // rather than a false "still reading your statements": that state means
   // "we haven't categorised anything yet", not "we can't tell you".
+  //
+  // ⚠️ THE COST OF THAT IS DELIBERATE AND MUST NOT BE "OPTIMISED" BY GIVING THE
+  // OVERVIEW ITS OWN COUNT. The three reads below are already batched, and the
+  // awaits above them are a genuine dependency chain (email → cases → this case),
+  // so the sanctioned remedies — cache or parallelise — are spent. What remains is
+  // that `loadCaseProposals` re-reads the parsed_statements jsonb and re-runs
+  // `groupMoneyOut` here as well as on the questions page. Deriving the count any
+  // other way is exactly what would let this card say "3 questions waiting" while
+  // the runner shows a different set, and it is what made the unconditional
+  // use-of-home question reachable at all. At First-20 volumes (≤12 statements)
+  // the arithmetic is trivial.
   const store = getLiveQuestionStore();
   const [loaded, answers, lock] = await Promise.all([
     loadCaseProposals(selectedCase.leadId),

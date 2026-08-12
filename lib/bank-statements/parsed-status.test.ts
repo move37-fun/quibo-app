@@ -282,6 +282,39 @@ describe("assessBatchForGrouping", () => {
     }
   });
 
+  it("names an unreadable period as its OWN reason, not a broken chain", () => {
+    // A single statement cannot fail to join up — there is nothing to join it to
+    // — so reporting "these statements don't join up" for a batch of one is
+    // false on its face and sends an operator to look for a missing month that
+    // was never missing. The gate still holds (period dates are what prove the
+    // batch covers the year it claims to), but the reason has to be accurate.
+    const undated = bankStatement({ periodStart: null, periodEnd: null });
+    expect(assessBatchForGrouping([undated].map(reconciledStatus))).toEqual({
+      kind: "unchained",
+      reason: "period_unreadable",
+    });
+  });
+
+  it("still reports a real hole as a broken chain, not an unreadable period", () => {
+    // The two must not collapse into one message: this one IS a missing month.
+    expect(assessBatchForGrouping([APRIL, JUNE].map(reconciledStatus))).toEqual(
+      {
+        kind: "unchained",
+        reason: "broken",
+      },
+    );
+  });
+
+  it("reports a dated statement alongside an undated one as a broken chain", () => {
+    // Mixed causes resolve to the more serious reading: something here genuinely
+    // cannot be ordered against its neighbour, so "unreadable period" alone would
+    // understate it.
+    const undated = bankStatement({ periodStart: null, periodEnd: null });
+    expect(
+      assessBatchForGrouping([APRIL, undated].map(reconciledStatus)),
+    ).toEqual({ kind: "unchained", reason: "broken" });
+  });
+
   it("is incomplete — never vacuously ready — for a batch with no files", () => {
     // `[].every(reconciled)` is TRUE, which is exactly how a zero-file batch used
     // to read as fully reconciled and fall through to grouping nothing.
