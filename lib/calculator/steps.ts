@@ -8,6 +8,11 @@
 
 // "vat" is the out-of-scope gate: at/above the VAT-registration threshold we show
 // a "speak to us" screen instead of an estimate (see onCalculate).
+// "region" is the OTHER out-of-scope gate: the subbie's main home is in a region we
+// have no signed-off band table for (Scotland today — see isSupportedTaxRegion), so
+// we say we don't cover them rather than estimate on the wrong schedule. Distinct
+// from "vat" because the message is the opposite: "vat" promises a human who can
+// help, "region" says we cannot help yet. Checked BEFORE "vat" in estimateFrom.
 // "file_help" is the opt-in post-completion step reached FROM "done" — an intro to
 // the HMRC self-assessment help; the flow already ended before it.
 // "box_guide" is the box-by-box SA103S assist reached FROM "file_help": which figure
@@ -23,6 +28,7 @@ export const CALC_STEPS = [
   "input",
   "result",
   "vat",
+  "region",
   "capture",
   "upload",
   "done",

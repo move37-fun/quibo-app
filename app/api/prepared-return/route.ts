@@ -33,7 +33,7 @@ import {
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { isTaxRegion } from "@/config/tax-rates";
+import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
@@ -259,6 +259,26 @@ export async function POST(request: Request) {
   if (!region) {
     return NextResponse.json(
       { ok: false, error: "Please tell us where your main home is." },
+      { status: 400 },
+    );
+  }
+  // FAIL CLOSED on a region we hold no signed-off band table for. This is the sharper
+  // half of the same decision the calculator's region gate enforces, and the one where
+  // being wrong is not recoverable: the calculator would only show a generous estimate,
+  // whereas this route hands back a PRINT-READY RETURN the subbie signs and posts to
+  // HMRC. Without this check `region: "scotland"` computes SA110 income tax off the rUK
+  // table (incomeTaxBandsFor degrades to it when the gate is shut), so the figures look
+  // internally consistent, reconcile against every other box, and are simply wrong.
+  //
+  // Derived from the SAME predicate as the calculator gate, so the two cannot disagree
+  // and re-opening Scotland re-opens both at once. See isSupportedTaxRegion.
+  if (!isSupportedTaxRegion(region)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "We can only prepare a return for England, Wales and Northern Ireland right now.",
+      },
       { status: 400 },
     );
   }

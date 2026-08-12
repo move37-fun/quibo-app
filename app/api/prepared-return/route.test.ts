@@ -30,6 +30,7 @@ import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import { SCOTTISH_RATES_SIGNED_OFF } from "@/config/tax-rates";
 import { POST } from "./route";
 
 /** All four statements confirmed for the current version — the happy-path declaration. */
@@ -209,6 +210,39 @@ describe("POST /api/prepared-return — fail-closed guards", () => {
     state.flag = true;
     const body = validBody();
     body.personal.taxYear = "2025-26"; // hyphenated form of the same year
+    expect((await POST(post(body))).status).toBe(200);
+  });
+
+  it("REFUSES a region we hold no signed-off bands for, rather than printing rUK tax", async () => {
+    // The sharpest version of the Scottish gate, and the reason it exists here as well
+    // as in the calculator: without this check the route computes the SA110 income tax
+    // off the rUK table (incomeTaxBandsFor degrades to it while the gate is shut), so
+    // the figures reconcile against every other box, the PDF renders, and the subbie
+    // SIGNS AND POSTS a return whose tax is simply wrong. A blocked download is
+    // recoverable; that is not. Tracks the flag, like every other Scottish assertion.
+    state.flag = true;
+    const body = validBody();
+    body.personal.region = "scotland";
+    const res = await POST(post(body));
+
+    if (SCOTTISH_RATES_SIGNED_OFF) {
+      expect(res.status).toBe(200);
+      return;
+    }
+
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { ok: boolean; error: string };
+    expect(json.ok).toBe(false);
+    // Names the regions we DO serve, so the message is actionable rather than a bare
+    // refusal — a subbie in Wales or NI can see at a glance that they qualify.
+    expect(json.error).toContain("England, Wales and Northern Ireland");
+  });
+
+  it("still prepares a return for the supported region", async () => {
+    // The majority path must be untouched by the guard above.
+    state.flag = true;
+    const body = validBody();
+    body.personal.region = "rest_of_uk";
     expect((await POST(post(body))).status).toBe(200);
   });
 
