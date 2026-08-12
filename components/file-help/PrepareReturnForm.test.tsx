@@ -441,8 +441,8 @@ describe("PrepareReturnForm — the filing route choice", () => {
 
     // The button comes back out of its pending state — the `finally` reset, which a thrown
     // error inside the try would otherwise leave stuck on the spinner forever. While
-    // downloading its accessible name is the Spinner's "Loading", so matching /download/
-    // again is the assertion that it recovered.
+    // downloading its accessible name is "Loading Preparing your PDF…" (the Spinner's label
+    // plus the visible text), so matching /download/ again is the assertion that it recovered.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /download/i })).toBeTruthy(),
     );
@@ -469,6 +469,36 @@ describe("PrepareReturnForm — the filing route choice", () => {
     expect(
       screen.getByRole("button", { name: /show me my figures/i }),
     ).toBeTruthy();
+  });
+
+  it("drops a stale PDF failure when the form is submitted again", async () => {
+    // Back-and-resubmit: without clearing `pdfError` in onSubmit, the previous attempt's
+    // failure is still in state and reappears on the fresh choice screen, under a Download
+    // button nobody has pressed this time — an error about a request that never happened.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({ ok: false, error: "We couldn't build your PDF." }, 400),
+      )
+      .mockResolvedValueOnce(preparedResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    expect(await screen.findByText(/couldn't build your PDF/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: /prepare/i })
+        .closest("form") as HTMLFormElement,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /download/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/couldn't build your PDF/i)).toBeNull();
   });
 
   it("shows the box-by-box handover when the online route is chosen", async () => {

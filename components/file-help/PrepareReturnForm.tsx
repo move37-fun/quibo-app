@@ -9,8 +9,10 @@
  * THREE SCREENS, ONE STEP. The form submits ONCE, to `?format=boxes`, which validates
  * everything and hands back the prepared box rows. Only then does the subbie choose how to
  * file: the paper route (FilingRouteChoice re-POSTs `?format=pdf` for the official SA100 +
- * SA103S to print, sign and post — deadline 31 October), or the online route (OnlineHandoverView
- * lists every figure and its box to type into their own HMRC account — deadline 31 January).
+ * SA103S to print, sign and post — the earlier, 31 October deadline), or the online route
+ * (OnlineHandoverView lists the self-employment figures and their boxes to type into their own
+ * HMRC account — the following 31 January). Both deadlines are printed WITH THEIR YEAR from
+ * config/hmrc-boxes.ts, never as literals in a component.
  * Either way the customer files: software-not-agent, we prepare the figures.
  *
  * Both new screens are states WITHIN this step, not step tokens — nothing here is reachable by
@@ -404,6 +406,13 @@ export function PrepareReturnForm({
 
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
+    // Clear the PAPER route's state too. A subbie can come Back from the choice screen, fix a
+    // field and resubmit: without this, the previous PDF failure is still in state and
+    // reappears under a Download button nobody has pressed this time. `showOnline` is reset
+    // defensively — Back from the box list already clears it, so this is belt-and-braces
+    // against a future path that doesn't.
+    setPdfError(null);
+    setShowOnline(false);
 
     // `?format=boxes` — the server validates EVERYTHING and prepares the return, then hands
     // back the box rows. Asking for these first (rather than the PDF) is what lets the choice
@@ -566,8 +575,8 @@ export function PrepareReturnForm({
         <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. Once they&apos;re ready, you choose how to send
-          them to HMRC — we don&apos;t file on your behalf.
+          from your figures. Once they&apos;re ready, you choose how to file —
+          we don&apos;t file on your behalf.
         </p>
 
         <FieldSet className="mt-6">
