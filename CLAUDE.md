@@ -60,6 +60,12 @@ npm run probe:plaid      # Prove the connect flow against the Plaid SANDBOX (pri
                          # needs credentials in .dev.vars + port 3000 free). Does NOT enable it.
 npm run probe:truelayer  # Same, for the TrueLayer fallback.
 
+# Billing (Stripe)
+npm run probe:stripe     # Prove the saved-card rail (mandate → off-session charge → idempotent
+                         # retry → decline) against the Quibo SANDBOX. Needs a sk_test_
+                         # STRIPE_SECRET_KEY in .dev.vars; REFUSES to run on a live key.
+                         # Does NOT enable billing — BILLING_ENABLED stays false.
+
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
 # NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
 # New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
