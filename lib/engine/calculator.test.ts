@@ -635,13 +635,17 @@ describe("income tax band tables", () => {
   }
 });
 
-describe("incomeTaxOn — Scotland", () => {
+describe("the Scottish table's arithmetic", () => {
+  // Asserted against the TABLE through `applyBands`, not through `incomeTaxOn`, so
+  // these hand-computed figures stay under test while the sign-off gate is closed and
+  // `incomeTaxOn` serves rUK bands to everyone. A fat-fingered band still fails here,
+  // which is what makes reopening the gate a safe one-line flip.
   it("applies the starter/basic/intermediate bands below the higher threshold", () => {
     // £30,000 profit → taxable 30,000 − 12,570 = 17,430
     //   starter        2,827 @ 19% =   537.13
     //   basic         12,094 @ 20% = 2,418.80  (14,921 − 2,827)
     //   intermediate   2,509 @ 21% =   526.89  (17,430 − 14,921)
-    expect(incomeTaxOn(17_430, "scotland")).toBeCloseTo(3_482.82);
+    expect(applyBands(17_430, SCOTTISH_INCOME_TAX_BANDS)).toBeCloseTo(3_482.82);
   });
 
   it("reaches the 42% higher band above £43,662 gross", () => {
@@ -649,7 +653,17 @@ describe("incomeTaxOn — Scotland", () => {
     //   537.13 + 2,418.80
     //   intermediate 16,171 @ 21% = 3,395.91  (31,092 − 14,921)
     //   higher        1,338 @ 42% =   561.96  (32,430 − 31,092)
-    expect(incomeTaxOn(32_430, "scotland")).toBeCloseTo(6_913.8);
+    expect(applyBands(32_430, SCOTTISH_INCOME_TAX_BANDS)).toBeCloseTo(6_913.8);
+  });
+});
+
+describe("incomeTaxOn — region routing", () => {
+  it("serves Scotland whichever table the gate currently allows", () => {
+    // TRACKS the flag rather than branching on it, for the reason spelled out on the
+    // gate test below: an `if (SIGNED_OFF)` body silently stops asserting when it flips.
+    expect(incomeTaxOn(32_430, "scotland")).toBeCloseTo(
+      SCOTTISH_RATES_SIGNED_OFF ? 6_913.8 : 6_486,
+    );
   });
 
   it("defaults to rest-of-UK bands when no region is given", () => {
@@ -667,21 +681,28 @@ describe("Scotland vs rest of UK — the crossover", () => {
   //   rUK:      0.20 × T
   //   Scotland: 0.21 × T − 177.48   (for T inside the intermediate band)
   //   equal when 0.01 × T = 177.48  ⇒  T = 17,748 taxable = £30,318 profit
+  //
+  // Compared table-to-table through `applyBands` so the crossover stays asserted while
+  // the gate is closed: it is the figure that quantifies what closing the gate COSTS a
+  // Scottish subbie, so it must not stop being checked at the moment it starts biting.
   const CROSSOVER_TAXABLE = 17_748;
+  const scottish = (taxable: number) =>
+    applyBands(taxable, SCOTTISH_INCOME_TAX_BANDS);
+  const restOfUk = (taxable: number) => applyBands(taxable, INCOME_TAX_BANDS);
 
   it("charges exactly the same at the crossover", () => {
-    expect(incomeTaxOn(CROSSOVER_TAXABLE, "scotland")).toBeCloseTo(
-      incomeTaxOn(CROSSOVER_TAXABLE, "rest_of_uk"),
+    expect(scottish(CROSSOVER_TAXABLE)).toBeCloseTo(
+      restOfUk(CROSSOVER_TAXABLE),
     );
-    expect(incomeTaxOn(CROSSOVER_TAXABLE, "scotland")).toBeCloseTo(3_549.6);
+    expect(scottish(CROSSOVER_TAXABLE)).toBeCloseTo(3_549.6);
   });
 
   it("charges LESS below the crossover and MORE above it", () => {
-    expect(incomeTaxOn(CROSSOVER_TAXABLE - 1_000, "scotland")).toBeLessThan(
-      incomeTaxOn(CROSSOVER_TAXABLE - 1_000, "rest_of_uk"),
+    expect(scottish(CROSSOVER_TAXABLE - 1_000)).toBeLessThan(
+      restOfUk(CROSSOVER_TAXABLE - 1_000),
     );
-    expect(incomeTaxOn(CROSSOVER_TAXABLE + 1_000, "scotland")).toBeGreaterThan(
-      incomeTaxOn(CROSSOVER_TAXABLE + 1_000, "rest_of_uk"),
+    expect(scottish(CROSSOVER_TAXABLE + 1_000)).toBeGreaterThan(
+      restOfUk(CROSSOVER_TAXABLE + 1_000),
     );
   });
 });
@@ -705,20 +726,27 @@ describe("calculateRefund — region", () => {
     expect(restOfUk.breakdown.class4Nic).toBe(scotland.breakdown.class4Nic);
   });
 
-  it("returns a SMALLER refund in Scotland above the crossover", () => {
+  it("returns a SMALLER refund in Scotland only while the gate is open", () => {
     // profit 45,000; taxable 32,430; class 4 = 1,945.80 in both regions.
     //   rUK      6,486.00 + 1,945.80 = 8,431.80 → refund 12,000 − that = 3,568.20
     //   Scotland 6,913.80 + 1,945.80 = 8,859.60 → refund               = 3,140.40
+    //
+    // The gap tracks the gate: £428 open, £0 closed. £428 is therefore both what the
+    // Scottish bands fixed AND what we go back to over-promising while they are gated
+    // off — the accepted cost recorded on SCOTTISH_RATES_SIGNED_OFF. Asserting it in
+    // both states is what keeps that cost visible instead of quietly becoming normal.
     const scotland = calculateRefund({ ...base, region: "scotland" });
     const restOfUk = calculateRefund({ ...base, region: "rest_of_uk" });
 
     expect(restOfUk.breakdown.incomeTax).toBe(6_486);
-    expect(scotland.breakdown.incomeTax).toBe(6_914);
     expect(restOfUk.central).toBe(3_568);
-    expect(scotland.central).toBe(3_140);
-    // The whole point of the change: this is what we were over-promising a
-    // Scottish subbie on these figures.
-    expect(restOfUk.central - scotland.central).toBe(428);
+    expect(scotland.breakdown.incomeTax).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 6_914 : 6_486,
+    );
+    expect(scotland.central).toBe(SCOTTISH_RATES_SIGNED_OFF ? 3_140 : 3_568);
+    expect(restOfUk.central - scotland.central).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 428 : 0,
+    );
   });
 
   it("is unchanged when no region is given", () => {

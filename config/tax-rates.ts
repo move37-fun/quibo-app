@@ -130,17 +130,29 @@ export const INCOME_TAX_BANDS: readonly TaxBand[] = [
 ] as const;
 
 /**
- * Gate on the Scottish band table below.
+ * Gate on the Scottish band table below. **CLOSED.**
  *
- * Kept as a ONE-LINE ROLLBACK: flip to `false` and every Scottish taxpayer falls
- * back to the rUK table, i.e. exactly the behaviour that shipped before this
- * feature. Unlike RATES_SIGNED_OFF in config/trade-rates.ts this ships OPEN, by
- * explicit product decision, so the figures below are live in customer-facing
- * estimates. They are sourced and cited per-band from gov.uk/gov.scot and are
- * awaiting Aaron's written confirmation — until that lands, this constant is the
- * kill switch.
+ * The ONE-LINE ROLLBACK, now exercised: with this `false`, every Scottish taxpayer
+ * falls back to the rUK table — the band behaviour that shipped before this feature.
+ * Unlike RATES_SIGNED_OFF in config/trade-rates.ts this shipped OPEN, by explicit
+ * product decision and alone among the regulated figures, and was closed again on
+ * 2026-08-12 after Aaron declined to confirm the table: "I don't know Scottish or
+ * Welsh rules so it would be best to stick to uk taxpayers only for now. We can
+ * build the others out later if we want to go into those markets, that would be
+ * Richs call." (11 Aug 2026.)
+ *
+ * That is a DECLINED sign-off, not a pending one, so it does not reopen when he next
+ * replies: it needs someone who will vouch for Scottish rules, plus Rich's call on
+ * serving the market at all.
+ *
+ * ⚠️ Closing this is not cost-free, and the cost runs against the subbie: a Scottish
+ * taxpayer above £30,318 of profit is once again charged rUK tax, which understates
+ * tax due and therefore OVERSTATES the refund (£428 too much at £45,000 of profit).
+ * Every other default in the estimator is deliberately conservative; this one is not.
+ * It is accepted because an unconfirmed regulated figure sitting live in a
+ * customer-facing estimate is the larger risk. Flip back only on written confirmation.
  */
-export const SCOTTISH_RATES_SIGNED_OFF = true;
+export const SCOTTISH_RATES_SIGNED_OFF = false;
 
 /**
  * Income tax bands for a SCOTTISH taxpayer, 2025/26. Same convention as
@@ -153,6 +165,11 @@ export const SCOTTISH_RATES_SIGNED_OFF = true;
  *
  * Only non-savings, non-dividend income is devolved — which is all a CIS subbie's
  * trading profit is, so the whole profit runs through this table.
+ *
+ * ⚠️ Currently INERT: SCOTTISH_RATES_SIGNED_OFF is `false`, so `incomeTaxBandsFor`
+ * never returns this table and no estimate is computed from it. Kept, rather than
+ * deleted, because the figures are cited per band and reopening is a one-line flip
+ * once someone confirms them. Cited is not confirmed — see the gate above.
  */
 export const SCOTTISH_INCOME_TAX_BANDS: readonly TaxBand[] = [
   { from: 0, to: 2_827, rate: 0.19 }, // Starter (gross £12,571–£15,397)

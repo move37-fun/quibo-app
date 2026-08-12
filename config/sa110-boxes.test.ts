@@ -4,6 +4,7 @@ import {
   SA110_BOX_MAP,
   SA110_BOXES_SIGNED_OFF,
 } from "./sa110-boxes";
+import { SCOTTISH_RATES_SIGNED_OFF } from "./tax-rates";
 
 describe("computeSa110Figures", () => {
   it("reproduces Aaron's own figures for Andrew Bain to the penny", () => {
@@ -29,28 +30,41 @@ describe("computeSa110Figures", () => {
     expect(figures.stillOwed).toBe(0);
   });
 
-  it("charges Scottish income tax — but the same Class 4 — for a Scottish taxpayer", () => {
-    // Same subbie as the anchor test above, on the devolved bands. `region` is a
-    // REQUIRED field precisely so this can't be reached by accident: an omission
-    // is a compile error, not a quietly rest-of-UK return.
+  it("charges a Scottish taxpayer off whichever table the gate allows — Class 4 either way", () => {
+    // Same subbie as the anchor test above. `region` is a REQUIRED field precisely so
+    // this can't be reached by accident: an omission is a compile error, not a quietly
+    // rest-of-UK return.
     //
-    // Net profit £31,776 → taxable 19,206
+    // Net profit £31,776 → taxable 19,206, on the devolved bands:
     //   starter        2,827 @ 19% =   537.13
     //   basic         12,094 @ 20% = 2,418.80
     //   intermediate   4,285 @ 21% =   899.85  (19,206 − 14,921)
     //                               = 3,855.78  (vs 3,841.20 rest-of-UK)
+    //
+    // Each Scottish expectation TRACKS SCOTTISH_RATES_SIGNED_OFF. The gate is closed,
+    // so this subbie is currently priced off the rUK table and these collapse onto the
+    // anchor test's figures. `computeSa110Figures` routes through `incomeTaxBandsFor`,
+    // so the devolved figures above genuinely cannot be exercised from here while the
+    // gate is shut — the table's own arithmetic is asserted directly in
+    // lib/engine/calculator.test.ts instead, which is what keeps it honest meanwhile.
     const figures = computeSa110Figures({
       netProfit: 31_776,
       cisDeducted: 7_592,
       region: "scotland",
     });
 
-    expect(figures.incomeTax).toBe(3_855.78);
-    // Reserved UK-wide — identical to the rest-of-UK anchor test above.
+    expect(figures.incomeTax).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 3_855.78 : 3_841.2,
+    );
+    // Reserved UK-wide — identical to the rest-of-UK anchor test, gate open or shut.
     expect(figures.class4Nic).toBe(1_152.36);
-    expect(figures.totalTaxDue).toBe(5_008.14);
-    // More tax due ⇒ LESS overpaid than the £2,598.44 rest-of-UK figure.
-    expect(figures.overpaid).toBe(2_583.86);
+    expect(figures.totalTaxDue).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 5_008.14 : 4_993.56,
+    );
+    // Open: more tax due ⇒ LESS overpaid than rUK's £2,598.44. Closed: exactly it.
+    expect(figures.overpaid).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 2_583.86 : 2_598.44,
+    );
     expect(figures.stillOwed).toBe(0);
   });
 
