@@ -29,6 +29,11 @@
  * because a hole under-claims and an overlap over-claims, and neither leaves
  * anything on screen looking wrong.
  *
+ * A batch of ONE whose period dates could not be read takes its own code, 409
+ * batch_period_unreadable: it is refused for the same conservative reason (nothing
+ * proves that statement covers the year), but no join failed and none could, so
+ * the missing-month message would be a false lead.
+ *
  * ---------------------------------------------------------------------------
  * WHY A SUPERSEDED BATCH IS REFUSED (409 batch_superseded).
  * ---------------------------------------------------------------------------
@@ -266,7 +271,21 @@ export async function POST(
     // its `discrepancyPence` is a figure, and this route's vocabulary is
     // closed-set codes throughout. The admin batch-chain route is where an
     // operator reads which files do not join up.
-    return NextResponse.json({ error: "batch_unchained" }, { status: 409 });
+    //
+    // Two codes, because they mean different work. `batch_period_unreadable` is a
+    // lone statement whose period line we could not read — there is no join to
+    // fail, so telling an operator the statements do not join up sends them
+    // hunting a missing month that does not exist. Still a refusal: without the
+    // period we cannot prove the statement covers the year.
+    return NextResponse.json(
+      {
+        error:
+          verdict.reason === "period_unreadable"
+            ? "batch_period_unreadable"
+            : "batch_unchained",
+      },
+      { status: 409 },
+    );
   }
 
   // Step 8: group every money-out line across the whole batch.

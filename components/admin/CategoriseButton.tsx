@@ -81,6 +81,12 @@ function messageFor(code: string | undefined, status: number): string {
       // the run still has a hole, an overlap or a balance break. Names no file,
       // date or balance — the batch-chain runner above is where that is read.
       return "These statements don't join up — check the batch chain first";
+    case "batch_period_unreadable":
+      // One statement, no period dates. Deliberately does NOT say "don't join
+      // up": there is nothing to join, and that wording sent operators looking
+      // for a month that was never missing. Re-parsing is the action, since the
+      // dates are on the document even when the transcription missed them.
+      return "Couldn't read this statement's period dates — re-parse the file";
     case "batch_superseded":
       return "A newer upload supersedes this batch — categorise that one instead";
     case "batches_read_failed":
