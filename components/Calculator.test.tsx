@@ -320,25 +320,18 @@ describe("Calculator — filing_route_chosen", () => {
     });
   }
 
-  /**
-   * Drive an already-captured calculator from "file_help" through the declaration
-   * gate and a fully-answered prepare-return form, ending on the filing route
-   * choice screen ("Show me my figures" / "Download my return (PDF)" both visible).
-   * The nine TR2 answers mirror PrepareReturnForm.test.tsx's fillAndSubmit: Self
-   * Employment "Yes", every other question "No" — the only combination the route
-   * accepts.
-   */
-  async function mountAtFilingRouteChoice() {
-    seed(stored({ captured: true, leadId: "lead-1" }));
-    await mountAt(`/${trade.slug}?step=file_help`, true);
-
+  /** From "file_help", click through to the declaration gate. */
+  async function goToDeclaration() {
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: /prepare my return/i }),
       );
     });
     await screen.findByText("Before we prepare your return");
+  }
 
+  /** Tick every declaration checkbox and submit, landing on the (blank) prepare-return form. */
+  async function confirmDeclarationAndContinue() {
     for (const checkbox of screen.getAllByRole("checkbox")) {
       fireEvent.click(checkbox);
     }
@@ -348,7 +341,18 @@ describe("Calculator — filing_route_chosen", () => {
       );
     });
     await screen.findByText("Prepare your return");
+  }
 
+  /**
+   * Fill every field on a freshly-rendered (blank) prepare-return form and submit it,
+   * ending on the filing route choice screen ("Show me my figures" / "Download my
+   * return (PDF)" both visible). The nine TR2 answers mirror
+   * PrepareReturnForm.test.tsx's fillAndSubmit: Self Employment "Yes", every other
+   * question "No" — the only combination the route accepts. Extracted so the
+   * round-trip test below can call it TWICE, once per PrepareReturnForm instance —
+   * going back out to "file_help" and back in mounts a genuinely new, blank form.
+   */
+  async function fillAndSubmitPrepareReturnForm() {
     for (const [label, value] of [
       ["Full name", "Dave Smith"],
       ["Unique Taxpayer Reference (UTR)", "1234567890"],
@@ -378,6 +382,19 @@ describe("Calculator — filing_route_chosen", () => {
       );
     });
     await screen.findByRole("button", { name: /show me my figures/i });
+  }
+
+  /**
+   * Drive an already-captured calculator from "file_help" through the declaration
+   * gate and a fully-answered prepare-return form, ending on the filing route
+   * choice screen.
+   */
+  async function mountAtFilingRouteChoice() {
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=file_help`, true);
+    await goToDeclaration();
+    await confirmDeclarationAndContinue();
+    await fillAndSubmitPrepareReturnForm();
   }
 
   afterEach(() => {
@@ -455,6 +472,62 @@ describe("Calculator — filing_route_chosen", () => {
       );
     });
     await screen.findByRole("button", { name: /show me my figures/i });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /show me my figures/i }),
+      );
+    });
+
+    expect(
+      events.filter((event) => event === "filing_route_chosen").length,
+    ).toBe(1);
+  });
+
+  it("counts a subbie once per calculator session, even after a full exit through file_help and back in", async () => {
+    // The guard's scope, pinned. It is deliberately the WHOLE calculator session,
+    // not one PrepareReturnForm instance: a subbie who backs all the way out to
+    // file_help, re-confirms the declaration (mounting a genuinely NEW, blank
+    // form) and picks "online" again is still the same subbie making the same
+    // choice about the same return. Counting that second choice would inflate the
+    // metric exactly as the simpler back-and-forth in the test above would — the
+    // event answers "how many subbies chose the online route", not "how many
+    // times was the button pressed". So this asserts the event STILL fires only
+    // once, even across the fuller round trip — the opposite of what a
+    // "per form" reading of the guard would predict.
+    vi.stubGlobal("fetch", stubFetch());
+    const events: TrackEvent[] = [];
+    setTracker({
+      track: (event) => {
+        events.push(event);
+      },
+    });
+
+    await mountAtFilingRouteChoice();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /show me my figures/i }),
+      );
+    });
+
+    // Three "Back"s in sequence: out of the box list to the choice screen, out of
+    // the choice screen to the (still filled-in) form, then the FORM'S OWN Back —
+    // out to "file_help" entirely, unmounting PrepareReturnForm.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+    await screen.findByText("We'll help you file it");
+
+    // Re-enter through the declaration gate — a fresh PrepareReturnForm, fields
+    // blank again — and choose "online" a second time.
+    await goToDeclaration();
+    await confirmDeclarationAndContinue();
+    await fillAndSubmitPrepareReturnForm();
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: /show me my figures/i }),

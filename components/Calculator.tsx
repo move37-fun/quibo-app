@@ -86,12 +86,22 @@ export function Calculator({
   // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
   // exactly as it did before the question existed.
   const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
-  // Which filing routes have already fired filing_route_chosen for THIS form. Task 7b's
-  // Back button gave the choice screen its first repeatable path — without this guard,
-  // going back and re-choosing the same route (or bouncing to the box list and back)
-  // would re-fire it and inflate the only metric this event exists to produce. A Set
-  // (not a boolean) because "online" and "post" are independent and either could
+  // Which filing routes have already fired filing_route_chosen THIS CALCULATOR SESSION.
+  // Task 7b's Back button gave the choice screen its first repeatable path — without
+  // this guard, going back and re-choosing the same route (or bouncing to the box list
+  // and back) would re-fire it and inflate the only metric this event exists to produce.
+  // A Set (not a boolean) because "online" and "post" are independent and either could
   // legitimately fire once each if the subbie explores both before settling on one.
+  //
+  // Scope is DELIBERATELY the whole session, not one PrepareReturnForm instance — this
+  // ref lives on Calculator, so it survives a full exit back to "file_help" and a fresh
+  // re-entry through the declaration gate (a brand new, blank PrepareReturnForm). The
+  // event counts SUBBIES choosing a route, not button presses or form instances: a
+  // subbie who leaves the step, re-confirms the declaration and comes back to pick the
+  // same route again is still the same person making the same choice about the same
+  // return, so that second choice is deliberately NOT recorded — recording it would
+  // inflate the metric exactly as the simpler back-and-forth case would. It resets only
+  // when Calculator itself remounts, i.e. a genuinely new subbie session.
   const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
@@ -528,10 +538,12 @@ export function Calculator({
             // Fired HERE, not in the form: the payload needs trade/town, which the form
             // doesn't receive — the same reason file_help_opened and prepared_return_opened
             // are fired from this component. The form reports only which route was picked.
-            // Guarded so each route reports at most once per form (see firedFilingRoutesRef
-            // above) — the child fires again on every choice, including a repeat one after
-            // Back. "post" fires on the subbie's CLICK, before the PDF request resolves, so
-            // this measures intent to file that way, not a delivered file.
+            // Guarded so each route reports at most once per CALCULATOR SESSION, not per
+            // PrepareReturnForm instance (see firedFilingRoutesRef above for why) — the
+            // child fires again on every choice, including a repeat one after Back or a
+            // full exit-and-return. "post" fires on the subbie's CLICK, before the PDF
+            // request resolves, so this measures intent to file that way, not a delivered
+            // file.
             onRouteChosen={(route) => {
               if (firedFilingRoutesRef.current.has(route)) return;
               firedFilingRoutesRef.current.add(route);

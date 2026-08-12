@@ -32,8 +32,16 @@ export type TrackEvent =
   // deadline 31 October). Bare event — trade/town + the route only, NEVER a monetary, tax or
   // personal figure, exactly like prepared_return_opened. `route` is the point of it: it is
   // the only signal of whether the online path — and so the November-to-January season — is
-  // actually being used. Note "post" fires on CLICK, before the PDF request resolves, so this
-  // measures the subbie's INTENT to file that way, not a delivered file.
+  // actually being used.
+  //
+  // Two facts anyone reading this metric needs. First, "post" fires on CLICK, before the PDF
+  // request resolves, so this measures the subbie's INTENT to file that way, not a delivered
+  // file. Second, it is de-duplicated per CALCULATOR SESSION, not per attempt: Calculator.tsx
+  // guards it against firing twice for the same route, and that guard deliberately survives a
+  // full exit back to the file-help intro and a fresh re-entry through the declaration gate —
+  // a subbie who leaves and comes back to choose the same route again is still one subbie
+  // making one choice, and counting them again would inflate the metric. So this is a count
+  // of subbies choosing a route, not of button presses.
   | "filing_route_chosen";
 
 /** Arbitrary, JSON-serialisable event payload. */
