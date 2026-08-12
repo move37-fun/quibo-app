@@ -53,7 +53,7 @@ describe("createCustomerAndSetupIntent", () => {
     expect(stripe.setupIntents.create).toHaveBeenCalledWith({
       customer: "cus_1",
       usage: "off_session",
-      automatic_payment_methods: { enabled: true },
+      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
       metadata: { leadId: "lead_1" },
     });
     expect(result).toEqual({
@@ -61,6 +61,21 @@ describe("createCustomerAndSetupIntent", () => {
       setupIntentId: "seti_1",
       clientSecret: "seti_1_secret",
     });
+  });
+
+  // Regression: with Stripe's default allow_redirects "always", the SetupIntent
+  // offers redirect-based methods (Klarna, Bancontact, Revolut Pay…). Confirming
+  // one then demands a `return_url` that CardMandateForm does not pass, so the
+  // mandate fails outright — and a saved redirect method could not be charged
+  // off-session later anyway, which is the entire premise of this flow.
+  // scripts/stripe-test-probe.mts caught this against a real sandbox.
+  it("forbids redirect-based payment methods, so the saved method is chargeable off-session", async () => {
+    const stripe = stubStripe();
+    await createCustomerAndSetupIntent(stripe as unknown as Stripe, {
+      cohort: "test-2",
+    });
+    const [params] = stripe.setupIntents.create.mock.calls[0];
+    expect(params.automatic_payment_methods.allow_redirects).toBe("never");
   });
 
   it("passes an empty leadId rather than undefined — Stripe metadata rejects undefined", async () => {
