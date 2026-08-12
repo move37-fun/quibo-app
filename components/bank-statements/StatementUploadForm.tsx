@@ -1,18 +1,25 @@
 "use client";
 
 /**
- * Bank-statement upload form (client island), shown as a step in the calculator right
- * after lead capture. Mirrors components/cis-documents/CisUploadForm.tsx: react-hook-form
- * + zod for the text fields, shadcn Form primitives, files held in local state and
- * assembled into a multipart FormData on submit (the browser sets the boundary), and a
- * friendly success panel.
+ * Bank-statement upload form (client island), rendered in TWO places: as a step in the
+ * calculator right after lead capture, and on the tokenised upload page for a subbie who
+ * never ran the calculator. Mirrors components/cis-documents/CisUploadForm.tsx:
+ * react-hook-form + zod for the text fields, shadcn Form primitives, files held in local
+ * state and assembled into a multipart FormData on submit (the browser sets the
+ * boundary), and a friendly success panel.
  *
  * The flow is repeatable — one account/batch at a time — so the success panel offers
- * "Add another account" (reset for a fresh batch) alongside "Done". Uploading is optional;
- * the parent also renders a skip path.
+ * "Add another account" (reset for a fresh batch). Uploading is optional in both hosts.
  *
- * Only the leadId + session id are passed in (no PII in the URL). The client guards are a
- * courtesy; the server (route + store + DB) re-validates and is authoritative.
+ * OWNERSHIP IS A DISCRIMINATED PROP, not two optional ids. Each host proves the upload
+ * belongs to its lead a different way — a calculator session, or a server-minted upload
+ * token — and they post to different endpoints as a result. Modelling it as a union
+ * means a call site cannot supply half of one proof, or accidentally supply neither; the
+ * endpoint is derived from the same value rather than passed alongside it, so the two
+ * cannot disagree. No PII goes in either shape, and no lead id at all in the token one.
+ *
+ * The client guards are a courtesy; the server (route + store + DB) re-validates and is
+ * authoritative — including the ownership proof, which is never checked here.
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -56,16 +63,26 @@ type UploadValues = z.infer<typeof uploadSchema>;
 
 const ACCEPT = ALLOWED_STATEMENT_MIME.join(",");
 
+/**
+ * How this upload proves it belongs to its lead. See the module doc — the endpoint is
+ * derived from this, so the proof and the door it opens can never drift apart.
+ */
+export type StatementUploadOwnership =
+  /** In-calculator: the browser holds the lead id and its capture session. */
+  | { kind: "session"; leadId: string; sessionId: string }
+  /** Tokenised link: the server resolves the lead; the client is never told it. */
+  | { kind: "token"; token: string };
+
 export function StatementUploadForm({
-  leadId,
-  sessionId,
+  ownership,
   onDone,
   onSkip,
 }: {
-  leadId: string;
-  sessionId: string;
-  onDone: () => void;
-  onSkip: () => void;
+  ownership: StatementUploadOwnership;
+  /** Continue to the next step. Omitted where the upload IS the last step. */
+  onDone?: () => void;
+  /** Skip path. Omitted where the host offers no next step to skip to. */
+  onSkip?: () => void;
 }) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -108,9 +125,19 @@ export function StatementUploadForm({
       return;
     }
 
+    // The proof and the endpoint come from the SAME value, so a session payload can
+    // never be posted at the token door or vice versa.
     const body = new FormData();
-    body.set("leadId", leadId);
-    body.set("sessionId", sessionId);
+    if (ownership.kind === "session") {
+      body.set("leadId", ownership.leadId);
+      body.set("sessionId", ownership.sessionId);
+    } else {
+      body.set("token", ownership.token);
+    }
+    const endpoint =
+      ownership.kind === "session"
+        ? "/api/bank-statements/submit"
+        : "/api/bank-statements/submit-by-token";
     if (values.accountLabel) body.set("accountLabel", values.accountLabel);
     if (values.periodStart) body.set("periodStart", values.periodStart);
     if (values.periodEnd) body.set("periodEnd", values.periodEnd);
@@ -120,7 +147,7 @@ export function StatementUploadForm({
     let result: { ok: boolean; error?: string };
     try {
       // No Content-Type header — the browser sets the multipart boundary itself.
-      const res = await fetch("/api/bank-statements/submit", {
+      const res = await fetch(endpoint, {
         method: "POST",
         body,
       });
@@ -159,8 +186,8 @@ export function StatementUploadForm({
         <h2 className="mt-4 text-xl font-bold">Statements received</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
           They&apos;re with us securely. Got statements from another bank
-          account? Add them now — otherwise there&apos;s one last step to
-          finish.
+          account? Add them now
+          {onDone ? " — otherwise there's one last step to finish." : "."}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button
@@ -172,9 +199,18 @@ export function StatementUploadForm({
           >
             Add another account
           </Button>
-          <Button type="button" onClick={onDone} size="cta" className="w-auto">
-            Continue →
-          </Button>
+          {/* Only where the host HAS a next step — on the tokenised page the upload
+              is the whole errand, so a "Continue" button would lead nowhere. */}
+          {onDone && (
+            <Button
+              type="button"
+              onClick={onDone}
+              size="cta"
+              className="w-auto"
+            >
+              Continue →
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -334,14 +370,17 @@ export function StatementUploadForm({
               "Send my statements"
             )}
           </Button>
-          <Button
-            type="button"
-            variant="subtle-link"
-            size="block"
-            onClick={onSkip}
-          >
-            I&apos;ll do this later
-          </Button>
+          {/* Same reasoning as Continue: nothing to skip TO on the tokenised page. */}
+          {onSkip && (
+            <Button
+              type="button"
+              variant="subtle-link"
+              size="block"
+              onClick={onSkip}
+            >
+              I&apos;ll do this later
+            </Button>
+          )}
         </div>
       </form>
     </Form>

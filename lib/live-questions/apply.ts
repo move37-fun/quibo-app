@@ -22,7 +22,13 @@ import {
 } from "@/config/expense-categories";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
-import { excludesMotorSpend, type MethodLock } from "./method-lock";
+import {
+  type MethodLock,
+  type MotorDisposition,
+  methodsFromAnswers,
+  motorDisposition,
+  type Vehicle,
+} from "./method-lock";
 import { buildQuestions } from "./questions";
 import {
   type Answer,
@@ -62,9 +68,9 @@ function afterPrivateUse(pence: number, privateUsePercent: number): number {
  */
 function refusalBeforeAsking(
   category: ExpenseCategoryId,
-  dropMotor: boolean,
+  disposition: MotorDisposition,
 ): string | null {
-  return dropMotor && category === "motor_and_fuel"
+  return disposition === "drop" && category === "motor_and_fuel"
     ? "Excluded: mileage was claimed instead."
     : null;
 }
@@ -129,15 +135,53 @@ function claimableAfterApportionment(
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
 // use_of_home_hours, motor_method and missing_vehicle_costs are deliberately
 // absent from this function rather than forgotten.
+/**
+ * `locks` and `knownVehicles` are needed ONLY to build the outstanding question
+ * set — the locks tell the method screen it has no choice left to offer, and the
+ * known vehicles populate the roster screen. Neither decides a claim: what is
+ * claimed comes from this lead's answers, via `caseMethods` below.
+ */
 export function applyAnswers(
   proposals: readonly Proposal[],
   answers: readonly Answer[],
-  lock: MethodLock | null,
+  locks: readonly MethodLock[] = [],
+  knownVehicles: readonly Vehicle[] = [],
 ): AppliedAnswers {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const confirmed: ConfirmedClaim[] = [];
   const excluded: ExcludedGroup[] = [];
-  const dropMotor = excludesMotorSpend(lock);
+
+  // THIS YEAR'S per-vehicle methods, from this lead's own `motor_method`
+  // answers — never from the locks. A van sold two years ago keeps its lock
+  // forever (locks are permanent evidence) but cannot own this year's fuel;
+  // `methodsFromAnswers` documents the split. Restricted to the roster for the
+  // mirror reason: a stale answer for a vehicle since removed must not vote
+  // either. questions.ts derives the identical set, which is what stops the two
+  // from drifting.
+  const rosterAnswer = byId.get(questionId("vehicle_roster"));
+  const roster: readonly Vehicle[] =
+    rosterAnswer?.kind === "vehicle_roster" ? rosterAnswer.vehicles : [];
+  const caseMethods = methodsFromAnswers(answers).filter((m) =>
+    roster.some((v) => v.id === m.vehicleId),
+  );
+
+  /**
+   * What happens to one motor merchant group. THE SAME EXPRESSION questions.ts
+   * asks from — a claim applied under one rule and asked about under another is
+   * the exact failure `effectiveCategory` exists to prevent, and here it would
+   * move money rather than merely a screen.
+   */
+  const dispositionFor = (merchantKey: string): MotorDisposition => {
+    const attribution = byId.get(
+      questionId("vehicle_attribution", merchantKey),
+    );
+    return motorDisposition(
+      caseMethods,
+      attribution?.kind === "vehicle_attribution"
+        ? attribution.vehicleId
+        : null,
+    );
+  };
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
@@ -161,10 +205,21 @@ export function applyAnswers(
         continue;
       }
 
+      // A motor cost on a mixed-method case whose vehicle nobody has named is
+      // OUTSTANDING — neither claimed nor excluded. questions.ts is asking for
+      // it; excluding it here would answer a question the customer is still
+      // being asked, and claiming it would claim spend that may sit under a
+      // mileage van.
+      const disposition =
+        category === "motor_and_fuel"
+          ? dispositionFor(group.merchantKey)
+          : "claim";
+      if (disposition === "unattributed") continue;
+
       // BOTH refusals apply here: this branch only ever runs once an answer
       // exists, so there is no before/after distinction to make on it.
       const refusal =
-        refusalBeforeAsking(category, dropMotor) ??
+        refusalBeforeAsking(category, disposition) ??
         refusalAfterAnswering(category);
       if (refusal) {
         excluded.push({ group, reason: refusal });
@@ -210,8 +265,16 @@ export function applyAnswers(
     // left outstanding forever. The use-of-home refusal deliberately does NOT
     // run here — questions.ts still asks about those, so excluding one before
     // it has been answered would make it both excluded and outstanding.
+    const disposition =
+      category === "motor_and_fuel"
+        ? dispositionFor(group.merchantKey)
+        : "claim";
+    // Unattributed motor spend stays outstanding — see the same guard in the
+    // unplaceable branch above.
+    if (disposition === "unattributed") continue;
+
     if (category !== null) {
-      const refusal = refusalBeforeAsking(category, dropMotor);
+      const refusal = refusalBeforeAsking(category, disposition);
       if (refusal) {
         excluded.push({ group, reason: refusal });
         continue;
@@ -259,6 +322,6 @@ export function applyAnswers(
   return {
     confirmed,
     excluded,
-    outstanding: buildQuestions(proposals, answers, lock),
+    outstanding: buildQuestions(proposals, answers, locks, knownVehicles),
   };
 }

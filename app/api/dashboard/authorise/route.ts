@@ -65,10 +65,15 @@ export async function POST(request: Request) {
     );
   }
 
+  // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
+  // across tax years); answers are per lead. Both are passed to `applyAnswers`
+  // only so it can re-derive the OUTSTANDING set the same way the questions
+  // page does — what is claimed comes from this lead's own answers.
   const store = getLiveQuestionStore();
-  const [answers, lock, loaded] = await Promise.all([
+  const [answers, locks, knownVehicles, loaded] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
-    store.getMethodLock(profile.id),
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
     loadCaseProposals(selectedCase.leadId),
   ]);
 
@@ -80,7 +85,7 @@ export async function POST(request: Request) {
   }
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
 
-  const applied = applyAnswers(proposals, answers, lock);
+  const applied = applyAnswers(proposals, answers, locks, knownVehicles);
 
   // Nothing outstanding, or there is no final figure to authorise. Provisional
   // totals are silent under-claims, which is why the screen hides the control —

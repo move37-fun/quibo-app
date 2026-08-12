@@ -73,7 +73,38 @@
         // TWILIO_WHATSAPP_FROM above. NB: UK SMS delivery ALSO needs UK geo-permission enabled
         // on the Twilio account (ops, outside the repo) — until then the toggle appears and
         // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
-        "TWILIO_SMS_FROM": "+447728327316"
+        "TWILIO_SMS_FROM": "+447728327316",
+        // Admin-triggered AI statement parse + expense categorisation, ON for production
+        // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
+        //
+        // WHAT THIS DOES AND DOESN'T DO. Both gates guard ADMIN-TRIGGERED routes
+        // (POST /api/admin/bank-statements/[batchId]/parse and .../categorise) — nothing
+        // fires on its own, so enabling them transmits nothing until a staff member acts
+        // on a specific batch. The disclosure itself was already made and published:
+        // Anthropic is `status: "active"` in config/subprocessors.ts and rendered on
+        // /privacy, enforced by test/subprocessors-gate.test.ts.
+        //
+        // ⚠️ INERT UNTIL THE SECRET IS SET. Neither route can transmit without
+        // ANTHROPIC_API_KEY on --env production, which is NOT set at time of writing —
+        // both answer 503 not_configured, which is the fail-safe direction. Set it from a
+        // REAL TERMINAL (`npx wrangler secret put ANTHROPIC_API_KEY --env production`):
+        // with no TTY, wrangler reads stdin and silently uploads an EMPTY string while
+        // still printing success — see CLAUDE.md's corrections list.
+        //
+        // The earlier note here said production waited on (a) an effort sweep against a
+        // real corpus and (b) zero data retention confirmed on the Anthropic account.
+        // (a) cannot happen yet — quibo-live holds zero bank-statement batches. (b) is
+        // still OUTSTANDING and worth doing before real statements arrive; see
+        // docs/anthropic-dpa.md, and note a ZDR org must parse with an Opus- or
+        // Sonnet-tier model, as Fable 5 requires 30-day retention.
+        "AI_PARSE_ENABLED": "true",
+        // Second, DISTINCT disclosure from the parse above — merchant narratives leaving
+        // for a model to classify, audited separately as `categorise_proposed`. Kept as
+        // its own var precisely so enabling one never implies the other; both are named
+        // here because both were decided together, not because they are one switch.
+        // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
+        // since Aaron's 5 Aug 2026 sign-off.
+        "EXPENSE_CATEGORISE_ENABLED": "true"
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
@@ -128,10 +159,18 @@
         // the routes are reached. ALSO needs the ANTHROPIC_API_KEY secret on --env
         // preview (`npx wrangler secret put ANTHROPIC_API_KEY --env preview`) or the
         // parse route answers 503 not_configured — the flag alone transmits nothing.
-        // Deliberately NOT in the production vars block: production stays a separate
-        // decision, taken once the effort sweep has run against a real corpus of
-        // statements and zero data retention is confirmed on the Anthropic account.
-        "AI_PARSE_ENABLED": "true"
+        // No longer staging-only: production carries both gates as of 12 Aug 2026 (see
+        // the production vars block, which records the decision and what it still waits
+        // on). They remain SEPARATE vars per environment, so staging stays the place to
+        // break things first.
+        "AI_PARSE_ENABLED": "true",
+        // Expense categorisation ON for staging — the second, distinct disclosure
+        // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
+        // on purpose so enabling one never implies the other. Admin-triggered via
+        // POST /api/admin/bank-statements/[batchId]/categorise; also requires
+        // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
+        // same ANTHROPIC_API_KEY secret, which --env preview already carries.
+        "EXPENSE_CATEGORISE_ENABLED": "true"
       }
     }
   }

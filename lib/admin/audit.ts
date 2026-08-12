@@ -52,9 +52,13 @@ export type AuditAction =
   // An admin minted an out-of-band sign-in link for a staff profile. Recorded because it
   // is a second way into someone's account that bypasses their inbox entirely.
   | "login_link_generated"
-  // An admin minted a tokenised CIS upload link for a lead. Recorded because it is a
+  // An admin minted a tokenised upload link for a lead. Recorded because it is a
   // 14-day capability to submit that subbie's UTR, NI number and identity documents —
   // the same reason login_link_generated is here: a credential was created.
+  // SCOPE WIDENED (12 Aug 2026): the same link now also accepts BANK STATEMENTS, via
+  // POST /api/bank-statements/submit-by-token. That half is repeatable rather than
+  // single-use, so a leaked link can file batches against the lead until it expires —
+  // which is what this row, and the TTL, are the controls for.
   | "upload_link_generated"
   // A customer's bank statement was transmitted to Anthropic for transcription.
   // Recorded because it is the moment financial data leaves this system for a

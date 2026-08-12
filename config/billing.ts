@@ -164,11 +164,49 @@ export const QUIBO_STATEMENT_DESCRIPTOR_PREFIX = "MOVE37" as const;
 export const PAID_COHORT = "test-2" as const;
 
 /**
+ * The FREE launch cohort. Never chargeable — `isBillingEligible` admits only
+ * `PAID_COHORT`, so this is documentation with teeth rather than a second gate.
+ */
+export const FREE_COHORT = "first-20" as const;
+
+/**
+ * How many clients we serve free before anyone is charged. Gabriel, 12 Aug 2026:
+ * "we only charge once we've surpassed the first 20 clients."
+ *
+ * "Served" is counted as CLIENTS WITH AN AUTHORISED RETURN — distinct `lead_id` in
+ * `return_authorisations`, the moment we hand a return over, which is also the
+ * moment Rich's charge trigger fires. That is an interpretation, and the one place
+ * to change if it is wrong; see lib/billing/cohort.ts. It fails in the safe
+ * direction: undercounting hands out more free work, it never charges someone who
+ * should be free.
+ *
+ * ⚠️ Known undercount: `return_authorisations` did not exist when the first
+ * Facebook client (Andrew Bain) was served, so he is not in the ledger and does not
+ * count toward the 20. The effect is one extra free client, not a wrongful charge.
+ */
+export const FREE_CLIENT_ALLOWANCE = 20;
+
+/**
+ * The cohort a NEW lead should get, given how many clients we have already served.
+ * Pure; the counting and the persistence live in lib/billing/cohort.ts.
+ *
+ * Strictly `<`, so the allowance is inclusive: with 20 served we have "surpassed the
+ * first 20" and the next client is chargeable.
+ */
+export function cohortForServedCount(
+  clientsServed: number,
+): typeof FREE_COHORT | typeof PAID_COHORT {
+  return clientsServed < FREE_CLIENT_ALLOWANCE ? FREE_COHORT : PAID_COHORT;
+}
+
+/**
  * Authoritative eligibility gate for creating a mandate or taking a charge.
  * Default-closed: returns `true` ONLY when billing is enabled AND the cohort is
  * the paid cohort. Any other cohort (notably the free First-20) → `false`.
  */
-export function isBillingEligible(cohort: string | undefined | null): boolean {
+export function isBillingEligible(
+  cohort: string | undefined | null,
+): cohort is typeof PAID_COHORT {
   return BILLING_ENABLED && cohort === PAID_COHORT;
 }
 
