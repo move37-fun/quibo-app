@@ -382,12 +382,19 @@ export function feeForClaimPence(claimPence: number): number { /* … */ }
 
 ### T6: Mount the mandate form in a cohort-aware flow — Claude
 
-**Blocked on:** T0 Q1 (the trigger — this is the gate that matters) and Q2, plus any Terms PR.
+**T0 Q1 and Q2 are ANSWERED** (Rich, 12 Aug 2026 — see `docs/terms-fee-wording-draft.md`).
+The trigger is handover of the generated return; £10 is a review discount on a cohort that
+is **not** the free First-20. What remains blocking is the Terms rewrite reaching the live
+pages, because until it does the site still promises a trigger we do not honour.
 
-Do not start this before T0 Q1 is answered in writing. If the answer is (a) keep the
-no-win-no-fee promise, this task is not "mount a form" at all — it needs the
-refund-confirmation mechanic first, and that is a separate spec.
-
+- [ ] **Step 0 (NEW, from Rich's refund policy): record the download of the return.**
+      He decided *"they can cancel for refund anytime before they open the file for HMRC"*.
+      An *open* is not observable — a **download** is, and nothing tracks it today
+      (`return_declarations` has no such column; every download-tracking path in the repo is
+      admin-side and audit-gated). Without this event there is no way to tell whether a
+      refund request is inside the policy, so it is part of the mount, not a follow-up.
+      Refunds themselves stay **manual in the Stripe dashboard** at 20 × £10 — do not build a
+      refund route yet.
 - [ ] **Step 1:** Confirm the cohort tag from T0 Q2 exists and is distinct from `first-20`.
 - [ ] **Step 2:** Render `CardMandateForm` only when `isBillingEligible(cohort)` passes, passing
       the estimated refund as `claimPence`.
