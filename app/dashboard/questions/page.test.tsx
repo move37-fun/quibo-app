@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdoptableCase } from "@/lib/live-questions/adopt";
+import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
 
 /**
@@ -71,11 +72,17 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 }));
 
 const listAnswers = vi.fn(async (_leadId: string): Promise<Answer[]> => []);
-const getMethodLock = vi.fn(async (_profileId: string) => null);
+const listMethodLocks = vi.fn(
+  async (_profileId: string): Promise<MethodLock[]> => [],
+);
+const listVehicles = vi.fn(
+  async (_profileId: string): Promise<Vehicle[]> => [],
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: (leadId: string) => listAnswers(leadId),
-    getMethodLock: (profileId: string) => getMethodLock(profileId),
+    listMethodLocks: (profileId: string) => listMethodLocks(profileId),
+    listVehicles: (profileId: string) => listVehicles(profileId),
   }),
 }));
 
@@ -138,7 +145,8 @@ beforeEach(() => {
     },
   ]);
   listAnswers.mockReset().mockResolvedValue([]);
-  getMethodLock.mockReset().mockResolvedValue(null);
+  listMethodLocks.mockReset().mockResolvedValue([]);
+  listVehicles.mockReset().mockResolvedValue([]);
   loadCaseProposals.mockReset();
 });
 

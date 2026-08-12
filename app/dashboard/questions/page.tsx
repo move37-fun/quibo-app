@@ -65,10 +65,14 @@ export default async function QuestionsPage({
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
 
+  // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
+  // rule follows the vehicle across tax years, so both are keyed on profile.id
+  // while the answers are keyed on this lead.
   const store = getLiveQuestionStore();
-  const [answers, lock] = await Promise.all([
+  const [answers, locks, knownVehicles] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
-    store.getMethodLock(profile.id),
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
   ]);
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
@@ -95,7 +99,7 @@ export default async function QuestionsPage({
   }
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
-  const questions = buildQuestions(proposals, answers, lock);
+  const questions = buildQuestions(proposals, answers, locks, knownVehicles);
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -112,7 +116,7 @@ export default async function QuestionsPage({
     // Recompute REFUSES rather than approximating, so each refusal falls back
     // to the plain card below rather than rendering a figure we don't stand
     // behind.
-    const applied = applyAnswers(proposals, answers, lock);
+    const applied = applyAnswers(proposals, answers, locks, knownVehicles);
     const built = recomputeInputFromAnswers({
       applied,
       answers,

@@ -63,7 +63,8 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: async () => state.answers,
-    getMethodLock: async () => null,
+    listMethodLocks: async () => [],
+    listVehicles: async () => [],
   }),
 }));
 

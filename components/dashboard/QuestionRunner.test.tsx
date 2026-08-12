@@ -47,14 +47,22 @@ const apportionQuestion: Question = {
   category: "phone_and_internet",
 };
 
+/** The one vehicle almost every test here runs against. */
+const VAN = { id: "veh-van", label: "White Transit" };
+
 const motorMethodQuestion: Question = {
-  id: "motor_method",
+  id: `motor_method:${VAN.id}`,
   kind: "motor_method",
+  vehicle: VAN,
+  // Unlocked: this vehicle has never had a method chosen, so the screen offers
+  // the choice. The locked variants are covered separately below.
+  locked: null,
 };
 
 const missingVehicleQuestion: Question = {
-  id: "missing_vehicle_costs",
+  id: `missing_vehicle_costs:${VAN.id}`,
   kind: "missing_vehicle_costs",
+  vehicle: VAN,
 };
 
 const confirmGroupQuestion: Question = {
@@ -205,6 +213,118 @@ describe("QuestionRunner", () => {
     expect(input.value).toBe("");
   });
 
+  it("names each vehicle the customer lists, and posts null ids for new ones", () => {
+    // Ids are minted by the API, never by the client — the method lock hangs
+    // off them, so a client-supplied id would let one customer's regulated
+    // choice be recorded against another's vehicle.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
+      target: { value: "Blue Astra" },
+    });
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [{ id: null, label: "Blue Astra" }],
+    });
+  });
+
+  it("lets a returning subbie tick a vehicle they already told us about", () => {
+    // THIS TICK IS the "same vehicle as last year?" answer — it is what carries
+    // the method lock forward to the right van rather than to the person.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [VAN] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [{ id: VAN.id, label: VAN.label }],
+    });
+  });
+
+  it("offers NO method choice for a locked vehicle, but still collects the miles", () => {
+    // The method is settled; this year's mileage is not, and nothing carries it
+    // forward. Suppressing the whole screen would silently zero the claim.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[{ ...motorMethodQuestion, locked: "mileage" }]}
+        onAnswer={onAnswer}
+      />,
+    );
+    expect(screen.queryByText(/^actual costs/i)).toBeNull();
+    const milesInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    fireEvent.change(milesInput, { target: { value: "8200" } });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `motor_method:${VAN.id}`,
+      kind: "motor_method",
+      vehicleId: VAN.id,
+      method: "mileage",
+      businessMiles: 8200,
+    });
+  });
+
+  it("states what picking each vehicle MEANS on the attribution screen", () => {
+    // The consequence is the whole reason the question is being asked, and is
+    // not something a subbie should have to infer from a choice made three
+    // screens ago.
+    const onAnswer = vi.fn(async () => true);
+    const CAR = { id: "veh-car", label: "Blue Astra" };
+    render(
+      <QuestionRunner
+        questions={[
+          {
+            id: "vehicle_attribution:shell",
+            kind: "vehicle_attribution",
+            group: {
+              merchantKey: "shell",
+              exampleDescription: "SHELL",
+              lines: threeLines,
+              totalPence: 10_000,
+            },
+            choices: [
+              { vehicle: VAN, method: "mileage" },
+              { vehicle: CAR, method: "actuals" },
+            ],
+          },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    expect(
+      screen.getByText(/White Transit.*isn't claimed separately/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/Blue Astra.*this is claimed/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByText(/Blue Astra/i));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_attribution:shell",
+      kind: "vehicle_attribution",
+      vehicleId: CAR.id,
+    });
+  });
+
   it("records the motor method choice immediately when actuals is picked, with no miles asked", () => {
     const onAnswer = vi.fn(async () => true);
     render(
@@ -212,8 +332,9 @@ describe("QuestionRunner", () => {
     );
     fireEvent.click(screen.getByText(/^actual costs/i));
     expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "motor_method",
+      questionId: `motor_method:${VAN.id}`,
       kind: "motor_method",
+      vehicleId: VAN.id,
       method: "actuals",
       businessMiles: null,
     });
@@ -235,8 +356,9 @@ describe("QuestionRunner", () => {
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "motor_method",
+      questionId: `motor_method:${VAN.id}`,
       kind: "motor_method",
+      vehicleId: VAN.id,
       method: "mileage",
       businessMiles: 8200,
     });
@@ -252,8 +374,9 @@ describe("QuestionRunner", () => {
     );
     fireEvent.click(screen.getByText(/nothing missing/i));
     expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "missing_vehicle_costs",
+      questionId: `missing_vehicle_costs:${VAN.id}`,
       kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
       additionalPence: null,
     });
   });
@@ -272,8 +395,9 @@ describe("QuestionRunner", () => {
     });
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "missing_vehicle_costs",
+      questionId: `missing_vehicle_costs:${VAN.id}`,
       kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
       additionalPence: 12_345,
     });
   });
@@ -305,8 +429,9 @@ describe("QuestionRunner", () => {
     });
     fireEvent.click(screen.getByText("Continue"));
     expect(onAnswer).toHaveBeenCalledWith({
-      questionId: "missing_vehicle_costs",
+      questionId: `missing_vehicle_costs:${VAN.id}`,
       kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
       additionalPence: 5_000,
     });
   });
