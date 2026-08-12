@@ -1,0 +1,204 @@
+# Fee wording rewrite — DRAFT, not published
+
+**Status: DRAFT. Nothing here is live.** This is the proposed replacement for the
+fee and charge-timing copy, written so Aaron can review the wording before any of it
+reaches the site. `app/terms/page.tsx` and the marketing pages still carry the old
+promise, and must keep carrying it until this is signed off.
+
+**Do not merge this into the live pages as part of a mount PR.** The rewrite lands
+only after sign-off, and `BILLING_ENABLED` stays `false` until it does.
+
+## Why it has to change
+
+Our published Terms promise something the built code does not do, and Rich has now
+decided in favour of the code rather than the promise.
+
+| | |
+| --- | --- |
+| **Terms §3 + §6 say** | *"You are only charged the flat fee once HMRC has confirmed a refund and that refund is greater than the fee"*, and in bold: *"We never charge a card before those conditions are met."* |
+| **The code does** | Charges when the return is produced. Nothing in the codebase can tell whether HMRC has paid — we are not the subbie's agent, so HMRC tells us nothing. |
+| **Rich decided, 12 Aug 2026** | *"once we give them the file to load into HMRC website we charge, if for any reason they choose not generate file we dont"* |
+
+Keeping the promise would mean building refund detection: the subbie proving payment
+by sending the HMRC letter, or staying connected to his bank so we can watch the
+money land. That is the expensive path Aaron's "we are not agents" point already
+made hard, and Rich chose not to take it.
+
+**One fact makes this safe to change now rather than awkward.** `BILLING_ENABLED`
+has never been `true`, so no mandate has ever been created and no card has ever been
+saved — the `payments` table on production is **empty (0 rows, verified 12 Aug
+2026)**. Nobody is on the old terms with a card on file, so there is no existing
+customer whose deal changes. That will stop being true the day billing goes live, so
+this is the cheap moment to fix it.
+
+## The trigger, stated precisely
+
+We charge **when we hand over the completed return**, not when HMRC pays.
+
+This is deliberately not "when your return is filed": the subbie submits it himself
+on HMRC's website, so filing is an event we never observe and could not evidence if
+a charge were disputed. Producing the return is an event we control and record.
+
+No return produced ⇒ no charge. That is Rich's *"if for any reason they choose not
+generate file we dont"*.
+
+---
+
+## Proposed copy
+
+### Section 2 — currently "A flat fee, never a percentage"
+
+**Current (live):**
+
+> We charge a single, fixed fee for using Quibo — the flat fee shown at sign-up. It
+> is the same amount whatever the size of your refund: we **never** take a
+> percentage or a cut of what you get back. The fee that applies to you is the one
+> stated up front, before you commit, with no hidden extras.
+
+**Problem:** "the same amount whatever the size of your refund" becomes untrue the
+day the bands ship (£49 / £99 by claim size).
+
+**Proposed — heading "A fixed fee, never a percentage":**
+
+> We charge a single, fixed fee for using Quibo. It is never a percentage of your
+> refund and never a cut of what you get back — however large your refund turns out
+> to be, our fee does not grow with it.
+>
+> The fee depends on the size of the claim we prepare, not on what HMRC eventually
+> pays you: **£49** where the claim is under £999, and **£99** where it is £999 or
+> more. Whichever applies to you is shown before you commit, and that is the amount
+> you pay. No hidden extras.
+
+### Section 3 — currently "No win, no fee"
+
+**Current (live):**
+
+> You are only charged the flat fee once HMRC has confirmed a refund and that refund
+> is greater than the fee. If your claim doesn't result in a refund, or the refund
+> doesn't exceed the fee, you pay nothing.
+>
+> Your refund is always paid directly to your own bank account by HMRC. Quibo never
+> receives your refund and never nominates itself to be paid on your behalf — the
+> money goes to you.
+
+**Proposed — heading "When we charge"** (first paragraph replaced, second kept
+verbatim):
+
+> We charge when your return is ready: the moment we hand you the completed return
+> to submit to HMRC. That is the point at which our work is done and yours begins —
+> you submit it yourself, on HMRC's website, in your own name.
+>
+> If we never produce a return for you, we never charge you. If you check your
+> figure and go no further, there is nothing to pay.
+>
+> We do not wait for HMRC to pay you before we charge, and we do not promise that
+> your refund will be larger than our fee. Our estimate is deliberately
+> conservative and always labelled an estimate — but HMRC decides what you are
+> owed, and that decision can differ from any estimate.
+>
+> Your refund is always paid directly to your own bank account by HMRC. Quibo never
+> receives your refund and never nominates itself to be paid on your behalf — the
+> money goes to you.
+
+**Note the "no win, no fee" heading and claim go entirely.** That is the substance
+of the change, not a softening of it. Saying it plainly is safer than keeping the
+phrase and qualifying it into meaninglessness.
+
+### Section 6 — "Saving your card"
+
+**Current (live):**
+
+> When you save a payment card with us, you pre-authorise us to charge the flat fee
+> to that card off-session (without you needing to be present). We will only ever
+> make that charge **once your refund has been confirmed by HMRC and exceeds the
+> fee** — consistent with our no-win-no-fee terms above. We never charge a card
+> before those conditions are met.
+
+**Proposed:**
+
+> When you save a payment card with us, you pre-authorise us to charge our fee to
+> that card off-session (without you needing to be present). We will only ever make
+> that charge **once we have handed you your completed return to submit** —
+> consistent with "When we charge" above.
+>
+> The amount is the one shown to you at the moment you saved your card, and it does
+> not change afterwards. If we never produce your return, your card is never
+> charged.
+
+That second paragraph is not decoration: it describes a guarantee the code now
+enforces. The fee is resolved once, stored against the payment record, and the
+charge uses the stored figure — so a later change to our pricing cannot re-price a
+card already saved.
+
+---
+
+## A Terms-only change is not enough
+
+The same promise is published in **eight other places**. Changing Terms alone would
+leave the site contradicting its own Terms, which is worse than the current state
+because it looks like small print overriding a headline claim.
+
+| File | Current text | Needs |
+| --- | --- | --- |
+| `app/page.tsx` (HOW_IT_WORKS) | "We only charge once it's confirmed." | New trigger |
+| `app/page.tsx` (PLANS ×2) | "No-win, no-fee" · "Charged only when your refund lands" · "Only charged if you're owed more than the fee" | Remove; also **£99 / £299 two-tier contradicts the £49/£99 bands** |
+| `app/page.tsx` (FAQ "What does it cost?") | "£99 for the last two years or £299 for the full four… no-win, no-fee: you're only charged once your refund is confirmed" | Both price shape and trigger |
+| `components/pseo/HowItWorks.tsx` | "you only ever pay a flat fee if a refund lands" | New trigger. **Renders on every pSEO trade and town page** |
+| `components/pseo/HowItWorks.tsx` | "We charge a flat fee only once it's confirmed — never a cut." | New trigger |
+| `components/site/Footer.tsx` | "We charge a flat fee on success — never a percentage — and you can cancel within 14 days." | "on success" goes; see the cancellation problem below |
+| `app/about/page.tsx` | "it's no-win, no-fee: you're only charged once your refund is confirmed" | New trigger |
+| `TrustStrip.tsx`, `app/layout.tsx`, `CaptureStep.tsx` | "Flat fee from £99" | Now "from £49" |
+
+---
+
+## Questions for Aaron
+
+Framed as what they are — tax and how we describe the service — not as contract law.
+
+1. **Does banding the fee by claim size still keep us clearly outside acting as an
+   agent?** Rich rejected a percentage of the refund for exactly that reason. Two
+   fixed bands set from the *estimated* claim before any work starts, which then
+   never move with the outcome, look materially different from a contingent fee to
+   me — but you raised the agent point, so you should be the one to say whether that
+   distinction holds.
+
+2. **Is "we hand you the completed return to submit to HMRC" an accurate
+   description** of what the pack you reviewed actually is? You have seen the
+   SA100/SA103S output. If "completed return" overstates it, tell us what it should
+   say instead.
+
+3. **Removing "only if the refund exceeds the fee" means a subbie can pay us and
+   receive less than he expected.** The estimate is conservative by design, which is
+   what should make that rare — but you own whether it is conservative *enough* for
+   us to drop that protection, and this is the Tommy's Tax failure mode you flagged
+   in July. If you are not comfortable, the alternative is keeping a floor: no
+   charge where the estimate is below some multiple of the fee.
+
+4. **Does the section 3 estimate sentence hold as written?** — *"Our estimate is
+   deliberately conservative and always labelled an estimate — but HMRC decides what
+   you are owed, and that decision can differ from any estimate."* This sits next to
+   the §16 "no guaranteed refund" line and we would rather it were in your words
+   than ours.
+
+## Not for Aaron — flagged, unresolved
+
+These are not accountancy questions and should not be sent to him as if they were.
+I am not qualified to settle them either; they are noted so nobody assumes sign-off
+covers them.
+
+- **The 14-day cancellation promise now collides with the charge trigger.** The
+  Footer promises *"you can cancel within 14 days"*, and under the new trigger we
+  charge at the exact moment we deliver. For a service performed inside the
+  cancellation window there is normally a specific requirement about the customer
+  expressly requesting it and acknowledging the effect on their cancellation right.
+  Charging on delivery while advertising an unqualified 14-day cancellation needs
+  someone competent to look at it. **This is the item most likely to bite and the
+  least covered by anyone currently reviewing.**
+- **"Usually £99" while charging £10.** Raised with Rich on 11 Aug and still
+  unanswered. A "usually" or "was" price normally has to be one actually charged for
+  a reasonable period, and we have never sold at £99. Suggested alternative that
+  keeps the anchor: *"£99 from September — first customers pay £10"*.
+- **Whether the £10 review discount needs its own line in Terms.** The review is not
+  enforced (it happens after the charge, with no gate and no clawback), so £10 is
+  simply the price for those customers. If it is ever presented as conditional, that
+  changes.
