@@ -93,16 +93,20 @@ export default async function DashboardPage({
 
   // Categorise is now WIRED. proposalCount/outstanding are computed the SAME
   // way as app/dashboard/questions/page.tsx — loadCaseProposals then
-  // buildQuestions over the same (proposals, answers, lock) triple — so the
+  // buildQuestions over the same (proposals, answers, locks, vehicles) inputs — so the
   // overview's "N questions waiting" and the runner it links to can never
   // disagree about how many there are. `unavailable` gets its own retry card
   // rather than a false "still reading your statements": that state means
   // "we haven't categorised anything yet", not "we can't tell you".
   const store = getLiveQuestionStore();
-  const [loaded, answers, lock] = await Promise.all([
+  const [loaded, answers, locks, knownVehicles] = await Promise.all([
     loadCaseProposals(selectedCase.leadId),
     store.listAnswers(selectedCase.leadId),
-    store.getMethodLock(profile.id),
+    // Per PERSON, not per case — HMRC's method rule follows the vehicle across
+    // tax years. Must match the questions page exactly or the two screens
+    // disagree about how many questions are waiting.
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
   ]);
 
   if (loaded.kind === "unavailable") {
@@ -129,7 +133,7 @@ export default async function DashboardPage({
   // while spend sits unresolved behind the scenes.
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
-  const outstanding = buildQuestions(proposals, answers, lock);
+  const outstanding = buildQuestions(proposals, answers, locks, knownVehicles);
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">

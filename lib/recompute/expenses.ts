@@ -30,6 +30,25 @@ function caseAnswer(
   return answers.find((a) => a.kind === kind);
 }
 
+/**
+ * EVERY answer of a given kind — for the PER-VEHICLE kinds, which `caseAnswer`
+ * must never be used on.
+ *
+ * `motor_method` and `missing_vehicle_costs` stopped being case-level when the
+ * method lock was re-keyed to the vehicle: a two-van subbie has one of each PER
+ * VAN. `caseAnswer`'s `.find` would silently return whichever came back first,
+ * so a subbie on mileage for the van he uses least would have his other van's
+ * actual costs dropped — a wrong figure that reconciles perfectly and shows
+ * nothing on the page. This is the exact "a per-person guard that silently keeps
+ * working against a per-vehicle lock" failure the re-key was warned about.
+ */
+function caseAnswers(
+  answers: readonly Answer[],
+  kind: Answer["kind"],
+): readonly Answer[] {
+  return answers.filter((a) => a.kind === kind);
+}
+
 export function computeExpenseComponents(
   applied: AppliedAnswers,
   answers: readonly Answer[],
@@ -42,30 +61,56 @@ export function computeExpenseComponents(
     applied.confirmed.map((c) => c.claimablePence),
   );
 
-  const motor = caseAnswer(answers, "motor_method");
-  const onMileage =
-    motor?.kind === "motor_method" && motor.method === "mileage";
+  // The method chosen for each vehicle this year. PER VEHICLE since the lock was
+  // re-keyed — a person may run mileage on one van and actual costs on another.
+  const motorAnswers = caseAnswers(answers, "motor_method");
+  const mileageVehicles = new Set(
+    motorAnswers.flatMap((a) =>
+      a.kind === "motor_method" && a.method === "mileage" ? [a.vehicleId] : [],
+    ),
+  );
 
   // Mileage. `mileageClaimPence` is the ONE door an amount leaves by — it checks
   // the per-year sign-off itself, so this must never reach `tieredMileagePence`.
+  //
+  // MILES ARE TOTALLED ACROSS VEHICLES AND TIERED ONCE, which is a deliberate
+  // choice and the conservative one. HMRC's 45p applies to "the first 10,000
+  // miles"; whether that threshold is per vehicle or per person is NOT settled by
+  // anything Aaron has confirmed — his 2026-08-10 reply confirmed the rates
+  // (45p/25p for 2025/26) and the per-vehicle method rule, and says nothing about
+  // the threshold. Tiering per vehicle would give each van its own 10,000 miles
+  // at 45p and can only ever produce a LARGER claim, so it is the direction this
+  // product must not guess in. Aggregating consumes the 45p tier once and errs
+  // toward under-claiming. Flagged for Aaron — see the task note; if he confirms
+  // per-vehicle, this loop is where it changes.
   let mileagePence: Pence | null = null;
-  if (motor?.kind === "motor_method" && onMileage) {
-    mileagePence = mileageClaimPence(motor.businessMiles ?? 0, taxYear);
+  if (mileageVehicles.size > 0) {
+    const totalBusinessMiles = motorAnswers.reduce(
+      (miles, a) =>
+        a.kind === "motor_method" && a.method === "mileage"
+          ? miles + (a.businessMiles ?? 0)
+          : miles,
+      0,
+    );
+    mileagePence = mileageClaimPence(totalBusinessMiles, taxYear);
     if (mileagePence === null) withheld.push("mileage_rates_not_signed_off");
   }
 
   // Vehicle costs the bank statement never saw (cash fuel, a cash repair).
-  // ACTUALS ONLY: under mileage the flat rate already covers running costs, so
-  // adding these on top is exactly the double-claim the method lock prevents.
-  let missingVehiclePence: Pence = 0;
-  const missing = caseAnswer(answers, "missing_vehicle_costs");
-  if (
-    !onMileage &&
-    missing?.kind === "missing_vehicle_costs" &&
-    missing.additionalPence !== null
-  ) {
-    missingVehiclePence = missing.additionalPence;
-  }
+  // ACTUALS ONLY, now decided PER VEHICLE: under mileage the flat rate already
+  // covers that vehicle's running costs, so adding these on top is exactly the
+  // double-claim the method lock prevents — but a mixed-method subbie's OTHER
+  // van is on actuals and its missing costs are a real claim. Summed, because
+  // two vans on actuals have two sets of tax/MOT/insurance.
+  const missingVehiclePence: Pence = sumPence(
+    caseAnswers(answers, "missing_vehicle_costs").flatMap((a) =>
+      a.kind === "missing_vehicle_costs" &&
+      a.additionalPence !== null &&
+      !mileageVehicles.has(a.vehicleId)
+        ? [a.additionalPence]
+        : [],
+    ),
+  );
 
   // Use of home, from HMRC's hours-banded flat rate. The rate is PER MONTH, so
   // the month count is a required argument — see `RecomputeInput`'s comment on

@@ -24,7 +24,16 @@ import {
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
-import { excludesMotorSpend, type MethodLock } from "./method-lock";
+import {
+  lockForVehicle,
+  type MethodLock,
+  type MotorDisposition,
+  methodsFromAnswers,
+  motorDisposition,
+  type Vehicle,
+  type VehicleMethod,
+  vehiclesOnMethod,
+} from "./method-lock";
 import { type Answer, type Question, questionId } from "./types";
 
 /**
@@ -70,25 +79,113 @@ function pushApportionment(
   questions.push({ id, kind: "apportionment", group, category });
 }
 
+/**
+ * The vehicles this case is about, as the customer listed them.
+ *
+ * Read from the roster ANSWER, not from the profile's whole vehicle history: a
+ * van sold two years ago still has a lock (locks are permanent evidence) but is
+ * not a vehicle this year's motor spend can belong to.
+ */
+function rosteredVehicles(
+  byId: ReadonlyMap<string, Answer>,
+): readonly Vehicle[] {
+  const answer = byId.get(questionId("vehicle_roster"));
+  return answer?.kind === "vehicle_roster" ? answer.vehicles : [];
+}
+
 export function buildQuestions(
   proposals: readonly Proposal[],
   answers: readonly Answer[],
-  lock: MethodLock | null,
+  locks: readonly MethodLock[] = [],
+  knownVehicles: readonly Vehicle[] = [],
 ): readonly Question[] {
   const answered = new Set(answers.map((a) => a.questionId));
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const questions: Question[] = [];
+  const motorSpend = hasMotorSpend(proposals, byId);
 
-  // FIRST, unconditionally: the method choice gates the motor questions below.
-  if (hasMotorSpend(proposals, byId) && lock === null) {
-    const id = questionId("motor_method");
-    if (!answered.has(id)) questions.push({ id, kind: "motor_method" });
+  // FIRST: which vehicles, then a method for each. Both gate every motor
+  // question below, and neither can be skipped — HMRC's rule is per vehicle, so
+  // "what did you choose?" has nothing to hang on until "which vehicles?" is
+  // answered.
+  const roster = rosteredVehicles(byId);
+  if (motorSpend && roster.length === 0) {
+    const id = questionId("vehicle_roster");
+    questions.push({ id, kind: "vehicle_roster", known: knownVehicles });
     // Nothing motor-related can be asked until this is answered, and asking the
     // rest out of order would show questions we may be about to withdraw.
     return questions;
   }
 
-  const dropMotor = excludesMotorSpend(lock);
+  // A method (and this year's miles) for every rostered vehicle. Gated on
+  // whether THIS LEAD has an answer, never on whether a lock exists: answers are
+  // per-lead and so per tax year, so a returning subbie is asked again — with
+  // the locked method stated rather than offered (see the Question type). Gating
+  // on the lock instead would carry the method forward correctly and silently
+  // drop the mileage, which is the more expensive half.
+  if (motorSpend) {
+    for (const vehicle of roster) {
+      const id = questionId("motor_method", vehicle.id);
+      if (answered.has(id)) continue;
+      questions.push({
+        id,
+        kind: "motor_method",
+        vehicle,
+        locked: lockForVehicle(locks, vehicle.id)?.method ?? null,
+      });
+    }
+    // Nothing motor-related can be asked until every vehicle has a method, and
+    // asking the rest out of order would show questions we may be about to
+    // withdraw.
+    if (questions.length > 0) return questions;
+  }
+
+  // THIS YEAR'S methods, read from this lead's own answers rather than from the
+  // locks — see `methodsFromAnswers` for why the two are not interchangeable.
+  // Restricted to the roster so a stale answer for a vehicle the customer has
+  // since removed cannot vote on this year's spend.
+  const caseMethods: readonly VehicleMethod[] = methodsFromAnswers(
+    answers,
+  ).filter((m) => roster.some((v) => v.id === m.vehicleId));
+
+  /**
+   * What happens to one motor merchant group, given the case's locks and any
+   * attribution the customer has supplied for it.
+   *
+   * Goes through `motorDisposition` rather than a local boolean so this file and
+   * apply.ts cannot drift — a per-case guard left behind here would drop motor
+   * spend for BOTH vehicles of a mixed-method subbie, and nothing on the page
+   * would show it.
+   */
+  const dispositionFor = (merchantKey: string): MotorDisposition => {
+    const attribution = byId.get(
+      questionId("vehicle_attribution", merchantKey),
+    );
+    return motorDisposition(
+      caseMethods,
+      attribution?.kind === "vehicle_attribution"
+        ? attribution.vehicleId
+        : null,
+    );
+  };
+
+  /** The attribution question for a group whose vehicle is still unnamed. */
+  const pushAttribution = (group: MerchantGroup): void => {
+    const id = questionId("vehicle_attribution", group.merchantKey);
+    if (answered.has(id)) return;
+    questions.push({
+      id,
+      kind: "vehicle_attribution",
+      group,
+      // Built from the ROSTER so the options come out in the order the customer
+      // listed their vehicles, and so an option can never exist without the
+      // label that makes it readable.
+      choices: roster.flatMap((vehicle) => {
+        const method = caseMethods.find((m) => m.vehicleId === vehicle.id);
+        return method ? [{ vehicle, method: method.method }] : [];
+      }),
+    });
+  };
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
@@ -113,7 +210,17 @@ export function buildQuestions(
         decidingAnswer(proposal, byId),
       );
       if (category === null) continue; // "not a business cost" — nothing to ask
-      if (dropMotor && category === "motor_and_fuel") continue; // excluded anyway
+      if (category === "motor_and_fuel") {
+        const disposition = dispositionFor(group.merchantKey);
+        if (disposition === "drop") continue; // excluded anyway
+        if (disposition === "unattributed") {
+          // Which vehicle comes BEFORE how much of it is private: if it turns
+          // out to be the mileage van the group is dropped whole, and the
+          // private-use question was friction on spend we never claim.
+          pushAttribution(group);
+          continue;
+        }
+      }
       pushApportionment(questions, answered, group, category);
       continue;
     }
@@ -135,8 +242,12 @@ export function buildQuestions(
 
     // Mileage drops motor spend entirely, including spend the customer moved
     // INTO motor with an override. apply.ts excludes the same group for the
-    // same reason, from the same expression.
-    if (dropMotor && category === "motor_and_fuel") continue;
+    // same reason, from the same expression. Now per vehicle: only a group
+    // belonging to a MILEAGE vehicle is dropped, so a mixed-method subbie keeps
+    // the actual costs of his other van.
+    const motorDisposed =
+      category === "motor_and_fuel" ? dispositionFor(group.merchantKey) : null;
+    if (motorDisposed === "drop") continue;
 
     if (!answered.has(id)) {
       questions.push({
@@ -156,6 +267,12 @@ export function buildQuestions(
       (answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
       answer.accepted;
     if (accepted && category !== null) {
+      // An accepted motor group on a mixed-method case still needs its vehicle
+      // named before anything else can be asked about it — see pushAttribution.
+      if (motorDisposed === "unattributed") {
+        pushAttribution(group);
+        continue;
+      }
       pushApportionment(questions, answered, group, category);
     }
   }
@@ -205,10 +322,20 @@ export function buildQuestions(
   // ABSENCE is a question, not a conclusion. Only on actuals, and only when
   // there is evidence of a vehicle at all — including a vehicle the customer
   // revealed by answering a cash withdrawal or unknown merchant as fuel.
-  if (lock?.method === "actuals" && hasMotorSpend(proposals, byId)) {
-    const vehicleId = questionId("missing_vehicle_costs");
-    if (!answered.has(vehicleId))
-      questions.push({ id: vehicleId, kind: "missing_vehicle_costs" });
+  //
+  // ONE PER ACTUALS VEHICLE, not one per case: two vans on actual costs have two
+  // sets of tax/MOT/insurance, and a single case-level question would collect
+  // one figure for both — an under-claim that reads as a complete answer. The
+  // mileage vehicles of a mixed-method subbie are skipped entirely, since the
+  // flat rate already covers their running costs.
+  if (motorSpend) {
+    for (const vehicleId of vehiclesOnMethod(caseMethods, "actuals")) {
+      const vehicle = roster.find((v) => v.id === vehicleId);
+      if (!vehicle) continue;
+      const id = questionId("missing_vehicle_costs", vehicleId);
+      if (!answered.has(id))
+        questions.push({ id, kind: "missing_vehicle_costs", vehicle });
+    }
   }
 
   return questions;

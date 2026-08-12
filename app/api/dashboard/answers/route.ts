@@ -31,7 +31,7 @@ import {
 } from "@/config/expense-categories";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { lockFromAnswer } from "@/lib/live-questions/method-lock";
+import { lockFromAnswer, type Vehicle } from "@/lib/live-questions/method-lock";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import type { Answer } from "@/lib/live-questions/types";
 
@@ -71,6 +71,11 @@ function isNonNegativeFinite(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v) && v >= 0;
 }
 
+/** A non-empty string — used for the `vehicles.id` references below. */
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0;
+}
+
 /** `null` or a real id from config/expense-categories.ts — never an invented string. */
 function isValidCategory(v: unknown): v is ExpenseCategoryId | null {
   if (v === null) return true;
@@ -93,11 +98,17 @@ function isValidAnswer(value: unknown): value is Answer {
   }
 
   switch (v.kind) {
+    // The vehicle id is REQUIRED here, and is checked for ownership separately
+    // in POST — a shape check cannot tell whose vehicle it is, and the method
+    // lock hangs off exactly this id.
     case "motor_method":
       return (
+        isNonEmptyString(v.vehicleId) &&
         (v.method === "mileage" || v.method === "actuals") &&
         (v.businessMiles === null || isNonNegativeFinite(v.businessMiles))
       );
+    case "vehicle_attribution":
+      return isNonEmptyString(v.vehicleId);
     case "use_of_home_hours":
       return isNonNegativeFinite(v.hoursPerMonth);
     // A count of months, so finite-and-in-range rather than integer: a subbie
@@ -120,8 +131,14 @@ function isValidAnswer(value: unknown): value is Answer {
       );
     case "missing_vehicle_costs":
       return (
-        v.additionalPence === null || isNonNegativeInteger(v.additionalPence)
+        isNonEmptyString(v.vehicleId) &&
+        (v.additionalPence === null || isNonNegativeInteger(v.additionalPence))
       );
+    // Not accepted here: `vehicle_roster` arrives with null ids for vehicles the
+    // customer has just named, so it is not yet an `Answer` at all. It goes
+    // through `isValidRosterInput` + `resolveRoster` below, which mint the ids.
+    case "vehicle_roster":
+      return false;
     case "confirm_batch":
     case "confirm_group":
       return typeof v.accepted === "boolean" && isValidCategory(v.category);
@@ -148,6 +165,53 @@ function isValidAnswer(value: unknown): value is Answer {
     default:
       return false;
   }
+}
+
+/**
+ * A ceiling on the roster, so one request cannot create unbounded rows in a
+ * table nothing can delete from. Well above any real subbie's fleet.
+ */
+const MAX_VEHICLES = 10;
+
+/**
+ * The wire shape of a roster answer, BEFORE the server mints ids.
+ *
+ * `id: null` means "a vehicle I have not told you about yet" — the route creates
+ * it. A non-null id claims an existing vehicle and is re-checked for ownership
+ * in POST, never trusted: the method lock hangs off this id, so an unchecked one
+ * would let a customer record a regulated choice against a stranger's vehicle
+ * (the same class of hole `leadId` is re-derived to close).
+ */
+interface RosterInput {
+  questionId: string;
+  kind: "vehicle_roster";
+  vehicles: readonly { id: string | null; label: string }[];
+}
+
+function isValidRosterInput(value: unknown): value is RosterInput {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (v.kind !== "vehicle_roster") return false;
+  if (typeof v.questionId !== "string" || v.questionId.length === 0) {
+    return false;
+  }
+  if (!Array.isArray(v.vehicles)) return false;
+  // At least one vehicle: the roster question is only ever asked when there IS
+  // motor spend, so an empty roster would leave that spend permanently
+  // unattributable and every motor question unaskable.
+  if (v.vehicles.length === 0 || v.vehicles.length > MAX_VEHICLES) return false;
+  return v.vehicles.every((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return false;
+    const e = entry as Record<string, unknown>;
+    const idOk = e.id === null || isNonEmptyString(e.id);
+    // Mirrors the `length(btrim(label)) between 1 and 60` CHECK on the table, so
+    // a bad label is a 400 here rather than a 500 from Postgres.
+    const labelOk =
+      typeof e.label === "string" &&
+      e.label.trim().length >= 1 &&
+      e.label.trim().length <= 60;
+    return idOk && labelOk;
+  });
 }
 
 export async function POST(request: Request) {
@@ -186,10 +250,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  if (!isValidAnswer(body.answer)) {
+  const rosterInput = isValidRosterInput(body.answer) ? body.answer : null;
+  if (!rosterInput && !isValidAnswer(body.answer)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  const answer = body.answer;
   const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
 
   // Re-derive from the VERIFIED session email — never from anything in this
@@ -229,10 +293,82 @@ export async function POST(request: Request) {
 
   const store = getLiveQuestionStore();
 
-  // A motor_method answer also chooses the method LOCK. Keyed on the person
-  // (profile.id), not the case — see method-lock.ts's "KEYED ON THE PERSON,
-  // NOT THE CASE". The store keeps only the FIRST-chosen lock, so writing a
-  // second one here on a re-answer is harmless, never a silent override.
+  // THE VEHICLES THIS PERSON ACTUALLY OWNS — re-derived from profile.id, never
+  // read from the request. Every vehicle id below is checked against this set,
+  // for the same reason `leadId` is re-checked against findAdoptableCases: an
+  // unchecked id would let a signed-in customer write a regulated method choice,
+  // or attribute their fuel, against a stranger's vehicle.
+  const ownedVehicles = await store.listVehicles(profile.id);
+  const ownsVehicle = (id: string) => ownedVehicles.some((v) => v.id === id);
+
+  let answer: Answer;
+  if (rosterInput) {
+    // Mint a row for each vehicle the customer has just named, and keep the
+    // ones they picked from their own history. The stored answer carries only
+    // server-minted ids.
+    const resolved: Vehicle[] = [];
+    for (const entry of rosterInput.vehicles) {
+      if (entry.id !== null) {
+        if (!ownsVehicle(entry.id)) {
+          return NextResponse.json({ error: "not_found" }, { status: 404 });
+        }
+        resolved.push({ id: entry.id, label: entry.label.trim() });
+        continue;
+      }
+      const created = await store.createVehicle(profile.id, entry.label.trim());
+      if (!created) {
+        return NextResponse.json({ error: "save_failed" }, { status: 500 });
+      }
+      resolved.push(created);
+    }
+    answer = {
+      questionId: rosterInput.questionId,
+      kind: "vehicle_roster",
+      vehicles: resolved,
+    };
+  } else {
+    // Narrowed by the isValidAnswer check above; rosterInput being null is the
+    // only other branch that check permits.
+    answer = body.answer as Answer;
+    if (
+      (answer.kind === "motor_method" ||
+        answer.kind === "vehicle_attribution" ||
+        answer.kind === "missing_vehicle_costs") &&
+      !ownsVehicle(answer.vehicleId)
+    ) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+  }
+
+  // THE LOCK IS ENFORCED HERE, and this is the only place it can be.
+  //
+  // Under the old per-person key the lock was enforced by SILENCE — questions.ts
+  // simply stopped asking once a choice existed. It cannot be now: the method
+  // question is asked every year to collect that year's mileage (see the
+  // Question type), so the route has to be the thing that refuses a contradicting
+  // method. Without this, a subbie re-answering "actual costs" for a van locked
+  // to mileage would write a second lock row; the store would keep ignoring it
+  // (earliest-per-vehicle wins), so his answer and his claim would silently
+  // disagree — the claim right, the screen wrong, and nothing to show which.
+  //
+  // gov.uk: "Once you use the flat rates for a vehicle, you must continue to do
+  // so as long as you use that vehicle for your business."
+  if (answer.kind === "motor_method") {
+    const existing = await store.listMethodLocks(profile.id);
+    const locked = existing.find((l) => l.vehicleId === answer.vehicleId);
+    if (locked && locked.method !== answer.method) {
+      return NextResponse.json(
+        { error: "method_locked", lockedMethod: locked.method },
+        { status: 409 },
+      );
+    }
+  }
+
+  // A motor_method answer also chooses the method LOCK, keyed on (person,
+  // VEHICLE) per HMRC's published rule — see method-lock.ts. The store keeps only
+  // the FIRST-chosen lock per vehicle, so re-answering with the SAME method
+  // writes a harmless second row and never a silent override; a DIFFERENT method
+  // was already refused above.
   const lock = lockFromAnswer(
     answer,
     ownedCase.taxYear,
