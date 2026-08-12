@@ -28,6 +28,15 @@ export interface Lead {
    * (same reasoning as `consentMethod`).
    */
   campaign?: string;
+  /**
+   * Billing cohort — the value `isBillingEligible` gates on, so it decides whether
+   * this person can ever be charged. Server-determined and NEVER read from a
+   * request body, for the same reason as `campaign` and `consentMethod` above, only
+   * with money at stake: a caller able to name its own cohort could put a First-20
+   * lead we promised a free check onto the charge path. Absent means not chargeable,
+   * which is the default for every lead — only the paid flow sets it deliberately.
+   */
+  cohort?: string;
   name: string;
   mobile: string;
   email: string;
@@ -132,6 +141,15 @@ export interface SaveLeadResult {
 
 export interface LeadStore {
   save(lead: Lead): Promise<SaveLeadResult>;
+  /**
+   * The lead's billing cohort, or null when it has none / the lead is unknown.
+   *
+   * Deliberately narrow: billing needs exactly this one field, so this returns the
+   * cohort rather than the lead. A general `get(id)` would hand every caller the
+   * name, mobile, email and consent record too, and the point of the billing path
+   * is that it never touches PII.
+   */
+  cohortFor(leadId: string): Promise<string | null>;
 }
 
 /**
@@ -152,6 +170,10 @@ class MemoryLeadStore implements LeadStore {
     // eslint-disable-next-line no-console
     console.info("[leads] saved (stub, not persisted)", { id, ...lead });
     return { ok: true, id };
+  }
+
+  async cohortFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.cohort ?? null;
   }
 
   /** Test/dev helper — not part of the LeadStore interface. */
@@ -205,6 +227,9 @@ export class SupabaseLeadStore implements LeadStore {
         // this insert names its columns, so an omitted field is silently dropped.
         asset_purchases: lead.assetPurchases ?? null,
         asset_disposals: lead.assetDisposals ?? null,
+        // Billing cohort. Null unless a caller deliberately set it, so a lead is not
+        // chargeable by default — /api/leads never populates it from the body.
+        cohort: lead.cohort ?? null,
       })
       .select("id")
       .single();
@@ -218,6 +243,26 @@ export class SupabaseLeadStore implements LeadStore {
     }
 
     return { ok: true, id: String(data.id) };
+  }
+
+  /**
+   * Read just the cohort. Selects that single column so a billing lookup cannot
+   * accidentally pull a lead's PII into the charge path; a missing row returns null
+   * rather than raising, because "unknown lead" and "no cohort" both mean the same
+   * thing to the gate: not chargeable.
+   */
+  async cohortFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("cohort")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] cohort lookup failed", error.message);
+      return null;
+    }
+    return (data?.cohort as string | null) ?? null;
   }
 }
 

@@ -26,7 +26,6 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  PAID_COHORT,
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
@@ -47,14 +46,16 @@ interface SetupIntentResponse {
 export function CardMandateForm({
   leadId,
   email,
-  cohort = PAID_COHORT,
   claimPence,
   onSaved,
 }: {
-  leadId?: string;
+  /**
+   * Required: the server reads this lead's cohort to decide whether a mandate is
+   * allowed at all. There is deliberately no `cohort` prop — the client cannot name
+   * the value that decides whether it can be charged.
+   */
+  leadId: string;
   email?: string;
-  /** Cohort tag; defaults to the paid cohort. Non-paid cohorts are refused server-side. */
-  cohort?: string;
   /**
    * The claim being made — estimated refund, in integer pence. Required: the fee
    * is banded by claim size, and the server refuses a mandate without it rather
@@ -79,7 +80,9 @@ export function CardMandateForm({
         const res = await fetch("/api/billing/setup-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ leadId, email, cohort, claimPence }),
+          // No cohort: the server resolves it from leadId. Sending one would be
+          // ignored, and offering the field at all invites someone to trust it.
+          body: JSON.stringify({ leadId, email, claimPence }),
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (cancelled) return;
@@ -107,7 +110,7 @@ export function CardMandateForm({
     return () => {
       cancelled = true;
     };
-  }, [leadId, email, cohort, claimPence]);
+  }, [leadId, email, claimPence]);
 
   if (error) {
     return (

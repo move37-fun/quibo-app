@@ -168,7 +168,9 @@ export const PAID_COHORT = "test-2" as const;
  * Default-closed: returns `true` ONLY when billing is enabled AND the cohort is
  * the paid cohort. Any other cohort (notably the free First-20) → `false`.
  */
-export function isBillingEligible(cohort: string | undefined | null): boolean {
+export function isBillingEligible(
+  cohort: string | undefined | null,
+): cohort is typeof PAID_COHORT {
   return BILLING_ENABLED && cohort === PAID_COHORT;
 }
 

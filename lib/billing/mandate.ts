@@ -21,13 +21,16 @@ import {
 import { getPaymentStore } from "@/lib/billing/store";
 import { createCustomerAndSetupIntent } from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
+import { getLeadStore } from "@/lib/leads/store";
 import { getStripe } from "@/lib/stripe/server";
 
 export interface CreateMandateInput {
-  /** Captured lead this mandate belongs to. */
-  leadId?: string;
-  /** Cohort tag — must be the paid cohort or the mandate is refused. */
-  cohort: string;
+  /**
+   * Captured lead this mandate belongs to. REQUIRED — the cohort is read from this
+   * lead, so an unidentified customer has no cohort and cannot be charged. There is
+   * deliberately no way for a caller to supply a cohort instead.
+   */
+  leadId: string;
   /** Email to attach to the Stripe Customer (for receipts / dashboard lookup). */
   email?: string;
   /**
@@ -70,8 +73,16 @@ export type CreateMandateResult =
 export async function createMandate(
   input: CreateMandateInput,
 ): Promise<CreateMandateResult> {
-  // Safety gate — First-20 and any non-paid cohort never get a mandate.
-  if (!isBillingEligible(input.cohort)) {
+  // Resolve the cohort from the LEAD, never from the caller. This is the whole
+  // safety property: a request naming the paid cohort for a First-20 lead gets
+  // nothing, because the value the gate sees comes out of our own database. Same
+  // reasoning as `campaign` and `consentMethod` in lib/leads/store.ts, with money
+  // at stake instead of attribution. An unknown lead resolves to null, which the
+  // gate refuses.
+  const cohort = await getLeadStore().cohortFor(input.leadId);
+
+  // Safety gate — First-20, an absent cohort, and any non-paid cohort get no mandate.
+  if (!isBillingEligible(cohort)) {
     return { ok: false, error: "Billing is not enabled for this flow." };
   }
 
@@ -100,7 +111,7 @@ export async function createMandate(
       await createCustomerAndSetupIntent(stripe, {
         email: input.email,
         leadId: input.leadId,
-        cohort: input.cohort,
+        cohort,
       });
 
     if (!clientSecret) {
@@ -109,7 +120,9 @@ export async function createMandate(
 
     const saved = await getPaymentStore().createMandate({
       leadId: input.leadId,
-      cohort: input.cohort,
+      // The RESOLVED cohort, so chargeFilingFee later re-checks the same value this
+      // mandate was created under rather than anything a caller supplies.
+      cohort,
       stripeCustomerId: customerId,
       stripeSetupIntentId: setupIntentId,
       amountPence,
