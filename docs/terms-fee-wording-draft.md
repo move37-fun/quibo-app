@@ -8,6 +8,12 @@ promise, and must keep carrying it until this is signed off.
 **Do not merge this into the live pages as part of a mount PR.** The rewrite lands
 only after sign-off, and `BILLING_ENABLED` stays `false` until it does.
 
+**Decisions already taken, so nobody re-opens them:** Rich set the charge trigger
+(handover of the completed return) and the refund policy (full refund until the
+customer downloads it) on 12 Aug 2026. Aaron has the four tax and estimate questions
+at the end of this doc and has not yet replied. The cancellation question is
+**closed** — see section 5.
+
 ## Why it has to change
 
 Our published Terms promise something the built code does not do, and Rich has now
@@ -104,6 +110,42 @@ verbatim):
 of the change, not a softening of it. Saying it plainly is safer than keeping the
 phrase and qualifying it into meaninglessness.
 
+### Section 5 — "Your right to cancel (14 days)"
+
+**Current (live):**
+
+> You have a statutory right to cancel within 14 days of signing up, without giving
+> a reason. If you cancel within this period and no fee has yet become due, you owe
+> us nothing.
+
+**Why it has to move.** That "and no fee has yet become due" qualifier was doing all
+the work: under the old promise we charged weeks later, after HMRC confirmed, so a
+fee had almost never become due inside 14 days and the clause never fired. Charging
+at handover means the fee becomes due **inside** the window on nearly every customer.
+
+**Rich decided the policy on 12 Aug 2026:** *"they can cancel for refund anytime
+before they open the file for HMRC"*.
+
+**Proposed — heading kept, second sentence replaced:**
+
+> You have a statutory right to cancel within 14 days of signing up, without giving
+> a reason.
+>
+> On top of that, you can cancel for a **full refund at any time before you download
+> your completed return** — even after we have prepared it, and even after we have
+> taken the fee. Once you have downloaded it, the work has been delivered to you and
+> the fee stands.
+>
+> If you cancel before we have prepared anything, there is nothing to pay.
+
+**Note this is deliberately more generous than the statutory minimum**, and that is
+what makes it the safe option rather than the risky one. Normally a trader keeps the
+fee for a service delivered inside the cancellation window only where the customer
+expressly asked for work to start and acknowledged losing the right. We ask for
+neither. Offering a refund right up to the moment of use gives away at least as much
+as the statutory right would, so there is nothing to engineer around and no reason to
+put the wording in front of a solicitor before going live at £49/£99.
+
 ### Section 6 — "Saving your card"
 
 **Current (live):**
@@ -123,7 +165,7 @@ phrase and qualifying it into meaninglessness.
 >
 > The amount is the one shown to you at the moment you saved your card, and it does
 > not change afterwards. If we never produce your return, your card is never
-> charged.
+> charged, and if you change your mind before you download it we refund you in full.
 
 That second paragraph is not decoration: it describes a guarantee the code now
 enforces. The fee is resolved once, stored against the payment record, and the
@@ -145,7 +187,7 @@ because it looks like small print overriding a headline claim.
 | `app/page.tsx` (FAQ "What does it cost?") | "£99 for the last two years or £299 for the full four… no-win, no-fee: you're only charged once your refund is confirmed" | Both price shape and trigger |
 | `components/pseo/HowItWorks.tsx` | "you only ever pay a flat fee if a refund lands" | New trigger. **Renders on every pSEO trade and town page** |
 | `components/pseo/HowItWorks.tsx` | "We charge a flat fee only once it's confirmed — never a cut." | New trigger |
-| `components/site/Footer.tsx` | "We charge a flat fee on success — never a percentage — and you can cancel within 14 days." | "on success" goes; see the cancellation problem below |
+| `components/site/Footer.tsx` | "We charge a flat fee on success — never a percentage — and you can cancel within 14 days." | "on success" goes. The bare "cancel within 14 days" becomes the section 5 policy: *"a fixed fee, never a percentage, and a full refund any time before you download your return"* |
 | `app/about/page.tsx` | "it's no-win, no-fee: you're only charged once your refund is confirmed" | New trigger |
 | `TrustStrip.tsx`, `app/layout.tsx`, `CaptureStep.tsx` | "Flat fee from £99" | Now "from £49" |
 
@@ -180,24 +222,41 @@ Framed as what they are — tax and how we describe the service — not as contr
    the §16 "no guaranteed refund" line and we would rather it were in your words
    than ours.
 
-## Not for Aaron — flagged, unresolved
+## What this costs to build
 
-These are not accountancy questions and should not be sent to him as if they were.
-I am not qualified to settle them either; they are noted so nobody assumes sign-off
-covers them.
+Rich's refund policy is not free, and neither consequence is obvious from his one
+sentence.
 
-- **The 14-day cancellation promise now collides with the charge trigger.** The
-  Footer promises *"you can cancel within 14 days"*, and under the new trigger we
-  charge at the exact moment we deliver. For a service performed inside the
-  cancellation window there is normally a specific requirement about the customer
-  expressly requesting it and acknowledging the effect on their cancellation right.
-  Charging on delivery while advertising an unqualified 14-day cancellation needs
-  someone competent to look at it. **This is the item most likely to bite and the
-  least covered by anyone currently reviewing.**
-- **"Usually £99" while charging £10.** Raised with Rich on 11 Aug and still
-  unanswered. A "usually" or "was" price normally has to be one actually charged for
-  a reasonable period, and we have never sold at £99. Suggested alternative that
-  keeps the anchor: *"£99 from September — first customers pay £10"*.
+**1. "Before they open the file" is not observable — a download is.** We cannot know
+whether someone opened a PDF. There is no customer-facing download tracking anywhere
+today: `return_declarations` has no such column, and every download-tracking path in
+the repo is admin-side and audit-gated (`lib/admin/files.ts`, `FileLink.tsx`). So
+**T6 gains a requirement: record the moment the customer downloads their return**,
+and the customer wording says "download" because that is the event we can evidence.
+Promising a refund "until you open it" while only being able to prove a download
+would put us on the wrong side of our own words.
+
+**2. It needs a refund path, which does not exist.** No refund code is built and none
+should be for now: at 20 customers × £10, refunds go **by hand in the Stripe
+dashboard**. `refunds.create` is already proven working on the account by
+`npm run probe:stripe`, so this is a couple of clicks rather than a build. Revisit
+only when volume or price makes hand-processing silly.
+
+## Noted, not escalated
+
+Recorded here rather than sent to anyone, per the standing rule: an item goes to Rich
+only when it changes what we build or would mean taking money on a promise we are not
+keeping. These are neither.
+
+- **A statutory cancellation right may outlive our refund policy.** Because we obtain
+  no express-request-and-acknowledgement, the statutory right arguably survives the
+  download that ends our own refund offer. We are not mis-selling — we will honour
+  what we publish — so this sits here as residual exposure rather than as a decision
+  for anyone. It gets cheaper to revisit, not dearer, as volume grows.
+- **"Usually £99" while charging £10.** Raised with Rich on 11 Aug, still unanswered,
+  copy-only. A "usually" or "was" price normally has to be one actually charged for a
+  reasonable period, and we have never sold at £99. Suggested alternative that keeps
+  the anchor: *"£99 from September — first customers pay £10"*.
 - **Whether the £10 review discount needs its own line in Terms.** The review is not
   enforced (it happens after the charge, with no gate and no clawback), so £10 is
   simply the price for those customers. If it is ever presented as conditional, that
