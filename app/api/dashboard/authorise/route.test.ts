@@ -48,7 +48,15 @@ const state = vi.hoisted(() => ({
     },
   ] as unknown[],
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
+  // Empty by default, which is what the real `runSecondCheck` returns while
+  // SECOND_CHECK_SIGNED_OFF is false — so every other test here sees today's
+  // behaviour, and only the blocking test opts into a flag.
+  secondCheckFlags: [] as unknown[],
   saveResult: true,
+}));
+
+vi.mock("@/lib/recompute/second-check", () => ({
+  runSecondCheck: () => state.secondCheckFlags,
 }));
 
 vi.mock("@/lib/admin/session", () => ({
@@ -98,6 +106,7 @@ beforeEach(() => {
     },
   ];
   state.proposals = { kind: "none" };
+  state.secondCheckFlags = [];
   state.saveResult = true;
   saveAuthorisation.mockClear();
 });
@@ -184,6 +193,28 @@ describe("POST /api/dashboard/authorise", () => {
     state.proposals = { kind: "unavailable" };
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(503);
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+  });
+
+  it("BLOCKS authorisation while a second-check flag stands, and writes nothing", async () => {
+    // The gate is the point: a flagged total is one the rules think looks
+    // aggressive, so it must not be committable in one click. The screen hides
+    // the control, but the screen can be bypassed — this is the boundary.
+    state.secondCheckFlags = [
+      {
+        code: "expense_ratio_high",
+        message: "Your expenses are high compared with what you were paid.",
+        merchantKey: null,
+      },
+    ];
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+
+    const body = (await res.json()) as { error: string; flags: unknown[] };
+    expect(body.error).toBe("second_check_flags");
+    // Returned so the client can name the points to look at, rather than
+    // showing a bare failure on the one screen that has to be trustworthy.
+    expect(body.flags).toHaveLength(1);
     expect(saveAuthorisation).not.toHaveBeenCalled();
   });
 
