@@ -299,13 +299,13 @@ export interface Sa103sDetailBox {
  * already asserted on a return a subbie signs and posts — showing the same number on screen
  * asserts strictly less than printing it did.
  *
- * Labels are quoted from the form's printed wording, which config/hmrc-pdf-layout.ts's field
- * docs already reproduce verbatim — a checkable source rather than a remembered one.
+ * Labels are quoted from the form's printed wording — a checkable source rather than a remembered one.
+ * Five of the six (boxes 1, 2, 5Q, 6Q, 7) are reproduced verbatim in config/hmrc-pdf-layout.ts's
+ * field docs. Box 8's label comes from the SA103S_CASH_BASIS_EMPTY_BOXES doc block above in this file.
  *
- * Box 8's POLARITY is the trap: the 2025-26 form prints "If you've used traditional accounting
- * rather than cash basis … put 'X' in the box", so a tick declares ACCRUALS and blank declares
- * cash. On the pre-April-2024 form it meant the opposite. The hint must therefore tell the
- * subbie to LEAVE IT ALONE, never to tick it. See SA103S_CASH_BASIS_EMPTY_BOXES.
+ * Box 8's POLARITY is the trap: the 2025-26 form prints the label below, so a tick declares
+ * ACCRUALS and blank declares cash. On the pre-April-2024 form it meant the opposite. The hint
+ * must therefore tell the subbie to LEAVE IT ALONE, never to tick it. See SA103S_CASH_BASIS_EMPTY_BOXES.
  */
 export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
   {
@@ -323,13 +323,15 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
   {
     box: "5Q",
     key: "startedInYear",
-    label: "Did this business start after 5 April 2025?",
+    label:
+      "Did this business start after 5 April 2025? — you must put 'X' in one box",
     hint: "You must answer this one — leaving it blank makes the return incomplete.",
   },
   {
     box: "6Q",
     key: "ceasedInYear",
-    label: "Did this business cease before 6 April 2026?",
+    label:
+      "Did this business cease before 6 April 2026? — you must put 'X' in one box",
     hint: "You must answer this one too, even though most people answer No.",
   },
   {
@@ -342,7 +344,7 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
     box: "8",
     key: "accountingBasis",
     label:
-      "If you've used traditional accounting rather than cash basis, put 'X' in the box",
+      "If you've used traditional accounting rather than cash basis to calculate your income and expenses, put 'X' in the box",
     hint: "Leave this one empty. Empty means the cash basis, which is what your figures use — ticking it would say the opposite.",
   },
 ] as const;

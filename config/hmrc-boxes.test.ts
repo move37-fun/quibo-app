@@ -268,4 +268,18 @@ describe("SA103S_DETAIL_BOX_MAP", () => {
     // The polarity trap: a TICK declares traditional accounting, blank declares cash.
     expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
   });
+
+  it("uses the full verbatim label for box 8, including the income/expenses clause", () => {
+    const box8 = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "8");
+    // The form prints this exact wording; see SA103S_CASH_BASIS_EMPTY_BOXES doc block.
+    expect(box8?.label).toContain("to calculate your income and expenses");
+  });
+
+  it("uses the full verbatim labels for 5Q and 6Q, including the X-marking instruction", () => {
+    const box5q = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "5Q");
+    const box6q = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "6Q");
+    // The form prints these exact wordings; see config/hmrc-pdf-layout.ts lines 526 and 538.
+    expect(box5q?.label).toMatch(/you must put 'X' in one box$/);
+    expect(box6q?.label).toMatch(/you must put 'X' in one box$/);
+  });
 });
