@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   getParsedStatementsForBatch: vi.fn(),
 }));
-// assessBatchForGrouping feeds chainHeld. Mocked alongside summariseParsedFiles for
+// assessBatchForGrouping feeds `chain`. Mocked alongside summariseParsedFiles for
 // the same reason: its own gap/overlap behaviour is unit-tested next to
 // reconcileBankBatch (lib/bank-statements/parsed-status.test.ts), so what is under
 // test here is only that summariseBatchParse surfaces its verdict as a boolean.
@@ -81,7 +81,7 @@ describe("summariseBatchParse", () => {
       alreadyCategorised: false,
       // A batch whose state could not be determined must not look chained — that
       // is what keeps the categorise button withheld rather than offered.
-      chainHeld: false,
+      chain: "unknown",
       isNewest: true,
     });
   });
@@ -101,20 +101,20 @@ describe("summariseBatchParse", () => {
     expect(result.readFailed).toBe(false);
     expect(result.files).toHaveLength(1);
     expect(result.alreadyCategorised).toBe(false);
-    expect(result.chainHeld).toBe(true);
+    expect(result.chain).toBe("held");
     expect(result.isNewest).toBe(true);
   });
 
-  it("reports chainHeld false when the batch does not chain, from the SAME statuses summariseParsedFiles produced", async () => {
+  it("reports the chain as broken when the batch does not chain, from the SAME statuses summariseParsedFiles produced", async () => {
     // The whole point of sharing assessBatchForGrouping: a batch every file of
     // which reconciled can still have a missing month or a duplicated one, and
-    // this boolean is what stops the admin being offered a button whose route
+    // this label is what stops the admin being offered a button whose route
     // would only 409 batch_unchained.
     mockGetRows.mockResolvedValue([]);
     mockGetProposals.mockResolvedValue([]);
     const STATUSES = [{ kind: "unparsed" as const }];
     mockSummarise.mockReturnValue(STATUSES);
-    mockAssess.mockReturnValue({ kind: "unchained" });
+    mockAssess.mockReturnValue({ kind: "unchained", reason: "broken" });
 
     const result = await summariseBatchParse(
       "batch-6",
@@ -122,7 +122,7 @@ describe("summariseBatchParse", () => {
       true,
     );
 
-    expect(result.chainHeld).toBe(false);
+    expect(result.chain).toBe("broken");
     expect(result.readFailed).toBe(false);
     // Fed the statuses, never a re-derived list of its own — a second derivation
     // is exactly the drift this function exists to prevent.
@@ -158,7 +158,7 @@ describe("summariseBatchParse", () => {
       files: [],
       readFailed: true,
       alreadyCategorised: false,
-      chainHeld: false,
+      chain: "unknown",
       isNewest: true,
     });
     expect(mockSummarise).not.toHaveBeenCalled();
@@ -230,7 +230,7 @@ function parse(over: Partial<BankBatchParse>): BankBatchParse {
     files: [reconciledFile()],
     readFailed: false,
     alreadyCategorised: false,
-    chainHeld: true,
+    chain: "held",
     isNewest: true,
     ...over,
   };
@@ -296,7 +296,7 @@ describe("categoriseDisabledReason", () => {
       categoriseDisabledReason(
         parse({
           files: [{ ...reconciledFile(), status: "unparsed" }],
-          chainHeld: false,
+          chain: "broken",
         }),
         "2025/26",
       ),
@@ -309,8 +309,21 @@ describe("categoriseDisabledReason", () => {
     // under-claims, the same month twice over-claims). The copy names no file,
     // date or balance.
     expect(
-      categoriseDisabledReason(parse({ chainHeld: false }), "2025/26"),
+      categoriseDisabledReason(parse({ chain: "broken" }), "2025/26"),
     ).toBe("These statements don't join up — check the batch chain first.");
+  });
+
+  it("names an unreadable period as its own reason, never as a missing month", () => {
+    // A batch of ONE whose period line could not be read. The refusal stands —
+    // nothing proves that statement covers the year — but the old copy sent an
+    // operator looking for a statement that was never missing, because with a
+    // single statement there is no pair that could fail to join.
+    expect(
+      categoriseDisabledReason(
+        parse({ chain: "period_unreadable" }),
+        "2025/26",
+      ),
+    ).toBe("Couldn't read this statement's period dates — re-parse the file.");
   });
 
   it("names a superseded batch, ahead of every other condition", () => {

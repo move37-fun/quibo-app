@@ -119,6 +119,7 @@ beforeEach(() => {
     {
       leadId: "lead-1",
       taxYear: "2025/26",
+      taxRegion: null,
       maskedName: "J*** S****",
       capturedAt: "2026-01-01T00:00:00.000Z",
     },

@@ -346,7 +346,10 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     // real statements where the rule lives, lib/bank-statements/parsed-status.test.ts;
     // what is pinned here is that this route refuses on the verdict rather than
     // re-implementing the weaker per-file half of it.
-    assessBatchForGrouping.mockReturnValue({ kind: "unchained" });
+    assessBatchForGrouping.mockReturnValue({
+      kind: "unchained",
+      reason: "broken",
+    });
 
     const res = await callPost();
 
@@ -354,6 +357,28 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     // No detail in the body: a chain issue quotes a closing balance and carries a
     // discrepancy in pence, and this route's vocabulary is closed-set codes.
     await expect(res.json()).resolves.toEqual({ error: "batch_unchained" });
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+
+  it("409s batch_period_unreadable — NOT batch_unchained — for a lone statement with no period dates", async () => {
+    // The refusal is unchanged (without a period, nothing proves the statement
+    // covers the year the return is for), but the CODE is what picks the operator's
+    // copy, and "these statements don't join up" was a false lead: one statement
+    // has no neighbour, so no join could have failed. Nothing is transmitted
+    // either way, which is why this is a messaging fix and not a gate change.
+    assessBatchForGrouping.mockReturnValue({
+      kind: "unchained",
+      reason: "period_unreadable",
+    });
+
+    const res = await callPost();
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({
+      error: "batch_period_unreadable",
+    });
     expect(groupMoneyOut).not.toHaveBeenCalled();
     expect(sendGroupsForCategorise).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();

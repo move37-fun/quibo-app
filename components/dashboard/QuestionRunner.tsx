@@ -481,20 +481,19 @@ function MotorMethodQuestion({
            * opposite — they "must be told that plainly on screen rather than
            * left to discover a missing box".
            *
-           * STILL TRUE AFTER AARON'S 2026-08-10 SIGN-OFF, but for a different
-           * reason than before, which is why this note is worth keeping. The
-           * rates are now confirmed for 2025/26, so `mileageClaimPence` returns
-           * a figure rather than withholding one. What is still missing is a
-           * caller: the recompute step that would turn the answer into a box 20
-           * figure is not built. So "worked out at a later step that isn't ready
-           * yet" is accurate today and becomes FALSE the moment recompute lands
-           * — revisit this copy in that change, not before.
+           * RECOMPUTE HAS NOW LANDED, so the previous note's own condition is
+           * met and this copy has been rewritten. `mileageClaimPence` returns a
+           * confirmed 2025/26 figure and `lib/recompute/` consumes it, so the
+           * mileage amount DOES appear — on the summary at the end of this
+           * flow. What must survive every rewrite is the first half: choosing
+           * mileage drops every actual motor cost, and the customer has to be
+           * told that plainly here rather than discover a missing box later.
            */}
           <CardDescription>
             We&apos;ll record your miles now. Choosing mileage means your fuel
-            and other vehicle costs aren&apos;t claimed separately, and the
-            mileage amount itself is worked out at a later step that isn&apos;t
-            ready yet — so you won&apos;t see a figure for it here.
+            and other vehicle costs aren&apos;t claimed separately — we work out
+            one mileage figure instead, and you&apos;ll see it in your total
+            once you&apos;ve answered everything.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -821,16 +820,17 @@ function MissingVehicleCostsQuestion({
             Anything missing for the {question.vehicle.label}?
           </CardTitle>
           {/*
-           * "tell us and we'll add them" was a promise this branch cannot
-           * keep: `additionalPence` is recorded and never becomes money —
-           * nothing consumes it, because recompute is not built. Says what
-           * actually happens instead.
+           * "tell us and we'll add them" was once a promise this branch could
+           * not keep — `additionalPence` was recorded and never became money,
+           * because recompute was not built. It IS now: `computeExpenseComponents`
+           * adds this figure on the ACTUALS branch, which is the only branch
+           * that reaches this question, so the promise is now kept and the copy
+           * says so again.
            */}
           <CardDescription>
             For a vehicle you use all year, tax, MOT and insurance should
             usually show up somewhere. If they&apos;re not in what we&apos;ve
-            found, tell us — we&apos;ll record the amount now, and it goes into
-            your claim at a later step that isn&apos;t ready yet.
+            found, tell us the amount and we&apos;ll add it to your claim.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
