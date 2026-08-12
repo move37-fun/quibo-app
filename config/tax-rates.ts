@@ -142,15 +142,22 @@ export const INCOME_TAX_BANDS: readonly TaxBand[] = [
  * Richs call." (11 Aug 2026.)
  *
  * That is a DECLINED sign-off, not a pending one, so it does not reopen when he next
- * replies: it needs someone who will vouch for Scottish rules, plus Rich's call on
- * serving the market at all.
+ * replies. Nor is it waiting on Rich: the product decision was taken on 2026-08-12 to
+ * serve the REST-OF-UK market only (England, Wales and NI — Wales matches rUK exactly),
+ * with no Scottish build-out planned, so Rich was deliberately never asked. Reopening
+ * is therefore two decisions away, not one: a market decision to serve Scotland at all,
+ * and then an accountant who will vouch for the table. Neither is in progress.
  *
- * ⚠️ Closing this is not cost-free, and the cost runs against the subbie: a Scottish
- * taxpayer above £30,318 of profit is once again charged rUK tax, which understates
- * tax due and therefore OVERSTATES the refund (£428 too much at £45,000 of profit).
- * Every other default in the estimator is deliberately conservative; this one is not.
- * It is accepted because an unconfirmed regulated figure sitting live in a
- * customer-facing estimate is the larger risk. Flip back only on written confirmation.
+ * These figures never reached a real customer. They were live on staging only; the
+ * develop→main release that would have carried them to production was never merged.
+ *
+ * ⚠️ Closing this is still not cost-free, and the cost runs against the subbie: a
+ * Scottish taxpayer above £30,318 of profit is charged rUK tax, which understates tax
+ * due and therefore OVERSTATES the refund (£428 too much at £45,000 of profit). Every
+ * other default in the estimator is deliberately conservative; this one is not. Note
+ * this is the PRE-EXISTING behaviour rather than a regression — production has always
+ * priced Scottish subbies this way — and it is accepted because an unconfirmed
+ * regulated figure is the larger risk. Flip back only on written confirmation.
  */
 export const SCOTTISH_RATES_SIGNED_OFF = false;
 
@@ -166,10 +173,16 @@ export const SCOTTISH_RATES_SIGNED_OFF = false;
  * Only non-savings, non-dividend income is devolved — which is all a CIS subbie's
  * trading profit is, so the whole profit runs through this table.
  *
- * ⚠️ Currently INERT: SCOTTISH_RATES_SIGNED_OFF is `false`, so `incomeTaxBandsFor`
- * never returns this table and no estimate is computed from it. Kept, rather than
- * deleted, because the figures are cited per band and reopening is a one-line flip
- * once someone confirms them. Cited is not confirmed — see the gate above.
+ * ⚠️ INERT, AND NOT PENDING WORK: SCOTTISH_RATES_SIGNED_OFF is `false`, so
+ * `incomeTaxBandsFor` never returns this table and no estimate is computed from it.
+ * The product serves the rest-of-UK market only and there is no Scottish build-out
+ * planned, so do not read this table as a half-finished feature waiting to be wired.
+ *
+ * Kept rather than deleted for two reasons: the figures are cited per band, so the
+ * research is not worth re-doing if the market decision ever changes; and the tests
+ * measuring it against the rUK table are what document the £428 the estimator
+ * over-promises a Scottish subbie. Delete this table and that known limitation stops
+ * being measured. Cited is not confirmed — see the gate above.
  */
 export const SCOTTISH_INCOME_TAX_BANDS: readonly TaxBand[] = [
   { from: 0, to: 2_827, rate: 0.19 }, // Starter (gross £12,571–£15,397)
