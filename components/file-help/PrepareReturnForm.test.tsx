@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * Tests for the TR2 questions on the prepare-to-post form.
+ * Tests for the TR2 questions on the prepare-return form.
  *
  * The regression these exist to prevent is silent by construction. Until PR #213 was overruled
  * the form never asked these nine questions at all — the generator answered "No" to eight of

@@ -24,8 +24,9 @@ export type TrackEvent =
   | "file_help_opened"
   // Fired when a subbie opens the box-by-box SA103S assist from the file-help intro.
   | "hmrc_box_guide_opened"
-  // Fired when a subbie opens the "prepare my return to print & post" step from the
-  // file-help intro. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
+  // Fired when a subbie opens the "prepare my return" step from the file-help intro —
+  // the step that ends in a choice of how to file (see filing_route_chosen below), not
+  // print-and-post alone. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
   | "prepared_return_opened"
   // Fired when the subbie picks how to file a prepared return: "online" (box by box, into
   // their own HMRC account, deadline 31 January) or "post" (the printed SA100 + SA103S,

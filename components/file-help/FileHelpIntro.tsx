@@ -7,10 +7,13 @@
  *  1. The box-by-box SA103S assist (`onShowBoxGuide`) — the no-PII subset we can ship
  *     now: it just tells the subbie which figure from their estimate goes in which
  *     HMRC box so they file the real form themselves. No personal data, no submission.
- *  2. The FULLY guided flow (with UTR / NI etc.) is still coming — that collects PII
- *     and stays gated on Aaron's software-not-agent sign-off + the PII encryption/
- *     retention design (see the TODO below). This shell deliberately collects NO
- *     personal data (no UTR/NI/DOB/address/figures).
+ *  2. The PII-collecting "prepare my return" step (`onPrepareReturn`) — live since Aaron's
+ *     24 Jul 2026 software-not-agent sign-off, behind PAPER_POST_FLOW_ENABLED (on in
+ *     staging AND production). It collects the SA100 details (UTR/NI/DOB/address) in
+ *     PrepareReturnForm, then lets the subbie choose how to file: post the printed
+ *     SA100 + SA103S, or type the figures into their own HMRC account online. This
+ *     shell itself deliberately collects NO personal data (no UTR/NI/DOB/address/
+ *     figures) — it only renders the CTA that leads there.
  *
  * Mirrors the success-panel layout used by DeclarationGate and StatementUploadForm
  * (tb-mark chip + heading + muted copy) so it stays in the existing design language.
@@ -46,10 +49,6 @@ export function FileHelpIntro({
    */
   onPrepareReturn?: () => void;
 }) {
-  // TODO(file-help): collect filing details (UTR/NI/…) here once (a) Aaron confirms the
-  // software-not-agent line and (b) PII encryption/retention design is signed off —
-  // see Things task. The box guide below is the no-PII subset that sits SAFELY on this
-  // side of that gate, so it can ship before the guided/PII flow is built.
   return (
     <div className="text-center">
       <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl font-bold">
@@ -59,7 +58,9 @@ export function FileHelpIntro({
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
         Filing it yourself? We can show you exactly which figure from your
         estimate goes in which box on the HMRC self-employment form — in plain
-        English, no guessing. You copy each one across and file it yourself.
+        English, no guessing. You copy each one across and file it yourself. Or,
+        if you&apos;d rather we got it ready for you, give us your details and
+        we&apos;ll prepare the return — you choose how you file it from there.
       </p>
 
       {onShowBoxGuide && (

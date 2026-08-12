@@ -452,9 +452,10 @@ export function Calculator({
             );
             setStep("box_guide");
           }}
-          // The prepare-and-post CTA is offered ONLY when the flow is enabled AND we hold real
-          // expenses: the generator needs the subbie's actual total expenses, and Aaron's rule
-          // forbids the trade-average default feeding a filing return (see config/hmrc-boxes.ts /
+          // The prepare-return CTA (leads to a choice of filing route, post or online) is
+          // offered ONLY when the flow is enabled AND we hold real expenses: the generator
+          // needs the subbie's actual total expenses, and Aaron's rule forbids the
+          // trade-average default feeding a filing return (see config/hmrc-boxes.ts /
           // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
           onPrepareReturn={
             paperPostEnabled && estimate && !estimate.expensesWereDefaulted
@@ -507,11 +508,14 @@ export function Calculator({
           </>
         )}
 
-      {/* Prepare-and-post PII step. Triple-guarded (gate prop + non-null estimate + real expenses)
-          so it is unreachable in production even if the step were forced: the CTA that sets it
-          is dark, and this block renders nothing when paperPostEnabled is off. Figures are derived
-          from the estimate the SAME way the box guide does — total allowable expenses folded into
-          one figure as turnover − net profit (valid only because expenses weren't defaulted). */}
+      {/* Prepare-return PII step — collects the SA100 details, then ends in a choice of filing
+          route (post the printed SA100+SA103S, or a box-by-box online handover; both come from
+          the same prepareSa103sReturn call). Triple-guarded (gate prop + non-null estimate + real
+          expenses) so it is unreachable in production even if the step were forced: the CTA that
+          sets it is dark, and this block renders nothing when paperPostEnabled is off. Figures
+          are derived from the estimate the SAME way the box guide does — total allowable expenses
+          folded into one figure as turnover − net profit (valid only because expenses weren't
+          defaulted). */}
       {step === "prepare_return" &&
         paperPostEnabled &&
         estimate &&
