@@ -1,17 +1,27 @@
 "use client";
 
 /**
- * "Prepare my return to print & post" form (client island) — the PII-collection step reached
- * from FileHelpIntro, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
+ * "Prepare my return" form (client island) — the PII-collection step reached from
+ * FileHelpIntro, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
  * details the generator needs (name / UTR / NI / address), then POSTs them together with the
- * figures already in calculator state to /api/prepared-return, which returns a print-ready
- * HTML the subbie opens, checks, signs and posts themselves. Software-not-agent: we prepare
- * the figures, they file.
+ * figures already in calculator state to /api/prepared-return.
  *
- * PII HANDLING: the personal details live only in this form's state and the one request — they
- * are never sent to analytics and never persisted (the route is stateless). The tax year and
- * figures are passed in from the parent; they were chosen/derived upstream, so this step does
- * not re-ask for them.
+ * THREE SCREENS, ONE STEP. The form submits ONCE, to `?format=boxes`, which validates
+ * everything and hands back the prepared box rows. Only then does the subbie choose how to
+ * file: the paper route (FilingRouteChoice re-POSTs `?format=pdf` for the official SA100 +
+ * SA103S to print, sign and post — deadline 31 October), or the online route (OnlineHandoverView
+ * lists every figure and its box to type into their own HMRC account — deadline 31 January).
+ * Either way the customer files: software-not-agent, we prepare the figures.
+ *
+ * Both new screens are states WITHIN this step, not step tokens — nothing here is reachable by
+ * URL, because `clampStep` deliberately never restores `prepare_return` (see the declaration
+ * comment in `requestBody`).
+ *
+ * PII HANDLING: the personal details live only in this form's state and the requests — they are
+ * never sent to analytics, never logged and never persisted (the route is stateless). That
+ * statelessness is also why the PDF request re-sends the same body: there is no server-side
+ * handle to pass instead. The tax year and figures are passed in from the parent; they were
+ * chosen/derived upstream, so this step does not re-ask for them.
  *
  * Mirrors CaptureForm's react-hook-form + zod conventions and the FileHelpIntro / HmrcBoxGuide
  * success-panel layout so it stays in the existing design language.
@@ -21,11 +31,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { FilingRouteChoice } from "@/components/file-help/FilingRouteChoice";
 import {
   CHOICE_UNANSWERED,
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
+import { OnlineHandoverView } from "@/components/file-help/OnlineHandover";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
@@ -53,6 +65,7 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import type { TaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
 /** The optional repayment block (SA100 boxes 4–7) — all four, or none. */
@@ -240,6 +253,7 @@ export function PrepareReturnForm({
   region,
   businessDescription,
   onBack,
+  onRouteChosen,
 }: {
   /** The filing figures derived from the estimate in the parent (real expenses only). */
   figures: FilingFigures;
@@ -255,6 +269,13 @@ export function PrepareReturnForm({
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
+  /**
+   * Told which route the subbie picked, so the PARENT can fire the analytics event with
+   * trade/town — this component never builds an event payload, exactly as FileHelpIntro
+   * doesn't (see Calculator.tsx's "Fire from here" comment). Optional: the form works
+   * without a listener.
+   */
+  onRouteChosen?: (route: "online" | "post") => void;
 }) {
   const form = useForm<PrepareValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -291,6 +312,15 @@ export function PrepareReturnForm({
   });
   // Server/network failures aren't field-level — surfaced above the button (mirrors CaptureForm).
   const [serverError, setServerError] = useState<string | null>(null);
+  // The prepared box rows, once the server has validated and prepared the return. Non-null is
+  // what advances this component from the form to the route choice — so a route can never be
+  // offered for a return the route refused.
+  const [handover, setHandover] = useState<OnlineHandover | null>(null);
+  // Whether the subbie has opened the box list (the online route).
+  const [showOnline, setShowOnline] = useState(false);
+  // The paper route's own in-flight + error state, separate from the form's submit state.
+  const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   // Presentational only — the zod schema remains the authority on completeness. Watching
   // the canonical key list rather than a hard-coded nine keeps this from drifting if a
@@ -299,116 +329,165 @@ export function PrepareReturnForm({
     .watch(SA100_TR2_QUESTIONS.map(({ key }) => key))
     .filter((answer) => answer !== CHOICE_UNANSWERED).length;
 
+  /**
+   * The request body, built ONCE for both formats.
+   *
+   * Extracted when the paper route became a second request: two literals would drift, and a
+   * PDF prepared from a different body than the boxes the subbie just read is the exact
+   * failure this flow cannot have.
+   */
+  function requestBody(values: PrepareValues) {
+    return {
+      personal: {
+        fullName: values.fullName,
+        utr: values.utr,
+        nino: values.nino,
+        dateOfBirth: values.dateOfBirth,
+        address: {
+          line1: values.addressLine1,
+          // Omit line2 from the payload when blank so the generator skips the line.
+          line2: values.addressLine2?.trim() ? values.addressLine2 : undefined,
+          town: values.town,
+          postcode: values.postcode,
+        },
+        businessPostcode: values.businessPostcode,
+        businessDescription: values.businessDescription,
+        taxYear,
+        region,
+        // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
+        // carries a valid in-year date; a date typed then switched back to "no" is dropped
+        // rather than sent, so it can never reach box 5 / box 6.
+        trading: {
+          startedInYear: values.startedInYear === "yes",
+          ceasedInYear: values.ceasedInYear === "yes",
+          ...(values.startedInYear === "yes"
+            ? { startDate: values.startDate }
+            : {}),
+          ...(values.ceasedInYear === "yes"
+            ? { ceaseDate: values.ceaseDate }
+            : {}),
+        },
+        // The nine TR2 answers, as booleans. Built from the canonical list so a question
+        // cannot be asked on screen and then dropped from the payload — which would reach
+        // the route as unanswered and be refused, rather than silently defaulting.
+        // `=== "yes"` is safe only because the schema has already rejected anything that
+        // is not "yes" or "no"; an unanswered question never gets this far.
+        supplementaryPages: Object.fromEntries(
+          SA100_TR2_QUESTIONS.map(({ key }) => [key, values[key] === "yes"]),
+        ),
+        // Omit the whole block unless they filled it in — the schema already guarantees
+        // it's either all present or all blank, so testing one field is enough.
+        ...(values.sortCode?.trim()
+          ? {
+              bankDetails: {
+                bankName: values.bankName,
+                accountHolder: values.accountHolder,
+                sortCode: digitsOnly(values.sortCode),
+                accountNumber: digitsOnly(values.accountNumber ?? ""),
+              },
+            }
+          : {}),
+      },
+      figures,
+      // The declaration was already confirmed on the preceding step (the calculator
+      // only reaches this form via DeclarationGate's onConfirmed, which requires all
+      // four ticked), so every statement is true here. The prepared-return route is the
+      // authoritative gate and re-validates these against the current version.
+      declaration: {
+        confirmations: Object.fromEntries(
+          DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+        ),
+        declarationVersion: DECLARATION_VERSION,
+      },
+    };
+  }
+
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
 
-    // Request the filled OFFICIAL HMRC SA100 + SA103S as a print-ready PDF (`?format=pdf`).
-    // On success the response is a PDF blob; on failure the route returns JSON { error }.
+    // `?format=boxes` — the server validates EVERYTHING and prepares the return, then hands
+    // back the box rows. Asking for these first (rather than the PDF) is what lets the choice
+    // screen appear only after a return the server accepted: every refusal — wrong tax year,
+    // turnover at or above the short-form limit, a net loss, a blocking TR2 answer, an
+    // unconfirmed declaration — surfaces here, before either route is offered.
     let res: Response;
     try {
-      res = await fetch("/api/prepared-return?format=pdf", {
+      res = await fetch("/api/prepared-return?format=boxes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          personal: {
-            fullName: values.fullName,
-            utr: values.utr,
-            nino: values.nino,
-            dateOfBirth: values.dateOfBirth,
-            address: {
-              line1: values.addressLine1,
-              // Omit line2 from the payload when blank so the generator skips the line.
-              line2: values.addressLine2?.trim()
-                ? values.addressLine2
-                : undefined,
-              town: values.town,
-              postcode: values.postcode,
-            },
-            businessPostcode: values.businessPostcode,
-            businessDescription: values.businessDescription,
-            taxYear,
-            region,
-            // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
-            // carries a valid in-year date; a date typed then switched back to "no" is dropped
-            // rather than sent, so it can never reach box 5 / box 6.
-            trading: {
-              startedInYear: values.startedInYear === "yes",
-              ceasedInYear: values.ceasedInYear === "yes",
-              ...(values.startedInYear === "yes"
-                ? { startDate: values.startDate }
-                : {}),
-              ...(values.ceasedInYear === "yes"
-                ? { ceaseDate: values.ceaseDate }
-                : {}),
-            },
-            // The nine TR2 answers, as booleans. Built from the canonical list so a question
-            // cannot be asked on screen and then dropped from the payload — which would reach
-            // the route as unanswered and be refused, rather than silently defaulting.
-            // `=== "yes"` is safe only because the schema has already rejected anything that
-            // is not "yes" or "no"; an unanswered question never gets this far.
-            supplementaryPages: Object.fromEntries(
-              SA100_TR2_QUESTIONS.map(({ key }) => [
-                key,
-                values[key] === "yes",
-              ]),
-            ),
-            // Omit the whole block unless they filled it in — the schema already guarantees
-            // it's either all present or all blank, so testing one field is enough.
-            ...(values.sortCode?.trim()
-              ? {
-                  bankDetails: {
-                    bankName: values.bankName,
-                    accountHolder: values.accountHolder,
-                    sortCode: digitsOnly(values.sortCode),
-                    accountNumber: digitsOnly(values.accountNumber ?? ""),
-                  },
-                }
-              : {}),
-          },
-          figures,
-          // The declaration was already confirmed on the preceding step (the calculator
-          // only reaches this form via DeclarationGate's onConfirmed, which requires all
-          // four ticked), so every statement is true here. The prepared-return route is the
-          // authoritative gate and re-validates these against the current version.
-          declaration: {
-            confirmations: Object.fromEntries(
-              DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
-            ),
-            declarationVersion: DECLARATION_VERSION,
-          },
-        }),
+        body: JSON.stringify(requestBody(values)),
       });
     } catch {
       setServerError("Network error. Please try again.");
       return;
     }
 
-    if (
-      !res.ok ||
-      !res.headers.get("content-type")?.includes("application/pdf")
-    ) {
-      // Error responses are JSON { ok:false, error }; fall back to a generic message.
-      const msg = await res
-        .json()
-        .then((b: { error?: string }) => b.error)
-        .catch(() => undefined);
-      setServerError(msg ?? "Something went wrong. Please try again.");
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      handover?: OnlineHandover;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !body?.ok || !body.handover) {
+      setServerError(body?.error ?? "Something went wrong. Please try again.");
       return;
     }
 
-    // Download the PDF via a temporary blob URL + programmatic anchor click, so the subbie
-    // gets a real file to print, sign and post (no pop-up to be blocked).
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    // Hyphenated: taxYear is "2025/26" and a "/" in a download filename is a path separator.
-    a.download = `prepared-tax-return-${taxYear.replace(/\//g, "-")}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    // Revoke shortly after so the download has started (immediate revoke can race it).
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setHandover(body.handover);
+  }
+
+  /**
+   * The paper route: re-POST for the PDF and download it.
+   *
+   * A second request carrying the same PII is acceptable because the flow is stateless by
+   * design — nothing is stored between the two, so there is no server-side handle to pass
+   * instead. It sends `requestBody` so the PDF cannot be built from a different body than the
+   * boxes already on screen.
+   *
+   * `form.getValues()` is the RAW field values, where `onSubmit` was handed zod's PARSED ones —
+   * the schema's only transforms are `.trim()`, and the route trims every string it reads
+   * (`asRequired`), so the two bodies mean the same thing. Add a transform with real semantics
+   * to the schema and that stops being true: capture the submitted values instead.
+   */
+  async function downloadPdf() {
+    setPdfError(null);
+    setDownloading(true);
+    try {
+      const res = await fetch("/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody(form.getValues())),
+      });
+      if (
+        !res.ok ||
+        !res.headers.get("content-type")?.includes("application/pdf")
+      ) {
+        // Error responses are JSON { ok:false, error }; fall back to a generic message.
+        const msg = await res
+          .json()
+          .then((b: { error?: string }) => b.error)
+          .catch(() => undefined);
+        setPdfError(msg ?? "Something went wrong. Please try again.");
+        return;
+      }
+      // Download via a temporary blob URL + programmatic anchor click, so the subbie gets a
+      // real file to print, sign and post (no pop-up to be blocked).
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      // Hyphenated: taxYear is "2025/26" and a "/" in a download filename is a path separator.
+      a.download = `prepared-tax-return-${taxYear.replace(/\//g, "-")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Revoke shortly after so the download has started (immediate revoke can race it).
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setPdfError("Network error. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
   }
 
   // We hold one year of official templates and one signed-off box map, so any other year can't
@@ -437,6 +516,35 @@ export function PrepareReturnForm({
           Back
         </Button>
       </div>
+    );
+  }
+
+  // The box list. Reached only from the choice screen, which is reached only from a prepared
+  // return — so there is no path to a figure the server didn't produce.
+  if (handover && showOnline) {
+    return (
+      <OnlineHandoverView
+        handover={handover}
+        onBack={() => setShowOnline(false)}
+      />
+    );
+  }
+
+  if (handover) {
+    return (
+      <FilingRouteChoice
+        taxYear={taxYear}
+        onFileOnline={() => {
+          onRouteChosen?.("online");
+          setShowOnline(true);
+        }}
+        onDownloadPdf={() => {
+          onRouteChosen?.("post");
+          void downloadPdf();
+        }}
+        downloading={downloading}
+        error={pdfError}
+      />
     );
   }
 
