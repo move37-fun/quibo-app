@@ -209,6 +209,36 @@ export function incomeTaxBandsFor(region: TaxRegion): readonly TaxBand[] {
 }
 
 /**
+ * Can we produce a figure for this region AT ALL?
+ *
+ * THE single predicate behind every "we don't cover you" refusal — the calculator's
+ * region gate (lib/calculator/resume.ts) and the prepared-return route both consult
+ * it, and nothing hard-codes `region === "scotland"` anywhere else.
+ *
+ * DERIVED from SCOTTISH_RATES_SIGNED_OFF rather than being a second constant, which
+ * is the whole point. Two independent switches could disagree, and the dangerous
+ * disagreement is silent: refusing to estimate for a Scottish subbie while still
+ * preparing them a return computed on rUK bands. Deriving it means re-opening
+ * Scotland stays the one-line flip the gate advertises, and re-opens both surfaces
+ * together or neither.
+ *
+ * Note the asymmetry with `incomeTaxBandsFor`, which is deliberate. That function
+ * degrades a closed gate to rUK bands so a caller always gets *an* answer; this one
+ * exists so the customer-facing surfaces can decline to answer instead. Falling back
+ * to rUK bands is right for an internal helper and wrong for a subbie who has just
+ * told us they live in Scotland — the estimate would be plausible, quietly generous,
+ * and impossible to spot by eye (see the £428 on the gate above).
+ *
+ * Generalises correctly: Wales has the power to set its own rates and currently
+ * matches rUK exactly, so if it ever diverges it gets a table, a gate and this
+ * predicate — not a second `if`.
+ */
+export function isSupportedTaxRegion(region: TaxRegion): boolean {
+  if (region !== "scotland") return true;
+  return SCOTTISH_RATES_SIGNED_OFF;
+}
+
+/**
  * Class 4 National Insurance — charged on PROFIT (not on taxable income).
  * Bands are expressed against profit directly, so the first band starts at the
  * lower profits limit.

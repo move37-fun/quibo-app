@@ -3,6 +3,7 @@ import {
   DEFAULT_EXPENSE_RATE,
   INCOME_TAX_BANDS,
   incomeTaxBandsFor,
+  isSupportedTaxRegion,
   MAX_DEFAULT_EXPENSE_RATE,
   SCOTTISH_INCOME_TAX_BANDS,
   SCOTTISH_RATES_SIGNED_OFF,
@@ -778,5 +779,33 @@ describe("incomeTaxBandsFor — the sign-off gate", () => {
   it("always hands rest-of-UK the rest-of-UK table", () => {
     // Not gated — closing the gate must never disturb the majority path.
     expect(incomeTaxBandsFor("rest_of_uk")).toBe(INCOME_TAX_BANDS);
+  });
+});
+
+describe("isSupportedTaxRegion — the customer-facing refusal", () => {
+  it("supports Scotland exactly when the gate is open, and never otherwise", () => {
+    // DERIVED from the same flag as incomeTaxBandsFor, not a second constant. Two
+    // independent switches could disagree, and the dangerous disagreement is silent:
+    // refusing to estimate for a Scottish subbie while still preparing them a return
+    // computed on rUK bands. This assertion is what holds them together.
+    expect(isSupportedTaxRegion("scotland")).toBe(SCOTTISH_RATES_SIGNED_OFF);
+  });
+
+  it("always supports rest-of-UK", () => {
+    // England, Wales and NI share the rUK table, which is signed off, so this must
+    // never depend on the Scottish gate.
+    expect(isSupportedTaxRegion("rest_of_uk")).toBe(true);
+  });
+
+  it("is the OPPOSITE of incomeTaxBandsFor's fallback, on purpose", () => {
+    // incomeTaxBandsFor degrades a closed gate to rUK bands so internal callers always
+    // get an answer; isSupportedTaxRegion exists so customer-facing surfaces can refuse
+    // to answer instead. If someone "simplifies" the predicate to read the band table
+    // (`incomeTaxBandsFor(r) === SCOTTISH_INCOME_TAX_BANDS` would look equivalent) this
+    // still passes — but if they invert the fallback so a closed gate throws or returns
+    // Scottish bands, this pins the intended asymmetry.
+    if (SCOTTISH_RATES_SIGNED_OFF) return;
+    expect(incomeTaxBandsFor("scotland")).toBe(INCOME_TAX_BANDS);
+    expect(isSupportedTaxRegion("scotland")).toBe(false);
   });
 });

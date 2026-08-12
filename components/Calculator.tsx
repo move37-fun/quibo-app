@@ -7,6 +7,7 @@ import { StatementUploadForm } from "@/components/bank-statements/StatementUploa
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import { DoneStep } from "@/components/calculator/steps/DoneStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
+import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
@@ -252,6 +253,32 @@ export function Calculator({
       region,
     });
 
+    if (result.kind === "region") {
+      // Region gate: we hold no signed-off band table for where this subbie lives, so
+      // we decline rather than estimate on the wrong schedule. Checked before the VAT
+      // branch below for the reason given in estimateFrom — the VAT screen offers a
+      // human, and for an uncovered region there is nobody to offer.
+      //
+      // This event is the ONLY trace a gated subbie leaves: they never reach calc_done
+      // and no lead row is written, so without it refused demand for a market we have
+      // declined would be invisible.
+      track(
+        "calc_region_gate",
+        {
+          product: trade.id,
+          source: trade.slug,
+          town,
+          // Which region was refused — read off the outcome, not the state variable,
+          // so it cannot disagree with the decision that produced this screen.
+          region: result.region,
+          total: parseMoney(values.total) ?? 0,
+        },
+        { sessionId },
+      );
+      setStep("region");
+      return;
+    }
+
     if (result.kind === "vat") {
       // VAT gate: at or above the registration threshold the subbie is out of scope
       // for a self-serve estimate. Record the gate hit — this segment never reaches
@@ -334,6 +361,8 @@ export function Calculator({
       )}
 
       {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
+
+      {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" && (
         <CaptureStep

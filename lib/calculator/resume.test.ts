@@ -10,7 +10,10 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import {
+  SCOTTISH_RATES_SIGNED_OFF,
+  VAT_REGISTRATION_THRESHOLD,
+} from "@/config/tax-rates";
 import {
   clearResumeState,
   estimateFrom,
@@ -305,6 +308,61 @@ describe("estimateFrom", () => {
       opts,
     );
     expect(outcome.kind).toBe("estimate");
+  });
+
+  describe("the region gate", () => {
+    const scottish = { ...opts, region: "scotland" as const };
+
+    // TRACKS the sign-off flag rather than hard-coding today's answer, so re-opening
+    // Scotland flips this expectation instead of breaking the suite. Same pattern as
+    // the engine's own gate test.
+    it("refuses a region with no signed-off band table", () => {
+      expect(estimateFrom(figures({ total: "42,000" }), scottish)).toEqual(
+        SCOTTISH_RATES_SIGNED_OFF
+          ? expect.objectContaining({ kind: "estimate" })
+          : { kind: "region", region: "scotland" },
+      );
+    });
+
+    it("still estimates for a supported region", () => {
+      const outcome = estimateFrom(figures({ total: "42,000" }), {
+        ...opts,
+        region: "rest_of_uk",
+      });
+      expect(outcome.kind).toBe("estimate");
+    });
+
+    it("treats an absent region as the supported default, not as a refusal", () => {
+      // The pSEO worked example and any session stored before the question shipped
+      // pass no region at all. Those must keep estimating, or the gate would silently
+      // black out the marketing pages.
+      expect(estimateFrom(figures({ total: "42,000" }), opts).kind).toBe(
+        "estimate",
+      );
+    });
+
+    it("gates on region BEFORE the VAT threshold", () => {
+      // A Scottish subbie above the VAT threshold is out of scope twice over. The
+      // region gate has to win: the VAT screen offers a human ("get in touch and
+      // we'll work it out with you properly"), which is a promise nobody can keep for
+      // a region we have declined to cover. Reversing the two checks in estimateFrom
+      // would make this return "vat" and the product would over-promise.
+      expect(estimateFrom(figures({ total: "120000" }), scottish)).toEqual(
+        SCOTTISH_RATES_SIGNED_OFF
+          ? { kind: "vat" }
+          : { kind: "region", region: "scotland" },
+      );
+    });
+
+    it("names the refused region on the outcome", () => {
+      // The analytics event reads the region off the outcome, not off component
+      // state, so refused demand stays countable per region.
+      const outcome = estimateFrom(figures({ total: "42,000" }), scottish);
+      if (SCOTTISH_RATES_SIGNED_OFF) return;
+      expect(outcome.kind).toBe("region");
+      if (outcome.kind !== "region") return;
+      expect(outcome.region).toBe("scotland");
+    });
   });
 
   it("reports nothing for figures that can't support a calculation", () => {

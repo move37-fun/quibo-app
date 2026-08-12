@@ -24,6 +24,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../test/dom-stubs";
 import { Calculator } from "@/components/Calculator";
+import { SCOTTISH_RATES_SIGNED_OFF } from "@/config/tax-rates";
 import { getTradeById, type Trade } from "@/config/trades";
 import { setTracker, type TrackEvent } from "@/lib/analytics/track";
 import { RESUME_STORAGE_KEY, type ResumeState } from "@/lib/calculator/resume";
@@ -150,6 +151,57 @@ describe("Calculator resume", () => {
     seed(stored({ figures: { ...stored().figures, total: "120000" } }));
     await mountAt(`/${trade.slug}?step=vat`);
     expect(screen.getByText("This one needs a human")).toBeDefined();
+  });
+
+  // The region gate, driven through the STORED region rather than the Base UI select:
+  // seeding it exercises the same onCalculate path a click would, without depending on
+  // portal/popup behaviour in jsdom. Every expectation tracks SCOTTISH_RATES_SIGNED_OFF
+  // so re-opening Scotland flips these rather than breaking them.
+  describe("the region gate", () => {
+    /** The gate's headline, matched loosely because the copy uses a curly apostrophe. */
+    const GATE_HEADLINE = /We can.t do Scotland yet/;
+
+    it("blocks the calculation and records the refusal", async () => {
+      seed(stored({ region: "scotland" }));
+      await mountAt(`/${trade.slug}`);
+      fireEvent.change(screen.getByPlaceholderText("e.g. 42,000"), {
+        target: { value: "42,000" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByText("See my estimate →"));
+      });
+
+      if (SCOTTISH_RATES_SIGNED_OFF) {
+        expect(screen.getByText("You could be owed around")).toBeDefined();
+        expect(events).toContain("calc_done");
+        return;
+      }
+
+      expect(screen.getByText(GATE_HEADLINE)).toBeDefined();
+      // The gate fires its own event precisely BECAUSE this subbie never reaches
+      // calc_done — without it, refused demand for a declined market is invisible.
+      expect(events).toContain("calc_region_gate");
+      // And the estimate must not also be reported: no engine figure was shown.
+      expect(events).not.toContain("calc_done");
+    });
+
+    it("resumes the gate after a reload", async () => {
+      seed(stored({ region: "scotland" }));
+      await mountAt(`/${trade.slug}?step=region`);
+      if (SCOTTISH_RATES_SIGNED_OFF) return;
+      expect(screen.getByText(GATE_HEADLINE)).toBeDefined();
+      // A restore is not a new calculation.
+      expect(events).toEqual([]);
+    });
+
+    it("drops a stale region token once the region is supported again", async () => {
+      // The subbie switched their main home back to rest-of-UK. The gate screen must
+      // not survive that in the URL, or they are told we cannot help someone we can.
+      seed(stored({ region: "rest_of_uk" }));
+      await mountAt(`/${trade.slug}?step=region`);
+      expect(screen.queryByText(GATE_HEADLINE)).toBe(null);
+      expect(currentUrl()).toBe(`/${trade.slug}`);
+    });
   });
 
   it("lands on the declaration gate, never inside the PII form", async () => {

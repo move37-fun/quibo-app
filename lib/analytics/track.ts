@@ -14,6 +14,12 @@ export type TrackEvent =
   | "page_view"
   // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
   | "calc_vat_gate"
+  // Fired when the REGION gate blocks a calculation: the subbie's main home is in a
+  // region we hold no signed-off band table for (Scotland today). Carries `region`,
+  // so refused demand is countable per region — this is the only signal that a market
+  // we have declined is being asked for, since a gated subbie never reaches calc_done
+  // and no lead row is written.
+  | "calc_region_gate"
   // Fired when a subbie opts into the post-estimate "help me file my return" step.
   | "file_help_opened"
   // Fired when a subbie opens the box-by-box SA103S assist from the file-help intro.
