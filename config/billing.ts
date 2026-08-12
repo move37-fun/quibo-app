@@ -32,13 +32,94 @@
 export const BILLING_ENABLED = false;
 
 /**
- * The flat fee, in PENCE (Stripe's smallest-currency-unit convention). Tunable.
+ * The STANDARD fee, in PENCE (Stripe's smallest-currency-unit convention) — the
+ * upper of two bands, and the price quoted in marketing copy ("flat fee from
+ * £99", app/page.tsx). 9900 = £99.00.
  *
- * ⚠️ PLACEHOLDER — pricing is still being tested and this figure is NOT final.
- * 9900 = £99.00, matching the "flat fee from £99" copy currently shown on the
- * calculator capture step. Confirm the real number before go-live.
+ * NOT necessarily the amount charged: see `feeToChargePence`. The fee is banded
+ * by claim size, and an introductory price currently overrides both bands.
  */
 export const QUIBO_FEE_AMOUNT = 9900;
+
+/**
+ * The LOWER band, in pence. 4900 = £49.00 — the honest basis for the "from £49"
+ * entry price.
+ */
+export const QUIBO_FEE_LOWER_BAND_AMOUNT = 4900;
+
+/**
+ * Claim size at which the fee steps up to `QUIBO_FEE_AMOUNT`, in pence.
+ * 99_900 = £999.00, and the higher band applies AT this figure, not above it.
+ *
+ * Rich set this on 12 Aug 2026: "I think we do £49 for under £999 over that £99".
+ * He moved it down from £2,000 in response to the acquisition economics — at the
+ * measured £8.87 cost per lead, break-even lead-to-filed conversion is about 9%
+ * at £99 but about 18% at £49, against 4.3% measured. So a £49 band cannot pay
+ * for its own acquisition, and at a £999 boundary almost every real CIS claim
+ * (typically low thousands) sits in the £99 band while "from £49" stays true.
+ *
+ * ⚠️ A straight percentage of the refund was explicitly REJECTED — it reads as
+ * contingent-fee work, which we must stay clear of because we are not agents.
+ * Do not "simplify" these bands into a percentage.
+ */
+export const FEE_BAND_BOUNDARY_PENCE = 99_900;
+
+/**
+ * Introductory price in pence, given in exchange for a video review.
+ * 1000 = £10.00.
+ *
+ * Rich, 12 Aug 2026: "We give them the discount as long as they do us video
+ * review, if not they ask why only £10 we use it as we need reviews". Note the
+ * review is NOT enforced: it happens after the charge, so there is no gate and no
+ * clawback — the low price is simply the leverage for asking. If that should
+ * change, it is a product decision, not a tidy-up.
+ *
+ * This is NOT tied to the free First-20 cohort, who were promised a free check in
+ * exchange for a video and must never be charged at all (see `isBillingEligible`).
+ */
+export const INTRODUCTORY_FEE_AMOUNT = 1000;
+
+/**
+ * While `true`, `feeToChargePence` returns `INTRODUCTORY_FEE_AMOUNT` for every
+ * claim and the bands are dormant. Flipping it to `false` is the one-line end of
+ * the introductory phase — Rich: "once we get affiliate we can test different".
+ *
+ * Kept as a flag rather than by editing the band constants so the bands stay
+ * live, exported and tested throughout the introductory period.
+ */
+export const INTRODUCTORY_PRICING_ACTIVE = true;
+
+/**
+ * The banded fee for a claim of this size, in pence. Pure; no flags.
+ *
+ * `claimPence` is the ESTIMATED REFUND being claimed, in pence. Throws on a
+ * non-integer, negative or non-finite figure rather than returning a price for
+ * nonsense input — mirrors `calculateRefund`, which rejects an invalid total
+ * instead of computing from it. A silent fallback here would be a figure we
+ * charge someone.
+ */
+export function bandedFeePence(claimPence: number): number {
+  if (!Number.isInteger(claimPence) || claimPence < 0) {
+    throw new Error(
+      "claimPence must be a non-negative integer number of pence",
+    );
+  }
+  return claimPence >= FEE_BAND_BOUNDARY_PENCE
+    ? QUIBO_FEE_AMOUNT
+    : QUIBO_FEE_LOWER_BAND_AMOUNT;
+}
+
+/**
+ * The amount to actually charge for a claim of this size, in pence. THIS is what
+ * call sites use; `bandedFeePence` is the band lookup underneath it.
+ *
+ * Validates even while the introductory price ignores the claim, so a bad claim
+ * fails now rather than at the moment the flag is switched off.
+ */
+export function feeToChargePence(claimPence: number): number {
+  const banded = bandedFeePence(claimPence);
+  return INTRODUCTORY_PRICING_ACTIVE ? INTRODUCTORY_FEE_AMOUNT : banded;
+}
 
 /** Charge currency. GBP only. */
 export const QUIBO_FEE_CURRENCY = "gbp" as const;

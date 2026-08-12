@@ -101,6 +101,34 @@ describe("chargeFilingFee", () => {
     expect(params.statement_descriptor_suffix).toBe("QUIBO");
   });
 
+  // The amount is agreed with the subbie at mandate time and persisted on the
+  // payment row. Reading QUIBO_FEE_AMOUNT here instead would charge whatever the
+  // config says TODAY — a different figure once the fee is banded or the
+  // introductory price ends, and a silent re-pricing of mandates already signed.
+  it("charges the amount authorised at mandate time, not the current config value", async () => {
+    h.store.get.mockResolvedValue({ ...RECORD, amountPence: 1_000 });
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_ok",
+      status: "succeeded",
+    });
+    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    const [params] = h.stripeMock.paymentIntents.create.mock.calls[0];
+    expect(params.amount).toBe(1_000);
+    expect(params.amount).not.toBe(9900);
+  });
+
+  it("refuses to charge a mandate that carries no authorised amount", async () => {
+    // No fallback to a default price: an unpriced mandate is a broken record, and
+    // charging a guess is worse than charging nothing.
+    h.store.get.mockResolvedValue({ ...RECORD, amountPence: null });
+    const result = await chargeFilingFee({
+      paymentId: "pay_1",
+      cohort: "test-2",
+    });
+    expect(result).toEqual({ status: "failed" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
   it("returns a failed status (does NOT throw) on a declined card", async () => {
     const declined = new Stripe.errors.StripeCardError({
       type: "card_error",

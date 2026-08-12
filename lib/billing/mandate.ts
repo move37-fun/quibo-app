@@ -14,8 +14,8 @@
 
 import "server-only";
 import {
+  feeToChargePence,
   isBillingEligible,
-  QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
@@ -30,6 +30,13 @@ export interface CreateMandateInput {
   cohort: string;
   /** Email to attach to the Stripe Customer (for receipts / dashboard lookup). */
   email?: string;
+  /**
+   * The claim being made — the estimated refund, in integer pence. REQUIRED: the
+   * fee is banded by claim size, so without it there is no price to authorise.
+   * Deliberately not optional and with no default, so a missing claim is a refusal
+   * rather than a guessed price.
+   */
+  claimPence: number;
 }
 
 export type CreateMandateResult =
@@ -43,6 +50,12 @@ export type CreateMandateResult =
       paymentId: string;
       /** Publishable key so the client can initialise Stripe.js. */
       publishableKey: string;
+      /**
+       * The fee this mandate authorises, in pence — resolved from the claim and
+       * persisted. Returned so the card form can show the figure it is actually
+       * authorising instead of importing a config constant that may not match.
+       */
+      amountPence: number;
     }
   | { ok: false; error: string };
 
@@ -68,6 +81,17 @@ export async function createMandate(
     return { ok: false, error: "Billing is not configured." };
   }
 
+  // Resolve the price ONCE, here, and persist it — this is the figure the subbie
+  // authorises, and chargeFilingFee later charges the stored value rather than
+  // re-deriving it. Throws on an invalid claim, which the route has already
+  // rejected; caught below and reported as a client-safe refusal.
+  let amountPence: number;
+  try {
+    amountPence = feeToChargePence(input.claimPence);
+  } catch {
+    return { ok: false, error: "Could not price this claim." };
+  }
+
   try {
     // The Stripe calls themselves live in ./stripe-transport (ungated, so the
     // probe can exercise them); this function keeps the gate, the persistence and
@@ -88,7 +112,7 @@ export async function createMandate(
       cohort: input.cohort,
       stripeCustomerId: customerId,
       stripeSetupIntentId: setupIntentId,
-      amountPence: QUIBO_FEE_AMOUNT,
+      amountPence,
       currency: QUIBO_FEE_CURRENCY,
     });
     if (!saved.ok || !saved.id) {
@@ -104,6 +128,7 @@ export async function createMandate(
       customerId,
       paymentId: saved.id,
       publishableKey,
+      amountPence,
     };
   } catch (err) {
     // Do not leak Stripe internals to the client; log server-side.
