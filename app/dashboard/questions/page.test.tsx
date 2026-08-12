@@ -132,6 +132,7 @@ beforeEach(() => {
     {
       leadId: "lead-1",
       taxYear: "2025/26",
+      taxRegion: null,
       maskedName: "J*** S****",
       capturedAt: "2026-01-01T00:00:00.000Z",
     },
@@ -239,6 +240,44 @@ describe("/dashboard/questions", () => {
     expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();
   });
 
+  it("renders NO figure for a Scottish taxpayer while that gate is closed", async () => {
+    // The calculator already refuses to estimate for a Scottish subbie. Without
+    // this, the dashboard was the surface that quietly did it anyway — handing
+    // them a figure computed on rest-of-UK bands that reconciles against every
+    // other box, which is the exact drift config/tax-rates.ts warns about.
+    findAdoptableCases.mockResolvedValue([
+      {
+        leadId: "lead-1",
+        taxYear: "2025/26",
+        taxRegion: "scotland",
+        maskedName: "J*** S****",
+        capturedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    expect(container.querySelector('[data-slot="authorisation-summary"]')).toBe(
+      null,
+    );
+  });
+
   it("renders NO figure for a tax year we hold no signed-off rates for", async () => {
     // The load-bearing case. config/tax-rates.ts holds 2025/26 only, while a
     // subbie can claim four years back, so recompute REFUSES 2023/24 — and a
@@ -248,6 +287,7 @@ describe("/dashboard/questions", () => {
       {
         leadId: "lead-1",
         taxYear: "2023/24",
+        taxRegion: null,
         maskedName: "J*** S****",
         capturedAt: "2026-01-01T00:00:00.000Z",
       },
