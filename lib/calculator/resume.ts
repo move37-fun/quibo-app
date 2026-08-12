@@ -22,7 +22,7 @@ import {
   DEFAULT_TAX_REGION,
   isSupportedTaxRegion,
   isTaxRegion,
-  TAX_YEAR_OPTIONS,
+  isTaxYearOption,
   type TaxRegion,
   VAT_REGISTRATION_THRESHOLD,
 } from "@/config/tax-rates";
@@ -57,16 +57,18 @@ const resumeStateSchema = z.strictObject({
   // Constrained to the years the UI actually offers (config/tax-rates.ts), not a
   // bare string: a hand-edited storage value would otherwise flow straight into
   // <Select value={taxYear}> (which renders empty for an unknown value) and on
-  // to /api/leads. A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
+  // to /api/leads — which now REJECTS a year off the list (it is NOT NULL on the lead
+  // and decides which year's rules a claim runs under), so a stale storage value would
+  // otherwise fail capture at the last step. The check itself is `isTaxYearOption`, the
+  // same predicate that route uses, so storage and the API can't drift apart.
+  // A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
   // keeps the inferred TS type as `string` (matching the `taxYear` state in
   // Calculator.tsx, a plain useState<string>) while still rejecting a foreign
   // value at runtime — TAX_YEAR_OPTIONS is the single source for both the UI and
   // this validation, so the two can't drift apart.
-  taxYear: z
-    .string()
-    .refine((v) => (TAX_YEAR_OPTIONS as readonly string[]).includes(v), {
-      message: "taxYear must be one of the years the calculator offers",
-    }),
+  taxYear: z.string().refine((v) => isTaxYearOption(v), {
+    message: "taxYear must be one of the years the calculator offers",
+  }),
   // Which income tax regime the subbie picked. OPTIONAL, and that is load-bearing:
   // this schema is a strictObject that CLEARS storage on any parse failure, so a
   // required key would wipe every session written before the region question

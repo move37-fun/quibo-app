@@ -55,9 +55,15 @@
  * ---------------------------------------------------------------------------
  * A subbie can claim four years back and the UI never displays the year, so a
  * guessed year would be an invisible misattribution on every proposal row this
- * batch produces. `leads.tax_year` is nullable and calculator leads have one, but
- * cohort/Meta-import leads may not — closing that gap is a separate, tracked
- * decision. This route just refuses rather than guessing.
+ * batch produces. This route refuses rather than guessing.
+ *
+ * That gap is now closed at the source — `leads.tax_year` is NOT NULL as of
+ * 20260812120000, mandatory at capture, and backfilled for the historical
+ * cohort/Meta-import rows that lacked one. The refusal is KEPT anyway, and not as
+ * dead code: this route reads the year through `fetchById` (untyped
+ * `Record<string, unknown>`), so nothing between the column and here re-checks it,
+ * and a batch whose `leadId` is null still has no year to read. Belt and braces on
+ * a value that decides which year's rules a proposal was made under.
  *
  * DEVIATION FROM THE PLAN: the plan/brief named `getLeadStore` (from
  * lib/leads/store.ts) as the way to read the lead's tax year. That store exposes
