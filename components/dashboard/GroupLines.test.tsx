@@ -59,7 +59,9 @@ const screwfix: MerchantGroup = {
 
 describe("GroupLines", () => {
   it("shows every payment in the group once opened, truncating nothing", () => {
-    const { container } = render(<GroupLines group={screwfix} />);
+    const { container } = render(
+      <GroupLines group={screwfix} category="materials" />,
+    );
 
     fireEvent.click(screen.getByText(/7 payments/i));
 
@@ -68,7 +70,7 @@ describe("GroupLines", () => {
   });
 
   it("shows each payment's own date and amount", () => {
-    render(<GroupLines group={screwfix} />);
+    render(<GroupLines group={screwfix} category="materials" />);
 
     fireEvent.click(screen.getByText(/7 payments/i));
 
@@ -89,7 +91,9 @@ describe("GroupLines", () => {
   // below is what actually proves the underlying lines sum to the total; this
   // one only proves the rendered rows match the lines.
   it("shows payments that account for the group total exactly", () => {
-    const { container } = render(<GroupLines group={screwfix} />);
+    const { container } = render(
+      <GroupLines group={screwfix} category="materials" />,
+    );
 
     fireEvent.click(screen.getByText(/7 payments/i));
 
@@ -125,7 +129,7 @@ describe("GroupLines", () => {
       ],
       totalPence: 1_999,
     };
-    render(<GroupLines group={one} />);
+    render(<GroupLines group={one} category="tools_and_equipment" />);
     expect(screen.getByText(/1 payment$/i)).toBeTruthy();
   });
 
@@ -138,7 +142,9 @@ describe("GroupLines", () => {
       lines: [],
       totalPence: 0,
     };
-    const { container } = render(<GroupLines group={empty} />);
+    const { container } = render(
+      <GroupLines group={empty} category="materials" />,
+    );
     expect(container.querySelector('[data-slot="group-lines"]')).toBe(null);
   });
 
@@ -147,7 +153,9 @@ describe("GroupLines", () => {
   // apart from "the attribute never reaches the DOM at all". This is the
   // positive half: a real group must actually carry it.
   it("marks a real group's disclosure with data-slot=group-lines", () => {
-    const { container } = render(<GroupLines group={screwfix} />);
+    const { container } = render(
+      <GroupLines group={screwfix} category="materials" />,
+    );
     expect(container.querySelector('[data-slot="group-lines"]')).not.toBe(null);
   });
 
@@ -172,12 +180,38 @@ describe("GroupLines", () => {
       ],
       totalPence: 2_000,
     };
-    const { container } = render(<GroupLines group={duplicate} />);
+    const { container } = render(
+      <GroupLines group={duplicate} category="materials" />,
+    );
 
     fireEvent.click(screen.getByText(/2 payments/i));
 
     expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(
       2,
+    );
+  });
+
+  // AARON'S CONDITION, and the reason `category` is a required prop rather than
+  // an optional one: the customer must be able to see how EACH payment was
+  // classified before authorising the total, not just the total itself.
+  it("shows the classification on every payment line", () => {
+    render(<GroupLines group={screwfix} category="materials" />);
+
+    fireEvent.click(screen.getByText(/7 payments/i));
+
+    expect(screen.getAllByText("Materials").length).toBe(screwfix.lines.length);
+  });
+
+  // `place_unknown` and `cash_withdrawal` have no category yet — that is exactly
+  // what those questions ask. Rendering nothing would read as "classified as
+  // blank", which is a different and wrong claim.
+  it("says so when the category is not yet decided", () => {
+    render(<GroupLines group={screwfix} category={null} />);
+
+    fireEvent.click(screen.getByText(/7 payments/i));
+
+    expect(screen.getAllByText("Not yet classified").length).toBe(
+      screwfix.lines.length,
     );
   });
 });

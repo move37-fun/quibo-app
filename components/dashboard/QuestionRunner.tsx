@@ -520,7 +520,7 @@ function ConfirmQuestion({
       <CardContent className="flex flex-col gap-2">
         {/* Above the answer buttons: Aaron's condition is that the subbie can
             inspect the individual payments BEFORE answering, not after. */}
-        <GroupLines group={question.group} />
+        <GroupLines group={question.group} category={question.category} />
         <Button
           onClick={() =>
             onAnswer({
@@ -646,7 +646,9 @@ function PlaceUnknownQuestion({
       <CardContent className="flex flex-col gap-2">
         {/* Above the picker: the subbie must be able to inspect the payments
             behind this merchant before naming what it sells. */}
-        <GroupLines group={question.group} />
+        {/* null: naming the category IS this question, so there is nothing to
+            show yet — see GroupLines' doc on why the prop is still required. */}
+        <GroupLines group={question.group} category={null} />
         <select
           className={nativeSelectClass}
           value={category}
@@ -723,7 +725,9 @@ function CashWithdrawalQuestion({
       <CardContent className="flex flex-col gap-3">
         {/* Above the picker: the subbie can inspect the withdrawals behind
             this total before saying what they were for. */}
-        <GroupLines group={question.group} />
+        {/* null: a cash withdrawal has no category until they say what it was
+            spent on, which is precisely what this question asks. */}
+        <GroupLines group={question.group} category={null} />
         <select
           className={nativeSelectClass}
           value={category}
@@ -782,7 +786,7 @@ function ApportionmentQuestion({
       <CardContent className="flex flex-col gap-2">
         {/* Above the percentage input: the subbie must be able to inspect the
             payments before naming a private-use split for them. */}
-        <GroupLines group={question.group} />
+        <GroupLines group={question.group} category={question.category} />
         {question.category === "phone_and_internet" && (
           <p className="text-sm text-muted-foreground">
             {PHONE_PRIVATE_USE_GUIDANCE}
@@ -988,7 +992,7 @@ function BatchSweep({
                 — {formatPence(q.group.totalPence)}, {category?.label}
                 {/* Per row: one click on "Confirm and continue" accepts every
                     row, so each one needs its own way to be inspected. */}
-                <GroupLines group={q.group} />
+                <GroupLines group={q.group} category={q.category} />
               </div>
             </div>
           );
