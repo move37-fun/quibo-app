@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({
     setupIntents: { create: vi.fn() },
   },
   paymentStore: { createMandate: vi.fn() },
-  leadStore: { cohortFor: vi.fn() },
+  cohort: { resolveCohortForLead: vi.fn() },
   state: { billingEnabled: true },
 }));
 
@@ -24,7 +24,9 @@ vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => h.paymentStore,
 }));
-vi.mock("@/lib/leads/store", () => ({ getLeadStore: () => h.leadStore }));
+vi.mock("@/lib/billing/cohort", () => ({
+  resolveCohortForLead: h.cohort.resolveCohortForLead,
+}));
 vi.mock("@/lib/env", () => ({ readEnv: () => "pk_test_probe" }));
 
 import { createMandate } from "./mandate";
@@ -32,7 +34,7 @@ import { createMandate } from "./mandate";
 beforeEach(() => {
   vi.clearAllMocks();
   h.state.billingEnabled = true;
-  h.leadStore.cohortFor.mockResolvedValue("test-2");
+  h.cohort.resolveCohortForLead.mockResolvedValue("test-2");
   h.stripeMock.customers.create.mockResolvedValue({ id: "cus_1" });
   h.stripeMock.setupIntents.create.mockResolvedValue({
     id: "seti_1",
@@ -44,14 +46,14 @@ beforeEach(() => {
 describe("createMandate cohort resolution", () => {
   it("resolves the cohort from the lead, not from the caller", async () => {
     await createMandate({ leadId: "lead_1", claimPence: 500_000 });
-    expect(h.leadStore.cohortFor).toHaveBeenCalledWith("lead_1");
+    expect(h.cohort.resolveCohortForLead).toHaveBeenCalledWith("lead_1");
   });
 
   // THE test in this file. A client that names the paid cohort for a First-20 lead
   // must get nothing — this is the "fabricate attribution" hole from
   // lib/leads/store.ts's campaign comment, but with money attached.
   it("refuses a First-20 lead even though Stripe is configured and billing is on", async () => {
-    h.leadStore.cohortFor.mockResolvedValue("first-20");
+    h.cohort.resolveCohortForLead.mockResolvedValue("first-20");
     const result = await createMandate({
       leadId: "lead_1",
       claimPence: 500_000,
@@ -65,7 +67,7 @@ describe("createMandate cohort resolution", () => {
   it("refuses a lead with no cohort at all", async () => {
     // Every existing lead is NULL after the migration, so "absent" is the common
     // case and must be closed, not open.
-    h.leadStore.cohortFor.mockResolvedValue(null);
+    h.cohort.resolveCohortForLead.mockResolvedValue(null);
     const result = await createMandate({
       leadId: "lead_1",
       claimPence: 500_000,
@@ -75,7 +77,7 @@ describe("createMandate cohort resolution", () => {
   });
 
   it("refuses an unknown lead id", async () => {
-    h.leadStore.cohortFor.mockResolvedValue(undefined);
+    h.cohort.resolveCohortForLead.mockResolvedValue(undefined);
     const result = await createMandate({ leadId: "nope", claimPence: 500_000 });
     expect(result.ok).toBe(false);
   });

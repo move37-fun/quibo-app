@@ -37,6 +37,16 @@ export interface SaveAuthorisationInput {
 
 export interface AuthorisationStore {
   saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean>;
+  /**
+   * How many DISTINCT clients have had a return authorised — the count billing uses
+   * to decide whether the free allowance is used up (see lib/billing/cohort.ts).
+   * Distinct by lead, so a subbie with four years claimed is one client.
+   *
+   * Returns null when the count cannot be established, so the caller can fail closed
+   * rather than treat an outage as "nobody served" (which would read as free) or as
+   * a large number (which would start charging).
+   */
+  servedClientCount(): Promise<number | null>;
 }
 
 /** The row shape, split out so both implementations build it identically. */
@@ -70,6 +80,10 @@ class MemoryAuthorisationStore implements AuthorisationStore {
     this.rows.push(toRow(input));
     return true;
   }
+
+  async servedClientCount(): Promise<number | null> {
+    return new Set(this.rows.map((r) => r.lead_id)).size;
+  }
 }
 
 class SupabaseAuthorisationStore implements AuthorisationStore {
@@ -86,6 +100,23 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Distinct authorised clients. Counts ids rather than rows because one subbie can
+   * authorise several tax years and is still one client. Returns null on error so
+   * billing fails closed instead of reading an outage as "nobody served yet".
+   */
+  async servedClientCount(): Promise<number | null> {
+    const { data, error } = await this.client
+      .from("return_authorisations")
+      .select("lead_id");
+
+    if (error) {
+      console.error("[recompute] servedClientCount failed", error.message);
+      return null;
+    }
+    return new Set((data ?? []).map((r) => r.lead_id)).size;
   }
 }
 
