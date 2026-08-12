@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
@@ -20,15 +21,26 @@ export function AuthorisationFlow({
   result,
   applied,
   flags,
+  needsCard = false,
 }: {
   leadId: string;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
+  /**
+   * Whether a card must be saved before this customer can authorise. Decided
+   * SERVER-side (billing enabled, paid cohort, no mandate yet) — this component
+   * never works out who is chargeable, it is told. Defaults false, so every
+   * existing call site and the whole free cohort behave exactly as before.
+   */
+  needsCard?: boolean;
 }) {
   const [state, setState] = useState<"idle" | "saving" | "done" | "failed">(
     "idle",
   );
+  // Card capture gates the authorise step rather than following it: the charge
+  // fires when they authorise, so the mandate has to exist by then.
+  const [cardSaved, setCardSaved] = useState(false);
 
   async function authorise() {
     setState("saving");
@@ -55,6 +67,23 @@ export function AuthorisationFlow({
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
         <AuthorisationSummary result={result} applied={applied} flags={flags} />
+      </div>
+    );
+  }
+
+  // Card first. The summary and its authorise button only appear once a mandate
+  // exists, so there is no path where authorising charges a card we don't hold.
+  if (needsCard && !cardSaved) {
+    return (
+      <div className="flex flex-col gap-4">
+        <AuthorisationSummary result={result} applied={applied} flags={flags} />
+        <CardMandateForm
+          leadId={leadId}
+          // The claim is the figure the server just recomputed, so the fee band
+          // is derived from a number the customer cannot influence.
+          claimPence={result.overpaidPence}
+          onSaved={() => setCardSaved(true)}
+        />
       </div>
     );
   }

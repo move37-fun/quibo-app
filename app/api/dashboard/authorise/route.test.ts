@@ -21,6 +21,8 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
 });
 
 const state = vi.hoisted(() => ({
+  /** The lead's saved mandate, if any. Null is the common case: no card on file. */
+  mandate: null as { id: string } | null,
   profile: { id: "profile-1", email: "subbie@example.com" } as {
     id: string;
     email: string | null;
@@ -83,6 +85,27 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
   }),
 }));
 
+const chargeFilingFee = vi.fn(
+  async (
+    _i: unknown,
+  ): Promise<{ status: string; paymentIntentId?: string }> => ({
+    status: "succeeded",
+    paymentIntentId: "pi_1",
+  }),
+);
+vi.mock("@/lib/billing/charge", () => ({
+  chargeFilingFee: (i: unknown) => chargeFilingFee(i),
+}));
+
+const latestMandateForLead = vi.fn(
+  async (_leadId: string): Promise<{ id: string } | null> => state.mandate,
+);
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    latestMandateForLead: (id: string) => latestMandateForLead(id),
+  }),
+}));
+
 import { POST } from "./route";
 
 function post(body: unknown): Request {
@@ -109,7 +132,56 @@ beforeEach(() => {
   state.proposals = { kind: "none" };
   state.secondCheckFlags = [];
   state.saveResult = true;
+  state.mandate = null;
   saveAuthorisation.mockClear();
+  chargeFilingFee.mockClear();
+  latestMandateForLead.mockClear();
+});
+
+describe("POST /api/dashboard/authorise — the charge at handover", () => {
+  it("charges nothing when the customer has no saved card", async () => {
+    // The common path, and the free cohort's path: no mandate, no charge, and the
+    // authorisation still succeeds.
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ charge: "none" });
+    expect(saveAuthorisation).toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("charges the mandate found from the lead, never an id from the body", async () => {
+    state.mandate = { id: "pay_real" };
+    // A caller trying to point the charge at someone else's mandate.
+    const res = await POST(
+      post({ leadId: "lead-1", paymentId: "pay_someone_else" }),
+    );
+    expect(res.status).toBe(201);
+    expect(latestMandateForLead).toHaveBeenCalledWith("lead-1");
+    expect(chargeFilingFee).toHaveBeenCalledWith({ paymentId: "pay_real" });
+  });
+
+  it("records the authorisation even when the card is declined", async () => {
+    // The customer authorised — that is a fact, and losing it because a card
+    // failed would be the worse outcome. The decline is reported, not thrown.
+    state.mandate = { id: "pay_1" };
+    chargeFilingFee.mockResolvedValueOnce({
+      status: "failed" as const,
+      paymentIntentId: "pi_declined",
+    });
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ charge: "failed" });
+    expect(saveAuthorisation).toHaveBeenCalled();
+  });
+
+  it("does not charge when the authorisation could not be saved", async () => {
+    // No handover, no charge — the order in the route is what guarantees this.
+    state.mandate = { id: "pay_1" };
+    state.saveResult = false;
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(500);
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/dashboard/authorise", () => {

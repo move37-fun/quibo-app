@@ -4,15 +4,17 @@
  * Card-mandate form (client island) — saves a card off-session for the paid
  * (test-2) flow, ready to be charged the flat filing fee later.
  *
- * ⚠️ BUILT BUT NOT MOUNTED. Nothing in the app imports this component yet —
- * exactly like components/declaration/DeclarationGate.tsx. It exists so a future
- * cohort-aware filing flow can drop it in. Mounting it in the FREE First-20 flow
- * would risk charging that cohort, which must never happen (see config/billing.ts).
+ * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
+ * renders immediately BEFORE the authorise step, because the charge fires when the
+ * customer authorises, so the mandate has to exist by then. It appears only when
+ * the questions page has decided `needsCard` server-side (billing enabled AND the
+ * paid cohort AND no mandate yet), so the free First-20 never sees it.
  *
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
- * paymentId } → render Stripe Elements → present the mandate authorisation text →
- * stripe.confirmSetup to save the card. The later charge is taken server-side via
- * lib/billing/charge.ts (POST /api/billing/charge) using this paymentId.
+ * paymentId, amountPence } → render Stripe Elements → present the mandate
+ * authorisation text → stripe.confirmSetup to save the card. The later charge is
+ * taken server-side at handover, in app/api/dashboard/authorise/route.ts, which
+ * finds this payment record from the lead rather than being handed its id.
  */
 
 import {

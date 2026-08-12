@@ -70,6 +70,16 @@ export interface PaymentStore {
   createMandate(mandate: NewMandate): Promise<SaveResult>;
   /** Read a payment record by id (null if not found). */
   get(id: string): Promise<PaymentRecord | null>;
+  /**
+   * The most recent mandate for a lead, or null when they have none.
+   *
+   * Exists so the charge can find its own payment record from the lead the
+   * SERVER already knows, instead of accepting a `paymentId` from the request. A
+   * client-supplied payment id would let one customer name another customer's
+   * mandate and charge their card — the same instinct as
+   * `/api/dashboard/authorise` recomputing the figure rather than trusting it.
+   */
+  latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
   /** Attach the resolved payment method and mark the mandate saved. */
   attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult>;
   /** Record the charge attempt (PaymentIntent id) and mark it charge_pending. */
@@ -116,6 +126,15 @@ class MemoryPaymentStore implements PaymentStore {
 
   async get(id: string): Promise<PaymentRecord | null> {
     return this.rows.get(id) ?? null;
+  }
+
+  async latestMandateForLead(leadId: string): Promise<PaymentRecord | null> {
+    // Insertion order is chronological in a Map, so the last match is the newest.
+    let found: PaymentRecord | null = null;
+    for (const row of this.rows.values()) {
+      if (row.leadId === leadId) found = row;
+    }
+    return found;
   }
 
   async attachPaymentMethod(
@@ -227,6 +246,24 @@ export class SupabasePaymentStore implements PaymentStore {
 
     if (error) {
       console.error("[billing] supabase payment read failed", error.message);
+      return null;
+    }
+    return data ? rowToRecord(data) : null;
+  }
+
+  async latestMandateForLead(leadId: string): Promise<PaymentRecord | null> {
+    const { data, error } = await this.client
+      .from("payments")
+      .select(
+        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+      )
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[billing] supabase mandate lookup failed", error.message);
       return null;
     }
     return data ? rowToRecord(data) : null;
