@@ -177,10 +177,43 @@ settings either way.
 
 Production only. Staging keeps **test** keys.
 
+### The exact sequence
+
+Everything below runs from the repo root, in a **real terminal** (not an agent shell, not
+`!`-prefixed) for the reason in the warning further down. Nothing here enables charging:
+`BILLING_ENABLED` is still `false`, and §8 is the only step that changes that.
+
+**4.1 — Mint a RESTRICTED live key.** Stripe dashboard in **live** mode → Developers → API
+keys → *Create restricted key*. Name it `quibo-production-charge`, and grant **Write** on
+exactly three resources, leaving every other permission at *None*:
+
+| Resource | Permission | Why it is needed |
+| --- | --- | --- |
+| Customers | Write | `createCustomerAndSetupIntent` creates the Customer |
+| SetupIntents | Write | creates it, and reads the saved method back off it |
+| PaymentIntents | Write | the off-session charge itself |
+
+This is **not** the `rk_live_` read-only key used for the activation check — that one cannot
+write and the charge would fail. It is also deliberately **not** a full-access `sk_live_`:
+the account holds two other businesses' live revenue, so the narrow scope is the mechanism.
+Refunds are done by hand in the dashboard, so they need no API permission.
+
+**4.2 — Upload it.** The prompt does not echo; paste and press return once.
+
 ```sh
-# In a REAL terminal — see the warning below.
 npx wrangler secret put STRIPE_SECRET_KEY --env production
 ```
+
+**4.3 — Confirm the name landed** (this proves the name exists, **not** that the value is
+non-empty — §5's probe is what proves that):
+
+```sh
+npx wrangler secret list --env production | grep STRIPE
+```
+
+**4.4 — The publishable key is a `var`, not a secret**, so it goes in `wrangler.jsonc`'s
+production `vars` block and needs a **PR** — it is a tracked file. It also only takes effect
+on the next production **deploy**, so it goes live with the release, not immediately.
 
 `STRIPE_PUBLISHABLE_KEY` is **not** a secret and goes in `wrangler.jsonc` as a production
 `var`. It must be **added** — the production `vars` block does not contain it today; the
@@ -218,14 +251,53 @@ SetupIntent directly and says so in a comment — "so we don't need a setup_inte
 learn the payment method". Registering `setup_intent.*` would deliver events we silently
 drop.
 
-Then set the signing secret, in a real terminal per §4:
+### The exact sequence
+
+**5.1 — Create the endpoint.** Stripe dashboard in **live** mode → Developers → Webhooks →
+*Add endpoint*. URL `https://quibo.co.uk/api/stripe/webhook`, description `quibo-production`,
+and add **only** the two events above.
+
+**5.2 — Reveal that endpoint's signing secret** (*Reveal* under Signing secret) and upload it.
+It must be **that endpoint's** `whsec_`, not the one `stripe listen` printed during local
+testing — those are different secrets and the CLI's will fail every real event:
 
 ```sh
 npx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
 ```
 
+**5.3 — Verify BOTH secrets with one probe.** Each `secret put` publishes a new Worker
+version and takes ~60–90s to propagate, so wait first, then require a *consistent* answer
+across several requests:
+
+```sh
+sleep 90
+for i in 1 2 3 4 5; do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST https://quibo.co.uk/api/stripe/webhook
+done
+```
+
+Read the result from [the handler](../app/api/stripe/webhook/route.ts) — it checks its
+configuration *before* it checks the signature, which is what makes an unsigned POST a
+complete test of both secrets:
+
+| Five identical results | Meaning |
+| --- | --- |
+| **`400`** | ✅ **Both secrets are set and non-empty.** The route got past its config check and rejected the missing signature, which is exactly right. |
+| `503` | ❌ `STRIPE_SECRET_KEY` **or** `STRIPE_WEBHOOK_SECRET` is missing or an **empty string** — almost always an empty upload from a non-TTY shell. Re-run the `secret put` in a real terminal. |
+| mixed `400`/`503` | Propagation is still in flight across colos. Wait and repeat; do not conclude anything from a flapping result. |
+
+This probe is safe to run repeatedly: it creates nothing, charges nothing, and an unsigned
+request can never be mistaken for a Stripe event.
+
 Staging's equivalent endpoint is `https://staging.quibo.co.uk/api/stripe/webhook` and stays
 on **test** mode.
+
+### After both steps
+
+The secrets are live immediately (each `put` publishes a version), but the **publishable
+key** from §4.4 is a `var` and only ships on the next production deploy. So the last action
+is a release — and note that `BILLING_ENABLED` is still `false`, so none of this can charge
+anyone until §8.
 
 ## 6. Shared-account hygiene — Gabriel and Rich
 
