@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -65,9 +66,12 @@ export default async function UploadPage({
           <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
             Send us your CIS documents
           </h1>
+          {/* NB "one-time" was true when the page only carried the single-use CIS
+              submission; the bank-statement section below is repeatable, so the copy
+              now promises privacy rather than a single use it no longer has. */}
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            This is a private, one-time link. Add your details and statements
-            below and we&apos;ll check your CIS refund.
+            This is your own private link. Add your details, your CIS statements
+            and your bank statements below, and we&apos;ll check your refund.
           </p>
         </div>
       </section>
@@ -86,6 +90,27 @@ export default async function UploadPage({
             title="Thanks — we've already got your documents"
             body="This link has already been used. If you think something's missing, just message Quibo."
           />
+        )}
+
+        {/*
+          Bank statements — the SAME link, a second and independent submission.
+
+          Shown for `valid` AND `used`, and deliberately not for `expired`. Single-use
+          is a property of the CIS submission (it carries UTR/NI/DOB and is claimed
+          atomically), not of the link: bank statements are explicitly repeatable, one
+          batch per account. So a subbie who has already sent their CIS documents must
+          still be able to send statements through the link they were given, rather
+          than being told the door is shut and needing a fresh one nobody knows to mint.
+          Expiry is what bounds this, and it applies to both halves.
+
+          This is why it lives on the existing link rather than a second one: on live,
+          46 of 47 minted links expired unused, so asking this cohort to complete two
+          separate web journeys would multiply the drop-off rather than fix the gap.
+        */}
+        {result.status !== "expired" && (
+          <div className="border-border mt-10 border-t pt-10">
+            <StatementUploadForm ownership={{ kind: "token", token }} />
+          </div>
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
