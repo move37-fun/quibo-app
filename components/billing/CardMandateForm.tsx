@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   PAID_COHORT,
-  QUIBO_FEE_AMOUNT,
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
@@ -40,6 +39,8 @@ interface SetupIntentResponse {
   clientSecret?: string;
   publishableKey?: string;
   paymentId?: string;
+  /** The fee resolved server-side from the claim, in pence. */
+  amountPence?: number;
   error?: string;
 }
 
@@ -47,17 +48,25 @@ export function CardMandateForm({
   leadId,
   email,
   cohort = PAID_COHORT,
+  claimPence,
   onSaved,
 }: {
   leadId?: string;
   email?: string;
   /** Cohort tag; defaults to the paid cohort. Non-paid cohorts are refused server-side. */
   cohort?: string;
+  /**
+   * The claim being made — estimated refund, in integer pence. Required: the fee
+   * is banded by claim size, and the server refuses a mandate without it rather
+   * than pricing a guess.
+   */
+  claimPence: number;
   /** Called with our payment record id once the card is saved. */
   onSaved?: (paymentId: string) => void;
 }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
+  const [amountPence, setAmountPence] = useState<number | null>(null);
   const [stripePromise, setStripePromise] =
     useState<Promise<Stripe | null> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,21 +79,26 @@ export function CardMandateForm({
         const res = await fetch("/api/billing/setup-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ leadId, email, cohort }),
+          body: JSON.stringify({ leadId, email, cohort, claimPence }),
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (cancelled) return;
+        // amountPence is checked alongside the rest: without it there is no figure
+        // to show, and a mandate form that cannot state its own amount must not
+        // render at all.
         if (
           !data.ok ||
           !data.clientSecret ||
           !data.publishableKey ||
-          !data.paymentId
+          !data.paymentId ||
+          typeof data.amountPence !== "number"
         ) {
           setError(data.error ?? "Could not start payment setup.");
           return;
         }
         setClientSecret(data.clientSecret);
         setPaymentId(data.paymentId);
+        setAmountPence(data.amountPence);
         setStripePromise(loadStripe(data.publishableKey));
       } catch {
         if (!cancelled) setError("Network error. Please try again.");
@@ -93,7 +107,7 @@ export function CardMandateForm({
     return () => {
       cancelled = true;
     };
-  }, [leadId, email, cohort]);
+  }, [leadId, email, cohort, claimPence]);
 
   if (error) {
     return (
@@ -103,7 +117,7 @@ export function CardMandateForm({
     );
   }
 
-  if (!clientSecret || !stripePromise || !paymentId) {
+  if (!clientSecret || !stripePromise || !paymentId || amountPence === null) {
     return (
       <Card className="rounded-3xl p-5 sm:p-6">
         <p className="text-muted-foreground text-sm">Loading secure payment…</p>
@@ -114,7 +128,11 @@ export function CardMandateForm({
   return (
     <Card className="rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       <Elements stripe={stripePromise} options={{ clientSecret }}>
-        <MandateFields paymentId={paymentId} onSaved={onSaved} />
+        <MandateFields
+          paymentId={paymentId}
+          amountPence={amountPence}
+          onSaved={onSaved}
+        />
       </Elements>
     </Card>
   );
@@ -122,9 +140,12 @@ export function CardMandateForm({
 
 function MandateFields({
   paymentId,
+  amountPence,
   onSaved,
 }: {
   paymentId: string;
+  /** The fee the server resolved and stored — the figure actually authorised. */
+  amountPence: number;
   onSaved?: (paymentId: string) => void;
 }) {
   const stripe = useStripe();
@@ -158,20 +179,31 @@ function MandateFields({
     <form onSubmit={onSubmit}>
       <h2 className="text-2xl font-bold">Save your card</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        We&apos;ll only take our flat {formatGBP(QUIBO_FEE_AMOUNT / 100)} fee
-        when your return is filed. Nothing is charged now.
+        We&apos;ll only take our {formatGBP(amountPence / 100)} fee when your
+        return is ready to file. Nothing is charged now.
       </p>
 
       <div className="mt-4">
         <PaymentElement />
       </div>
 
-      {/* Mandate authorisation — required to charge a saved card off-session. */}
+      {/*
+        Mandate authorisation — required to charge a saved card off-session, and
+        the operative sentence if a charge is ever disputed, so the amount and the
+        trigger must both be exact. The trigger is Rich's, 12 Aug 2026: "once we
+        give them the file to load into HMRC website we charge, if for any reason
+        they choose not generate file we dont". Note the subbie files it himself on
+        HMRC's site, so "when your return is filed" would name an event we never
+        observe. app/terms/page.tsx still promises the OLD trigger (only after HMRC
+        confirms a refund) and has to be rewritten to match, with Aaron's sign-off,
+        before any real charge.
+      */}
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
-        By saving your card, you authorise Quibo to charge the flat fee of{" "}
-        {formatGBP(QUIBO_FEE_AMOUNT / 100)} to this card when your tax return is
-        filed. This is a one-off charge — no subscription, and nothing is taken
-        until filing.
+        By saving your card, you authorise Quibo to charge{" "}
+        {formatGBP(amountPence / 100)} to this card once we hand you your
+        completed return to file with HMRC. This is a one-off charge — no
+        subscription, and nothing is taken before then. If we never produce your
+        return, you are never charged.
       </p>
 
       {/*

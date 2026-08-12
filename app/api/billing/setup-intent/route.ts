@@ -37,10 +37,20 @@ export async function POST(request: Request) {
     );
   }
 
+  // The claim size sets the fee band, so it is required and validated here rather
+  // than defaulted — a missing or malformed claim must never resolve to a price.
+  if (!Number.isInteger(body.claimPence) || (body.claimPence as number) < 0) {
+    return NextResponse.json(
+      { ok: false, error: "Missing or invalid claimPence." },
+      { status: 400 },
+    );
+  }
+
   const result = await createMandate({
     cohort: body.cohort.trim(),
     leadId: isNonEmpty(body.leadId) ? body.leadId.trim() : undefined,
     email: isNonEmpty(body.email) ? body.email.trim() : undefined,
+    claimPence: body.claimPence as number,
   });
 
   if (!result.ok) {
@@ -58,6 +68,8 @@ export async function POST(request: Request) {
       customerId: result.customerId,
       paymentId: result.paymentId,
       publishableKey: result.publishableKey,
+      // The resolved fee, so the form displays the amount being authorised.
+      amountPence: result.amountPence,
     },
     { status: 201 },
   );
