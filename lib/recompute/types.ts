@@ -1,0 +1,84 @@
+/**
+ * Domain types for the recompute step — the corrected figures a customer
+ * authorises, derived from what they actually confirmed.
+ *
+ * Recompute REFUSES rather than approximates. A tax year we hold no signed-off
+ * figures for, or a missing turnover, produces a refusal — never a figure. Both
+ * would otherwise render perfectly and reconcile against everything else on the
+ * page, which is the failure mode every gate in this repo exists to prevent.
+ */
+import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
+import type { TaxRegion } from "@/config/tax-rates";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { Answer } from "@/lib/live-questions/types";
+import type { Pence } from "@/lib/statement-parse/money";
+
+/**
+ * A component we deliberately did not include, and why.
+ *
+ * Distinct from "the claim is nil": a withheld component means we hold no
+ * signed-off figure, so the total is knowingly incomplete and must say so.
+ */
+export type WithheldReason =
+  | "mileage_rates_not_signed_off"
+  | "use_of_home_below_minimum";
+
+/** Why recompute produced no figure at all. */
+export type RecomputeRefusal = "unsupported_tax_year" | "missing_turnover";
+
+export interface RecomputeInput {
+  /** e.g. "2025/26". Canonicalised internally; no default — see `recompute`. */
+  taxYear: string;
+  region: TaxRegion;
+  /**
+   * Box 9. From the RECONCILED CIS statements, never from the calculator's
+   * estimate — `ConfirmedClaim[]` is money OUT only and can never supply this.
+   */
+  turnoverPence: Pence;
+  /** Box 38. Same source as `turnoverPence`. */
+  cisDeductedPence: Pence;
+  applied: AppliedAnswers;
+  /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */
+  answers: readonly Answer[];
+  /**
+   * Months the customer worked from home. REQUIRED, never defaulted to 12:
+   * HMRC's flat rate is per month, so a subbie who started trading in January
+   * would otherwise claim a full year. Same instinct as `mileageClaimPence`
+   * requiring the tax year rather than assuming the current one.
+   */
+  monthsWorkedFromHome: number;
+}
+
+export interface ExpenseComponents {
+  /** Σ claimablePence over every ConfirmedClaim. */
+  confirmedClaimsPence: Pence;
+  /** Vehicle costs the statement never saw. Only claimable on ACTUALS. */
+  missingVehiclePence: Pence;
+  /** null = withheld (rates not signed off for this year), never a nil claim. */
+  mileagePence: Pence | null;
+  /** null = withheld (below the 25-hour floor), never a nil claim. */
+  useOfHomePence: Pence | null;
+  /** The figure that becomes box 20. Withheld components contribute nothing. */
+  totalPence: Pence;
+  withheld: readonly WithheldReason[];
+}
+
+export interface RecomputeResult {
+  /**
+   * "provisional" while ANY question is outstanding. A box 20 computed mid-flow
+   * is a silent under-claim that reconciles against everything on the page, so
+   * the authorisation view must REFUSE to offer authorisation on a provisional
+   * result rather than merely labelling it.
+   */
+  status: "provisional" | "final";
+  outstandingCount: number;
+  expenses: ExpenseComponents;
+  boxes: Sa103sBoxFigures;
+  taxDuePence: Pence;
+  /** cisDeducted − taxDue. Negative means more tax is owed, not a refund. */
+  overpaidPence: Pence;
+}
+
+export type RecomputeOutcome =
+  | { ok: true; result: RecomputeResult }
+  | { ok: false; refusal: RecomputeRefusal };
