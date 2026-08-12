@@ -7,7 +7,9 @@
  * moves here.
  *
  * Server-only (imports the secret-keyed Stripe client). Stores only Stripe id
- * references via the PaymentStore — never raw card data.
+ * references via the PaymentStore — never raw card data. The Stripe calls live in
+ * ./stripe-transport, which is deliberately ungated so a probe can exercise them;
+ * the gate and the persistence stay here.
  */
 
 import "server-only";
@@ -17,6 +19,7 @@ import {
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
+import { createCustomerAndSetupIntent } from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
 import { getStripe } from "@/lib/stripe/server";
 
@@ -66,33 +69,25 @@ export async function createMandate(
   }
 
   try {
-    const customer = await stripe.customers.create({
-      email: input.email,
-      // Link back to our records; never put card data or refund figures here.
-      metadata: {
-        leadId: input.leadId ?? "",
+    // The Stripe calls themselves live in ./stripe-transport (ungated, so the
+    // probe can exercise them); this function keeps the gate, the persistence and
+    // the client-safe error contract.
+    const { customerId, setupIntentId, clientSecret } =
+      await createCustomerAndSetupIntent(stripe, {
+        email: input.email,
+        leadId: input.leadId,
         cohort: input.cohort,
-      },
-    });
+      });
 
-    // usage: off_session authenticates the card up front so the later
-    // merchant-initiated charge doesn't need the customer back online.
-    const setupIntent = await stripe.setupIntents.create({
-      customer: customer.id,
-      usage: "off_session",
-      automatic_payment_methods: { enabled: true },
-      metadata: { leadId: input.leadId ?? "" },
-    });
-
-    if (!setupIntent.client_secret) {
+    if (!clientSecret) {
       return { ok: false, error: "Could not start payment setup." };
     }
 
     const saved = await getPaymentStore().createMandate({
       leadId: input.leadId,
       cohort: input.cohort,
-      stripeCustomerId: customer.id,
-      stripeSetupIntentId: setupIntent.id,
+      stripeCustomerId: customerId,
+      stripeSetupIntentId: setupIntentId,
       amountPence: QUIBO_FEE_AMOUNT,
       currency: QUIBO_FEE_CURRENCY,
     });
@@ -105,8 +100,8 @@ export async function createMandate(
 
     return {
       ok: true,
-      clientSecret: setupIntent.client_secret,
-      customerId: customer.id,
+      clientSecret,
+      customerId,
       paymentId: saved.id,
       publishableKey,
     };
