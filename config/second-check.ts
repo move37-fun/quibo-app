@@ -1,0 +1,58 @@
+/**
+ * ============================================================================
+ *  AUTO SECOND-CHECK — THRESHOLDS AND GO-LIVE GATE
+ * ============================================================================
+ *
+ *  The brand guard with no accountant in the loop: flag anything aggressive
+ *  back into the questions rather than letting it reach a return unexamined.
+ *
+ *  WHY THESE ARE RULES AND NOT A MODEL'S OPINION. Whether a claim is
+ *  over-claimed is a regulated judgement. A model deciding it would be exactly
+ *  the "invent an authoritative figure" failure every sign-off gate in this
+ *  repo exists to prevent, and it would be invisible: an over-claim a model
+ *  waved through renders identically to one it never saw.
+ *
+ *  If a model is ever added to WRITE the explanation for a check that has
+ *  already fired, it must NOT be told what the thresholds are — the same leak
+ *  rule as CATEGORISE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
+ *  here, because a model that knows the tolerance writes an explanation shaped
+ *  to pass it.
+ * ----------------------------------------------------------------------------
+ */
+
+/**
+ * Global gate. While `false`, no second-check flag may reach a customer.
+ *
+ * Same shape as `RATES_SIGNED_OFF` in config/trade-rates.ts and
+ * `BANK_FEED_ENABLED` in config/bank-feed.ts: the dangerous path stays closed
+ * by default and opens as a deliberate, reviewable one-line change.
+ *
+ * CLOSED. The thresholds below are PROVISIONAL — Aaron has not set them (it is
+ * listed as his open question in the design). A flag is a message telling a
+ * subbie their claim looks aggressive; sending one on a number we invented is
+ * worse than sending none at all.
+ */
+export const SECOND_CHECK_SIGNED_OFF = false;
+
+export interface SecondCheckThresholds {
+  /** Total expenses ÷ turnover above which the whole claim is re-asked. */
+  maxExpenseRatio: number;
+  /** One category ÷ turnover above which that category is re-asked. */
+  maxSingleCategoryRatio: number;
+  /** A single claim at or above this is re-asked on its own. In PENCE. */
+  maxSingleClaimPence: number;
+}
+
+/**
+ * PROVISIONAL PLACEHOLDERS — not signed off, and inert while the gate is shut.
+ *
+ * They exist as concrete numbers rather than TODOs so the rule arithmetic can
+ * be tested unconditionally: see lib/recompute/second-check.ts on why a test
+ * wrapped in `if (FLAG)` asserts nothing for the whole life of a closed flag.
+ * Do not treat them as Aaron's — replace them with his figures when he replies.
+ */
+export const SECOND_CHECK_THRESHOLDS: SecondCheckThresholds = {
+  maxExpenseRatio: 0.6,
+  maxSingleCategoryRatio: 0.4,
+  maxSingleClaimPence: 500_000, // £5,000
+};
