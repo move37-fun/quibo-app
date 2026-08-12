@@ -13,7 +13,9 @@
  *  - NEVER throws on a declined card — a decline returns { status: "failed" } for
  *    the caller to handle.
  *
- * Server-only (imports the secret-keyed Stripe client).
+ * Server-only (imports the secret-keyed Stripe client). The Stripe calls live in
+ * ./stripe-transport, which is deliberately ungated so a probe can exercise them;
+ * the gate, the store writes and the decline mapping above stay here.
  */
 
 import "server-only";
@@ -22,9 +24,12 @@ import {
   isBillingEligible,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
-  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
+import {
+  createOffSessionPaymentIntent,
+  resolveSetupIntentPaymentMethod,
+} from "@/lib/billing/stripe-transport";
 import { getStripe } from "@/lib/stripe/server";
 
 export interface ChargeInput {
@@ -72,11 +77,10 @@ export async function chargeFilingFee(
   let paymentMethodId = record.stripePaymentMethodId;
   if (!paymentMethodId && record.stripeSetupIntentId) {
     try {
-      const setupIntent = await stripe.setupIntents.retrieve(
+      paymentMethodId = await resolveSetupIntentPaymentMethod(
+        stripe,
         record.stripeSetupIntentId,
       );
-      const pm = setupIntent.payment_method;
-      paymentMethodId = typeof pm === "string" ? pm : (pm?.id ?? null);
       if (paymentMethodId) {
         await store.attachPaymentMethod(record.id, paymentMethodId);
       }
@@ -93,24 +97,16 @@ export async function chargeFilingFee(
   }
 
   try {
-    const intent = await stripe.paymentIntents.create(
-      {
-        amount: QUIBO_FEE_AMOUNT,
-        currency: QUIBO_FEE_CURRENCY,
-        customer: record.stripeCustomerId,
-        payment_method: paymentMethodId,
-        // off_session + confirm: charge the saved card now, customer not present.
-        off_session: true,
-        confirm: true,
-        // Shared Stripe account: the account-wide descriptor belongs to another
-        // product, so this suffix is the only way "QUIBO" reaches the statement.
-        statement_descriptor_suffix: QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
-        metadata: { paymentId: record.id, leadId: record.leadId ?? "" },
-      },
+    const intent = await createOffSessionPaymentIntent(stripe, {
+      amountPence: QUIBO_FEE_AMOUNT,
+      currency: QUIBO_FEE_CURRENCY,
+      customerId: record.stripeCustomerId,
+      paymentMethodId,
+      metadata: { paymentId: record.id, leadId: record.leadId ?? "" },
       // Stable per intended charge → a retry returns the same PaymentIntent
       // instead of creating a second one.
-      { idempotencyKey: `filing-fee-${record.id}` },
-    );
+      idempotencyKey: `filing-fee-${record.id}`,
+    });
 
     await store.recordChargeAttempt(record.id, intent.id);
 
