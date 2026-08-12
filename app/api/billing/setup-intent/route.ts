@@ -28,11 +28,13 @@ export async function POST(request: Request) {
     );
   }
 
-  // Cohort is required — createMandate refuses anything but the paid cohort, but
-  // fail fast here with a clear message.
-  if (!isNonEmpty(body.cohort)) {
+  // leadId is required, and a cohort in the body is IGNORED — createMandate resolves
+  // the cohort from the lead row itself. A caller must not be able to name the cohort
+  // that decides whether it can be charged (same rule as `campaign` and
+  // `consentMethod` in lib/leads/store.ts).
+  if (!isNonEmpty(body.leadId)) {
     return NextResponse.json(
-      { ok: false, error: "Missing cohort." },
+      { ok: false, error: "Missing leadId." },
       { status: 400 },
     );
   }
@@ -47,8 +49,7 @@ export async function POST(request: Request) {
   }
 
   const result = await createMandate({
-    cohort: body.cohort.trim(),
-    leadId: isNonEmpty(body.leadId) ? body.leadId.trim() : undefined,
+    leadId: body.leadId.trim(),
     email: isNonEmpty(body.email) ? body.email.trim() : undefined,
     claimPence: body.claimPence as number,
   });

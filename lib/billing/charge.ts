@@ -32,8 +32,6 @@ import { getStripe } from "@/lib/stripe/server";
 export interface ChargeInput {
   /** Our payment record id from createMandate(). */
   paymentId: string;
-  /** Cohort tag — must be the paid cohort or the charge is skipped. */
-  cohort: string;
 }
 
 export type ChargeStatus = "succeeded" | "processing" | "failed" | "skipped";
@@ -51,11 +49,6 @@ export interface ChargeResult {
 export async function chargeFilingFee(
   input: ChargeInput,
 ): Promise<ChargeResult> {
-  // Safety gate — First-20 and any non-paid cohort are never charged.
-  if (!isBillingEligible(input.cohort)) {
-    return { status: "skipped" };
-  }
-
   const stripe = getStripe();
   if (!stripe) {
     return { status: "skipped" };
@@ -65,6 +58,14 @@ export async function chargeFilingFee(
   const record = await store.get(input.paymentId);
   if (!record) {
     return { status: "failed" };
+  }
+
+  // Safety gate on the cohort STORED against this payment — the one resolved from
+  // the lead when the mandate was created, not anything the caller passes. So the
+  // charge is checked against the same value the customer's mandate was created
+  // under, and no request can talk a First-20 payment onto the charge path.
+  if (!isBillingEligible(record.cohort)) {
+    return { status: "skipped" };
   }
 
   // Resolve the saved payment method: prefer the stored id; otherwise read it

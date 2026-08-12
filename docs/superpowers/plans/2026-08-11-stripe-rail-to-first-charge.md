@@ -395,7 +395,15 @@ pages, because until it does the site still promises a trigger we do not honour.
       refund request is inside the policy, so it is part of the mount, not a follow-up.
       Refunds themselves stay **manual in the Stripe dashboard** at 20 × £10 — do not build a
       refund route yet.
-- [ ] **Step 1:** Confirm the cohort tag from T0 Q2 exists and is distinct from `first-20`.
+- [x] **Step 1 — DONE, and it was not a "confirm": the cohort did not exist.** `leads` had no
+      cohort column at all, and both billing routes read the cohort **from the request body** —
+      so a caller naming `"test-2"` for a First-20 lead would have passed the gate the whole
+      First-20 promise rests on. Now `leads.cohort` (nullable, no default), resolved
+      server-side via `LeadStore.cohortFor(leadId)` in `createMandate` and read from
+      `record.cohort` in `chargeFilingFee`. Neither accepts a cohort argument any more.
+- [ ] **Step 1b:** Decide what actually WRITES `cohort = 'test-2'`. Nothing does yet, on
+      purpose — so no lead is chargeable today even with the flag on. This is the remaining
+      decision before a mount can charge anyone.
 - [ ] **Step 2:** Render `CardMandateForm` only when `isBillingEligible(cohort)` passes, passing
       the estimated refund as `claimPence`.
 - [ ] **Step 3:** Write the test that matters most — that a `first-20` lead reaches no mandate
