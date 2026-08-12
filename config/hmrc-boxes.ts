@@ -156,6 +156,30 @@ export const SA103S_TAX_YEAR_START = "2025-04-06";
 export const SA103S_TAX_YEAR_END = "2026-04-05";
 
 /**
+ * THE TWO STATUTORY FILING DEADLINES for `SA103S_FORM_VERSION`'s tax year, as the display
+ * strings the customer-facing screens print.
+ *
+ * HMRC's rule, which is what these are derived from: a PAPER return is due by 31 October
+ * following the end of the tax year, an ONLINE return by the following 31 January. For the
+ * 2025/26 year (`SA103S_TAX_YEAR_END` = 5 April 2026) that is 31 October 2026 and 31 January
+ * 2027.
+ *
+ * BUMP THESE TOGETHER WITH `SA103S_FORM_VERSION` (and the tax-year bounds above) — that is
+ * the whole reason they live here rather than as literals in FilingRouteChoice. The dates
+ * carry a YEAR precisely because the unyeared "31 October" the cards used to print becomes a
+ * PASSED deadline on 1 November next to a live Download button, and a subbie who follows it
+ * files late (£100 minimum penalty). A stale year here is the same defect, so the constants
+ * sit beside the year they belong to and `config/hmrc-boxes.test.ts` asserts they agree with
+ * it.
+ *
+ * DISPLAY STRINGS, not dates to compute with: nothing in this flow compares them to a clock.
+ * `lib/filing/` is pure and deterministic, and the paper route stays offered after 31 October
+ * because we cannot know when the subbie will post — the copy tells them what changes instead.
+ */
+export const SA_PAPER_FILING_DEADLINE = "31 October 2026";
+export const SA_ONLINE_FILING_DEADLINE = "31 January 2027";
+
+/**
  * Turnover ceiling for the SHORT self-employment page. The form prints it twice — "Business
  * income – if your annual business turnover was below £90,000" and box 20's "If your annual
  * turnover was below £90,000 you may just put your total expenses in box 20" — and HMRC

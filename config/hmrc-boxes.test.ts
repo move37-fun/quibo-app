@@ -3,6 +3,8 @@ import {
   computeSa103sBoxes,
   deriveSa103sValues,
   HMRC_BOXES_SIGNED_OFF,
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
   SA103S_BOX_MAP,
   SA103S_CASH_BASIS_EMPTY_BOXES,
   SA103S_DETAIL_BOX_MAP,
@@ -90,6 +92,17 @@ describe("SA103S_BOX_MAP", () => {
     expect(SA103S_TAX_YEAR_START).toBe("2025-04-06");
     expect(SA103S_TAX_YEAR_END).toBe("2026-04-05");
     expect(SA103S_SHORT_FORM_TURNOVER_LIMIT).toBe(90_000);
+  });
+
+  it("keeps both filing deadlines on the year the form covers", () => {
+    // HMRC's rule: paper by 31 October FOLLOWING the end of the tax year, online by the
+    // following 31 January. Derived from SA103S_TAX_YEAR_END here rather than retyped, so
+    // bumping the form year without bumping the deadlines fails instead of printing a stale
+    // year on a customer's screen — where a passed deadline next to a live Download button
+    // costs them a £100 late-filing penalty.
+    const endYear = Number(SA103S_TAX_YEAR_END.slice(0, 4));
+    expect(SA_PAPER_FILING_DEADLINE).toBe(`31 October ${endYear}`);
+    expect(SA_ONLINE_FILING_DEADLINE).toBe(`31 January ${endYear + 1}`);
   });
 });
 

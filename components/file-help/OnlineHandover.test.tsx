@@ -88,6 +88,21 @@ describe("OnlineHandoverView", () => {
     expect(screen.getByText(/we don't file (it )?for you/i)).toBeTruthy();
   });
 
+  it("accounts for the repayment bank details it does not carry", () => {
+    render(<OnlineHandoverView handover={HANDOVER} onBack={vi.fn()} />);
+    // SA100 boxes 4–7 are not in this list — the payload deliberately carries no bank detail
+    // — so the screen has to say where they go instead. A subbie who typed them into the
+    // prepare-return form would otherwise believe the refund destination was handled and
+    // file without one.
+    const heading = screen.getByText(/where your refund goes/i);
+    const panel = heading.parentElement as HTMLElement;
+    expect(panel.textContent).toMatch(/sort code/i);
+    expect(panel.textContent).toMatch(/account number/i);
+    // It names the FIELDS and never a value: no digit belongs in this panel, because the
+    // handover payload holds no sort code or account number to print.
+    expect(panel.textContent).not.toMatch(/\d/);
+  });
+
   it("links to HMRC's own sign-in page", () => {
     render(<OnlineHandoverView handover={HANDOVER} onBack={vi.fn()} />);
     const link = screen.getByRole("link", { name: /sign in to hmrc/i });

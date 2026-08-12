@@ -12,10 +12,20 @@
  * `fireEvent` rather than `userEvent`.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { FilingRouteChoice } from "@/components/file-help/FilingRouteChoice";
+import {
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
+} from "@/config/hmrc-boxes";
 
 function setup(
   overrides: Partial<Parameters<typeof FilingRouteChoice>[0]> = {},
@@ -34,11 +44,67 @@ function setup(
 
 afterEach(cleanup);
 
+/**
+ * The card carrying a given title, as a scoped query root.
+ *
+ * Scoping matters here more than it usually does: an unscoped `getByText(/31 October/)`
+ * matches anywhere in the document, so the two deadlines could be SWAPPED between the cards
+ * and every assertion would still pass — a screen telling a subbie the paper route runs to
+ * January. Each `li` is one route, so `within` a card is the only query that can see the
+ * difference.
+ */
+function card(title: RegExp) {
+  const li = screen.getByText(title).closest("li");
+  if (!li) throw new Error(`No card found for ${title}`);
+  return within(li as HTMLElement);
+}
+
 describe("FilingRouteChoice", () => {
-  it("offers both routes with their own deadlines", () => {
+  it("puts each deadline, with its year, on its own card", () => {
     setup();
-    expect(screen.getByText(/31 January/)).toBeTruthy();
-    expect(screen.getByText(/31 October/)).toBeTruthy();
+    // The YEAR is the point, not just the day: from 1 November the unyeared "31 October" this
+    // replaced advertised a deadline that had already passed, next to a live Download button.
+    // Read from config so a year bump moves the screen and this assertion together.
+    expect(
+      card(/file it online yourself/i).getByText(
+        new RegExp(SA_ONLINE_FILING_DEADLINE),
+      ),
+    ).toBeTruthy();
+    expect(
+      card(/print it and post it/i).getByText(
+        new RegExp(SA_PAPER_FILING_DEADLINE),
+      ),
+    ).toBeTruthy();
+    expect(SA_PAPER_FILING_DEADLINE).toMatch(/\d{4}$/);
+    expect(SA_ONLINE_FILING_DEADLINE).toMatch(/\d{4}$/);
+  });
+
+  it("tells the subbie the paper route closes and online is what's left", () => {
+    setup();
+    // The paper deadline is the earlier of the two, so this clause is what stops someone
+    // downloading the pack in December and posting it.
+    expect(
+      card(/print it and post it/i).getByText(/file online/i),
+    ).toBeTruthy();
+  });
+
+  it("describes the online route as the self-employment section, not the whole return", () => {
+    setup();
+    // "every figure" over-promised: the handover covers the SA103S pages, and the repayment
+    // bank details (SA100 boxes 4–7) are never in it.
+    const online = card(/file it online yourself/i);
+    expect(online.getByText(/self-employment pages/i)).toBeTruthy();
+    expect(online.queryByText(/every figure and which box/i)).toBeNull();
+  });
+
+  it("keeps a visible label on the download button while it works", () => {
+    setup({ downloading: true });
+    // A bare <Spinner /> collapses the button's accessible name to "Loading" and leaves
+    // sighted users with no label either — and this state lasts seconds while the Worker
+    // fills an 11-page PDF.
+    const button = screen.getByRole("button", { name: /preparing your pdf/i });
+    expect((button.textContent ?? "").trim()).toBeTruthy();
+    expect(button.textContent).toMatch(/preparing your pdf/i);
   });
 
   it("calls onFileOnline when the online route is chosen", () => {

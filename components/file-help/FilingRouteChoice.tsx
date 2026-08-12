@@ -9,7 +9,10 @@
  * blocking TR2 answer, turnover at or above the short-form limit, a net loss).
  *
  * The two deadlines are the whole reason this screen exists — paper closes on 31 October,
- * online runs to 31 January — so each card carries its own.
+ * online runs to the following 31 January — so each card carries its own, WITH ITS YEAR, from
+ * config/hmrc-boxes.ts. Never a literal here and never a clock: this branch opens the
+ * November-to-January season, so an unyeared "31 October" is a deadline that has already
+ * passed sitting next to a live Download button, and a subbie who follows it files late.
  *
  * PRESENTATIONAL ONLY: it holds no figures, makes no request, and never sees the personal
  * details. The parent owns both actions.
@@ -25,6 +28,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
+} from "@/config/hmrc-boxes";
 
 export function FilingRouteChoice({
   taxYear,
@@ -73,9 +80,15 @@ export function FilingRouteChoice({
             <ItemTitle className="text-sm font-bold">
               File it online yourself
             </ItemTitle>
+            {/* "Every figure for your self-employment pages", not "every figure": the
+                handover covers the SA103S section we prepared, and a return has boxes we
+                never touch — the repayment bank details among them (OnlineHandoverView
+                says so on the list itself). Promising the whole return would leave a subbie
+                believing anything absent from the list is a box HMRC won't ask about. */}
             <ItemDescription className="text-xs">
-              We show you every figure and which box it goes in. You type them
-              into your own HMRC account. Deadline <strong>31 January</strong>.
+              We show you every figure for your self-employment pages and which
+              box it goes in. You type them into your own HMRC account. Deadline{" "}
+              <strong>{SA_ONLINE_FILING_DEADLINE}</strong>.
             </ItemDescription>
           </ItemContent>
           <ItemFooter>
@@ -90,9 +103,18 @@ export function FilingRouteChoice({
             <ItemTitle className="text-sm font-bold">
               Print it and post it
             </ItemTitle>
+            {/* The closing clause is the one line on this screen that can stop a subbie
+                filing late: the paper deadline is the EARLIER of the two, and past it the
+                only route that is still on time is online. Worded as "counts as late", NOT
+                "HMRC won't accept it" — HMRC does accept a late paper return, it just
+                penalises it, and overstating that would be a second false claim in place of
+                the first. Says what changes rather than when to give up: we cannot know when
+                they will actually post, so the card keeps its Download button either way. */}
             <ItemDescription className="text-xs">
               We fill in the official SA100 and SA103S for you to check, sign
-              and post. Deadline <strong>31 October</strong>.
+              and post. Deadline <strong>{SA_PAPER_FILING_DEADLINE}</strong> —
+              after that a posted return counts as late, so you&apos;d need to
+              file online instead.
             </ItemDescription>
           </ItemContent>
           <ItemFooter className="flex-col items-stretch gap-2">
@@ -103,7 +125,19 @@ export function FilingRouteChoice({
               onClick={onDownloadPdf}
               disabled={downloading}
             >
-              {downloading ? <Spinner /> : "Download my return (PDF)"}
+              {/* Spinner PLUS text, as every other pending button in this repo does
+                  (ContactForm, CaptureStep, DeclarationGate, and the submit button on the
+                  parent form). A bare spinner collapses the accessible name to the
+                  Spinner's "Loading" and drops the label for sighted users too — and the
+                  Worker fills an 11-page PDF, so this state is on screen for seconds. */}
+              {downloading ? (
+                <>
+                  <Spinner />
+                  Preparing your PDF…
+                </>
+              ) : (
+                "Download my return (PDF)"
+              )}
             </Button>
             {error && <FieldError className="font-medium">{error}</FieldError>}
           </ItemFooter>

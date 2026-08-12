@@ -8,8 +8,15 @@
  * No figure is computed here, and no box number is written here — both arrive in the rows.
  *
  * WHY THIS EXISTS ALONGSIDE THE PDF. Paper filing closes on 31 October; online filing runs to
- * 31 January. Handing over the figures is what opens the November-to-January season without an
- * HMRC integration, and the customer still files — so Quibo stays software rather than an agent.
+ * the following 31 January (both dated, from config/hmrc-boxes.ts). Handing over the figures is
+ * what opens the November-to-January season without an HMRC integration, and the customer still
+ * files — so Quibo stays software rather than an agent.
+ *
+ * SCOPE, STATED ON THE SCREEN: this list is the self-employment section, not the whole return.
+ * The repayment bank details the subbie may have typed into the prepare-return form are NOT
+ * here — they are SA100 boxes 4–7, and the handover payload deliberately carries no bank
+ * detail at all (see the allow-list in lib/filing/online-handover.ts) — so the copy tells them
+ * to enter those in HMRC's own journey rather than leaving the refund destination unmentioned.
  *
  * Mirrors HmrcBoxGuide's row layout so the two box surfaces read as one design language.
  */
@@ -24,6 +31,7 @@ import {
   ItemHeader,
   ItemTitle,
 } from "@/components/ui/item";
+import { SA_ONLINE_FILING_DEADLINE } from "@/config/hmrc-boxes";
 import type { HandoverRow, OnlineHandover } from "@/lib/filing/online-handover";
 
 /** HMRC's own sign-in page for filing a Self Assessment return. */
@@ -47,10 +55,10 @@ export function OnlineHandoverView({
           Your figures for HMRC online
         </h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Sign in to your HMRC account and work down this list for your{" "}
-          {handover.taxYear} return. Filing online gives you until{" "}
-          <strong>31 January</strong> — we don&apos;t file it for you, you stay
-          in control.
+          Sign in to your HMRC account and work down this list for the
+          self-employment part of your {handover.taxYear} return. Filing online
+          gives you until <strong>{SA_ONLINE_FILING_DEADLINE}</strong> — we
+          don&apos;t file it for you, you stay in control.
         </p>
       </div>
 
@@ -95,6 +103,22 @@ export function OnlineHandoverView({
           <HandoverRowItem key={row.box} row={row} />
         ))}
       </ul>
+
+      {/* THE REFUND DESTINATION, which nothing else on this screen accounts for. A subbie who
+          filled in the optional bank block on the prepare-return form had it validated, sent
+          with the request, and then dropped by the handover's PII allow-list — those are SA100
+          boxes 4 to 7, not the self-employment pages this list covers. Without this line the
+          most important box to them looks handled, and they file with no repayment details.
+          Their own account details are deliberately NOT restated: this screen holds none. */}
+      <div className="border-border bg-muted mt-6 rounded-2xl border p-4 text-sm">
+        <p className="font-semibold">Where your refund goes</p>
+        <p className="text-muted-foreground mt-1">
+          This list is the self-employment part of your return. HMRC asks
+          separately where to send your refund — your bank or building society
+          name, the account holder&apos;s name, the sort code and the account
+          number. Type those in when HMRC&apos;s own questions reach them.
+        </p>
+      </div>
 
       <p className="text-muted-foreground mt-5 text-center text-xs">
         Check every figure against your own records before you submit. HMRC
