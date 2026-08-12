@@ -18,10 +18,10 @@ import {
   isBillingEligible,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
+import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { createCustomerAndSetupIntent } from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
-import { getLeadStore } from "@/lib/leads/store";
 import { getStripe } from "@/lib/stripe/server";
 
 export interface CreateMandateInput {
@@ -79,7 +79,9 @@ export async function createMandate(
   // reasoning as `campaign` and `consentMethod` in lib/leads/store.ts, with money
   // at stake instead of attribution. An unknown lead resolves to null, which the
   // gate refuses.
-  const cohort = await getLeadStore().cohortFor(input.leadId);
+  // Assigns one on first use, from the served-client count, then never re-decides —
+  // see lib/billing/cohort.ts for the policy and why it is write-once.
+  const cohort = await resolveCohortForLead(input.leadId);
 
   // Safety gate — First-20, an absent cohort, and any non-paid cohort get no mandate.
   if (!isBillingEligible(cohort)) {

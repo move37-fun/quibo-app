@@ -150,6 +150,16 @@ export interface LeadStore {
    * is that it never touches PII.
    */
   cohortFor(leadId: string): Promise<string | null>;
+  /**
+   * Set the billing cohort ONLY if the lead has none yet, and return the cohort that
+   * is actually stored afterwards — which may be a value another request wrote first.
+   *
+   * Write-once on purpose: a cohort decides a customer's price, so re-deciding it
+   * later (as the served-client count grows) would re-price someone who has already
+   * signed up. The condition lives in the WHERE clause rather than in a read-then-
+   * write, so two concurrent requests cannot land two different cohorts.
+   */
+  assignCohortIfUnset(leadId: string, cohort: string): Promise<string | null>;
 }
 
 /**
@@ -174,6 +184,16 @@ class MemoryLeadStore implements LeadStore {
 
   async cohortFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.cohort ?? null;
+  }
+
+  async assignCohortIfUnset(
+    leadId: string,
+    cohort: string,
+  ): Promise<string | null> {
+    const lead = this.leads.find((l) => l.id === leadId);
+    if (!lead) return null;
+    lead.cohort ??= cohort;
+    return lead.cohort;
   }
 
   /** Test/dev helper — not part of the LeadStore interface. */
@@ -263,6 +283,32 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.cohort as string | null) ?? null;
+  }
+
+  async assignCohortIfUnset(
+    leadId: string,
+    cohort: string,
+  ): Promise<string | null> {
+    // `.is("cohort", null)` is the whole safety of this: the condition is evaluated
+    // by Postgres, so a second concurrent request matches no rows and cannot
+    // overwrite the first answer. A no-op update returns no row, so fall through to
+    // reading whatever is actually stored.
+    const { data, error } = await this.client
+      .from("leads")
+      .update({ cohort })
+      .eq("id", leadId)
+      .is("cohort", null)
+      .select("cohort")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] cohort assignment failed", error.message);
+      return null;
+    }
+    if (data?.cohort) return data.cohort as string;
+
+    // Nothing updated: either the lead already had a cohort, or it does not exist.
+    return await this.cohortFor(leadId);
   }
 }
 
