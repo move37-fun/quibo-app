@@ -50,6 +50,11 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   },
+  // AuthoriseAction (rendered once every question is answered) is a client
+  // component and calls useRouter to refresh the page after authorising. These
+  // tests render the server component's output directly, with no router
+  // provider, so the hook needs a stub — nothing here asserts on the refresh.
+  useRouter: () => ({ refresh: () => {} }),
 }));
 
 const getCurrentProfile = vi.fn(async () => ({

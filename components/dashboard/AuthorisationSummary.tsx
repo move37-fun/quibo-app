@@ -53,17 +53,25 @@ export function AuthorisationSummary({
   result,
   applied,
   flags,
+  authorised,
   onAuthorise,
 }: {
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
   /**
-   * OPTIONAL, because the step it would trigger does not exist yet: nothing
-   * files, and nothing hands the case to Aaron. Omitting it renders a plain
-   * "what happens next" line instead of a button — a control that silently did
-   * nothing would be worse than no control, on the one screen whose whole
-   * purpose is that the customer can trust what it says.
+   * Already authorised, so the control is replaced by a confirmation rather
+   * than left offering an act the customer has already taken. The row itself
+   * is append-only, so a second authorisation would be harmless in the data —
+   * this exists so the SCREEN does not imply nothing has happened yet.
+   */
+  authorised?: boolean;
+  /**
+   * OPTIONAL, because a caller may legitimately have nowhere to send the act —
+   * the admin-side previews of this screen render it read-only. Omitting it
+   * renders a plain "what happens next" line instead of a button; a control
+   * that silently did nothing would be worse than no control, on the one screen
+   * whose whole purpose is that the customer can trust what it says.
    */
   onAuthorise?: () => void;
 }) {
@@ -145,11 +153,25 @@ export function AuthorisationSummary({
       </CardContent>
 
       <CardFooter className="justify-end">
-        {result.status === "provisional" ? (
+        {authorised ? (
+          <p data-slot="authorised-notice" className="text-sm">
+            You&apos;ve authorised this figure. We&apos;ll be in touch before
+            anything is filed.
+          </p>
+        ) : result.status === "provisional" ? (
           <p data-slot="provisional-notice" className="text-sm">
             You still have {result.outstandingCount} question
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
+          </p>
+        ) : flags.length > 0 ? (
+          // Flags BLOCK, they do not annotate. The control is ABSENT rather
+          // than disabled, for the same reason it is absent while provisional:
+          // a disabled button invites a workaround, a missing one does not.
+          // POST /api/dashboard/authorise refuses independently, so this is the
+          // courtesy and the route is the boundary.
+          <p data-slot="flagged-notice" className="text-sm">
+            Please check the points above before you authorise this figure.
           </p>
         ) : onAuthorise ? (
           <Button onClick={onAuthorise}>Authorise this figure</Button>

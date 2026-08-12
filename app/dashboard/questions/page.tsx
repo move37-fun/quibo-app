@@ -12,7 +12,7 @@
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorisationSummary } from "@/components/dashboard/AuthorisationSummary";
+import { AuthoriseAction } from "@/components/dashboard/AuthoriseAction";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { getAuthorisationStore } from "@/lib/authorisations/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -126,15 +127,29 @@ export default async function QuestionsPage({
     const outcome = built.ok ? recompute(built.input) : null;
 
     if (outcome?.ok) {
+      // Read AFTER recompute succeeds: a case that cannot produce a figure has
+      // nothing to have authorised, so there is no reason to query for one.
+      // `taxYear` is non-empty here — recomputeInputFromAnswers would have
+      // refused otherwise, and recompute refuses a year it holds no rates for.
+      const authorisation =
+        await getAuthorisationStore().getLatestAuthorisation(
+          selectedCase.leadId,
+          selectedCase.taxYear ?? "",
+        );
+
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <AuthorisationSummary
+          <AuthoriseAction
+            leadId={selectedCase.leadId}
             result={outcome.result}
             applied={applied}
             // Already filtered through the CLOSED sign-off gate, so this is
-            // empty today — the component never runs the check itself.
+            // empty today — the component never runs the check itself. When the
+            // gate opens, a non-empty list BLOCKS authorisation rather than
+            // annotating it, in the summary and in the route independently.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
+            authorised={authorisation !== null}
           />
         </main>
       );

@@ -197,4 +197,42 @@ describe("AuthorisationSummary", () => {
       screen.getByText(/expenses are high compared with what you were paid/i),
     ).toBeTruthy();
   });
+
+  it("REFUSES authorisation while a second-check flag stands", () => {
+    render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[
+          {
+            code: "expense_ratio_high",
+            message: "Your expenses are high compared with what you were paid.",
+            merchantKey: null,
+          },
+        ]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // A flag BLOCKS rather than annotates — the whole point of a second check
+    // is that it gates something. Absent, not disabled, for the same reason as
+    // the provisional case above.
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(screen.getByText(/check the points above/i)).toBeTruthy();
+  });
+
+  it("replaces the control with a confirmation once authorised", () => {
+    render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        authorised
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // Terminal state wins over every other branch: even handed a live
+    // onAuthorise, an already-authorised figure must not offer the act again.
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(screen.getByText(/you've authorised this figure/i)).toBeTruthy();
+  });
 });
