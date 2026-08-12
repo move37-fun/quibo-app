@@ -26,7 +26,15 @@ export type TrackEvent =
   | "hmrc_box_guide_opened"
   // Fired when a subbie opens the "prepare my return to print & post" step from the
   // file-help intro. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
-  | "prepared_return_opened";
+  | "prepared_return_opened"
+  // Fired when the subbie picks how to file a prepared return: "online" (box by box, into
+  // their own HMRC account, deadline 31 January) or "post" (the printed SA100 + SA103S,
+  // deadline 31 October). Bare event — trade/town + the route only, NEVER a monetary, tax or
+  // personal figure, exactly like prepared_return_opened. `route` is the point of it: it is
+  // the only signal of whether the online path — and so the November-to-January season — is
+  // actually being used. Note "post" fires on CLICK, before the PDF request resolves, so this
+  // measures the subbie's INTENT to file that way, not a delivered file.
+  | "filing_route_chosen";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

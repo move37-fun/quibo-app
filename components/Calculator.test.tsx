@@ -21,14 +21,20 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test/dom-stubs";
 import { Calculator } from "@/components/Calculator";
+import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
 import { SCOTTISH_RATES_SIGNED_OFF } from "@/config/tax-rates";
 import { getTradeById, type Trade } from "@/config/trades";
-import { setTracker, type TrackEvent } from "@/lib/analytics/track";
+import {
+  setTracker,
+  type TrackEvent,
+  type TrackPayload,
+} from "@/lib/analytics/track";
 import { RESUME_STORAGE_KEY, type ResumeState } from "@/lib/calculator/resume";
 import { CookieConsentProvider } from "@/lib/consent/context";
+import type { OnlineHandover } from "@/lib/filing/online-handover";
 
 // Declared type is Trade (not Trade | undefined) so the narrowing survives
 // capture by the closures below — TS reverts to a const's DECLARED type across
@@ -226,5 +232,237 @@ describe("Calculator resume", () => {
   it("fires no analytics when a restore is clamped away", async () => {
     await mountAt(`/${trade.slug}?step=result`);
     expect(events).toEqual([]);
+  });
+});
+
+/**
+ * Tests for the filing_route_chosen event — added by Calculator.tsx, not by
+ * PrepareReturnForm (which only reports the route; see its own test file for that
+ * half). The wiring under test: track() is called with trade/town + the route and
+ * NOTHING else, and it fires at most once per route even if the subbie goes back
+ * and re-chooses.
+ *
+ * Reaching the choice screen needs the full chain — file_help → declaration →
+ * prepare_return's form → the server's prepared-return response — because
+ * PrepareReturnForm only reveals the choice screen once `?format=boxes` has come
+ * back with a handover (see PrepareReturnForm.tsx's "the choice screen exists only
+ * once the server has accepted"). Everything up to "file_help" is seeded via
+ * sessionStorage, as the resume tests above do, rather than replayed through the
+ * input step — nothing about this wiring depends on how file_help was reached.
+ */
+describe("Calculator — filing_route_chosen", () => {
+  /** The input a field's visible <label> points at. Duplicated from
+   * PrepareReturnForm.test.tsx (module-private there) rather than imported. */
+  function labelled(text: string) {
+    const label = screen.getByText(text, { selector: "label" });
+    return document.getElementById(label.getAttribute("for") ?? "");
+  }
+
+  /** Answer one Yes/No question by clicking its segmented control. Duplicated from
+   * PrepareReturnForm.test.tsx for the same reason as `labelled` above. */
+  function answer(question: string, choice: "Yes" | "No") {
+    const group = screen.getByRole("radiogroup", { name: question });
+    fireEvent.click(
+      Array.from(group.querySelectorAll('[role="radio"]')).find(
+        (radio) => radio.textContent?.trim() === choice,
+      ) as HTMLElement,
+    );
+  }
+
+  // Minimal stand-in for the route's real response. `satisfies` so a rename in
+  // HandoverAction breaks this fixture at compile time, not by leaving the test
+  // green while the live flow renders nothing.
+  const HANDOVER = {
+    taxYear: "2025/26",
+    business: [
+      {
+        box: "1",
+        label: "Description of business",
+        action: { kind: "answer", display: "Plumber" },
+      },
+    ],
+    figures: [
+      {
+        box: "9",
+        label: "Your turnover",
+        action: { kind: "copy", display: "£42,000", copyValue: "42000" },
+      },
+    ],
+  } satisfies OnlineHandover;
+
+  /**
+   * Answers BOTH endpoints this flow hits, by URL: the declaration gate's POST
+   * /api/return-declaration, and the prepare-return form's POST
+   * /api/prepared-return?format=boxes. A single blanket response would hand the
+   * declaration gate the boxes payload, which has no `id` — DeclarationGate reads
+   * that as a failed confirmation and never calls onConfirmed, so the two have to
+   * be told apart.
+   */
+  function stubFetch() {
+    return vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/return-declaration") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, id: "decl-1" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url === "/api/prepared-return?format=boxes") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, handover: HANDOVER }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      throw new Error(`stubFetch: unexpected request to ${url}`);
+    });
+  }
+
+  /**
+   * Drive an already-captured calculator from "file_help" through the declaration
+   * gate and a fully-answered prepare-return form, ending on the filing route
+   * choice screen ("Show me my figures" / "Download my return (PDF)" both visible).
+   * The nine TR2 answers mirror PrepareReturnForm.test.tsx's fillAndSubmit: Self
+   * Employment "Yes", every other question "No" — the only combination the route
+   * accepts.
+   */
+  async function mountAtFilingRouteChoice() {
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=file_help`, true);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /prepare my return/i }),
+      );
+    });
+    await screen.findByText("Before we prepare your return");
+
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      fireEvent.click(checkbox);
+    }
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /confirm and continue/i }),
+      );
+    });
+    await screen.findByText("Prepare your return");
+
+    for (const [label, value] of [
+      ["Full name", "Dave Smith"],
+      ["Unique Taxpayer Reference (UTR)", "1234567890"],
+      ["National Insurance number", "AB123456C"],
+      ["Date of birth", "1985-06-01"],
+      ["Address line 1", "1 Example Street"],
+      ["Town or city", "Newcastle"],
+      ["Postcode", "NE1 4ST"],
+      ["Postcode of your business address", "NE1 4ST"],
+      ["What work do you do?", "Plumber"],
+    ] as const) {
+      fireEvent.change(labelled(label) as HTMLInputElement, {
+        target: { value },
+      });
+    }
+    answer("Did this business start after 5 April 2025?", "No");
+    answer("Did this business cease before 6 April 2026?", "No");
+    for (const { key, number, label } of SA100_TR2_QUESTIONS) {
+      answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
+    }
+
+    await act(async () => {
+      fireEvent.submit(
+        screen
+          .getByRole("button", { name: /prepare/i })
+          .closest("form") as HTMLFormElement,
+      );
+    });
+    await screen.findByRole("button", { name: /show me my figures/i });
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("tracks which filing route the subbie chose, with no figure in the payload", async () => {
+    vi.stubGlobal("fetch", stubFetch());
+    const calls: Array<{ event: TrackEvent; payload?: TrackPayload }> = [];
+    setTracker({
+      track: (event, payload) => {
+        calls.push({ event, payload });
+      },
+    });
+
+    await mountAtFilingRouteChoice();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /show me my figures/i }),
+      );
+    });
+
+    const fired = calls.filter((c) => c.event === "filing_route_chosen");
+    expect(fired.length).toBe(1);
+    expect(fired[0]?.payload).toEqual({
+      product: "plumber",
+      source: "plumber-tax-calculator",
+      town: undefined,
+      route: "online",
+    });
+    // Trade and town + the route only — never a monetary, tax or personal figure,
+    // even though this screen is displaying the subbie's real return figures.
+    expect(Object.keys(fired[0]?.payload as object).sort()).toEqual([
+      "product",
+      "route",
+      "source",
+      "town",
+    ]);
+  });
+
+  it("fires at most once per route, even after going back and re-choosing it", async () => {
+    // Task 7b's Back button is the first REPEATABLE path to this screen: without
+    // the guard in Calculator.tsx, bouncing to the box list and back and choosing
+    // "online" again would double-count the only signal this event exists to
+    // produce.
+    vi.stubGlobal("fetch", stubFetch());
+    const events: TrackEvent[] = [];
+    setTracker({
+      track: (event) => {
+        events.push(event);
+      },
+    });
+
+    await mountAtFilingRouteChoice();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /show me my figures/i }),
+      );
+    });
+
+    // Back out of the box list to the choice screen, then back again to the
+    // (still filled-in) form, and resubmit it — the same route round-trip a
+    // second time.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+    await act(async () => {
+      fireEvent.submit(
+        screen
+          .getByRole("button", { name: /prepare/i })
+          .closest("form") as HTMLFormElement,
+      );
+    });
+    await screen.findByRole("button", { name: /show me my figures/i });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /show me my figures/i }),
+      );
+    });
+
+    expect(
+      events.filter((event) => event === "filing_route_chosen").length,
+    ).toBe(1);
   });
 });

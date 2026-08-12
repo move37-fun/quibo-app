@@ -86,6 +86,13 @@ export function Calculator({
   // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
   // exactly as it did before the question existed.
   const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
+  // Which filing routes have already fired filing_route_chosen for THIS form. Task 7b's
+  // Back button gave the choice screen its first repeatable path — without this guard,
+  // going back and re-choosing the same route (or bouncing to the box list and back)
+  // would re-fire it and inflate the only metric this event exists to produce. A Set
+  // (not a boolean) because "online" and "post" are independent and either could
+  // legitimately fire once each if the subbie explores both before settling on one.
+  const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
@@ -518,6 +525,22 @@ export function Calculator({
               trade.name.charAt(0).toUpperCase() + trade.name.slice(1)
             }
             onBack={() => setStep("file_help")}
+            // Fired HERE, not in the form: the payload needs trade/town, which the form
+            // doesn't receive — the same reason file_help_opened and prepared_return_opened
+            // are fired from this component. The form reports only which route was picked.
+            // Guarded so each route reports at most once per form (see firedFilingRoutesRef
+            // above) — the child fires again on every choice, including a repeat one after
+            // Back. "post" fires on the subbie's CLICK, before the PDF request resolves, so
+            // this measures intent to file that way, not a delivered file.
+            onRouteChosen={(route) => {
+              if (firedFilingRoutesRef.current.has(route)) return;
+              firedFilingRoutesRef.current.add(route);
+              track(
+                "filing_route_chosen",
+                { product: trade.id, source: trade.slug, town, route },
+                { sessionId, leadId: leadId ?? undefined },
+              );
+            }}
           />
         )}
 
