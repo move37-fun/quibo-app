@@ -28,10 +28,13 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { DECLARATION_STATEMENT_IDS } from "@/config/declaration";
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
 const figures: FilingFigures = {
@@ -128,6 +131,8 @@ async function fillAndSubmit(
     answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
   }
 
+  // Found by label: if the submit button's copy stops containing "prepare" (task 7b reworks
+  // this form's paper-only wording), update this query with it or every test below fails here.
   fireEvent.submit(
     screen
       .getByRole("button", { name: /prepare/i })
@@ -327,6 +332,9 @@ describe("PrepareReturnForm — the personal details", () => {
  * return — so two routes can never be offered for a return the route then refuses.
  */
 describe("PrepareReturnForm — the filing route choice", () => {
+  // `satisfies` and not a bare literal: this fixture stands in for the route's real response,
+  // so a rename in HandoverAction (`copyValue` → something else) must break compilation here
+  // rather than leave this suite green while the live flow renders nothing.
   const HANDOVER = {
     taxYear: "2025/26",
     business: [
@@ -343,16 +351,45 @@ describe("PrepareReturnForm — the filing route choice", () => {
         action: { kind: "copy", display: "£42,000", copyValue: "42000" },
       },
     ],
-  };
+  } satisfies OnlineHandover;
+
+  /** A JSON response, the shape every non-PDF branch of the route returns. */
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
 
   /** A 200 carrying the prepared handover, as the `?format=boxes` branch returns it. */
+  const preparedResponse = () => jsonResponse({ ok: true, handover: HANDOVER });
+
+  /** The `?format=pdf` branch's success: a blob, not JSON. */
+  const pdfResponse = () =>
+    new Response(new Blob(["%PDF-1.7"]), {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    });
+
+  /**
+   * A fetch that always prepares successfully. `mockImplementation`, not
+   * `mockResolvedValue`: a Response body can only be read once, so a shared instance would
+   * make a second call fail for a reason the test never intended.
+   */
   const preparedOk = () =>
-    vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ ok: true, handover: HANDOVER }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
+    vi.fn().mockImplementation(() => Promise.resolve(preparedResponse()));
+
+  /**
+   * The exact string one fetch call POSTed, so two calls can be compared byte for byte.
+   * Throws rather than returning undefined — `undefined === undefined` would let the
+   * one-payload-builder assertion below pass against a request that sent no body at all.
+   */
+  function bodyOf(mock: Mock, call: number): string {
+    const init = mock.mock.calls[call]?.[1] as RequestInit | undefined;
+    if (typeof init?.body !== "string") {
+      throw new Error(`fetch call ${call} sent no string body`);
+    }
+    return init.body;
+  }
 
   it("asks the boxes endpoint on submit and offers both routes", async () => {
     const fetchMock = preparedOk();
@@ -368,6 +405,70 @@ describe("PrepareReturnForm — the filing route choice", () => {
       await screen.findByRole("button", { name: /show me my figures/i }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: /download/i })).toBeTruthy();
+
+    // What the body CARRIES, not just where it went. Both blocks below render perfectly if
+    // they regress — a dropped `declaration` is a 400 the subbie can't act on, and a flipped
+    // confirmation would assert on a signed return something they never confirmed.
+    const sent = JSON.parse(bodyOf(fetchMock, 0));
+    expect(sent.declaration.confirmations).toEqual(
+      Object.fromEntries(DECLARATION_STATEMENT_IDS.map((id) => [id, true])),
+    );
+    // The nine TR2 answers travel as booleans keyed by question — the Yes and one No, so a
+    // block that lost its per-question mapping can't pass by answering everything alike.
+    expect(sent.personal.supplementaryPages.selfEmployment).toBe(true);
+    expect(sent.personal.supplementaryPages.employment).toBe(false);
+  });
+
+  it("builds the PDF from the same body the boxes came from", async () => {
+    // THE one-payload-builder invariant, as a byte comparison: the paper route re-POSTs, and
+    // a PDF prepared from a different body than the boxes already on screen is the exact
+    // failure this flow cannot have. It also pins something nothing else asserts —
+    // `downloadPdf` reads `form.getValues()` while the <form> is UNMOUNTED, which only works
+    // because RHF's `shouldUnregister` defaults to false. Flip that and the second body
+    // silently loses every field.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(pdfResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/prepared-return?format=pdf");
+    expect(bodyOf(fetchMock, 1)).toBe(bodyOf(fetchMock, 0));
+
+    // The button comes back out of its pending state — the `finally` reset, which a thrown
+    // error inside the try would otherwise leave stuck on the spinner forever. While
+    // downloading its accessible name is the Spinner's "Loading", so matching /download/
+    // again is the assertion that it recovered.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /download/i })).toBeTruthy(),
+    );
+  });
+
+  it("shows why the PDF failed and leaves the online route working", async () => {
+    // The two routes fail INDEPENDENTLY: a refused PDF must not take the box list down with
+    // it, and it must say what the server said rather than a generic apology.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { ok: false, error: "We couldn't build your PDF just now." },
+          400,
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+
+    expect(await screen.findByText(/couldn't build your PDF/i)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
   });
 
   it("shows the box-by-box handover when the online route is chosen", async () => {
@@ -414,6 +515,25 @@ describe("PrepareReturnForm — the filing route choice", () => {
     await fillAndSubmit();
 
     expect(await screen.findByText(/SA103F/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /show me my figures/i }),
+    ).toBeNull();
+  });
+
+  it("treats a 200 with no handover as a failure, not a route", async () => {
+    // The branch that would let a MALFORMED success reach the choice screen: `ok: true` with
+    // nothing to show. Offering two routes there would promise a return we hold no figures
+    // for, so `handover` must stay null and the subbie stay on the form.
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(() => Promise.resolve(jsonResponse({ ok: true }))),
+    );
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText(/something went wrong/i)).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /show me my figures/i }),
     ).toBeNull();
