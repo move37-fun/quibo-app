@@ -1,0 +1,151 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { SecondCheckFlag } from "@/lib/recompute/second-check";
+import type { RecomputeResult, WithheldReason } from "@/lib/recompute/types";
+import { formatPence } from "@/lib/statement-parse/money";
+import { GroupLines } from "./GroupLines";
+
+/**
+ * Customer-readable text for a component we deliberately did not include.
+ *
+ * A Record keyed on the union, so adding a `WithheldReason` without writing its
+ * wording is a compile error rather than a blank line on the one screen whose
+ * job is explaining the figure.
+ */
+const WITHHELD_TEXT: Record<WithheldReason, string> = {
+  mileage_rates_not_signed_off:
+    "We can't work out your mileage for this tax year yet, so it isn't included in this total.",
+  use_of_home_below_minimum:
+    "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
+};
+
+/**
+ * The screen that makes the authorisation real rather than decorative.
+ *
+ * Aaron, 10 Aug 2026: "we should then show the client the total expense figure
+ * with either all transactions that make up that figure or at the very least it
+ * needs to be drillable so they can see how each payment has been classified …
+ * for them to reliably authorise them." That is a CORRECTNESS requirement, not
+ * UX polish: box 20 is a declared figure on a signed return, and a wrong one
+ * reconciles perfectly against everything else on the page.
+ *
+ * THE AUTHORISE CONTROL IS ABSENT, NOT DISABLED, while the result is
+ * provisional. A total computed with questions still outstanding is a silent
+ * under-claim; a disabled button invites a workaround, a missing one does not.
+ *
+ * Presentational only — it renders the recompute result it is given and decides
+ * nothing. In particular it does not run the second check: `flags` arrives
+ * already filtered through `runSecondCheck`'s closed gate.
+ */
+export function AuthorisationSummary({
+  result,
+  applied,
+  flags,
+  onAuthorise,
+}: {
+  result: RecomputeResult;
+  applied: AppliedAnswers;
+  flags: readonly SecondCheckFlag[];
+  onAuthorise: () => void;
+}) {
+  return (
+    <Card data-slot="authorisation-summary">
+      <CardHeader>
+        <CardTitle>Your total expenses</CardTitle>
+        {/* Box 20 is a whole-pound figure; formatPence takes pence. */}
+        <p data-slot="box20-total" className="text-4xl tabular-nums">
+          {formatPence(result.boxes.box20 * 100)}
+        </p>
+        <CardDescription>Estimate — confirm before you file.</CardDescription>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-6">
+        {/* Named, never silently dropped: a total missing a component the
+            customer expects invites "why is my figure lower than my receipts". */}
+        {result.expenses.withheld.length > 0 && (
+          <ul
+            data-slot="withheld"
+            className="flex flex-col gap-1 text-sm text-muted-foreground"
+          >
+            {result.expenses.withheld.map((reason) => (
+              <li key={reason}>{WITHHELD_TEXT[reason]}</li>
+            ))}
+          </ul>
+        )}
+
+        {flags.length > 0 && (
+          <ul
+            data-slot="second-check-flags"
+            className="flex flex-col gap-1 text-sm"
+          >
+            {flags.map((flag) => (
+              <li key={`${flag.code}:${flag.merchantKey ?? "case"}`}>
+                {flag.message}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-col gap-4">
+          <h3 className="font-medium">What makes up this figure</h3>
+          {applied.confirmed.map((c) => (
+            <div
+              key={c.proposal.group.merchantKey}
+              data-slot="claim"
+              className="min-w-0"
+            >
+              <div className="flex justify-between gap-4 text-sm">
+                <span className="min-w-0 flex-1 break-words">
+                  {c.proposal.group.exampleDescription}
+                </span>
+                <span className="tabular-nums">
+                  {formatPence(c.claimablePence)}
+                </span>
+              </div>
+              {/* The category comes from the CLAIM, never from the proposal: the
+                  customer may have overridden it, and one field — not two —
+                  decides what a claim is filed under. */}
+              <GroupLines group={c.proposal.group} category={c.category} />
+            </div>
+          ))}
+        </div>
+
+        {applied.excluded.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="font-medium">What we left out</h3>
+            <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
+              {applied.excluded.map((e) => (
+                <li key={e.group.merchantKey} className="min-w-0 break-words">
+                  <span>{e.group.exampleDescription}</span>{" "}
+                  <span className="text-muted-foreground">{e.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+
+      <CardFooter className="justify-end">
+        {result.status === "provisional" ? (
+          <p data-slot="provisional-notice" className="text-sm">
+            You still have {result.outstandingCount} question
+            {result.outstandingCount === 1 ? "" : "s"} to answer before you can
+            authorise this figure.
+          </p>
+        ) : (
+          <Button onClick={onAuthorise}>Authorise this figure</Button>
+        )}
+      </CardFooter>
+    </Card>
+  );
+}
