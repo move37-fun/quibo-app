@@ -61,7 +61,14 @@ export type AuditAction =
   // third-party processor — a larger event than a staff member reading the file,
   // which is already covered by file_opened. Written BEFORE the transmission and
   // fail-closed: see the route header for why the order inverts file-url's.
-  | "statements_parsed";
+  | "statements_parsed"
+  /**
+   * The moment a customer's transaction NARRATIVES leave this system for a
+   * third-party model to classify. A separate action from statements_parsed
+   * because it is a separate disclosure with its own gate — enabling one must
+   * never imply the other.
+   */
+  | "categorise_proposed";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

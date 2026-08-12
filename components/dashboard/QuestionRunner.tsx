@@ -527,10 +527,19 @@ function ConfirmQuestion({
               questionId: question.id,
               kind: question.kind,
               accepted: true,
-              // null, not `question.category` — apply.ts falls back to the
-              // proposed category on null, and this lets a future "pick a
-              // different one" control override it without a second Answer shape.
-              category: null,
+              // THE CATEGORY THE CUSTOMER ACTUALLY SAW, never null. `null` means
+              // "no override" and `effectiveCategory` then falls back to whatever
+              // the STORED proposal says today — but `questionId` is merchant-keyed,
+              // so an answer survives a re-parse and `buildQuestions` never re-asks
+              // an answered question. A force re-categorise that moves this merchant
+              // to another category would therefore file the claim under something
+              // the customer never saw, silently. Sending it explicitly also makes
+              // the append-only live_question_answers row self-describing, which is
+              // what the HMRC-enquiry backup pack needs of it: a row reading
+              // `{accepted: true, category: null}` cannot say WHICH proposal was
+              // accepted. A future "pick a different one" control simply sends a
+              // different id here — the shape already carries it.
+              category: question.category,
             })
           }
         >
@@ -543,7 +552,10 @@ function ConfirmQuestion({
               questionId: question.id,
               kind: question.kind,
               accepted: false,
-              category: null,
+              // Recorded on the decline too, for the evidence half of the reason
+              // above: the row must say which proposal was rejected. It changes no
+              // claim — `accepted: false` excludes the group either way.
+              category: question.category,
             })
           }
         >
@@ -909,13 +921,22 @@ function BatchSweep({
     // unable to say which merchant was actually confirmed.
     const saved = await Promise.all(
       questions
-        .filter((q) => q.kind === "confirm_batch")
+        // A type-predicate filter, not a bare boolean one: the answer now carries
+        // the question's own `category`, which only exists on the confirm kinds.
+        .filter(
+          (q): q is Question & { kind: "confirm_batch" } =>
+            q.kind === "confirm_batch",
+        )
         .map((q) =>
           onAnswer({
             questionId: q.id,
             kind: "confirm_batch",
             accepted: checked[q.id] ?? false,
-            category: null,
+            // The proposed category, never null — see ConfirmQuestion above for
+            // why. This screen is where the confirm_batch answers a real customer
+            // gives are actually produced, so it is the one that most needs the
+            // row to record which proposal they were shown.
+            category: q.category,
           }),
         ),
     );

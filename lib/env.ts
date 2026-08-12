@@ -174,6 +174,12 @@ export interface AppEnv {
    * NON-secret. Staging only at first.
    */
   AI_PARSE_ENABLED?: string;
+  /**
+   * Gate for the admin categorise route (config/expense-categorise.ts). Unset/absent ⇒
+   * off. NON-secret. DELIBERATELY SEPARATE from AI_PARSE_ENABLED — parsing and
+   * categorising are two distinct disclosures with two distinct go-live decisions.
+   */
+  EXPENSE_CATEGORISE_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

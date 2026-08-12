@@ -11,11 +11,16 @@
 import { notFound, redirect } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
+import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { buildQuestions } from "@/lib/live-questions/questions";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +30,13 @@ export default async function DashboardPage({
   searchParams: Promise<{ case?: string }>;
 }) {
   if (!CUSTOMER_DASHBOARD_ENABLED) notFound();
+
+  // Mirrors app/dashboard/questions/page.tsx's own gate (spec §12): this page
+  // can now link straight into that one via CaseOverview's CTA, so the two
+  // must agree on when the whole flow is reachable. If the taxonomy is ever
+  // re-closed for a re-sign-off, the overview must not offer "Answer them
+  // now" into a page that would immediately 404 it.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
   const profile = await getCurrentProfile();
   if (!profile) redirect("/login");
@@ -79,18 +91,53 @@ export default async function DashboardPage({
     );
   }
 
-  // Categorisation is still UNWIRED (.claude/rules/document-intake.md) — no
-  // pipeline anywhere produces a real Proposal[] for a lead yet, so today an
-  // honest proposalCount is always 0 for every case, not just this one. This
-  // renders CaseOverview's "still reading your statements" state, which is
-  // correct now and becomes real once that pipeline lands — it is not a
-  // placeholder value invented for this page.
+  // Categorise is now WIRED. proposalCount/outstanding are computed the SAME
+  // way as app/dashboard/questions/page.tsx — loadCaseProposals then
+  // buildQuestions over the same (proposals, answers, lock) triple — so the
+  // overview's "N questions waiting" and the runner it links to can never
+  // disagree about how many there are. `unavailable` gets its own retry card
+  // rather than a false "still reading your statements": that state means
+  // "we haven't categorised anything yet", not "we can't tell you".
+  const store = getLiveQuestionStore();
+  const [loaded, answers, lock] = await Promise.all([
+    loadCaseProposals(selectedCase.leadId),
+    store.listAnswers(selectedCase.leadId),
+    store.getMethodLock(profile.id),
+  ]);
+
+  if (loaded.kind === "unavailable") {
+    return (
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>We can&apos;t load your case right now</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>
+              Something went wrong on our side. Please refresh in a minute —
+              nothing you&apos;ve already answered has been lost.
+            </p>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+  // Neither proposed nor excluded — see MissingMerchantsNotice's doc. Shown
+  // above CaseOverview so "all done" is never the only thing this page says
+  // while spend sits unresolved behind the scenes.
+  const missingMerchantKeys =
+    loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
+  const outstanding = buildQuestions(proposals, answers, lock);
+
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+      <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       <CaseOverview
         leadId={selectedCase.leadId}
-        proposalCount={0}
-        outstanding={[]}
+        proposalCount={proposals.length}
+        outstanding={outstanding}
       />
     </main>
   );

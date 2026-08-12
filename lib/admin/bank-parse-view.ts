@@ -41,6 +41,31 @@ export interface BankBatchParse {
    * 503 `read_failed`.
    */
   readFailed: boolean;
+  /**
+   * Whether ANY categorise_proposals row exists for this batch — i.e.
+   * summariseProposals(...).attempted (lib/bank-statements/proposal-status.ts), which is
+   * itself derived from nothing but the row count, so no group list is needed to compute
+   * it. Drives CategoriseButton's confirm-before-force gate; never carries a merchant key
+   * or narrative, only this boolean.
+   */
+  alreadyCategorised: boolean;
+  /**
+   * Whether the batch CHAINS as well as reconciling file by file — i.e.
+   * `assessBatchForGrouping(...).kind === "ready"`. A BOOLEAN on purpose: the verdict is
+   * computed server-side from the reconciled statements, which must not cross this
+   * boundary (see the privacy note at the top of this file), and the reason string the
+   * admin sees names no file, date or balance. False whenever the state could not be
+   * read, so a batch of unknown shape never offers the categorise button.
+   */
+  chainHeld: boolean;
+  /**
+   * Whether this is the lead's CURRENT batch (newest by `uploaded_at`). A re-upload
+   * supersedes an earlier attempt, and the customer-facing read takes the newest batch
+   * only, so categorising an older one transmits every merchant narrative for proposals
+   * no screen will read — see the categorise route's 409 `batch_superseded`, which is the
+   * actual enforcement. This flag only keeps the button from inviting it.
+   */
+  isNewest: boolean;
 }
 
 /** Map files + statuses (index-aligned) to the client shape. Never compacts. */

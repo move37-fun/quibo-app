@@ -37,20 +37,30 @@ export interface CaseOverviewProps {
 /**
  * The customer's case status. Three states, deliberately not two:
  *
- * 1. `proposalCount === 0` — nothing categorised yet ("still reading").
- * 2. `proposalCount > 0 && outstanding.length === 0` — every question that
- *    existed has been answered ("all done").
- * 3. `proposalCount > 0 && outstanding.length > 0` — some remain.
+ * 1. `outstanding.length > 0` — a real question is waiting, REGARDLESS of
+ *    `proposalCount`. `use_of_home_hours` is asked unconditionally by
+ *    `buildQuestions` (lib/live-questions/questions.ts) even with ZERO
+ *    merchant proposals — a subbie with a clean or empty statement still
+ *    gets asked it, and gating this card on `proposalCount > 0` used to hide
+ *    that one question's only route in behind "nothing to answer right now",
+ *    which was false for exactly the customers most likely to see it (every
+ *    lead whose case has not been through the admin categorise route yet —
+ *    every lead, while `EXPENSE_CATEGORISE_ENABLED` defaults off).
+ * 2. `outstanding.length === 0 && proposalCount === 0` — nothing categorised
+ *    AND the one unconditional question is already answered ("still
+ *    reading").
+ * 3. `outstanding.length === 0 && proposalCount > 0` — every question that
+ *    existed (merchant-level or not) has been answered ("all done").
  *
- * State 1 and state 2 both render zero questions to answer, which is exactly
- * why they must use different copy — see `proposalCount`'s doc above.
+ * States 2 and 3 both render zero questions to answer, which is exactly why
+ * they must use different copy — see `proposalCount`'s doc above.
  */
 export function CaseOverview({
   leadId,
   proposalCount,
   outstanding,
 }: CaseOverviewProps) {
-  if (proposalCount === 0) {
+  if (outstanding.length === 0 && proposalCount === 0) {
     return (
       <Card>
         <CardHeader>

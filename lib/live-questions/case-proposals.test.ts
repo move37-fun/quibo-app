@@ -1,0 +1,453 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Every dependency is mocked at the module level, mirroring
+ * app/api/admin/bank-statements/[batchId]/categorise/route.test.ts — the
+ * pure summarisers (summariseParsedFiles, groupMoneyOut, summariseProposals)
+ * already have their own unit tests, so what's under test HERE is this
+ * module's OWN wiring: which store reads it makes, in what order, and which
+ * `null` (or absence) maps to which `CaseProposals` kind.
+ */
+const listBatchIdsForLead = vi.fn();
+const getBatch = vi.fn();
+vi.mock("@/lib/bank-statements/store", () => ({
+  getBankStatementStore: () => ({ listBatchIdsForLead, getBatch }),
+}));
+
+const getParsedStatementsForBatch = vi.fn();
+vi.mock("@/lib/bank-statements/parsed-store", () => ({
+  getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
+}));
+
+const summariseParsedFiles = vi.fn();
+const assessBatchForGrouping = vi.fn();
+vi.mock("@/lib/bank-statements/parsed-status", () => ({
+  summariseParsedFiles: (paths: unknown, rows: unknown) =>
+    summariseParsedFiles(paths, rows),
+  // The "may this batch be grouped at all" verdict — every file reconciled AND
+  // the run joins up — is one shared derivation, tested against the real
+  // reconcileBankBatch in lib/bank-statements/parsed-status.test.ts. Mocked here
+  // for the same reason as summariseParsedFiles: what is under test is which
+  // verdict maps to which CaseProposals kind.
+  assessBatchForGrouping: (statuses: unknown) =>
+    assessBatchForGrouping(statuses),
+}));
+
+const getProposalsForBatch = vi.fn();
+vi.mock("@/lib/bank-statements/proposal-store", () => ({
+  getProposalsForBatch: (id: string) => getProposalsForBatch(id),
+}));
+
+const summariseProposals = vi.fn();
+vi.mock("@/lib/bank-statements/proposal-status", () => ({
+  summariseProposals: (groups: unknown, rows: unknown) =>
+    summariseProposals(groups, rows),
+}));
+
+const groupMoneyOut = vi.fn();
+vi.mock("@/lib/expense-categorise/merchant", () => ({
+  groupMoneyOut: (statements: unknown) => groupMoneyOut(statements),
+}));
+
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+
+/** A batch row with one file, unless overridden — the common case. */
+function batchRow(paths: (string | null)[] = ["a.pdf"]) {
+  return {
+    id: "batch-1",
+    leadId: "lead-1",
+    files: paths.map((path, i) => ({
+      name: `file-${i}`,
+      type: "application/pdf",
+      size: 1,
+      path,
+    })),
+  };
+}
+
+/** A parsed_statements row opaque to every mock here — summariseParsedFiles
+ * is mocked directly, so nothing ever inspects its shape beyond filePath. */
+function parsedRow(filePath: string) {
+  return { filePath, sentinel: `row-${filePath}` };
+}
+
+/** A reconciled statement, distinct-by-reference so a test can assert the
+ * exact statement groupMoneyOut was called with. */
+const RECONCILED_STATEMENT = { sentinel: "reconciled-statement" };
+
+/** A group and a proposal, opaque and distinct-by-reference (summariseProposals
+ * is mocked directly, so groupMoneyOut's/summariseProposals' real shapes never
+ * matter to this test file). */
+const GROUP = { sentinel: "group" };
+const PROPOSAL = { sentinel: "proposal" };
+
+describe("loadCaseProposals", () => {
+  // Every mock is shared module state across `it` blocks (vi.fn() declared
+  // once, above), so leaving call counts/return values in place would let
+  // an earlier test's setup leak into a later assertion.
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  beforeEach(() => {
+    // Default: a complete, chained batch — the only verdict that permits
+    // grouping. Every test about an incomplete or unchained batch overrides it.
+    assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      statements: [RECONCILED_STATEMENT],
+    });
+  });
+
+  it("returns the newest batch's proposals, regrouped from the live parse", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-newest", "batch-older"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+    summariseProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: ["some-merchant"],
+      attempted: true,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({
+      kind: "ready",
+      proposals: [PROPOSAL],
+      missingMerchantKeys: ["some-merchant"],
+    });
+    // Newest batch id only — never the older one.
+    expect(getBatch).toHaveBeenCalledWith("batch-newest");
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith("batch-newest");
+    expect(getProposalsForBatch).toHaveBeenCalledWith("batch-newest");
+    // filePaths come from the BATCH's own file list (getBatch), not derived
+    // from the parsed rows — pinning the exact argument is what would catch a
+    // regression back to a rows-derived list, since `.mockReturnValue` alone
+    // would pass either way regardless of what was passed in.
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      ["a.pdf"],
+      [parsedRow("a.pdf")],
+    );
+    // groupMoneyOut is fed the LIVE reconciled statement, not the stored row.
+    expect(groupMoneyOut).toHaveBeenCalledWith([RECONCILED_STATEMENT]);
+    expect(summariseProposals).toHaveBeenCalledWith(
+      [GROUP],
+      [{ sentinel: "row" }],
+    );
+  });
+
+  it("returns 'none' when the lead has no batch", async () => {
+    listBatchIdsForLead.mockResolvedValue([]);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    // No batch to read, so nothing further is ever attempted.
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("returns 'none' when a fully-reconciled batch has no proposals yet", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([]);
+    summariseProposals.mockReturnValue({
+      proposals: [],
+      missingMerchantKeys: ["some-merchant"],
+      attempted: false,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    // Both "no batch" and "batch never categorised" are the same honest
+    // empty state — the page renders it the same way either time.
+    expect(result).toEqual({ kind: "none" });
+  });
+
+  it("returns 'unavailable' — never 'none' — when the batch list read fails", async () => {
+    listBatchIdsForLead.mockResolvedValue(null);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "unavailable" });
+  });
+
+  it("returns 'unavailable' when the parsed-rows read fails", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue(null);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "unavailable" });
+    // A read failure this early must never reach the proposal read.
+    expect(getProposalsForBatch).not.toHaveBeenCalled();
+  });
+
+  it("returns 'unavailable' — distinct from a parsed-rows failure — when the proposal-rows read fails", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue(null);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "unavailable" });
+    // A missing proposal read must never reach summariseProposals — there is
+    // nothing honest it could be called with.
+    expect(summariseProposals).not.toHaveBeenCalled();
+  });
+
+  it("returns 'none' rather than partial proposals when one of the batch's files failed to reconcile", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("a.pdf"),
+      parsedRow("b.pdf"),
+    ]);
+    // One file reconciled, the other failed its balance check — an
+    // unreconciled batch, not a partial one.
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      { kind: "failed", reconCode: "balance_mismatch", detail: null },
+    ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 2,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    // groupMoneyOut must never see a partial statement list — the whole
+    // point of the rule is that a partial group total is worse than none.
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+  });
+
+  it("returns 'none' when the batch has a file nobody has parsed yet, even though the parsed rows that DO exist all reconciled", async () => {
+    // Three files on the batch, but only ONE parsed_statements row — the
+    // other two files have never been attempted. Judging completeness from
+    // the rows alone (rather than the batch's own file list) would miss
+    // this entirely and silently group only the one file's spend.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf", "c.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+    ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 3,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+    // The one assertion that actually GUARDS the getBatch deviation: a buggy
+    // implementation that still calls getBatch (satisfying every assertion
+    // above) but derives filePaths from the parsed rows instead of
+    // `batch.files` would call summariseParsedFiles with only `["a.pdf"]` —
+    // silently treating the batch as fully reconciled on 1 of 3 files. This
+    // pins the THREE-file list the batch actually holds.
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      ["a.pdf", "b.pdf", "c.pdf"],
+      [parsedRow("a.pdf")],
+    );
+  });
+
+  it("returns 'none' when every file reconciled but the batch does not JOIN UP", async () => {
+    // The case per-file reconciliation cannot see, and the one that reaches a
+    // customer: a MISSING MONTH (April–June plus August–March) would group a
+    // partial year, so every merchant total shown is understated and the customer
+    // confirms understated spend; the same statement uploaded TWICE reconciles
+    // twice and groupMoneyOut has no dedup, so that month's lines are counted
+    // twice and they confirm a doubled total. Both arrive here as `unchained` —
+    // the gap/overlap distinction is made against real statements in
+    // lib/bank-statements/parsed-status.test.ts — and both must be `none` rather
+    // than figures nobody can tell are wrong.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf", "b.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("a.pdf"),
+      parsedRow("b.pdf"),
+    ]);
+    const STATUSES = [
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ];
+    summariseParsedFiles.mockReturnValue(STATUSES);
+    assessBatchForGrouping.mockReturnValue({ kind: "unchained" });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(getProposalsForBatch).not.toHaveBeenCalled();
+    // Fed the shared summariser's own statuses, never a second derivation of its
+    // own — the drift a single verdict exists to prevent.
+    expect(assessBatchForGrouping).toHaveBeenCalledWith(STATUSES);
+  });
+
+  it("groups the CHAIN-ORDERED statements the verdict returns", async () => {
+    // reconcileBankBatch sorts by period start, so the verdict's statements read
+    // the run in the order it happened — not the order the files were uploaded.
+    const ORDERED = [{ sentinel: "period-ordered" }];
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "ready",
+      statements: ORDERED,
+    });
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+    summariseProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    await loadCaseProposals("lead-1");
+
+    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED);
+  });
+
+  it("returns 'none' when the reconciled batch has no money-out lines", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    groupMoneyOut.mockReturnValue([]);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(getProposalsForBatch).not.toHaveBeenCalled();
+  });
+
+  it("returns 'unavailable' when the batch row itself cannot be read", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(null);
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "unavailable" });
+    expect(getParsedStatementsForBatch).not.toHaveBeenCalled();
+  });
+
+  // NOTE on getBatch's own never-throws contract: this file mocks
+  // getBankStatementStore entirely, so a client-level rejection inside
+  // getBatch can't be exercised HERE — that half is covered at the store
+  // layer instead ("returns null, rather than letting a client-level
+  // rejection propagate..." in lib/bank-statements/store.test.ts). Together
+  // the two tests prove the full chain: a thrown rejection inside the
+  // Supabase client yields `null` from getBatch (store test), and `null`
+  // from getBatch yields `unavailable` from loadCaseProposals (the test
+  // immediately above, using the same mocked-null path).
+
+  it("returns 'none' when the batch holds zero files", async () => {
+    // The edge `assessBatchForGrouping` handles explicitly: with no files,
+    // filePaths is `[]`, so `summariseParsedFiles` returns `[]` too, and
+    // `[].every(...)` would be vacuously true — a zero-file batch would read as
+    // "fully reconciled" and fall through to `groupMoneyOut([])`, which happens
+    // to also return `none` today but for the WRONG reason (no money-out lines,
+    // not "nothing here at all"). The verdict reports it `incomplete` instead.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow([]));
+    getParsedStatementsForBatch.mockResolvedValue([]);
+    summariseParsedFiles.mockReturnValue([]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 0,
+      files: 0,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(summariseParsedFiles).toHaveBeenCalledWith([], []);
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+  });
+
+  it("returns 'none' when one of the batch's file entries carries no path", async () => {
+    // A `BankFile` whose jsonb entry has no `path` (never signed, never
+    // transmitted) surfaces from summariseParsedFiles as `{ kind: "no_file" }`
+    // — not "reconciled" and not "unparsed" — so it must fail the
+    // all-reconciled check same as any other non-reconciled status.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow([null, "b.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("b.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "no_file" },
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    assessBatchForGrouping.mockReturnValue({
+      kind: "incomplete",
+      reconciled: 1,
+      files: 2,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({ kind: "none" });
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      [null, "b.pdf"],
+      [parsedRow("b.pdf")],
+    );
+    expect(groupMoneyOut).not.toHaveBeenCalled();
+  });
+
+  it("returns 'ready' with an EMPTY proposals array when the batch was categorised but every stored row was unusable", async () => {
+    // `attempted: true` with `proposals: []` is legitimately reachable: the
+    // batch WAS categorised (rows exist), but every row's stored outcome
+    // failed to rebuild (e.g. a stale category id, or an unrecognised
+    // outcome string — see summariseProposals' own tests). Collapsing this
+    // into `none` would hide spend nobody has actually categorised behind
+    // the same "nothing to ask about yet" empty state a never-attempted
+    // batch gets — worth flagging for Task 8 (the page), which must not
+    // assume `ready` always carries at least one proposal.
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    ]);
+    groupMoneyOut.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "unusable-row" }]);
+    summariseProposals.mockReturnValue({
+      proposals: [],
+      missingMerchantKeys: ["some-merchant"],
+      attempted: true,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+
+    expect(result).toEqual({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: ["some-merchant"],
+    });
+  });
+});

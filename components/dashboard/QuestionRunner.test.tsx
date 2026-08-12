@@ -339,7 +339,15 @@ describe("QuestionRunner", () => {
       questionId: "confirm_group:b&q",
       kind: "confirm_group",
       accepted: true,
-      category: null,
+      // WAS `null`, CHANGED DELIBERATELY. `null` meant "no override" and
+      // `effectiveCategory` then read whatever the STORED proposal says at apply
+      // time — but `questionId` is merchant-keyed and `buildQuestions` never
+      // re-asks an answered question, so a force re-categorise that moved this
+      // merchant to another category filed the claim under something the customer
+      // never saw. It also left the append-only evidence row unable to say WHICH
+      // proposal was accepted. Pinning the proposed id here is what makes both
+      // true: the claim matches the screen, and the row is self-describing.
+      category: "materials",
     });
   });
 
@@ -454,17 +462,22 @@ describe("QuestionRunner", () => {
     fireEvent.click(screen.getByText(/confirm and continue/i));
 
     expect(onAnswer).toHaveBeenCalledTimes(2);
+    // Each row carries the category the customer was actually shown, not `null` —
+    // see the confirm_group test above for why that value changed, and note that
+    // the two rows carry DIFFERENT ids, which a per-screen row could never do.
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "confirm_batch:screwfix",
       kind: "confirm_batch",
       accepted: true,
-      category: null,
+      category: "tools_and_equipment",
     });
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "confirm_batch:shell",
       kind: "confirm_batch",
       accepted: false,
-      category: null,
+      // Recorded on the decline too: the evidence row must say which proposal was
+      // rejected. It changes no claim — `accepted: false` excludes the group.
+      category: "motor_and_fuel",
     });
   });
 

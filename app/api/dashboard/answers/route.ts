@@ -140,13 +140,15 @@ export async function POST(request: Request) {
   // dashboard is dark" meant the screens were hidden while any signed-in user
   // with a matching lead could still write permanent, trigger-protected rows
   // into live_question_answers. The repo's convention is that the flag 404s
-  // the API too — all 13 /api/admin/* routes 404 on their flag inside
+  // the API too — every /api/admin/* route (14 of them) 404s on its flag inside
   // requireAdminApi() before anything else happens.
   //
   // EXPENSE_TAXONOMY_SIGNED_OFF: spec §12 — "the flow refuses outright". This
-  // route is what MINTS the Confirmed values every downstream claim is built
-  // from, so if the taxonomy sign-off were ever withdrawn it must stop minting
-  // them against an unsigned taxonomy rather than carry on. Inert while the
+  // route records the ANSWERS every downstream claim will be built from (no
+  // `Confirmed` is minted at runtime yet — nothing calls `applyAnswers` outside
+  // its tests), so if the taxonomy sign-off were ever withdrawn it must stop
+  // recording answers against an unsigned taxonomy rather than carry on. Inert
+  // while the
   // flag is true, which is exactly the posture the other sign-off gates keep.
   //
   // A 404 for both: this route must not confirm that it exists while it is off.

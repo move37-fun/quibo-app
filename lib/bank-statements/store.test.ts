@@ -280,3 +280,104 @@ describe("createSignedUrl (per index)", () => {
     expect(await store.createSignedUrl("b1", 1)).toBeNull();
   });
 });
+
+// Fake client for `listBatchIdsForLead` — covers exactly the `.select().eq().order()`
+// shape the method issues, either returning rows in whatever order the fake was given
+// (asserting the CALLER passed `ascending: false` rather than trusting Supabase to sort
+// for us) or an error, to exercise the null-on-failure path.
+function listBatchIdsFakeClient(opts: {
+  rows: { id: string }[] | null;
+  error?: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          order: (_column: string, orderOpts: { ascending: boolean }) => {
+            if (opts.error) return { data: null, error: opts.error };
+            // Sort ourselves so the test proves the METHOD requested descending
+            // order, rather than merely echoing back whatever the fake already
+            // held in newest-first order.
+            const sorted = [...(opts.rows ?? [])];
+            if (!orderOpts.ascending) sorted.reverse();
+            return { data: sorted, error: null };
+          },
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore.listBatchIdsForLead", () => {
+  it("lists a lead's batch ids, newest first", async () => {
+    // Newest first because a re-upload supersedes an earlier attempt, and the
+    // questions page shows the current picture, not the first one.
+    // The fake holds rows OLDEST first (insertion order); the method must reverse
+    // that itself via `ascending: false`, not rely on storage order.
+    const store = new SupabaseBankStatementStore(
+      listBatchIdsFakeClient({
+        rows: [{ id: "batch-1" }, { id: "batch-2" }, { id: "batch-3" }],
+      }),
+    );
+
+    const ids = await store.listBatchIdsForLead("lead-123");
+
+    expect(ids).toEqual(["batch-3", "batch-2", "batch-1"]);
+  });
+
+  it("returns null when the read fails, never an empty array", async () => {
+    // An empty array means "this lead has uploaded nothing", which is a state the
+    // questions page renders differently from "we could not look".
+    const store = new SupabaseBankStatementStore(
+      listBatchIdsFakeClient({ rows: null, error: { message: "boom" } }),
+    );
+
+    const ids = await store.listBatchIdsForLead("lead-123");
+
+    expect(ids).toBeNull();
+  });
+});
+
+describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
+  it("returns null, rather than letting a client-level rejection propagate, when the query throws", async () => {
+    // Unlike an `{ data, error }`-shaped Supabase failure, a REJECTED PROMISE
+    // (a network-level throw, not a query error) has no `try/catch` to land
+    // in without one being added here. Before this fix, getBatch had none —
+    // unlike its three siblings — so this would have propagated straight
+    // through loadCaseProposals (lib/live-questions/case-proposals.ts), which
+    // is now a CUSTOMER-facing caller, past its `unavailable` contract and
+    // onto Next's generic error boundary instead of a retry state.
+    const throwingClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("network unreachable");
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(throwingClient);
+
+    await expect(store.getBatch("batch-1")).resolves.toBeNull();
+  });
+
+  it("returns null (never a row) when the query errors normally", async () => {
+    const erroringClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: null,
+              error: { message: "boom" },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(erroringClient);
+
+    expect(await store.getBatch("batch-1")).toBeNull();
+  });
+});

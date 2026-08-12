@@ -1,14 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdoptableCase } from "@/lib/live-questions/adopt";
+import type { Answer } from "@/lib/live-questions/types";
 
 /**
- * The two REFUSALS this page owes, and nothing else.
+ * The two REFUSALS this page owes, and nothing else — plus, since Task 8
+ * wires the categorise step in, the three `CaseProposals` states
+ * `loadCaseProposals` can hand back (`unavailable` / `none` / `ready`).
  *
  * The first page test in this repo, added because spec §12's
  * `EXPENSE_TAXONOMY_SIGNED_OFF` gate has no other home: it is a property of the
  * page boundary, not of any pure function. The page's default export is an
  * async server component, so it is called directly and the refusal is observed
  * as `notFound()` throwing — nothing is rendered, which is why the runner is
- * mocked away rather than pulled in.
+ * mocked away rather than pulled in for those two tests.
+ *
+ * The later tests DO render (hence `jsdom`, unlike the rest of this repo's
+ * default `node` environment — see components/dashboard/CaseOverview.test.tsx
+ * for the same pragma) because the whole point of `unavailable` vs `none` is
+ * that a customer sees a DIFFERENT card, not just a different return value.
  */
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
@@ -52,31 +63,85 @@ vi.mock("@/lib/admin/session", () => ({
   getCurrentProfile: () => getCurrentProfile(),
 }));
 
-const findAdoptableCases = vi.fn(async (_email: string) => []);
+const findAdoptableCases = vi.fn(
+  async (_email: string): Promise<AdoptableCase[]> => [],
+);
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: (email: string) => findAdoptableCases(email),
 }));
 
+const listAnswers = vi.fn(async (_leadId: string): Promise<Answer[]> => []);
+const getMethodLock = vi.fn(async (_profileId: string) => null);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
-    listAnswers: vi.fn(async () => []),
-    getMethodLock: vi.fn(async () => null),
+    listAnswers: (leadId: string) => listAnswers(leadId),
+    getMethodLock: (profileId: string) => getMethodLock(profileId),
   }),
 }));
 
-// Display only, and it pulls the whole UI tree in with it — irrelevant to a
-// test about refusing before anything renders.
-vi.mock("@/components/dashboard/QuestionRunner", () => ({
-  LiveQuestionsFlow: () => null,
+const loadCaseProposals = vi.fn();
+vi.mock("@/lib/live-questions/case-proposals", () => ({
+  loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
 }));
 
+// Renders the questions it was actually handed, rather than swallowing them
+// like the earlier `() => null` stand-in — the "ready" tests below need to
+// see WHICH questions reached the runner, not just that something did.
+vi.mock("@/components/dashboard/QuestionRunner", () => ({
+  LiveQuestionsFlow: ({
+    initialQuestions,
+  }: {
+    initialQuestions: readonly { id: string }[];
+  }) => (
+    <ul data-testid="questions">
+      {initialQuestions.map((q) => (
+        <li key={q.id}>{q.id}</li>
+      ))}
+    </ul>
+  ),
+}));
+
+import { asProposal } from "@/lib/expense-categorise/types";
 import QuestionsPage from "./page";
+
+// A single-line, single-merchant proposal — enough to exercise the
+// per-merchant branch of buildQuestions without pulling in the full
+// merchant-grouping pipeline (that's Task 7's territory, already tested).
+const proposal = asProposal({
+  group: {
+    merchantKey: "screwfix",
+    exampleDescription: "SCREWFIX 123",
+    lines: [
+      { date: "2026-01-01", description: "SCREWFIX 123", moneyOutPence: 5000 },
+    ],
+    totalPence: 5000,
+  },
+  outcome: {
+    kind: "proposed",
+    category: "tools_and_equipment",
+    confidence: "high",
+    reason: "Builders' merchant.",
+  },
+});
 
 beforeEach(() => {
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   getCurrentProfile.mockClear();
+  findAdoptableCases.mockReset().mockResolvedValue([
+    {
+      leadId: "lead-1",
+      taxYear: "2025/26",
+      maskedName: "J*** S****",
+      capturedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ]);
+  listAnswers.mockReset().mockResolvedValue([]);
+  getMethodLock.mockReset().mockResolvedValue(null);
+  loadCaseProposals.mockReset();
 });
+
+afterEach(cleanup);
 
 describe("/dashboard/questions", () => {
   it("404s while the customer dashboard is dark", async () => {
@@ -102,9 +167,116 @@ describe("/dashboard/questions", () => {
     // tests above and take the whole flow down. With no case to select, the
     // page redirects to /dashboard — which proves it got as far as case
     // resolution.
+    findAdoptableCases.mockResolvedValue([]);
     await expect(
       QuestionsPage({ searchParams: Promise.resolve({}) }),
     ).rejects.toThrow("NEXT_REDIRECT:/dashboard");
     expect(getCurrentProfile).toHaveBeenCalled();
+  });
+
+  it("renders a retry card, never the empty state, when proposals are unavailable", async () => {
+    // The whole point of keeping `unavailable` distinct from `none`: a read
+    // failure must never read to a customer as "nothing outstanding" — that
+    // is a false statement about their own return.
+    loadCaseProposals.mockResolvedValue({ kind: "unavailable" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(
+      screen.getByText(/can.t load your questions right now/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
+    expect(screen.queryByTestId("questions")).toBeNull();
+    // Pins the leadId the module boundary is called with — passing
+    // `profile.id` ("profile-1" in this fixture) instead would fail this
+    // specific assertion, though not the others in this file. It does NOT
+    // distinguish the verified `selectedCase.leadId` from the raw
+    // `searchParams` `case` value: this fixture's `case` param and the
+    // matched case's `leadId` are the same string by construction
+    // (`cases.find(c => c.leadId === selectedId)`), so both are "lead-1"
+    // here regardless of which one the page actually passes through.
+    expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
+  });
+
+  it("asks a real per-merchant question when proposals are ready", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    // confirm_batch (high confidence) keyed on the merchant, per buildQuestions.
+    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
+    // Plus the unconditional case-level question — proposals don't gate it.
+    expect(screen.getByText("use_of_home_hours")).toBeTruthy();
+    // No unusable rows this time, so no notice.
+    expect(screen.queryByText(/couldn.t place/i)).toBeNull();
+  });
+
+  it("surfaces missingMerchantKeys instead of dropping them, even when other proposals exist", async () => {
+    // The failure this guards: 26 of 30 merchants proposed and answered, 4
+    // unusable — buildQuestions has nothing to ask about the 4, so without
+    // this notice the page would say only "all questions answered" while
+    // that spend never reached a question at all. NOT the same as the
+    // ready-empty-array case above (0 proposed, "nothing categorised yet");
+    // here proposals ARE non-empty, so the notice must appear alongside them.
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: ["cash-withdrawal-x", "unknown-merchant-y"],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
+    // "businesses", not "payments": one entry is a merchant GROUP, which may hold
+    // any number of transactions — see MissingMerchantsNotice.
+    expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();
+  });
+
+  it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
+    // Task 7's report: `ready` can legitimately carry an empty array (every
+    // stored proposal row turned out unusable). buildQuestions has no
+    // special case for this — an empty proposals array behaves identically
+    // regardless of which CaseProposals kind supplied it. Answering the one
+    // unconditional question up front removes the only question that does
+    // NOT depend on proposals, so the two kinds can be compared against the
+    // same "nothing outstanding" outcome.
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    ]);
+
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const noneElement = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(noneElement);
+    expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+    cleanup();
+
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [],
+      missingMerchantKeys: ["some-unusable-row"],
+    });
+    const readyEmptyElement = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(readyEmptyElement);
+    expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+    expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
+    // The one row that IS unusable still gets surfaced, even in the branch
+    // that behaves like "none" for question-building purposes — the notice
+    // and the empty state are not mutually exclusive.
+    expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
   });
 });
