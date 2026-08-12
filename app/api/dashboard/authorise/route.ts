@@ -24,6 +24,7 @@ import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
+import { runSecondCheck } from "@/lib/recompute/second-check";
 
 export async function POST(request: Request) {
   // Both gates first, before the session is read — same posture as the answers
@@ -111,6 +112,25 @@ export async function POST(request: Request) {
     // A legitimate state for a case to be in (unsupported year or region), not
     // a fault — so 409 rather than 500, and the reason is passed through.
     return NextResponse.json({ error: outcome.refusal }, { status: 409 });
+  }
+
+  // The auto second check GATES the authorisation rather than annotating it. A
+  // check that blocks nothing is decorative, and what it catches is a total that
+  // looks aggressive — precisely the figure that must not be committable in one
+  // click. The flags are returned so the client can say which points to look at.
+  //
+  // `SECOND_CHECK_SIGNED_OFF` is false, so `runSecondCheck` returns nothing
+  // whatever the rules would say and this branch is unreachable today. It is
+  // written now so that opening that gate does not also require changing the one
+  // route that decides whether a figure may be committed — the flags would
+  // otherwise start appearing on screen while remaining trivially bypassable by
+  // a direct POST.
+  const flags = runSecondCheck(outcome.result, applied.confirmed);
+  if (flags.length > 0) {
+    return NextResponse.json(
+      { error: "second_check_flags", flags },
+      { status: 409 },
+    );
   }
 
   const saved = await getAuthorisationStore().saveAuthorisation({

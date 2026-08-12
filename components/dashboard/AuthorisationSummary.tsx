@@ -151,6 +151,17 @@ export function AuthorisationSummary({
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
           </p>
+        ) : flags.length > 0 ? (
+          // A second-check flag BLOCKS, it does not annotate. A check that
+          // gates nothing is decorative, and these flags exist to catch a total
+          // that looks aggressive — exactly the figure a customer should not be
+          // able to commit to in one click. Absent rather than disabled, for the
+          // same reason as the provisional branch above. POST
+          // /api/dashboard/authorise refuses independently, so this is the
+          // courtesy and the route is the boundary.
+          <p data-slot="flagged-notice" className="text-sm">
+            Please check the points above before you authorise this figure.
+          </p>
         ) : onAuthorise ? (
           <Button onClick={onAuthorise}>Authorise this figure</Button>
         ) : (
