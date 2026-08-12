@@ -27,6 +27,8 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
     "We can't work out your mileage for this tax year yet, so it isn't included in this total.",
   use_of_home_below_minimum:
     "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
+  use_of_home_months_not_answered:
+    "Tell us how many months you worked from home and we'll add your use-of-home allowance to this total.",
 };
 
 /**
@@ -56,7 +58,14 @@ export function AuthorisationSummary({
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
-  onAuthorise: () => void;
+  /**
+   * OPTIONAL, because the step it would trigger does not exist yet: nothing
+   * files, and nothing hands the case to Aaron. Omitting it renders a plain
+   * "what happens next" line instead of a button — a control that silently did
+   * nothing would be worse than no control, on the one screen whose whole
+   * purpose is that the customer can trust what it says.
+   */
+  onAuthorise?: () => void;
 }) {
   return (
     <Card data-slot="authorisation-summary">
@@ -142,8 +151,16 @@ export function AuthorisationSummary({
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
           </p>
-        ) : (
+        ) : onAuthorise ? (
           <Button onClick={onAuthorise}>Authorise this figure</Button>
+        ) : (
+          // Says what actually happens, rather than offering a control that
+          // would do nothing — the same correction already made on the
+          // missing-vehicle-costs screen's copy.
+          <p data-slot="next-step-notice" className="text-sm">
+            This is your figure so far. We&apos;ll check it over and be in touch
+            before anything is filed.
+          </p>
         )}
       </CardFooter>
     </Card>

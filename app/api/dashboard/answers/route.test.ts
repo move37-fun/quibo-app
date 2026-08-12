@@ -306,6 +306,90 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("accepts a turnover declaration with both figures", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 3_000_000,
+          cisDeductedPence: 600_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
+  it("rejects a turnover declaration missing its CIS figure", async () => {
+    // BOTH are required: a turnover with no CIS figure would compute a refund
+    // of the entire tax due. Zero is a real answer (gross-payment status) and
+    // is accepted; absent is not.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 3_000_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects fractional or negative turnover pence", async () => {
+    for (const turnoverPence of [3_000_000.5, -100]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "turnover_declared",
+            kind: "turnover_declared",
+            turnoverPence,
+            cisDeductedPence: 600_000,
+          },
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a month count above the twelve a tax year has", async () => {
+    // Unbounded, a 120 here would inflate the use-of-home flat rate tenfold
+    // with nothing downstream noticing — the figure renders perfectly.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_months",
+          kind: "use_of_home_months",
+          monthsWorkedFromHome: 13,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("accepts a fractional month count — starting mid-month is ordinary", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "use_of_home_months",
+          kind: "use_of_home_months",
+          monthsWorkedFromHome: 7.5,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalled();
+  });
+
   it("rejects a negative Pence amount", async () => {
     const res = await POST(
       post({

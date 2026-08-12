@@ -27,7 +27,9 @@ export type QuestionKind =
   | "cash_withdrawal"
   | "apportionment"
   | "use_of_home_hours"
-  | "missing_vehicle_costs";
+  | "use_of_home_months"
+  | "missing_vehicle_costs"
+  | "turnover_declared";
 
 /**
  * A question's stable identity.
@@ -42,7 +44,9 @@ export function questionId(kind: QuestionKind, merchantKey?: string): string {
 export type Question =
   | { id: string; kind: "motor_method" }
   | { id: string; kind: "use_of_home_hours" }
+  | { id: string; kind: "use_of_home_months" }
   | { id: string; kind: "missing_vehicle_costs" }
+  | { id: string; kind: "turnover_declared" }
   | {
       id: string;
       kind: "confirm_batch" | "confirm_group";
@@ -71,6 +75,37 @@ export type Answer =
       businessMiles: number | null;
     }
   | { questionId: string; kind: "use_of_home_hours"; hoursPerMonth: number }
+  /**
+   * How many months of the tax year they worked from home for at least the
+   * qualifying hours. SEPARATE from the hours answer because HMRC's flat rate is
+   * charged PER MONTH: without it recompute would have to assume twelve, which
+   * over-claims for anyone who started trading part-way through the year.
+   */
+  | {
+      questionId: string;
+      kind: "use_of_home_months";
+      monthsWorkedFromHome: number;
+    }
+  /**
+   * The customer's own declaration of what they were paid and what was withheld.
+   *
+   * ASKED, never derived. `leads` holds no turnover — the calculator's figures
+   * live only in the `calc_done` event payload, and an imported cohort lead
+   * never saw a calculator at all — so this is the only source a returning
+   * customer has. It is also the source the shipped paper-return route already
+   * uses (`app/api/prepared-return/route.ts` reads both from its request body).
+   *
+   * Deliberately NOT derived from CIS statements: those cover CIS work only, so
+   * a subbie with any non-CIS income would have their turnover understated,
+   * which understates profit and OVERSTATES the refund — the one direction this
+   * product must never err in.
+   */
+  | {
+      questionId: string;
+      kind: "turnover_declared";
+      turnoverPence: Pence;
+      cisDeductedPence: Pence;
+    }
   | {
       questionId: string;
       kind: "missing_vehicle_costs";

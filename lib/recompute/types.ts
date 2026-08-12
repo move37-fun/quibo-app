@@ -21,7 +21,17 @@ import type { Pence } from "@/lib/statement-parse/money";
  */
 export type WithheldReason =
   | "mileage_rates_not_signed_off"
-  | "use_of_home_below_minimum";
+  | "use_of_home_below_minimum"
+  /**
+   * The hours qualify but the month count has not been given yet.
+   *
+   * A distinct reason from the below-minimum one, because the two mean opposite
+   * things to the customer: one says the method does not apply to them, the
+   * other says we are still waiting on them. Collapsing them — or defaulting the
+   * count to zero — would render a £0 use-of-home line that looks like a
+   * decided nil claim.
+   */
+  | "use_of_home_months_not_answered";
 
 /** Why recompute produced no figure at all. */
 export type RecomputeRefusal = "unsupported_tax_year" | "missing_turnover";
@@ -41,12 +51,18 @@ export interface RecomputeInput {
   /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */
   answers: readonly Answer[];
   /**
-   * Months the customer worked from home. REQUIRED, never defaulted to 12:
-   * HMRC's flat rate is per month, so a subbie who started trading in January
-   * would otherwise claim a full year. Same instinct as `mileageClaimPence`
-   * requiring the tax year rather than assuming the current one.
+   * Months the customer worked from home, or `null` when they have not said.
+   *
+   * REQUIRED to pass and never defaulted to 12: HMRC's flat rate is per month,
+   * so a subbie who started trading in January would otherwise claim a full
+   * year. Same instinct as `mileageClaimPence` requiring the tax year rather
+   * than assuming the current one.
+   *
+   * `null` is not zero. Zero would assert they worked no months from home;
+   * null withholds the component and says so — see
+   * `use_of_home_months_not_answered`.
    */
-  monthsWorkedFromHome: number;
+  monthsWorkedFromHome: number | null;
 }
 
 export interface ExpenseComponents {

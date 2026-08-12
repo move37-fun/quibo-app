@@ -128,6 +128,23 @@ describe("computeExpenseComponents", () => {
     expect(out.useOfHomePence).toBe(5_400);
   });
 
+  it("WITHHOLDS use of home when the hours qualify but months is unanswered", () => {
+    // Distinct from the below-minimum case: this one means we are waiting on
+    // them, not that the method doesn't apply. Computing it at zero months
+    // would render a £0 line that reads as a decided nil claim.
+    const answers: Answer[] = [
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 60,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", null);
+    expect(out.useOfHomePence).toBeNull();
+    expect(out.withheld).toContain("use_of_home_months_not_answered");
+    expect(out.totalPence).toBe(0);
+  });
+
   it("WITHHOLDS use of home below the 25-hour floor", () => {
     const answers: Answer[] = [
       {
