@@ -52,6 +52,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { TAX_YEAR } from "../config/tax-rates";
 import { parseCsvRecords } from "../lib/csv/parse";
 import {
   assertAdoptOnly,
@@ -481,6 +482,15 @@ async function main(): Promise<void> {
       cis_status: lead.cisStatus,
       income_band: lead.incomeBand,
       already_filed: lead.alreadyFiled,
+      // `leads.tax_year` is NOT NULL (20260812120000) and an imported lead never saw
+      // the calculator's year selector, so it never told us a year. The current year is
+      // ASSUMED for it — the same assumption the migration's backfill made for the
+      // historical cohort, kept in step with it deliberately so an import run before and
+      // after that migration produce the same rows. Not a --tax-year flag: nobody
+      // importing a cohort knows the answer per lead either, and an ops-supplied year
+      // would look like the subbie's answer without being one. Read from config so it
+      // rolls forward with TAX_YEAR rather than pinning 2025/26 here.
+      tax_year: TAX_YEAR,
     });
     if (error) {
       fail(

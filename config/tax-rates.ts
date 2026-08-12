@@ -35,12 +35,16 @@ export const TAX_YEAR = "2025/26";
 
 /**
  * Tax years the subbie can say they're claiming for, most recent first (a subbie
- * can claim four years back). CAPTURE-ONLY: components/Calculator.tsx stores the
- * choice on the lead but never feeds it to the engine — calculateRefund always
- * uses the signed-off TAX_YEAR rates above. Exported here (not kept local to the
- * client component) so lib/calculator/resume.ts can validate a restored
- * sessionStorage `taxYear` against the same list the UI offers, without
- * importing from a "use client" module or duplicating the year list.
+ * can claim four years back). CAPTURE-ONLY for the estimate: components/Calculator.tsx
+ * stores the choice on the lead but never feeds it to the engine — calculateRefund
+ * always uses the signed-off TAX_YEAR rates above. Exported here (not kept local to
+ * the client component) so lib/calculator/resume.ts and app/api/leads/route.ts can
+ * validate a `taxYear` arriving from outside the type system against the same list
+ * the UI offers, without importing from a "use client" module or duplicating the
+ * year list.
+ *
+ * The FIRST entry is the latest year, which is what `TAX_YEAR` is — the two are the
+ * same value on purpose, so "the latest year we offer" has one definition.
  */
 export const TAX_YEAR_OPTIONS = [
   TAX_YEAR,
@@ -48,6 +52,25 @@ export const TAX_YEAR_OPTIONS = [
   "2023/24",
   "2022/23",
 ] as const;
+
+/**
+ * Is this unknown value one of the tax years we offer?
+ *
+ * The single runtime check behind `TAX_YEAR_OPTIONS`, shared by the two places a year
+ * arrives from outside the type system: a restored sessionStorage payload
+ * (lib/calculator/resume.ts) and a request body (app/api/leads/route.ts). It matters
+ * more than it used to — `leads.tax_year` is NOT NULL and mandatory at capture, and
+ * the admin categorise route stamps it onto every `categorise_proposals` row, so a
+ * year off this list would be an unusable claim about which year's rules apply rather
+ * than harmless display metadata.
+ *
+ * Narrows to `string`, not to the literal union: `Lead.taxYear` and the calculator's
+ * `useState<string>` are both plain strings by deliberate choice (see resume.ts), and
+ * a union here would force a cast at every call site instead of removing one.
+ */
+export function isTaxYearOption(value: unknown): value is string {
+  return (TAX_YEAR_OPTIONS as readonly unknown[]).includes(value);
+}
 
 /**
  * Personal allowance — the slice of profit taxed at 0% before income tax bands
