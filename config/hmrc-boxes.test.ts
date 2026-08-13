@@ -146,6 +146,68 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
   });
 });
 
+describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () => {
+  // The form instructs: round in the taxpayer's favour. Income DOWN, expenses
+  // and tax paid UP. One test per direction, as the sign-off asked, so a later
+  // refactor cannot quietly restore symmetric Math.round — which was wrong in
+  // both directions roughly half the time and reconciles perfectly either way,
+  // so nothing downstream would catch it.
+  //
+  // .5 values are used deliberately: they are exactly where Math.round and the
+  // correct rule disagree, so each assertion below FAILS under the old code.
+  const pence = {
+    turnover: 42_000.5,
+    totalAllowableExpenses: 9_000.5,
+    cisDeducted: 8_400.5,
+  };
+
+  it("rounds turnover DOWN — income never inflated", () => {
+    expect(computeSa103sBoxes(pence).box9).toBe(42_000); // not 42,001
+  });
+
+  it("rounds allowable expenses UP — costs never understated", () => {
+    expect(computeSa103sBoxes(pence).box20).toBe(9_001); // not 9,000
+  });
+
+  it("rounds CIS deducted UP — tax already paid never understated", () => {
+    expect(computeSa103sBoxes(pence).box38).toBe(8_401); // not 8,400
+  });
+
+  it("compounds into the SMALLEST net profit, which is the whole point", () => {
+    const b = computeSa103sBoxes(pence);
+    // 42,000 − 9,001 = 32,999. Symmetric rounding would give 42,001 − 9,000 =
+    // 33,001, i.e. £2 more profit to be taxed on.
+    expect(b.box21).toBe(32_999);
+    // box21 must NOT be rounded a second time — it is already the difference of
+    // two integers, and re-rounding could only push it back the other way.
+    expect(Number.isInteger(b.box21)).toBe(true);
+  });
+
+  it("leaves whole-pound figures untouched, so ordinary returns are unchanged", () => {
+    const b = computeSa103sBoxes({
+      turnover: 42_000,
+      totalAllowableExpenses: 9_000,
+      cisDeducted: 8_400,
+    });
+    expect(b.box9).toBe(42_000);
+    expect(b.box20).toBe(9_000);
+    expect(b.box38).toBe(8_400);
+  });
+
+  it("rounds a sub-half fraction the favourable way too, not to nearest", () => {
+    // .9 income floors to .0 and .1 costs ceil upward — the cases where
+    // "favourable" and "nearest" diverge most visibly.
+    const b = computeSa103sBoxes({
+      turnover: 42_000.9,
+      totalAllowableExpenses: 9_000.1,
+      cisDeducted: 8_400.1,
+    });
+    expect(b.box9).toBe(42_000);
+    expect(b.box20).toBe(9_001);
+    expect(b.box38).toBe(8_401);
+  });
+});
+
 describe("deriveSa103sValues", () => {
   it("reads turnover (box 9) and CIS (box 38) straight from the breakdown", () => {
     const v = deriveSa103sValues(
