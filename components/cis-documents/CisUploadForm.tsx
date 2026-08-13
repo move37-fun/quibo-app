@@ -49,7 +49,6 @@ import {
 import {
   isNonEmptyText,
   isValidDob,
-  isValidEmployerRef,
   isValidPostcode,
   isValidUkPhone,
   NINO_RE,
@@ -91,10 +90,6 @@ const uploadSchema = z.object({
       message:
         "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
-  // Optional — blank is valid ("if you have one").
-  employerRef: z.string().trim().refine(isValidEmployerRef, {
-    message: "That employer reference doesn't look right.",
-  }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
   }),
@@ -128,7 +123,6 @@ export function CisUploadForm({ token }: { token: string }) {
       phone: "",
       utr: "",
       ni: "",
-      employerRef: "",
       consent: false,
     },
   });
@@ -186,7 +180,6 @@ export function CisUploadForm({ token }: { token: string }) {
     body.set("address", values.address);
     body.set("postcode", values.postcode);
     body.set("phone", values.phone);
-    body.set("employer_ref", values.employerRef);
     body.set("consent", values.consent ? "true" : "false");
     for (const file of files) body.append("files", file);
 
@@ -406,30 +399,6 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="QQ 12 34 56 C"
                     autoComplete="off"
                     autoCapitalize="characters"
-                    size="lg"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="employerRef"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Employer reference{" "}
-                  <span className="text-muted-foreground font-normal">
-                    (if you have one)
-                  </span>
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Optional"
-                    autoComplete="off"
                     size="lg"
                     {...field}
                   />

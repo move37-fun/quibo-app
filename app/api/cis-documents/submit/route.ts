@@ -51,7 +51,10 @@ export async function POST(request: Request) {
   const address = asString(form.get("address"));
   const postcode = asString(form.get("postcode"));
   const phone = asString(form.get("phone"));
-  const employerRef = asString(form.get("employer_ref"));
+  // NOTE: `employer_ref` is deliberately NOT read. Aaron, 2026-08-10: "If you mean on
+  // the front page I don't think we need it." The field is gone from the form, and a
+  // stale client posting one is ignored rather than stored — data minimisation means
+  // the server must not accept it either, not merely that we stopped asking.
   const consent = asString(form.get("consent")) === "true";
 
   const fileEntries = form
@@ -87,7 +90,6 @@ export async function POST(request: Request) {
     address,
     postcode,
     phone,
-    employerRef,
     consent,
     files,
   });

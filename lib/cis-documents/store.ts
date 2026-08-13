@@ -18,7 +18,6 @@ import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
   isNonEmptyText,
   isValidDob,
-  isValidEmployerRef,
   isValidNino,
   isValidPostcode,
   isValidUkPhone,
@@ -86,7 +85,6 @@ export interface SubmitInput {
   address: string;
   postcode: string;
   phone: string;
-  employerRef?: string; // optional — "if you have one"
   consent: boolean;
   files: UploadFile[];
 }
@@ -145,9 +143,6 @@ function validateSubmission(input: SubmitInput): string | null {
     return "That postcode doesn't look right.";
   if (!isValidUkPhone(input.phone))
     return "That phone number doesn't look right.";
-  // employerRef is optional; validate only its shape when present.
-  if (!isValidEmployerRef(input.employerRef ?? ""))
-    return "That employer reference doesn't look right.";
   if (!input.consent) return "Please tick the box to agree before submitting.";
   return validateStatementFiles(input.files);
 }
@@ -384,8 +379,17 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
 
     // Encrypt UTR/NI + the SA100 identity fields and atomically claim the token, in
-    // Postgres. Values are trimmed/normalised here; employerRef is optional (null when
-    // blank). p_key and all PII args are never logged.
+    // Postgres. Values are trimmed/normalised here; p_key and all PII args are never
+    // logged.
+    //
+    // p_employer_ref IS ALWAYS NULL and the field is no longer collected (Aaron,
+    // 2026-08-10: "If you mean on the front page I don't think we need it"). The RPC
+    // parameter and the employer_ref_encrypted column are LEFT IN PLACE deliberately —
+    // dropping them means a migration against the shared quibo-test database, which has
+    // already caused a develop deploy to fail at "Apply database migrations", for a
+    // column verified to hold 0 values across all 47 rows on quibo-live. Passing null
+    // keeps the schema quiet and stores nothing. Drop it in a dedicated migration if the
+    // column is ever tidied up.
     const { error: rpcError } = await this.client.rpc(
       "save_cis_documents_pii",
       {
@@ -397,7 +401,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         p_address: input.address.trim(),
         p_postcode: normalisePostcode(input.postcode),
         p_phone: input.phone.trim(),
-        p_employer_ref: input.employerRef?.trim() || null,
+        p_employer_ref: null,
         p_key: key,
       },
     );
