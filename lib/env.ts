@@ -76,8 +76,9 @@ export interface AppEnv {
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
    * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only;
-   * it is the review surface for signing off SA103S_PDF_LAYOUT_SIGNED_OFF, so leaving it
-   * unset anywhere makes that sign-off unreachable.
+   * it was the review surface for signing off SA103S_PDF_LAYOUT_SIGNED_OFF, which has been
+   * `true` since 3 Aug 2026 — so it no longer gates a pending sign-off, but it stays the
+   * only way to review the live overlay without real PII (coordinate changes, new form years).
    */
   FILE_HELP_PREVIEW_ENABLED?: string;
   /**

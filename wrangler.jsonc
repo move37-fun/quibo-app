@@ -147,10 +147,15 @@
         // carries it too, as of Aaron's sign-off on 24 Jul 2026 (see the vars block above).
         "PAPER_POST_FLOW_ENABLED": "true",
         // No-PII sample prepared-return preview (app/api/file-help/preview) — STAGING ONLY.
-        // It renders fabricated sample figures, never real taxpayer PII, and is the surface
-        // Aaron reviews to sign off the SA103S comb coordinates
-        // (SA103S_PDF_LAYOUT_SIGNED_OFF in config/hmrc-pdf-layout.ts, still false). Without
-        // this var the endpoint 404s everywhere and that sign-off has nowhere to happen.
+        // It renders fabricated sample figures, never real taxpayer PII. It WAS the surface
+        // Aaron reviewed to sign off the SA103S comb coordinates, and that sign-off is DONE:
+        // SA103S_PDF_LAYOUT_SIGNED_OFF (config/hmrc-pdf-layout.ts) has been `true` since
+        // 3 Aug 2026 (#195), so the overlay ships to customers and the preview no longer
+        // carries the "DRAFT — layout pending sign-off" stamp (the route passes
+        // draftStamp: !SA103S_PDF_LAYOUT_SIGNED_OFF). Keep the var anyway: it stays the only
+        // way to eyeball the real overlay without pulling a taxpayer's PII, so it is the
+        // surface to re-check after a coordinate change or a new-form-year template swap —
+        // and the one to re-stamp against if the gate is ever flipped back to `false`.
         // Deliberately NOT in the production vars block — production has no need of it.
         "FILE_HELP_PREVIEW_ENABLED": "true",
         // Admin-triggered AI statement parse (config/ai-parse.ts) — STAGING ONLY.
