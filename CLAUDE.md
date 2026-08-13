@@ -29,7 +29,7 @@ hide them exactly when they matter. Rules currently holding traps: [filing](.cla
 
 **TaxBack** is a per-trade **CIS tax-refund calculator** for UK construction subcontractors, under the **Quibo** brand. A subcontractor picks their trade, enters one figure (total paid before deductions), and gets a **conservative estimated refund range** plus an optional lead-capture step ("want the exact figure?"). One shared, pure calculation engine powers every trade; each trade is a thin "skin" (headline, copy, brand accent, photo).
 
-**Product shape:** marketing landing + calculator + lead capture, plus optional **document-intake** steps — a bank-statement upload inside the calculator flow and a CIS-document upload reached through a tokenised link (`/upload/[token]`). **No** automated bank feeds, auth, or payments: intake is manual file upload only, and the calculator remains a single-pass estimate — nothing re-derives figures from the uploaded files. Lead persistence is behind a `LeadStore` interface: **Supabase-backed** when configured, falling back to an in-memory stub for local dev/tests.
+**Product shape:** marketing landing + calculator + lead capture, plus optional **document-intake** steps — a bank-statement upload inside the calculator flow and a CIS-document upload reached through a tokenised link (`/upload/[token]`) — and, **live in production**, a **paper-post filing** step that prepares the subbie's real SA100 + SA103S to print, sign and post (see [Paper-post filing](#paper-post-filing-sa100--sa103s--live-in-production) — the journey does **not** stop at lead capture). **No** automated bank feeds, auth, or payments: intake is manual file upload only, nothing is filed to HMRC electronically, and the calculator remains a single-pass estimate — nothing re-derives figures from the uploaded files. Lead persistence is behind a `LeadStore` interface: **Supabase-backed** when configured, falling back to an in-memory stub for local dev/tests.
 
 **Tech stack:**
 
@@ -206,6 +206,16 @@ produces `Confirmed`, which is what stops an AI-suggested category landing on a 
 unconfirmed.
 
 > Full flows, endpoints, the taxonomy's deliberate gaps, and the not-built scope → [.claude/rules/document-intake.md](.claude/rules/document-intake.md).
+
+## Paper-post filing (SA100 + SA103S) — LIVE in production
+
+The one customer-facing surface that produces a **real HMRC return**. The calculator's `prepare_return` step collects the SA100 personal details, and `POST /api/prepared-return` returns the filled **official** forms: `?format=pdf` gives **11 pages** (cover sheet + SA100 TR1–TR8 + SA103S SES1–2), which the subbie checks, **signs and posts themselves**. Software-not-agent — Quibo prepares the figures, the subbie files. The flow is **stateless**: tax-identity PII passes through it and **nothing is persisted**.
+
+`PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is env-driven and **default-closed** (unset ⇒ the CTA never renders, the `prepare_return` step is unreachable, and the route 404s) — but it is **`true` on BOTH staging and production** following Aaron's sign-off on **24 Jul 2026**. Treat this as **live, not pending**: the mounted `DeclarationGate` is the only door into it, which is why `return_declarations` carries real records. The SA103S coordinate overlay ships to customers too (`SA103S_PDF_LAYOUT_SIGNED_OFF`, `true` since 3 Aug 2026); the optional SA110 tax-calculation pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so the output stays 11 pages — 13 if that gate ever opens).
+
+It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effort return: a tax year that isn't the single form year committed to `public/hmrc/` (while `TAX_YEAR_OPTIONS` offers four), turnover at or above `SA103S_SHORT_FORM_TURNOVER_LIMIT` (£90k — that subbie needs SA103F, and box 9 physically holds five digits), and an unsupported region via `isSupportedTaxRegion`. A wrong figure here is not a rendering bug; it is a wrong tax return that looks perfectly filled in.
+
+> Full detail, and the traps that have each already produced a convincing wrong return → [.claude/rules/filing.md](.claude/rules/filing.md).
 
 ## HMRC MTD ITSA — sandbox de-risking only (NOT an integration)
 
