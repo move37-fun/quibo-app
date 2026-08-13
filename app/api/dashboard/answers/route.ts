@@ -31,7 +31,12 @@ import {
 } from "@/config/expense-categories";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { lockFromAnswer, type Vehicle } from "@/lib/live-questions/method-lock";
+import {
+  isVehicleKind,
+  lockFromAnswer,
+  type Vehicle,
+  type VehicleKind,
+} from "@/lib/live-questions/method-lock";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import type { Answer } from "@/lib/live-questions/types";
 
@@ -185,7 +190,15 @@ const MAX_VEHICLES = 10;
 interface RosterInput {
   questionId: string;
   kind: "vehicle_roster";
-  vehicles: readonly { id: string | null; label: string }[];
+  vehicles: readonly {
+    id: string | null;
+    label: string;
+    /**
+     * Car/van or motorcycle. Honoured only when `id` is null (a NEW vehicle);
+     * for an existing one the stored kind wins — see the resolve loop.
+     */
+    kind: VehicleKind;
+  }[];
 }
 
 function isValidRosterInput(value: unknown): value is RosterInput {
@@ -210,7 +223,11 @@ function isValidRosterInput(value: unknown): value is RosterInput {
       typeof e.label === "string" &&
       e.label.trim().length >= 1 &&
       e.label.trim().length <= 60;
-    return idOk && labelOk;
+    // REQUIRED, not defaulted. Defaulting an absent kind to car/van would put
+    // a motorcycle on the 45p rate the moment a client forgot to send it —
+    // silently, and in the over-claiming direction. A 400 is the safe failure.
+    const kindOk = isVehicleKind(e.kind);
+    return idOk && labelOk && kindOk;
   });
 }
 
@@ -300,6 +317,7 @@ export async function POST(request: Request) {
   // or attribute their fuel, against a stranger's vehicle.
   const ownedVehicles = await store.listVehicles(profile.id);
   const ownsVehicle = (id: string) => ownedVehicles.some((v) => v.id === id);
+  const ownedVehicle = (id: string) => ownedVehicles.find((v) => v.id === id);
 
   let answer: Answer;
   if (rosterInput) {
@@ -309,13 +327,29 @@ export async function POST(request: Request) {
     const resolved: Vehicle[] = [];
     for (const entry of rosterInput.vehicles) {
       if (entry.id !== null) {
-        if (!ownsVehicle(entry.id)) {
+        const owned = ownedVehicle(entry.id);
+        if (!ownsVehicle(entry.id) || !owned) {
           return NextResponse.json({ error: "not_found" }, { status: 404 });
         }
-        resolved.push({ id: entry.id, label: entry.label.trim() });
+        // The KIND comes from the stored row, never from the request. It
+        // decides whether HMRC's car-and-van mileage rate may be applied at
+        // all, so letting a body re-declare an existing motorcycle as a van
+        // would be a way to buy the 45p rate — the exact over-claim this
+        // question exists to prevent. The label is the customer's own words
+        // and is theirs to change; the kind is a regulated fact about the
+        // vehicle and is not.
+        resolved.push({
+          id: entry.id,
+          label: entry.label.trim(),
+          kind: owned.kind,
+        });
         continue;
       }
-      const created = await store.createVehicle(profile.id, entry.label.trim());
+      const created = await store.createVehicle(
+        profile.id,
+        entry.label.trim(),
+        entry.kind,
+      );
       if (!created) {
         return NextResponse.json({ error: "save_failed" }, { status: 500 });
       }

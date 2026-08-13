@@ -285,3 +285,120 @@ describe("computeExpenseComponents", () => {
     expect(out.totalPence).toBe(0);
   });
 });
+
+/**
+ * HMRC pays 24p a mile for motorcycles against the 45p/25p car-and-van table
+ * `MILEAGE_RATE_TIERS` holds. Aaron ruled out building the 24p rate, so the
+ * only safe thing to do with those miles is exclude them and say so — running
+ * them through the car rate claims nearly double the approved amount on a
+ * figure the subbie signs, and it reconciles against every other box.
+ */
+describe("motorcycle mileage", () => {
+  const roster = (
+    ...vehicles: { id: string; label: string; kind: "car_van" | "motorcycle" }[]
+  ): Answer => ({
+    questionId: "vehicle_roster",
+    kind: "vehicle_roster",
+    vehicles,
+  });
+
+  const mileage = (vehicleId: string, businessMiles: number): Answer => ({
+    questionId: `motor_method:${vehicleId}`,
+    kind: "motor_method",
+    vehicleId,
+    method: "mileage",
+    businessMiles,
+  });
+
+  const BIKE = { id: "veh-bike", label: "Honda", kind: "motorcycle" } as const;
+  const VAN = { id: "veh-van", label: "Transit", kind: "car_van" } as const;
+
+  it("claims NOTHING for a subbie whose only vehicle is a motorcycle", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(BIKE), mileage(BIKE.id, 1_000)],
+      "2025/26",
+      12,
+    );
+
+    // null, not 0 and NOT 1,000 × 45p = £450. Withheld, never a nil claim.
+    expect(out.mileagePence).toBeNull();
+    expect(out.withheld).toContain("mileage_motorcycle_not_supported");
+    expect(out.totalPence).toBe(0);
+  });
+
+  // The mixed case is the one that would fail silently: the van's claim looks
+  // right, so nothing on the page reveals that the bike's miles were folded in
+  // at the wrong rate.
+  it("prices the van's miles and excludes the motorcycle's from the same total", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(VAN, BIKE), mileage(VAN.id, 100), mileage(BIKE.id, 500)],
+      "2025/26",
+      12,
+    );
+
+    // 100 van miles × 45p = £45.00. The 500 bike miles contribute NOTHING —
+    // at the car rate they would have added another £225.
+    expect(out.mileagePence).toBe(4500);
+    expect(out.totalPence).toBe(4500);
+    expect(out.withheld).toContain("mileage_motorcycle_not_supported");
+  });
+
+  it("does not withhold anything when every vehicle is a car or van", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(VAN), mileage(VAN.id, 100)],
+      "2025/26",
+      12,
+    );
+
+    expect(out.mileagePence).toBe(4500);
+    expect(out.withheld).toEqual([]);
+  });
+
+  // A motorcycle on ACTUALS is not affected: the flat rate is what we cannot
+  // compute, and actual receipted costs are claimed the same way for any
+  // vehicle. Withholding here would under-claim a real expense.
+  it("leaves a motorcycle on actual costs completely alone", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [
+        roster(BIKE),
+        {
+          questionId: `motor_method:${BIKE.id}`,
+          kind: "motor_method",
+          vehicleId: BIKE.id,
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: `missing_vehicle_costs:${BIKE.id}`,
+          kind: "missing_vehicle_costs",
+          vehicleId: BIKE.id,
+          additionalPence: 12_000,
+        },
+      ],
+      "2025/26",
+      12,
+    );
+
+    expect(out.missingVehiclePence).toBe(12_000);
+    expect(out.totalPence).toBe(12_000);
+    expect(out.withheld).toEqual([]);
+  });
+
+  // Backward compatibility: an answer set recorded before the roster carried a
+  // kind must keep behaving exactly as it did, not start withholding.
+  it("treats a mileage answer with no roster as car/van", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [mileage("veh-unknown", 100)],
+      "2025/26",
+      12,
+    );
+
+    expect(out.mileagePence).toBe(4500);
+    expect(out.withheld).toEqual([]);
+  });
+});

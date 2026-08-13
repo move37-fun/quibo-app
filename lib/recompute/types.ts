@@ -21,6 +21,20 @@ import type { Pence } from "@/lib/statement-parse/money";
  */
 export type WithheldReason =
   | "mileage_rates_not_signed_off"
+  /**
+   * A motorcycle's business miles, which we hold no rate for.
+   *
+   * HMRC pays 24p a mile for motorcycles against 45p/25p for cars and vans, and
+   * `MILEAGE_RATE_TIERS` is the car-and-van table only. Aaron ruled out building
+   * the motorcycle rate (2026-08-10) as too rare to be worth it, so those miles
+   * are recorded, EXCLUDED from the total, and named here for a human to price.
+   *
+   * The alternative — running motorcycle miles through the car rate — would
+   * claim nearly double the approved amount on a figure the subbie signs, and
+   * would reconcile perfectly against every other box. Rarity is an argument
+   * about build cost, never about which direction to be wrong in.
+   */
+  | "mileage_motorcycle_not_supported"
   | "use_of_home_below_minimum"
   /**
    * The hours qualify but the month count has not been given yet.

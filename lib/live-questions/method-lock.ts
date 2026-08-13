@@ -37,6 +37,34 @@ export type ExpenseMethod = "mileage" | "actuals";
 export interface Vehicle {
   id: string;
   label: string;
+  /** What kind of vehicle it is — see `VehicleKind`. */
+  kind: VehicleKind;
+}
+
+/**
+ * What kind of vehicle this is, and the ONLY reason we ask.
+ *
+ * HMRC's approved mileage rates are per vehicle type: 45p/25p for cars and vans,
+ * but **24p for motorcycles**. `MILEAGE_RATE_TIERS` holds the car-and-van table
+ * only, so applying it to a motorcycle claims nearly double the approved rate —
+ * on a figure the subbie signs, in the over-claiming direction this product
+ * exists to avoid, and it would reconcile perfectly against every other box.
+ *
+ * Aaron ruled out BUILDING the motorcycle rate on 2026-08-10 ("motorcycle
+ * complicates things and would be extremely rare… I don't think it's worth the
+ * build") and offered three ways to cover the gap without choosing one. This is
+ * the second: ask outright, and route a motorcycle to a human rather than to a
+ * rate we have not built. It costs one radio button and errs conservative,
+ * where assuming nobody rides errs generous and silently.
+ */
+export type VehicleKind = "car_van" | "motorcycle";
+
+/** The default for a vehicle recorded before we asked — see the migration. */
+export const DEFAULT_VEHICLE_KIND: VehicleKind = "car_van";
+
+/** Narrow an untrusted string to a `VehicleKind`. */
+export function isVehicleKind(value: unknown): value is VehicleKind {
+  return value === "car_van" || value === "motorcycle";
 }
 
 /**
