@@ -1,8 +1,10 @@
 /** Trust strip — the four reassurance points shown on the landing screen. */
 
+// "from £49" is the LOWER fee band (QUIBO_FEE_LOWER_BAND_AMOUNT, config/billing.ts),
+// which is what makes "from" honest — it used to read "from £99", the upper band.
 const POINTS = [
   "Conservative, accountant-set rules",
-  "Flat fee from £99",
+  "Fixed fee from £49",
   "Refund to your account",
   "Free to check",
 ];

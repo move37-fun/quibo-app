@@ -113,9 +113,10 @@ export function Footer() {
           guarantee of a refund — your final figure is subject to HMRC review.
           Quibo is software that helps you prepare and file your own claim; we
           are not a tax agent and the refund is always paid to your own account.
-          We charge a flat fee on success — never a percentage — and you can
-          cancel within 14 days. You can claim a CIS refund yourself for free at
-          gov.uk. Quibo is registered with the ICO (data protection).
+          We charge a fixed fee, never a percentage, and you can cancel for a
+          full refund any time before you download your return. You can claim a
+          CIS refund yourself for free at gov.uk. Quibo is registered with the
+          ICO (data protection).
         </p>
 
         <div className="border-border mt-8 border-t pt-6">

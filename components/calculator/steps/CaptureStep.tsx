@@ -197,7 +197,7 @@ function CaptureStep({
         <h2 className="text-2xl font-bold">Want the exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Leave your details and we&apos;ll confirm exactly what you&apos;re
-          owed — flat fee from £99.
+          owed — fixed fee from £49, free to check.
         </p>
 
         <FieldGroup className="mt-4">

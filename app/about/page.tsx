@@ -170,11 +170,11 @@ export default function About() {
         </div>
 
         <p className="text-muted-foreground mt-6 max-w-xl text-sm">
-          It&apos;s a flat fee — typically cheaper than a traditional accountant
-          — and it&apos;s no-win, no-fee: you&apos;re only charged once your
-          refund is confirmed. What it isn&apos;t is a replacement for regulated
-          tax advice. If your affairs are complex, an accountant is still the
-          right call.
+          It&apos;s a fixed fee — typically cheaper than a traditional
+          accountant — charged when we hand you the finished return, and
+          refundable in full until you download it. What it isn&apos;t is a
+          replacement for regulated tax advice. If your affairs are complex, an
+          accountant is still the right call.
         </p>
       </section>
 
