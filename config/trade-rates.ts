@@ -45,8 +45,9 @@ export const UNSIGNED_PLACEHOLDER = 0.0;
  *
  * These are the agreed per-trade averages on a LABOUR-ONLY basis (total minus
  * materials) — materials are deducted separately, so this % excludes material
- * cost. They remain behind the closed `RATES_SIGNED_OFF` gate: filled in, but not
- * displayed until the gate is deliberately flipped (see the "GOING LIVE" note).
+ * cost. The `RATES_SIGNED_OFF` gate above them is now OPEN (signed off 30 Jun 2026), so
+ * these ARE displayed on the pSEO pages — the "GOING LIVE" note describes a flip that has
+ * already happened. Flipping it back to `false` is still the one-line rollback.
  */
 export const avgExpensePct: Record<string, number> = {
   // labour-only %, materials handled separately
