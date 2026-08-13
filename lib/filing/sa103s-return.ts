@@ -127,12 +127,34 @@ export type FilingSupplementaryPages = Record<Sa100Tr2QuestionKey, boolean>;
  * Returned in the form's own question order so the message reads down the page the subbie is
  * looking at, rather than in whatever order the object happened to be built.
  */
+function unsupportedSupplementaryQuestions(answers: FilingSupplementaryPages) {
+  return SA100_TR2_QUESTIONS.filter(({ key }) =>
+    key === "selfEmployment" ? !answers[key] : answers[key],
+  );
+}
+
 export function unsupportedSupplementaryPages(
   answers: FilingSupplementaryPages,
 ): readonly string[] {
-  return SA100_TR2_QUESTIONS.filter(({ key }) =>
-    key === "selfEmployment" ? !answers[key] : answers[key],
-  ).map(({ label }) => label);
+  return unsupportedSupplementaryQuestions(answers).map(({ label }) => label);
+}
+
+/**
+ * The same blocking questions as STABLE KEYS rather than printed labels.
+ *
+ * Labels are HMRC's form wording and are what the customer must read; keys are
+ * what we RECORD. Aaron's reason for recording them at all (2026-08-10) is that
+ * the count by blocking question is the build-priority signal for which return
+ * segment to add next — and a count grouped by a label would re-bucket itself
+ * the moment HMRC rewords a question or we re-word it for them.
+ *
+ * Derived from the SAME filter as the labels, so the two can never disagree
+ * about which questions blocked a return.
+ */
+export function unsupportedSupplementaryPageKeys(
+  answers: FilingSupplementaryPages,
+): readonly Sa100Tr2QuestionKey[] {
+  return unsupportedSupplementaryQuestions(answers).map(({ key }) => key);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The route's behaviour hinges on the PAPER_POST_FLOW_ENABLED gate, so we mock the config
 // module to drive both states. A getter over hoisted state means the route (which reads the
@@ -52,6 +52,25 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
   getAuthorisationStore: () => ({
     latestForLead: async () => authState.authorised,
   }),
+}));
+
+// The TR2 refusal record. `ok` drives the "a store failure must not change the
+// customer's response" test below.
+const refusalState = vi.hoisted(() => ({ ok: true }));
+// Declares its parameter so `mock.calls[0][0]` is indexable — a no-arg vi.fn()
+// infers a zero-length tuple and every assertion on the recorded input fails to
+// compile rather than failing to pass.
+const recordRefusal = vi.hoisted(() =>
+  vi.fn(
+    async (_input: {
+      leadId: string | null;
+      taxYear: string;
+      blockedKeys: readonly string[];
+    }) => refusalState.ok,
+  ),
+);
+vi.mock("@/lib/filing/refusal-store", () => ({
+  getRefusalStore: () => ({ recordRefusal }),
 }));
 
 import {
@@ -969,5 +988,83 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
     expect(res.status).toBe(200);
     expect((await boxValues(res))["20"]).toBe("9000");
+  });
+});
+
+/**
+ * A refusal used to leave no trace: we did not know it had happened, let alone
+ * which question caused it. Aaron's use for the record (2026-08-10) is the count
+ * by blocking question — the signal for which return segment to build next.
+ */
+describe("POST /api/prepared-return — recording a TR2 refusal", () => {
+  // beforeEach, NOT afterEach: the TR2 describe block above exercises real
+  // refusals too, so its calls are already on the spy by the time this block
+  // starts. Clearing after each of MY tests would never remove them.
+  beforeEach(() => {
+    recordRefusal.mockClear();
+    refusalState.ok = true;
+  });
+
+  /** The valid payload with TR2 answers replaced. */
+  function blockedBody(overrides: Record<string, unknown>) {
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages(overrides);
+    return body;
+  }
+
+  it("records the blocking questions as KEYS, not printed labels", async () => {
+    state.flag = true;
+    const res = await POST(
+      post({ ...blockedBody({ ukProperty: true, capitalGains: true }) }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(recordRefusal).toHaveBeenCalledTimes(1);
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
+      blockedKeys: ["ukProperty", "capitalGains"],
+      taxYear: "2025/26",
+    });
+  });
+
+  it("attributes the refusal to the lead when the calculator sent one", async () => {
+    state.flag = true;
+    await POST(
+      post({ ...blockedBody({ employment: true }), leadId: "lead-abc" }),
+    );
+
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
+      leadId: "lead-abc",
+    });
+  });
+
+  // Reaching this step without capturing is allowed, so a null lead is an
+  // ordinary outcome and must still produce a row — the count by question is
+  // the point, and dropping anonymous refusals would bias it.
+  it("still records a refusal with no lead at all", async () => {
+    state.flag = true;
+    await POST(post(blockedBody({ trusts: true })));
+
+    expect(recordRefusal).toHaveBeenCalledTimes(1);
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({ leadId: null });
+  });
+
+  // The refusal is already correct and decided. Failing to write our own
+  // analytics must not turn a clear 400 into a 500 for someone who cannot use
+  // this flow anyway.
+  it("answers identically when the store fails", async () => {
+    state.flag = true;
+    refusalState.ok = false;
+    const res = await POST(post(blockedBody({ employment: true })));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/pages we don't prepare yet/i);
+  });
+
+  it("records NOTHING when the return is preparable", async () => {
+    state.flag = true;
+    const res = await POST(post(validBody()));
+
+    expect(res.status).toBe(200);
+    expect(recordRefusal).not.toHaveBeenCalled();
   });
 });

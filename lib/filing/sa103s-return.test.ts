@@ -17,6 +17,7 @@ import {
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
+  unsupportedSupplementaryPageKeys,
   unsupportedSupplementaryPages,
 } from "./sa103s-return";
 
@@ -337,6 +338,31 @@ describe("unsupportedSupplementaryPages — the TR2 stop condition", () => {
         capitalGains: true,
       }),
     ).toEqual(["UK property", "Capital Gains Tax summary"]);
+  });
+
+  // The KEYS are what we record; the labels are what the customer reads. They
+  // come from one filter so they cannot disagree about which questions blocked
+  // a return — a count grouped by label would silently re-bucket itself the
+  // moment HMRC (or we) reword a question, destroying the build-priority
+  // signal the whole tr2_refusals table exists to produce.
+  it("reports the same blocking questions as stable keys", () => {
+    const blocked = {
+      ...onlySelfEmployed,
+      ukProperty: true,
+      capitalGains: true,
+    };
+    expect(unsupportedSupplementaryPageKeys(blocked)).toEqual([
+      "ukProperty",
+      "capitalGains",
+    ]);
+    // Same count, same order, same questions — just the other projection.
+    expect(unsupportedSupplementaryPageKeys(blocked)).toHaveLength(
+      unsupportedSupplementaryPages(blocked).length,
+    );
+  });
+
+  it("reports no keys for the one answer set we can file", () => {
+    expect(unsupportedSupplementaryPageKeys(onlySelfEmployed)).toEqual([]);
   });
 
   it("blocks a return that denies self-employment", () => {

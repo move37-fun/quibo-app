@@ -31,7 +31,16 @@ export type ColumnKind =
   | "id"
   | "token"
   | "lead-ref"
-  | "status";
+  | "status"
+  /**
+   * A Postgres array column, rendered as a comma-separated list.
+   *
+   * Without this a `text[]` falls to the default text branch and renders via
+   * String(), which prints a JS array's own comma-joined form for simple values
+   * but `[object Object]` for anything else — and gives the CSV export a cell
+   * that re-parses as several columns. One kind covers both surfaces.
+   */
+  | "list";
 
 export interface ViewColumn {
   key: string;
@@ -195,6 +204,21 @@ export const TABLE_VIEWS: Record<string, TableView> = {
         kind: "bool",
       },
       { key: "confirm_nothing_omitted", label: "Complete", kind: "bool" },
+    ],
+  },
+  tr2_refusals: {
+    title: "Blocked returns",
+    table: "tr2_refusals",
+    description:
+      "Returns we couldn't prepare, and which TR2 answer stopped them — the build-priority signal for the next return segment.",
+    icon: FileCheck2,
+    orderBy: "refused_at",
+    select: "id, refused_at, lead_id, tax_year, blocked_keys",
+    columns: [
+      { key: "refused_at", label: "Refused", kind: "datetime" },
+      { key: "lead_id", label: "Lead", kind: "lead-ref" },
+      { key: "tax_year", label: "Tax year" },
+      { key: "blocked_keys", label: "Blocked by", kind: "list" },
     ],
   },
   contact_enquiries: {

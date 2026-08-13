@@ -272,6 +272,7 @@ export const LEAVE_PREPARE_RETURN_WARNING =
 export function PrepareReturnForm({
   figures,
   authorisedCase,
+  leadId,
   taxYear,
   region,
   businessDescription,
@@ -299,6 +300,16 @@ export function PrepareReturnForm({
    * assertion and has no authorisation behind it.
    */
   authorisedCase?: { leadId: string };
+  /**
+   * The calculator's captured lead, when there is one.
+   *
+   * Used for ONE thing: attributing a TR2 refusal, so a return we could not
+   * prepare becomes a lead somebody can follow up rather than a dead end. Not
+   * needed on the dashboard route, where `authorisedCase` already carries a
+   * verified lead. Undefined is ordinary — this step is reachable without
+   * capture.
+   */
+  leadId?: string;
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
   /**
@@ -483,6 +494,9 @@ export function PrepareReturnForm({
       // present. Keeping both in one shape means the request is identical on
       // both routes apart from this key.
       ...(authorisedCase ? { authorisedCase } : {}),
+      // Only so a refusal can be attributed to a lead — the route reads it
+      // nowhere else, and prefers the verified authorised case when both exist.
+      ...(leadId ? { leadId } : {}),
       // The declaration was already confirmed on the preceding step (the calculator
       // only reaches this form via DeclarationGate's onConfirmed, which requires all
       // four ticked), so every statement is true here. The prepared-return route is the

@@ -552,6 +552,10 @@ export function Calculator({
               cisDeducted: estimate.breakdown.cisDeducted,
             }}
             taxYear={taxYear}
+            // Carried ONLY so a TR2 refusal can be attributed to this lead — a
+            // return we cannot prepare is a qualified lead, not a dead end.
+            // Null when they reached here without capturing, which is allowed.
+            leadId={leadId ?? undefined}
             // Read off the breakdown rather than the state variable, so the return is
             // prepared against the same bands that produced the estimate on screen.
             region={estimate.breakdown.region}
