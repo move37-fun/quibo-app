@@ -164,9 +164,18 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — S
 otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`, and both require a `taxYear`** — `leads.tax_year` is NOT NULL with **no default** (12 Aug 2026), required on the `Lead` type, and validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). It stays out of the estimate, which is always computed on the signed-off 2025/26 rates, but it decides which year's rules a claim runs under downstream, so a lead without one couldn't be worked.
 Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
-through a script that **refuses to run without the provenance arguments**. **Not built:** consent
-**withdrawal** — the privacy page promises it and there is no mechanism (see
-[docs/consent-withdrawal.md](docs/consent-withdrawal.md)).
+through a script that **refuses to run without the provenance arguments**. **Still not built:** consent
+**withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
+deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
+13 Aug 2026, is [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts): a pure, tested declaration of
+every store holding lead data and what must happen to each. **It deletes nothing** — it is the reviewable
+policy the eventual mechanism has to implement, and it exists because the obvious implementation (delete
+the `leads` row, let the cascades run) **reports success while leaving data behind**: three tables are
+`ON DELETE SET NULL` so their rows survive orphaned (including `whatsapp_messages`' free-text bodies),
+five carry `lead_id` with **no FK at all** (including `parsed_statements`, the full parsed transaction
+set), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
+statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
+`payments` **must survive** under Art. 17(3)(b)/(e).
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/lead-capture.md](.claude/rules/lead-capture.md) — loaded automatically when you work in these files.
 
