@@ -271,6 +271,7 @@ export const LEAVE_PREPARE_RETURN_WARNING =
 
 export function PrepareReturnForm({
   figures,
+  authorisedCase,
   taxYear,
   region,
   businessDescription,
@@ -280,8 +281,24 @@ export function PrepareReturnForm({
   onDirtyChange,
   onRouteChosen,
 }: {
-  /** The filing figures derived from the estimate in the parent (real expenses only). */
+  /**
+   * The filing figures to SHOW. From the calculator's estimate on the calculator
+   * route, and from the authorised snapshot on the dashboard route.
+   *
+   * Display only when `authorisedCase` is set: the route re-reads the money
+   * server-side in that mode and ignores whatever this posts, so these two can
+   * never disagree on the printed return even though both travel in the body.
+   */
   figures: FilingFigures;
+  /**
+   * Prepare the return from the figures this customer already AUTHORISED,
+   * rather than from the posted ones.
+   *
+   * Set only by the dashboard route, where a real, evidence-backed box 20
+   * exists. Absent in the calculator, whose estimate is the subbie's own
+   * assertion and has no authorisation behind it.
+   */
+  authorisedCase?: { leadId: string };
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
   /**
@@ -461,6 +478,11 @@ export function PrepareReturnForm({
           : {}),
       },
       figures,
+      // Sent ALONGSIDE the figures, not instead of them, and the route prefers
+      // neither — it ignores the body's figures entirely whenever this is
+      // present. Keeping both in one shape means the request is identical on
+      // both routes apart from this key.
+      ...(authorisedCase ? { authorisedCase } : {}),
       // The declaration was already confirmed on the preceding step (the calculator
       // only reaches this form via DeclarationGate's onConfirmed, which requires all
       // four ticked), so every statement is true here. The prepared-return route is the

@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
@@ -159,6 +160,14 @@ export default async function QuestionsPage({
             // empty today — the component never runs the check itself.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
             needsCard={needsCard}
+            // The onward step, offered only once the paper-post flow is live —
+            // the flag is read HERE, server-side, because the component never
+            // reads one. Null keeps the post-authorise screen exactly as it was.
+            preparedReturnHref={
+              PAPER_POST_FLOW_ENABLED
+                ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+                : null
+            }
           />
         </main>
       );

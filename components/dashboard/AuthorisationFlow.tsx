@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
+import { Button } from "@/components/ui/button";
 import {
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
@@ -40,11 +42,21 @@ export function AuthorisationFlow({
   applied,
   flags,
   needsCard = false,
+  preparedReturnHref = null,
 }: {
   leadId: string;
   result: RecomputeResult;
   applied: AppliedAnswers;
   flags: readonly SecondCheckFlag[];
+  /**
+   * Where to go to prepare the printed return, or null when that flow is dark.
+   *
+   * Decided SERVER-side (PAPER_POST_FLOW_ENABLED) and passed in, like
+   * `needsCard` — this component never reads a flag. Offered only AFTER
+   * authorising, because the prepared return is built from the authorised
+   * snapshot and the page refuses without one.
+   */
+  preparedReturnHref?: string | null;
   /**
    * Whether a card must be saved before this customer can authorise. Decided
    * SERVER-side (billing enabled, paid cohort, no mandate yet) — this component
@@ -128,6 +140,20 @@ export function AuthorisationFlow({
             been charged. Your figure is authorised either way — we&apos;ll be
             in touch about payment.
           </p>
+        )}
+
+        {/* The onward step, and the reason the document pipeline now reaches
+            the return at all: this link carries the AUTHORISED figure into the
+            SA100, where the calculator route could only carry a self-reported
+            one. Rendered only when the paper-post flow is live. */}
+        {preparedReturnHref && (
+          <Button
+            render={<Link href={preparedReturnHref} />}
+            data-slot="prepare-return-cta"
+            size="block"
+          >
+            Prepare my return to print and post
+          </Button>
         )}
 
         {/* Still shown afterwards: the customer has just authorised a number
