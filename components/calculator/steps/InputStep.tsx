@@ -177,19 +177,28 @@ function InputStep({
                 hint="optional — we assume 20%"
                 placeholder="e.g. 8,400"
               />
+              {/* Materials is NOT a cost input (Aaron, 2026-08-13): a materials
+                  line on a CIS statement isn't evidence the money was spent, so
+                  it never reduces profit. It is used only to find the labour
+                  element that CIS was deducted from. The label and hint say so
+                  outright at his explicit request — "we should also make it
+                  clear we do not use that figure as the cost, so they need to
+                  tell us the cost separately" — because the old wording
+                  ("Materials in that total") invited copying the number across
+                  as a claim. */}
               <MoneyField
                 control={form.control}
                 name="materials"
-                label="Materials in that total"
-                hint="optional — CIS isn't charged on materials"
+                label="Materials shown on your CIS statements"
+                hint="optional — used only to work out the labour your CIS was charged on. We don't count this as a cost."
                 placeholder="e.g. 5,000"
               />
               <MoneyField
                 control={form.control}
                 name="expenses"
                 label="Your yearly expenses"
-                hint="optional — we use a trade average"
-                placeholder="tools, travel, gear…"
+                hint="optional — we use a trade average. Include what you actually paid for materials, and keep the merchant invoices."
+                placeholder="tools, travel, materials you bought…"
               />
               {/* Capital items — recorded for the accountant, NOT used in the
                   estimate. Their tax treatment (AIA, written-down value, …) has no
