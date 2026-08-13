@@ -44,6 +44,43 @@ export type Step = (typeof CALC_STEPS)[number];
 export const STEP_PARAM = "step";
 
 /**
+ * Sub-panes of "prepare_return", in forward order.
+ *
+ * That one step renders three screens — the SA100 form, then the filing-route
+ * choice, then the online box list — and they used to share ONE history entry.
+ * So the browser's Back gesture, which is how you go "up" on a phone, left the
+ * step entirely and unmounted the form, taking the subbie's name, UTR, NI
+ * number, date of birth, address and nine TR2 answers with it. None of that is
+ * recoverable by design: `lib/calculator/resume.ts` enforces a no-PII allow-list,
+ * so this form deliberately persists nothing. It is also the longest form in the
+ * product, and the box list is the screen we explicitly tell the subbie to leave
+ * in order to go to HMRC.
+ *
+ * Giving the two screens PAST the form their own entries makes Back walk
+ * boxes → choice → form without unmounting anything.
+ *
+ * The form itself has no token: it is the step's ground state, so an absent
+ * `?pane=` means "the form". That keeps `?step=prepare_return` exactly as
+ * unreachable as it was — `clampStep` still refuses it on a cold load, which is
+ * the invariant the trap in .claude/rules/calculator.md exists to protect. A
+ * pane is only ever honoured for a step already live in memory.
+ */
+export const PREPARE_PANES = ["choice", "boxes"] as const;
+
+export type PreparePane = (typeof PREPARE_PANES)[number];
+
+/** The query parameter that carries the active pane within "prepare_return". */
+export const PANE_PARAM = "pane";
+
+/** Narrow an untrusted `?pane=` value, exactly as `parseStep` does for the step. */
+export function parsePane(raw: string | null | undefined): PreparePane | null {
+  if (!raw) return null;
+  return (PREPARE_PANES as readonly string[]).includes(raw)
+    ? (raw as PreparePane)
+    : null;
+}
+
+/**
  * Narrow an untrusted string (a query param — stale, shared or hand-edited) to a
  * Step. Exact match only, no trimming or case-folding, mirroring the vocabulary
  * checks in lib/admin/lead-status.ts. Returns null for anything unrecognised, so
