@@ -38,6 +38,9 @@ function result(box20: number): RecomputeResult {
     },
     taxDuePence: 100_000,
     overpaidPence: 500_000,
+    // Not part of what this file asserts — the store snapshots the BOXES — but
+    // required on RecomputeResult since the cash-basis disposal question landed.
+    withheldDisposalPence: null,
   };
 }
 

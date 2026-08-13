@@ -181,9 +181,10 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // TWO unconditional questions with zero proposals: use_of_home_hours and
-    // turnover_declared. Neither can be answered by a bank line.
-    expect(screen.getByText(/2 questions waiting for you/i)).toBeTruthy();
+    // THREE unconditional questions with zero proposals: use_of_home_hours,
+    // turnover_declared and disposal_proceeds. None can be answered by a bank
+    // line — a sale is money IN, so the categoriser never sees it either.
+    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -206,6 +207,12 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
+      },
+      // Unconditional too — zero is the "sold nothing" answer.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
@@ -230,9 +237,9 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // buildQuestions([proposal], [], null) =>
-    // confirm_batch + use_of_home_hours + turnover_declared = 3.
-    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
+    // buildQuestions([proposal], [], null) => confirm_batch +
+    // use_of_home_hours + turnover_declared + disposal_proceeds = 4.
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -255,6 +262,12 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
+      },
+      // Unconditional too — zero is the "sold nothing" answer.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -290,6 +303,12 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
+      },
+      // Unconditional too — zero is the "sold nothing" answer.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({

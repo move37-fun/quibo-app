@@ -208,6 +208,13 @@ function SingleQuestion({
           onAnswer={onAnswer}
         />
       );
+    case "disposal_proceeds":
+      return (
+        <DisposalProceedsQuestion
+          questionId={question.id}
+          onAnswer={onAnswer}
+        />
+      );
     // The casts below are a STRUCTURAL TS LIMITATION, not a runtime gap:
     // confirm_batch/confirm_group share ONE member shape in the `Question` union
     // (same fields, just a wider `kind`), and so do
@@ -832,6 +839,88 @@ function TurnoverDeclaredQuestion({
               kind: "turnover_declared",
               turnoverPence: turnoverPence as number,
               cisDeductedPence: cisPence as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Did they sell any previously-expensed kit this year?
+ *
+ * The INCOME half of the cash basis, and the only way it can ever be detected —
+ * a sale is money IN, so `groupMoneyOut` never sees it, and turnover comes from
+ * CIS statements. See config/disposal.ts.
+ *
+ * Two-step (No / Yes → amount) rather than a bare amount box, mirroring
+ * MissingVehicleCostsQuestion: "no" must be an explicit answer, because an
+ * empty box is indistinguishable from an unanswered question and would let the
+ * case reach a final figure with the disposal silently missing.
+ */
+function DisposalProceedsQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [sold, setSold] = useState<boolean | null>(null);
+  const [amount, setAmount] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE, and proceeds
+  // cannot be negative — disable rather than let the API 400 a figure the
+  // screen appeared to accept.
+  const proceedsPence =
+    amount.trim() === "" ? null : parseAmountToPence(amount);
+  const valid =
+    sold === false ||
+    (sold === true && proceedsPence !== null && proceedsPence > 0);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          Did you sell any tools, plant or equipment this year?
+        </CardTitle>
+        <CardDescription>
+          If you claimed the cost of something when you bought it and have since
+          sold it, what you sold it for counts as income. Only kit you used for
+          work — not anything personal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <SegmentedRadio
+          aria-label="Did you sell any tools, plant or equipment this year?"
+          value={sold === null ? null : sold ? "yes" : "no"}
+          onValueChange={(value) => setSold(value === "yes")}
+        >
+          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
+          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
+        </SegmentedRadio>
+        {sold === true && (
+          <div className="flex flex-col gap-1">
+            <span className="text-sm">What did you sell it for, in total?</span>
+            <Input
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="e.g. 450"
+            />
+          </div>
+        )}
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "disposal_proceeds",
+              // A "no" is stored as zero — a real answer, not an absence.
+              proceedsPence: sold === true ? (proceedsPence as number) : 0,
             })
           }
         >

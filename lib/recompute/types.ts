@@ -120,6 +120,19 @@ export interface RecomputeResult {
   taxDuePence: Pence;
   /** cisDeducted − taxDue. Negative means more tax is owed, not a refund. */
   overpaidPence: Pence;
+  /**
+   * Sale proceeds of previously-expensed kit that the customer DECLARED but
+   * that reach no box, because `DISPOSAL_BOX_SIGNED_OFF` is closed. Null when
+   * they declared none, or once the box is settled and the proceeds are in the
+   * figures.
+   *
+   * Deliberately NOT a `WithheldReason`: that list lives on `ExpenseComponents`
+   * and every entry there reduces box 20. A disposal is INCOME, so filing it
+   * alongside the expense withholdings would read as an expense we left out —
+   * the opposite direction, and a reader would draw the wrong conclusion about
+   * which way the total is incomplete.
+   */
+  withheldDisposalPence: Pence | null;
 }
 
 export type RecomputeOutcome =

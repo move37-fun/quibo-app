@@ -274,6 +274,13 @@ describe("/dashboard/questions", () => {
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
       },
+      // Unconditional, like the two above — zero is "sold nothing", and
+      // without it the case stays provisional and never reaches a figure.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -312,6 +319,13 @@ describe("/dashboard/questions", () => {
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
       },
+      // Unconditional, like the two above — zero is "sold nothing", and
+      // without it the case stays provisional and never reaches a figure.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -345,6 +359,13 @@ describe("/dashboard/questions", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
+      },
+      // Unconditional, like the two above — zero is "sold nothing", and
+      // without it the case stays provisional and never reaches a figure.
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
       },
     ]);
 
