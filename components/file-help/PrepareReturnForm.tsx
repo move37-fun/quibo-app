@@ -30,7 +30,7 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FilingRouteChoice } from "@/components/file-help/FilingRouteChoice";
@@ -66,6 +66,7 @@ import {
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
 import type { TaxRegion } from "@/config/tax-rates";
+import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
@@ -249,12 +250,33 @@ const prepareSchema = z
 
 type PrepareValues = z.infer<typeof prepareSchema>;
 
+/**
+ * Shown when a Back would leave this step with answers typed into it.
+ *
+ * Says what is lost and why, because the honest reason is unusual and the subbie
+ * would otherwise read it as the app being broken — the exact impression Rich
+ * warned about. Deliberately NOT a journey-wide warning: every other step of the
+ * calculator resumes from the URL and sessionStorage (PR #199), so the same
+ * sentence anywhere else would be false, and false in the alarming direction on a
+ * cold funnel where lead volume is the scarce input.
+ *
+ * Lives here, next to the form it describes, and is exported for Calculator.tsx,
+ * which owns the history and therefore owns the veto.
+ */
+export const LEAVE_PREPARE_RETURN_WARNING =
+  "Leaving this page will clear the details you've typed. " +
+  "We don't save them anywhere — that's deliberate, because they include your " +
+  "UTR and National Insurance number. Leave anyway?";
+
 export function PrepareReturnForm({
   figures,
   taxYear,
   region,
   businessDescription,
   onBack,
+  pane,
+  onPane,
+  onDirtyChange,
   onRouteChosen,
 }: {
   /** The filing figures derived from the estimate in the parent (real expenses only). */
@@ -271,6 +293,19 @@ export function PrepareReturnForm({
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
+  /**
+   * Which of this step's three screens to show, owned by the parent so each has
+   * its own history entry — see PREPARE_PANES. Null is the form itself.
+   */
+  pane: PreparePane | null;
+  /** Move between panes. The parent pushes history; this component never does. */
+  onPane: (next: PreparePane | null) => void;
+  /**
+   * Reports whether the form holds typed, unsaved answers, so the parent can
+   * cancel a Back that would destroy them. This form persists NOTHING by design
+   * (resume.ts's no-PII allow-list), so there is nothing to restore afterwards.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
   /**
    * Told which route the subbie picked, so the PARENT can fire the analytics event with
    * trade/town — this component never builds an event payload, exactly as FileHelpIntro
@@ -318,11 +353,45 @@ export function PrepareReturnForm({
   // what advances this component from the form to the route choice — so a route can never be
   // offered for a return the route refused.
   const [handover, setHandover] = useState<OnlineHandover | null>(null);
-  // Whether the subbie has opened the box list (the online route).
-  const [showOnline, setShowOnline] = useState(false);
   // The paper route's own in-flight + error state, separate from the form's submit state.
   const [downloading, setDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const { isDirty } = form.formState;
+
+  // Tell the parent when there is typed work to protect, so it can cancel a Back
+  // that would leave the step. Reported rather than acted on here: the parent
+  // owns the history, and one decision point beats two racing listeners.
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    // On unmount there is nothing left to protect — a stale `true` would block a
+    // later Back on a step that no longer holds anything.
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  // The other half of the same guard, for the exits history cannot see: a reload,
+  // a closed tab, a typed URL. `beforeunload` does NOT fire for this flow's own
+  // navigation (it moves by pushState), which is why the popstate veto above
+  // exists separately rather than as a fallback.
+  useEffect(() => {
+    if (!isDirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Still required by some browsers to trigger the prompt; the string itself
+      // has been ignored for years, so no copy is worth writing here.
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  // Returning to the form — by the in-page Back or the browser's — invalidates the
+  // prepared figures, because the subbie can now edit a field. Re-showing box rows
+  // built from the OLD values is exactly the mismatch this flow cannot have, and
+  // the next submit re-prepares them from the server anyway.
+  useEffect(() => {
+    if (pane === null) setHandover(null);
+  }, [pane]);
 
   // Presentational only — the zod schema remains the authority on completeness. Watching
   // the canonical key list rather than a hard-coded nine keeps this from drifting if a
@@ -408,11 +477,8 @@ export function PrepareReturnForm({
     setServerError(null);
     // Clear the PAPER route's state too. A subbie can come Back from the choice screen, fix a
     // field and resubmit: without this, the previous PDF failure is still in state and
-    // reappears under a Download button nobody has pressed this time. `showOnline` is reset
-    // defensively — Back from the box list already clears it, so this is belt-and-braces
-    // against a future path that doesn't.
+    // reappears under a Download button nobody has pressed this time.
     setPdfError(null);
-    setShowOnline(false);
 
     // `?format=boxes` — the server validates EVERYTHING and prepares the return, then hands
     // back the box rows. Asking for these first (rather than the PDF) is what lets the choice
@@ -443,6 +509,9 @@ export function PrepareReturnForm({
     }
 
     setHandover(body.handover);
+    // Its own history entry, so Back from the choice screen returns HERE — to the
+    // form, with every typed value intact — instead of unmounting the step.
+    onPane("choice");
   }
 
   /**
@@ -528,24 +597,26 @@ export function PrepareReturnForm({
     );
   }
 
+  // Which screen shows is decided by the PANE, so each one has its own history entry
+  // and Back walks boxes → choice → form. Both still require `handover`: a pane
+  // restored or forward-navigated without prepared figures falls through to the form
+  // rather than rendering a route choice for a return the server never produced.
+  //
   // The box list. Reached only from the choice screen, which is reached only from a prepared
   // return — so there is no path to a figure the server didn't produce.
-  if (handover && showOnline) {
+  if (pane === "boxes" && handover) {
     return (
-      <OnlineHandoverView
-        handover={handover}
-        onBack={() => setShowOnline(false)}
-      />
+      <OnlineHandoverView handover={handover} onBack={() => onPane("choice")} />
     );
   }
 
-  if (handover) {
+  if (pane === "choice" && handover) {
     return (
       <FilingRouteChoice
         taxYear={taxYear}
         onFileOnline={() => {
           onRouteChosen?.("online");
-          setShowOnline(true);
+          onPane("boxes");
         }}
         onDownloadPdf={() => {
           onRouteChosen?.("post");
@@ -553,11 +624,12 @@ export function PrepareReturnForm({
         }}
         downloading={downloading}
         error={pdfError}
-        // Return to the form. `handover` is what gates which branch renders below, so
-        // clearing it re-mounts the form JSX — but the SAME `form` (react-hook-form)
-        // instance keeps every typed value, because it lives in this component's state
-        // and was never torn down; only the returned JSX changed between renders.
-        onBack={() => setHandover(null)}
+        // Return to the form. Returning the PANE to its ground state re-renders the
+        // form JSX — but the SAME `form` (react-hook-form) instance keeps every typed
+        // value, because it lives in this component's state and was never torn down;
+        // only the returned JSX changed between renders. That is now true of the
+        // BROWSER's Back too, which lands on the same pane through the same path.
+        onBack={() => onPane(null)}
       />
     );
   }

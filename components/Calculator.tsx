@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
@@ -13,7 +13,10 @@ import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
-import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import {
+  LEAVE_PREPARE_RETURN_WARNING,
+  PrepareReturnForm,
+} from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -130,15 +133,34 @@ export function Calculator({
     ? (parseMoney(submitted.assetDisposals) ?? undefined)
     : undefined;
 
+  // True while PrepareReturnForm holds typed, unsaved answers. A ref rather than
+  // state: it is read inside the popstate handler, and making it state would
+  // re-render the whole calculator on the first keystroke of a 20-field form.
+  const prepareDirtyRef = useRef(false);
+  const setPrepareDirty = useCallback((dirty: boolean) => {
+    prepareDirtyRef.current = dirty;
+  }, []);
+
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
-  const { step, setStep, restore } = useStepUrl(() => ({
-    // The union goes straight through — the clamp decides what it supports.
-    outcome,
-    captured,
-    hasLeadId: leadId !== null,
-    paperPostEnabled: paperPostEnabled ?? false,
-  }));
+  const { step, pane, setStep, setPane, restore } = useStepUrl(
+    () => ({
+      // The union goes straight through — the clamp decides what it supports.
+      outcome,
+      captured,
+      hasLeadId: leadId !== null,
+      paperPostEnabled: paperPostEnabled ?? false,
+    }),
+    // Only "prepare_return" can veto a Back, and only while something is typed.
+    // Every other step rebuilds from sessionStorage, so leaving one costs nothing
+    // — a confirm there would be a false alarm on a cold funnel. This step is the
+    // exception because resume.ts's allow-list forbids storing PII, so its work
+    // is genuinely unrecoverable once the form unmounts.
+    (from) =>
+      from !== "prepare_return" ||
+      !prepareDirtyRef.current ||
+      window.confirm(LEAVE_PREPARE_RETURN_WARNING),
+  );
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.
@@ -540,6 +562,14 @@ export function Calculator({
               trade.name.charAt(0).toUpperCase() + trade.name.slice(1)
             }
             onBack={() => setStep("file_help")}
+            // The step's three screens each get their own history entry, so the
+            // browser's Back walks them instead of unmounting the form (see
+            // PREPARE_PANES). Owned here because this component owns the URL.
+            pane={pane}
+            onPane={setPane}
+            // Feeds the popstate veto above. `useCallback` so the form's reporting
+            // effect doesn't re-run on every parent render.
+            onDirtyChange={setPrepareDirty}
             // Fired HERE, not in the form: the payload needs trade/town, which the form
             // doesn't receive — the same reason file_help_opened and prepared_return_opened
             // are fired from this component. The form reports only which route was picked.

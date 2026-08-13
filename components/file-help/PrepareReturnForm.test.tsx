@@ -27,13 +27,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { DECLARATION_STATEMENT_IDS } from "@/config/declaration";
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import type { PreparePane } from "@/lib/calculator/steps";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
@@ -43,18 +44,34 @@ const figures: FilingFigures = {
   cisDeducted: 8_400,
 };
 
-/** Props override so a test can supply its own listener without a second copy of the defaults. */
-function renderForm(props?: Partial<ComponentProps<typeof PrepareReturnForm>>) {
-  return render(
+/**
+ * Stands in for Calculator.tsx, which owns the pane because it owns the URL.
+ *
+ * Holding real state here rather than passing a fixed `pane` is what keeps these
+ * tests exercising the actual navigation: a submit asks for "choice", the host
+ * grants it, and the choice screen appears — the same round trip the browser
+ * makes through history. A hard-coded prop would assert the render branches while
+ * proving nothing about the moves between them.
+ */
+function PaneHost(props: Partial<ComponentProps<typeof PrepareReturnForm>>) {
+  const [pane, setPane] = useState<PreparePane | null>(null);
+  return (
     <PrepareReturnForm
       figures={figures}
       taxYear="2025/26"
       region="rest_of_uk"
       businessDescription="Plumber"
       onBack={() => {}}
+      pane={pane}
+      onPane={setPane}
       {...props}
-    />,
+    />
   );
+}
+
+/** Props override so a test can supply its own listener without a second copy of the defaults. */
+function renderForm(props?: Partial<ComponentProps<typeof PrepareReturnForm>>) {
+  return render(<PaneHost {...props} />);
 }
 
 /**
@@ -591,5 +608,104 @@ describe("PrepareReturnForm — the filing route choice", () => {
     expect(
       screen.queryByRole("button", { name: /show me my figures/i }),
     ).toBeNull();
+  });
+
+  it("keeps every typed answer when the pane returns to the form", async () => {
+    // The whole point of the pane split. This form persists NOTHING — resume.ts
+    // enforces a no-PII allow-list — so if the component unmounts on the way back,
+    // the subbie retypes their UTR, NI number, date of birth, address and nine TR2
+    // answers. Asserting the VALUES, not merely that a form is on screen, is what
+    // distinguishes "came back" from "came back to a blank form".
+    vi.stubGlobal("fetch", preparedOk());
+    await fillAndSubmit();
+    expect(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect((labelled("Full name") as HTMLInputElement).value).toBe(
+      "Dave Smith",
+    );
+    expect(
+      (labelled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
+    ).toBe("1234567890");
+    expect(
+      (labelled("National Insurance number") as HTMLInputElement).value,
+    ).toBe("AB123456C");
+  });
+
+  it("walks boxes → choice → form one pane at a time", async () => {
+    vi.stubGlobal("fetch", preparedOk());
+    await fillAndSubmit();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    );
+    // On the box list — the screen a subbie lingers on longest, and the one we tell
+    // them to leave in order to go to HMRC.
+    expect(screen.getByText(/Your turnover/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    // One step up is the CHOICE, not out of the flow.
+    expect(
+      screen.getByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(labelled("Full name")).toBeTruthy();
+  });
+});
+
+describe("PrepareReturnForm — the unsaved-work guard", () => {
+  it("reports nothing to protect until something is typed", () => {
+    const onDirtyChange = vi.fn();
+    renderForm({ onDirtyChange });
+    // A false alarm on an untouched form would train the subbie to dismiss the one
+    // prompt that matters.
+    expect(onDirtyChange).toHaveBeenCalledWith(false);
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it("reports typed work, so the parent can cancel a Back", () => {
+    const onDirtyChange = vi.fn();
+    renderForm({ onDirtyChange });
+
+    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+      target: { value: "Dave Smith" },
+    });
+
+    expect(onDirtyChange).toHaveBeenCalledWith(true);
+  });
+
+  it("stops reporting once it unmounts", () => {
+    const onDirtyChange = vi.fn();
+    const { unmount } = renderForm({ onDirtyChange });
+    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+      target: { value: "Dave Smith" },
+    });
+
+    unmount();
+
+    // A stale `true` would block a Back on a step that no longer holds anything.
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("warns on a reload or a closed tab, but only once dirty", () => {
+    renderForm();
+    // `beforeunload` covers the exits history cannot see. It does NOT fire for this
+    // flow's own pushState navigation, which is why the popstate veto exists
+    // separately rather than as a fallback.
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    fireEvent.change(labelled("Full name") as HTMLInputElement, {
+      target: { value: "Dave Smith" },
+    });
+
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
   });
 });
