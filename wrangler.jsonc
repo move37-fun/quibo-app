@@ -41,9 +41,10 @@
   //   (repeat each with --env preview)
   // Stripe: production's LIVE secrets (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) ARE
   // set as of 12 Aug 2026 and its publishable key is in the production vars below.
-  // Preview's TEST-mode secrets are still unset, and its publishable key is still
-  // pk_test_REPLACE_ME — staging's rail is unwired. Neither can charge anyone:
-  // config/billing.ts BILLING_ENABLED is false.
+  // Preview now carries the Quibo SANDBOX publishable key (13 Aug 2026) but its
+  // TEST-mode secrets are still unset, so staging's rail is half-wired: the two
+  // environments deliberately point at DIFFERENT Stripe accounts, live vs sandbox.
+  // Neither can charge anyone: config/billing.ts BILLING_ENABLED is false.
   "env": {
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
@@ -160,10 +161,24 @@
         // (+447414145403); its SMS inbound webhook already points at the staging URL. NB:
         // UK SMS delivery also needs UK geo-permission on the Twilio account (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447414145403",
-        // Stripe TEST-mode publishable key (non-secret). Replace with the real pk_test_…
-        // once the Stripe account exists. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are
-        // secrets — set via `wrangler secret put … --env preview`, not here.
-        "STRIPE_PUBLISHABLE_KEY": "pk_test_REPLACE_ME",
+        // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
+        // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
+        // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a
+        // DIFFERENT account from the live Allen Living one (acct_1T6DGU…) whose pk_live_
+        // sits in the production vars block above. Staging must never hold a live key —
+        // that is the one way to get this wrong, and the account fragment makes a
+        // mis-paste visible on inspection.
+        //
+        // This is the same sandbox `npm run probe:stripe` exercises, so staging and the
+        // probe now talk to one account and a card saved on staging is visible in the
+        // same Stripe dashboard the probe's objects are.
+        //
+        // STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are secrets and are NOT set on
+        // --env preview yet, so createMandate still refuses ("Billing is not
+        // configured") until they are. ⚠️ Set them from a REAL TERMINAL: with no TTY,
+        // `wrangler secret put` reads stdin and silently uploads an EMPTY string while
+        // still printing success (see the CLAUDE.md gotcha).
+        "STRIPE_PUBLISHABLE_KEY": "pk_test_51U3Y6nAjf7bFK8Y0xdV56GArGOL6nw7QI7EMNdDsTbnrngssVCFgpTYXvHWadHC4J0iZEu6oxvuFbiZsEI7gGMfy00RbORhokT",
         // Paper-post flow ON for staging so Aaron can review the SA100+SA103S
         // prepare-and-post step. Non-secret gate (config/paper-post.ts). Production
         // carries it too, as of Aaron's sign-off on 24 Jul 2026 (see the vars block above).

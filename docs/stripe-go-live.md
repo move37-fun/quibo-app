@@ -222,10 +222,31 @@ shows up on inspection. It reaches the browser through the setup-intent route's 
 rather than a `NEXT_PUBLIC_` build-time var, because this app reads env at runtime on the
 Worker.
 
-**Staging is still `pk_test_REPLACE_ME`**, so the test rail is unwired in staging even though
-the Quibo sandbox now has real test keys (they are in `.dev.vars`, which is how
-`npm run probe:stripe` runs). That only matters if you want to exercise billing on staging;
-`BILLING_ENABLED` is false there too, so nothing is broken by leaving it.
+**Staging carries the sandbox publishable key too, as of 13 Aug 2026** —
+`pk_test_51U3Y6nAjf7bFK8Y0…`, the **Quibo sandbox** (`acct_1U3Y6nAjf7bFK8Y0`), which is a
+different account from live and is the same one `npm run probe:stripe` exercises. The two
+environments point at two accounts on purpose; the `51U3Y6n…` / `51T6DGU…` fragments are how
+you tell at a glance which is which.
+
+Staging's rail is **half-wired**: `createMandate` needs the secret key as well, and
+`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` are still unset on `--env preview`, so a
+mandate there still refuses with "Billing is not configured". The test keys are in
+`.dev.vars` (that is how the probe runs); to finish staging, set both **from a real
+terminal** — see the TTY warning below, which is exactly the trap this step walks into:
+
+```bash
+npx wrangler secret put STRIPE_SECRET_KEY     --env preview   # sk_test_… from .dev.vars
+npx wrangler secret put STRIPE_WEBHOOK_SECRET --env preview   # whsec_… for the staging endpoint
+```
+
+The webhook secret is **per endpoint**, so it is not the production one: it comes from a
+*test-mode* endpoint pointed at `https://staging.quibo.co.uk/api/stripe/webhook` (create it
+in the sandbox dashboard with the same two `payment_intent` events). Until then the webhook
+route 503s on staging, which is harmless while nothing charges.
+
+None of this makes staging able to charge: `BILLING_ENABLED` is `false` there too, so
+finishing the rail only buys the ability to exercise the mandate flow end-to-end in a
+browser before it matters.
 
 > ⚠️ **Run `wrangler secret put` in a real terminal.** With no TTY it reads the value from
 > **stdin**, uploads an **empty string**, and still prints `✨ Success! Uploaded secret`.
