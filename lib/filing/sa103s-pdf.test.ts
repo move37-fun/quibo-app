@@ -15,6 +15,10 @@ import { readFileSync } from "node:fs";
 import { PDF } from "@libpdf/core";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
+} from "@/config/hmrc-boxes";
+import {
   HMRC_CELL_BASELINE_DY,
   HMRC_CELL_DIGIT_DX,
   HMRC_OFFICE_ADDRESS,
@@ -64,6 +68,7 @@ import {
 import {
   type FilingSupplementaryPages,
   HANDWRITTEN_POST_CHECKLIST,
+  POST_BY_DEADLINE_ITEM,
   POST_CHECKLIST,
   prepareSa103sReturn,
 } from "@/lib/filing/sa103s-return";
@@ -230,6 +235,46 @@ describe("fillPreparedReturnPdf", () => {
       // Compare on the first few words: drawText wraps long lines at maxWidth.
       expect(cover).toContain(item.split(" ").slice(0, 4).join(" "));
     }
+  });
+
+  it("prints BOTH filing deadlines on the cover sheet, not just on screen", async () => {
+    // The route-choice screen already warns about the paper deadline, but that warning
+    // dies with the tab while the pack survives in the subbie's hands. This is the
+    // assertion that the artefact itself carries the date — the scenario being guarded
+    // is download in December, post in January, £100 penalty.
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+    });
+    const cover = await pageText(out, 0);
+    expect(cover).toContain(SA_PAPER_FILING_DEADLINE);
+    // The online date matters as much: someone who has already missed the paper
+    // deadline needs to know what to do instead, not merely that they are late.
+    expect(cover).toContain(SA_ONLINE_FILING_DEADLINE);
+  });
+
+  it("takes both deadline dates from config, so bumping the form year moves them", () => {
+    // Pinning the STRINGS rather than a literal date is what stops the cover sheet
+    // printing a stale year after SA103S_TAX_YEAR_END is bumped — config/hmrc-boxes.test.ts
+    // separately asserts those constants track the form year.
+    expect(POST_BY_DEADLINE_ITEM).toContain(SA_PAPER_FILING_DEADLINE);
+    expect(POST_BY_DEADLINE_ITEM).toContain(SA_ONLINE_FILING_DEADLINE);
+    // Every year in the sentence must have come from one of those two constants.
+    // Remove them and NO four-digit year may survive — that is what catches a
+    // hardcoded date typed in beside the interpolated ones, which would then go
+    // stale silently when the form year is bumped.
+    const withoutConfigDates = POST_BY_DEADLINE_ITEM.replace(
+      SA_PAPER_FILING_DEADLINE,
+      "",
+    ).replace(SA_ONLINE_FILING_DEADLINE, "");
+    expect(withoutConfigDates).not.toMatch(/\b\d{4}\b/);
+  });
+
+  it("puts the deadline on the handwritten route too, where the gap is longer", () => {
+    // The handwritten pack asks the subbie to fill a page in by hand before posting, so
+    // the interval between download and post is longer by construction — the route that
+    // most needs the date is the one it would be easiest to forget.
+    expect(HANDWRITTEN_POST_CHECKLIST[0]).toBe(POST_BY_DEADLINE_ITEM);
+    expect(POST_CHECKLIST[0]).toBe(POST_BY_DEADLINE_ITEM);
   });
 
   it("fills and FLATTENS the SA100 fields (no interactive fields remain)", async () => {
