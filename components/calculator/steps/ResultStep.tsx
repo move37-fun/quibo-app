@@ -97,9 +97,15 @@ function ResultStep({
           label="Income used"
           value={formatGBP(breakdown.totalPaidBeforeDeductions)}
         />
+        {/* Materials sits between "Income used" and "Expenses" in a list whose
+            other rows DO subtract down to profit, so without the qualifier a
+            subbie reads 40,000 − 10,000 − 7,500 and gets 22,500 where we show
+            32,500. Since Aaron's 2026-08-13 ruling the figure is not a cost at
+            all — it only tells us the labour element CIS was charged on — so the
+            label has to say "not deducted" or the arithmetic looks broken. */}
         {breakdown.materials > 0 && (
           <Row
-            label="Materials (no CIS)"
+            label="Materials (no CIS — not deducted)"
             value={formatGBP(breakdown.materials)}
           />
         )}

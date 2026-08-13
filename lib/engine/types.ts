@@ -29,14 +29,6 @@ export interface RefundInput {
    */
   expenseRate?: number;
   /**
-   * Whether the user has ALREADY claimed materials inside their `annualExpenses`
-   * figure. Optional, default falsey. When true, materials must never be added on
-   * top of `annualExpenses` (double-count guard). The Screen 2 calculator UI will
-   * ask this question; today it only feeds the engine's defensive guard — see
-   * `calculateRefund` in calculator.ts.
-   */
-  materialsAlreadyClaimed?: boolean;
-  /**
    * Which income tax regime applies (`"scotland"` uses the devolved bands).
    * Optional — omitted means DEFAULT_TAX_REGION, i.e. rest-of-UK, so every call
    * site that predates the region question is unchanged.
