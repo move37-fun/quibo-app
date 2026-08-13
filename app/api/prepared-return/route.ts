@@ -47,6 +47,7 @@ import { getCurrentProfile } from "@/lib/admin/session";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { getRefusalStore } from "@/lib/filing/refusal-store";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
@@ -56,6 +57,7 @@ import {
   type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
+  unsupportedSupplementaryPageKeys,
   unsupportedSupplementaryPages,
   unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
@@ -231,6 +233,18 @@ export async function POST(request: Request) {
       );
     }
   }
+
+  // Which lead a REFUSAL is attributed to, if any. Prefers the authorised case,
+  // whose ownership this request has already verified; otherwise it takes the
+  // calculator's own `leadId`, which is unverified — the same latitude
+  // /api/return-declaration already takes with the same field.
+  //
+  // Unverified is acceptable HERE and nowhere else on this route: the only
+  // thing it can affect is which lead one of our own build-priority rows is
+  // filed against. It reaches no figure, no document and no customer-facing
+  // response. Null is an ordinary outcome, not a fault — the calculator can
+  // reach this step without ever capturing a lead.
+  const refusalLeadId = authorisedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
@@ -500,6 +514,24 @@ export async function POST(request: Request) {
   // "we can't do that" invites them to go back and change answers until the software relents.
   const unsupported = unsupportedSupplementaryPages(supplementaryPages);
   if (unsupported.length > 0) {
+    // RECORD the refusal before answering. Until this existed a refusal left no
+    // trace at all: we did not know it had happened, let alone which question
+    // caused it. Aaron's use for that (2026-08-10) is the count by blocking
+    // question — the signal for which return segment is worth building next.
+    //
+    // AWAITED but never load-bearing: the store swallows its own errors and the
+    // response below is identical either way. The refusal is already correct
+    // and decided, so a failure to write our own analytics must not turn a
+    // clear 400 into a 500 for someone who cannot use this flow anyway.
+    //
+    // The keys come from the same filter as the labels above, so what we count
+    // can never disagree with what the customer was told blocked them.
+    await getRefusalStore().recordRefusal({
+      leadId: refusalLeadId,
+      taxYear,
+      blockedKeys: unsupportedSupplementaryPageKeys(supplementaryPages),
+    });
+
     return NextResponse.json(
       {
         ok: false,

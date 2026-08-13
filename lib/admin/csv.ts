@@ -49,6 +49,11 @@ function londonTimestamp(value: unknown, withTime: boolean): string {
 export function csvCell(kind: ColumnKind | undefined, value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
   switch (kind) {
+    // Semicolons, not commas: this string goes into a CSV cell, and joining an
+    // array with the delimiter would split one column into several for anyone
+    // whose reader is even slightly lenient about quoting.
+    case "list":
+      return Array.isArray(value) ? value.join("; ") : String(value);
     case "date":
       return londonTimestamp(value, false);
     case "datetime":

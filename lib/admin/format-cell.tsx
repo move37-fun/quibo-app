@@ -43,6 +43,15 @@ export function formatCell(
     return <span className="text-muted-foreground">—</span>;
   }
   switch (kind) {
+    case "list":
+      // An EMPTY array is not "no value" — it reaches the guard above as a
+      // truthy [], so it lands here and must render as the em dash a reader
+      // expects rather than as blank space.
+      return Array.isArray(value) && value.length > 0 ? (
+        value.join(", ")
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      );
     case "date":
       return dateFmt.format(new Date(String(value)));
     case "datetime":
