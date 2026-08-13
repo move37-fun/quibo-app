@@ -3,7 +3,11 @@ import {
   computeSa103sBoxes,
   deriveSa103sValues,
   HMRC_BOXES_SIGNED_OFF,
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
   SA103S_BOX_MAP,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
+  SA103S_DETAIL_BOX_MAP,
   SA103S_FORM_VERSION,
   SA103S_SHORT_FORM_TURNOVER_LIMIT,
   SA103S_TAX_YEAR_END,
@@ -88,6 +92,17 @@ describe("SA103S_BOX_MAP", () => {
     expect(SA103S_TAX_YEAR_START).toBe("2025-04-06");
     expect(SA103S_TAX_YEAR_END).toBe("2026-04-05");
     expect(SA103S_SHORT_FORM_TURNOVER_LIMIT).toBe(90_000);
+  });
+
+  it("keeps both filing deadlines on the year the form covers", () => {
+    // HMRC's rule: paper by 31 October FOLLOWING the end of the tax year, online by the
+    // following 31 January. Derived from SA103S_TAX_YEAR_END here rather than retyped, so
+    // bumping the form year without bumping the deadlines fails instead of printing a stale
+    // year on a customer's screen — where a passed deadline next to a live Download button
+    // costs them a £100 late-filing penalty.
+    const endYear = Number(SA103S_TAX_YEAR_END.slice(0, 4));
+    expect(SA_PAPER_FILING_DEADLINE).toBe(`31 October ${endYear}`);
+    expect(SA_ONLINE_FILING_DEADLINE).toBe(`31 January ${endYear + 1}`);
   });
 });
 
@@ -227,5 +242,57 @@ describe("deriveSa103sValues", () => {
 describe("sign-off gate", () => {
   it("is live once the box mapping is signed off", () => {
     expect(HMRC_BOXES_SIGNED_OFF).toBe(true);
+  });
+});
+
+describe("SA103S_DETAIL_BOX_MAP", () => {
+  it("lists the six non-figure boxes in the form's reading order", () => {
+    expect(SA103S_DETAIL_BOX_MAP.map((b) => b.box)).toEqual([
+      "1",
+      "2",
+      "5Q",
+      "6Q",
+      "7",
+      "8",
+    ]);
+  });
+
+  it("keys each row to the prepared-return field it reads", () => {
+    expect(SA103S_DETAIL_BOX_MAP.map((b) => b.key)).toEqual([
+      "businessDescription",
+      "businessPostcode",
+      "startedInYear",
+      "ceasedInYear",
+      "accountingDate",
+      "accountingBasis",
+    ]);
+  });
+
+  it("never collides with a figure box", () => {
+    const figures = new Set(SA103S_BOX_MAP.map((b) => b.box));
+    for (const detail of SA103S_DETAIL_BOX_MAP) {
+      expect(figures.has(detail.box)).toBe(false);
+    }
+  });
+
+  it("keeps box 8 as the cash-basis box the form says must stay empty", () => {
+    const box8 = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "8");
+    expect(box8?.key).toBe("accountingBasis");
+    // The polarity trap: a TICK declares traditional accounting, blank declares cash.
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
+  });
+
+  it("uses the full verbatim label for box 8, including the income/expenses clause", () => {
+    const box8 = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "8");
+    // The form prints this exact wording; see SA103S_CASH_BASIS_EMPTY_BOXES doc block.
+    expect(box8?.label).toContain("to calculate your income and expenses");
+  });
+
+  it("uses the full verbatim labels for 5Q and 6Q, including the X-marking instruction", () => {
+    const box5q = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "5Q");
+    const box6q = SA103S_DETAIL_BOX_MAP.find((b) => b.box === "6Q");
+    // The form prints these exact wordings; see config/hmrc-pdf-layout.ts lines 526 and 538.
+    expect(box5q?.label).toMatch(/you must put 'X' in one box$/);
+    expect(box6q?.label).toMatch(/you must put 'X' in one box$/);
   });
 });

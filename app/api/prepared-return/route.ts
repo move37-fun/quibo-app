@@ -36,6 +36,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
@@ -584,9 +585,13 @@ export async function POST(request: Request) {
   // only thing produced; the personal details are discarded when this request ends.
   const prepared = prepareSa103sReturn({ personal, figures });
 
-  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; anything
-  // else keeps the existing HTML preparation aid (back-compatible).
-  if (new URL(request.url).searchParams.get("format") === "pdf") {
+  // One parse of the URL, shared by both format branches below.
+  const format = new URL(request.url).searchParams.get("format");
+
+  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`
+  // (below) returns the online handover; anything else keeps the existing HTML preparation aid
+  // (back-compatible).
+  if (format === "pdf") {
     let pdf: Uint8Array<ArrayBuffer>;
     try {
       const templates = await loadFilingTemplates(request);
@@ -614,6 +619,23 @@ export async function POST(request: Request) {
         "content-disposition": `attachment; filename="prepared-tax-return-${normaliseTaxYear(prepared.sa100.taxYear)}.pdf"`,
       },
     });
+  }
+
+  // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just
+  // used, reshaped for someone typing into their own HMRC account. It sits AFTER every check
+  // above deliberately, so the tax-year, turnover, loss, TR2 and declaration refusals are
+  // shared with the paper route rather than reimplemented for this one.
+  //
+  // THE TAX-YEAR CHECK LOOKS RELAXABLE HERE AND IS NOT. This branch needs no PDF template, so
+  // "we only hold one form year" reads like it doesn't apply — but SA103S_BOX_MAP is signed off
+  // for 2025/26 only and config/tax-rates.ts holds that one year, while TAX_YEAR_OPTIONS offers
+  // four. A 2022/23 handover would be right-looking numbers off the wrong table, with nothing
+  // on screen to reveal it.
+  if (format === "boxes") {
+    return NextResponse.json(
+      { ok: true, handover: onlineHandoverFrom(prepared) },
+      { status: 200 },
+    );
   }
 
   const html = renderPreparedReturnHtml(prepared);

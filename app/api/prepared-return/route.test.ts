@@ -632,3 +632,125 @@ describe("POST /api/prepared-return?format=pdf — the customer's actual path", 
     expect((await POST(pdfPost(validBody()))).status).toBe(404);
   });
 });
+
+describe("POST /api/prepared-return?format=boxes — the online handover", () => {
+  const boxesPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("returns the grouped handover rows", async () => {
+    state.flag = true;
+    const res = await POST(boxesPost(validBody()));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      handover: {
+        taxYear: string;
+        business: { box: string }[];
+        figures: {
+          box: string;
+          action: { kind: string; copyValue?: string };
+        }[];
+      };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.handover.taxYear).toBe("2025/26");
+    expect(body.handover.business.map((r) => r.box)).toEqual([
+      "1",
+      "2",
+      "5Q",
+      "6Q",
+      "7",
+      "8",
+    ]);
+    // turnover 42,000 − expenses 9,000 = 33,000 profit, copied bare.
+    const box21 = body.handover.figures.find((r) => r.box === "21");
+    expect(box21?.action.copyValue).toBe("33000");
+  });
+
+  it("sends no identity or bank detail to the browser", async () => {
+    state.flag = true;
+    const withBank = validBody() as Record<string, unknown> & {
+      personal: Record<string, unknown>;
+    };
+    withBank.personal.bankDetails = validBank();
+    const text = await (await POST(boxesPost(withBank))).text();
+    for (const secret of [
+      "Jordan Reyes",
+      "1234567890",
+      "AB123456C",
+      "1985-03-07",
+      "12 Example Row",
+      "01234567",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("404s while the flow is dark, like every other branch", async () => {
+    state.flag = false;
+    expect((await POST(boxesPost(validBody()))).status).toBe(404);
+  });
+});
+
+// Rich's scope reminder: "where the paper route refuses to proceed … this route must refuse
+// identically, because the constraint is the taxpayer's circumstances rather than the medium."
+// Parameterising over the formats is what stops the two drifting.
+describe.each(["pdf", "boxes"] as const)(
+  "POST /api/prepared-return?format=%s — refuses identically",
+  (format) => {
+    const send = (body: unknown) =>
+      POST(
+        new Request(`http://localhost/api/prepared-return?format=${format}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    it("400s on a tax year we hold no signed-off figures for", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.personal.taxYear = "2022/23";
+      const res = await send(body);
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toContain("application/json");
+    });
+
+    it("400s at or above the short-form turnover limit", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.figures.turnover = 90_000;
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on a net loss", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.figures.totalAllowableExpenses = 50_000;
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on a Yes to a supplementary page we don't prepare", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.personal.supplementaryPages = supplementaryPages({
+        ukProperty: true,
+      });
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on an unconfirmed declaration", async () => {
+      state.flag = true;
+      const body = validBody() as Record<string, unknown>;
+      body.declaration = {
+        confirmations: {},
+        declarationVersion: DECLARATION_VERSION,
+      };
+      expect((await send(body)).status).toBe(400);
+    });
+  },
+);

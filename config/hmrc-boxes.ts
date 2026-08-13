@@ -156,6 +156,30 @@ export const SA103S_TAX_YEAR_START = "2025-04-06";
 export const SA103S_TAX_YEAR_END = "2026-04-05";
 
 /**
+ * THE TWO STATUTORY FILING DEADLINES for `SA103S_FORM_VERSION`'s tax year, as the display
+ * strings the customer-facing screens print.
+ *
+ * HMRC's rule, which is what these are derived from: a PAPER return is due by 31 October
+ * following the end of the tax year, an ONLINE return by the following 31 January. For the
+ * 2025/26 year (`SA103S_TAX_YEAR_END` = 5 April 2026) that is 31 October 2026 and 31 January
+ * 2027.
+ *
+ * BUMP THESE TOGETHER WITH `SA103S_FORM_VERSION` (and the tax-year bounds above) — that is
+ * the whole reason they live here rather than as literals in FilingRouteChoice. The dates
+ * carry a YEAR precisely because the unyeared "31 October" the cards used to print becomes a
+ * PASSED deadline on 1 November next to a live Download button, and a subbie who follows it
+ * files late (£100 minimum penalty). A stale year here is the same defect, so the constants
+ * sit beside the year they belong to and `config/hmrc-boxes.test.ts` asserts they agree with
+ * it.
+ *
+ * DISPLAY STRINGS, not dates to compute with: nothing in this flow compares them to a clock.
+ * `lib/filing/` is pure and deterministic, and the paper route stays offered after 31 October
+ * because we cannot know when the subbie will post — the copy tells them what changes instead.
+ */
+export const SA_PAPER_FILING_DEADLINE = "31 October 2026";
+export const SA_ONLINE_FILING_DEADLINE = "31 January 2027";
+
+/**
  * Turnover ceiling for the SHORT self-employment page. The form prints it twice — "Business
  * income – if your annual business turnover was below £90,000" and box 20's "If your annual
  * turnover was below £90,000 you may just put your total expenses in box 20" — and HMRC
@@ -259,6 +283,93 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     key: "cisDeducted",
     label: "Deductions on payments from contractors — CIS subcontractors only",
     hint: "The CIS tax already taken off your payments",
+  },
+] as const;
+
+/**
+ * Stable identity for each NON-FIGURE box the online handover shows.
+ *
+ * Distinct from `Sa103sBoxKey`, which names the six boxes carrying money. These six carry
+ * a description, a postcode, two Yes/No answers, a date and one box that must stay empty —
+ * so they have no `Sa103sBoxValue` and are never fed to `computeSa103sBoxes`.
+ */
+export type Sa103sDetailBoxKey =
+  | "businessDescription" // box 1
+  | "businessPostcode" // box 2
+  | "startedInYear" // box 5Q (and box 5's date on a Yes)
+  | "ceasedInYear" // box 6Q (and box 6's date on a Yes)
+  | "accountingDate" // box 7
+  | "accountingBasis"; // box 8 — stays EMPTY on the cash basis
+
+/** One non-figure SA103S box, as printed on the form. */
+export interface Sa103sDetailBox {
+  /** SA103S box number, e.g. "5Q". */
+  box: string;
+  key: Sa103sDetailBoxKey;
+  /** Human label as printed on the SA103S form. */
+  label: string;
+  /** Short plain-English help shown under the box. */
+  hint: string;
+}
+
+/**
+ * The six non-figure boxes the online journey asks for, in the short form's reading order.
+ *
+ * WHY THESE NEED NO FRESH SIGN-OFF. Every one was reviewed by Aaron on the GENERATED PDF on
+ * 5 Aug 2026 — 5Q/6Q "working correctly, ticks are in the right boxes"; box 7 "fill it
+ * automatically as 05/04/2026" on his own instruction; box 2 added at his request ("please add
+ * that as a question too"); and box 8 left unticked as the form-level consequence of his
+ * cash-basis ruling of 7 Aug 2026. `SA103S_PDF_LAYOUT_SIGNED_OFF` is true, so these numbers are
+ * already asserted on a return a subbie signs and posts — showing the same number on screen
+ * asserts strictly less than printing it did.
+ *
+ * Labels are quoted from the form's printed wording — a checkable source rather than a remembered one.
+ * Five of the six (boxes 1, 2, 5Q, 6Q, 7) are reproduced verbatim in config/hmrc-pdf-layout.ts's
+ * field docs. Box 8's label comes from the SA103S_CASH_BASIS_EMPTY_BOXES doc block above in this file.
+ *
+ * Box 8's POLARITY is the trap: the 2025-26 form prints the label below, so a tick declares
+ * ACCRUALS and blank declares cash. On the pre-April-2024 form it meant the opposite. The hint
+ * must therefore tell the subbie to LEAVE IT ALONE, never to tick it. See SA103S_CASH_BASIS_EMPTY_BOXES.
+ */
+export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
+  {
+    box: "1",
+    key: "businessDescription",
+    label: "Description of business",
+    hint: "What you do — the trade you told us, in a few words.",
+  },
+  {
+    box: "2",
+    key: "businessPostcode",
+    label: "Postcode of your business address",
+    hint: "If you work from home, this is your home postcode.",
+  },
+  {
+    box: "5Q",
+    key: "startedInYear",
+    label:
+      "Did this business start after 5 April 2025? — you must put 'X' in one box",
+    hint: "You must answer this one — leaving it blank makes the return incomplete.",
+  },
+  {
+    box: "6Q",
+    key: "ceasedInYear",
+    label:
+      "Did this business cease before 6 April 2026? — you must put 'X' in one box",
+    hint: "You must answer this one too, even though most people answer No.",
+  },
+  {
+    box: "7",
+    key: "accountingDate",
+    label: "Date your books or accounts are made up to",
+    hint: "5 April, the end of the tax year — unless you stopped trading, when it's your last day.",
+  },
+  {
+    box: "8",
+    key: "accountingBasis",
+    label:
+      "If you've used traditional accounting rather than cash basis to calculate your income and expenses, put 'X' in the box",
+    hint: "Leave this one empty. Empty means the cash basis, which is what your figures use — ticking it would say the opposite.",
   },
 ] as const;
 

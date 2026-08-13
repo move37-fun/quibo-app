@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * Tests for the TR2 questions on the prepare-to-post form.
+ * Tests for the TR2 questions on the prepare-return form.
  *
  * The regression these exist to prevent is silent by construction. Until PR #213 was overruled
  * the form never asked these nine questions at all — the generator answered "No" to eight of
@@ -27,10 +27,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import { DECLARATION_STATEMENT_IDS } from "@/config/declaration";
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
 const figures: FilingFigures = {
@@ -39,7 +43,8 @@ const figures: FilingFigures = {
   cisDeducted: 8_400,
 };
 
-function renderForm() {
+/** Props override so a test can supply its own listener without a second copy of the defaults. */
+function renderForm(props?: Partial<ComponentProps<typeof PrepareReturnForm>>) {
   return render(
     <PrepareReturnForm
       figures={figures}
@@ -47,6 +52,7 @@ function renderForm() {
       region="rest_of_uk"
       businessDescription="Plumber"
       onBack={() => {}}
+      {...props}
     />,
   );
 }
@@ -72,9 +78,78 @@ function labelled(text: string) {
   return document.getElementById(label.getAttribute("for") ?? "");
 }
 
+/**
+ * Answer one Yes/No question by clicking its segmented control. The question is matched on
+ * its EXACT accessible name, not a substring: /Employment/i also matches "Self-employment",
+ * so a loose query would answer the wrong question and still look green.
+ */
+function answer(question: string, choice: "Yes" | "No") {
+  const group = screen.getByRole("radiogroup", { name: question });
+  fireEvent.click(
+    Array.from(group.querySelectorAll('[role="radio"]')).find(
+      (radio) => radio.textContent?.trim() === choice,
+    ) as HTMLElement,
+  );
+}
+
+/**
+ * Render the form, complete every required answer, and submit it — the one path that reaches
+ * the server. Built on `renderForm`/`labelled` above rather than a second copy of the field
+ * list, and it waits for the request so a test can assert on what came back.
+ *
+ * The TR2 answers are Self-employment Yes and the other eight No: any other combination is
+ * refused by the route, so it is the only shape that gets a prepared return back.
+ */
+async function fillAndSubmit(
+  props?: Partial<ComponentProps<typeof PrepareReturnForm>>,
+) {
+  renderForm(props);
+
+  for (const [label, value] of [
+    ["Full name", "Dave Smith"],
+    ["Unique Taxpayer Reference (UTR)", "1234567890"],
+    ["National Insurance number", "AB123456C"],
+    ["Date of birth", "1985-06-01"],
+    ["Address line 1", "1 Example Street"],
+    ["Town or city", "Newcastle"],
+    ["Postcode", "NE1 4ST"],
+    ["Postcode of your business address", "NE1 4ST"],
+    ["What work do you do?", "Plumber"],
+  ] as const) {
+    fireEvent.change(labelled(label) as HTMLInputElement, {
+      target: { value },
+    });
+  }
+
+  // SA103S 5Q/6Q — traded the whole year, which leaves boxes 5/6 blank.
+  answer("Did this business start after 5 April 2025?", "No");
+  answer("Did this business cease before 6 April 2026?", "No");
+
+  // Driven off the canonical list so a new question is answered here too rather than
+  // silently failing validation with no clue why.
+  for (const { key, number, label } of SA100_TR2_QUESTIONS) {
+    answer(`${number}. ${label}`, key === "selfEmployment" ? "Yes" : "No");
+  }
+
+  // Found by label: if the submit button's copy ever stops containing "prepare", update
+  // this query to match, or every test below fails here.
+  fireEvent.submit(
+    screen
+      .getByRole("button", { name: /prepare/i })
+      .closest("form") as HTMLFormElement,
+  );
+
+  // The submit is async — the zod resolver runs, then the request. Waiting for the fetch
+  // means a missed field fails here (nothing was requested) rather than in the assertion.
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // restoreAllMocks does NOT undo vi.stubGlobal, so a stubbed fetch would leak into the
+  // next test and answer a request it never made.
+  vi.unstubAllGlobals();
 });
 
 describe("PrepareReturnForm — the nine TR2 questions", () => {
@@ -248,5 +323,273 @@ describe("PrepareReturnForm — the personal details", () => {
     ]) {
       expect(labelled(label)?.tagName).toBe("INPUT");
     }
+  });
+});
+
+/**
+ * The route choice. The ordering is the invariant here: the form submits to `?format=boxes`
+ * FIRST, and the choice screen exists only once the server has accepted and prepared the
+ * return — so two routes can never be offered for a return the route then refuses.
+ */
+describe("PrepareReturnForm — the filing route choice", () => {
+  // `satisfies` and not a bare literal: this fixture stands in for the route's real response,
+  // so a rename in HandoverAction (`copyValue` → something else) must break compilation here
+  // rather than leave this suite green while the live flow renders nothing.
+  const HANDOVER = {
+    taxYear: "2025/26",
+    business: [
+      {
+        box: "1",
+        label: "Description of business",
+        action: { kind: "answer", display: "Plumber" },
+      },
+    ],
+    figures: [
+      {
+        box: "9",
+        label: "Your turnover",
+        action: { kind: "copy", display: "£42,000", copyValue: "42000" },
+      },
+    ],
+  } satisfies OnlineHandover;
+
+  /** A JSON response, the shape every non-PDF branch of the route returns. */
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+
+  /** A 200 carrying the prepared handover, as the `?format=boxes` branch returns it. */
+  const preparedResponse = () => jsonResponse({ ok: true, handover: HANDOVER });
+
+  /** The `?format=pdf` branch's success: a blob, not JSON. */
+  const pdfResponse = () =>
+    new Response(new Blob(["%PDF-1.7"]), {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    });
+
+  /**
+   * A fetch that always prepares successfully. `mockImplementation`, not
+   * `mockResolvedValue`: a Response body can only be read once, so a shared instance would
+   * make a second call fail for a reason the test never intended.
+   */
+  const preparedOk = () =>
+    vi.fn().mockImplementation(() => Promise.resolve(preparedResponse()));
+
+  /**
+   * The exact string one fetch call POSTed, so two calls can be compared byte for byte.
+   * Throws rather than returning undefined — `undefined === undefined` would let the
+   * one-payload-builder assertion below pass against a request that sent no body at all.
+   */
+  function bodyOf(mock: Mock, call: number): string {
+    const init = mock.mock.calls[call]?.[1] as RequestInit | undefined;
+    if (typeof init?.body !== "string") {
+      throw new Error(`fetch call ${call} sent no string body`);
+    }
+    return init.body;
+  }
+
+  it("asks the boxes endpoint on submit and offers both routes", async () => {
+    const fetchMock = preparedOk();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/prepared-return?format=boxes",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /download/i })).toBeTruthy();
+
+    // What the body CARRIES, not just where it went. Both blocks below render perfectly if
+    // they regress — a dropped `declaration` is a 400 the subbie can't act on, and a flipped
+    // confirmation would assert on a signed return something they never confirmed.
+    const sent = JSON.parse(bodyOf(fetchMock, 0));
+    expect(sent.declaration.confirmations).toEqual(
+      Object.fromEntries(DECLARATION_STATEMENT_IDS.map((id) => [id, true])),
+    );
+    // The nine TR2 answers travel as booleans keyed by question — the Yes and one No, so a
+    // block that lost its per-question mapping can't pass by answering everything alike.
+    expect(sent.personal.supplementaryPages.selfEmployment).toBe(true);
+    expect(sent.personal.supplementaryPages.employment).toBe(false);
+  });
+
+  it("builds the PDF from the same body the boxes came from", async () => {
+    // THE one-payload-builder invariant, as a byte comparison: the paper route re-POSTs, and
+    // a PDF prepared from a different body than the boxes already on screen is the exact
+    // failure this flow cannot have. It also pins something nothing else asserts —
+    // `downloadPdf` reads `form.getValues()` while the <form> is UNMOUNTED, which only works
+    // because RHF's `shouldUnregister` defaults to false. Flip that and the second body
+    // silently loses every field.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(pdfResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/prepared-return?format=pdf");
+    expect(bodyOf(fetchMock, 1)).toBe(bodyOf(fetchMock, 0));
+
+    // The button comes back out of its pending state — the `finally` reset, which a thrown
+    // error inside the try would otherwise leave stuck on the spinner forever. While
+    // downloading its accessible name is "Loading Preparing your PDF…" (the Spinner's label
+    // plus the visible text), so matching /download/ again is the assertion that it recovered.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /download/i })).toBeTruthy(),
+    );
+  });
+
+  it("shows why the PDF failed and leaves the online route working", async () => {
+    // The two routes fail INDEPENDENTLY: a refused PDF must not take the box list down with
+    // it, and it must say what the server said rather than a generic apology.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { ok: false, error: "We couldn't build your PDF just now." },
+          400,
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+
+    expect(await screen.findByText(/couldn't build your PDF/i)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+  });
+
+  it("drops a stale PDF failure when the form is submitted again", async () => {
+    // Back-and-resubmit: without clearing `pdfError` in onSubmit, the previous attempt's
+    // failure is still in state and reappears on the fresh choice screen, under a Download
+    // button nobody has pressed this time — an error about a request that never happened.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({ ok: false, error: "We couldn't build your PDF." }, 400),
+      )
+      .mockResolvedValueOnce(preparedResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fillAndSubmit();
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    expect(await screen.findByText(/couldn't build your PDF/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: /prepare/i })
+        .closest("form") as HTMLFormElement,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /download/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/couldn't build your PDF/i)).toBeNull();
+  });
+
+  it("shows the box-by-box handover when the online route is chosen", async () => {
+    vi.stubGlobal("fetch", preparedOk());
+
+    await fillAndSubmit();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    );
+
+    expect(screen.getByText("Box 9")).toBeTruthy();
+    expect(screen.getByText("£42,000")).toBeTruthy();
+  });
+
+  it("reports the route chosen, without any figure in the payload", async () => {
+    vi.stubGlobal("fetch", preparedOk());
+    const onRouteChosen = vi.fn();
+
+    await fillAndSubmit({ onRouteChosen });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    );
+
+    // The callback carries the ROUTE only. The parent adds trade/town; no figure and no
+    // personal detail ever reaches analytics.
+    expect(onRouteChosen).toHaveBeenCalledWith("online");
+  });
+
+  it("keeps a server refusal on the form and offers no route", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error:
+              "Your turnover is £90,000 or more, so you need the full self-employment pages (SA103F) rather than the short ones we prepare. Please speak to an accountant.",
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText(/SA103F/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /show me my figures/i }),
+    ).toBeNull();
+  });
+
+  it("goes back to the form from the route choice, keeping what was typed", async () => {
+    // The whole point of the fix: a subbie who spots a typo (e.g. in their UTR) on the
+    // choice screen must be able to return to the form WITHOUT losing every field they
+    // already filled in. The two screens are early returns inside the same component
+    // instance, so react-hook-form's state was never torn down — going back just
+    // re-renders the form branch against the same `form` object.
+    vi.stubGlobal("fetch", preparedOk());
+
+    await fillAndSubmit();
+    expect(
+      await screen.findByRole("button", { name: /show me my figures/i }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect((labelled("Full name") as HTMLInputElement).value).toBe(
+      "Dave Smith",
+    );
+    expect(
+      (labelled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
+    ).toBe("1234567890");
+    expect((labelled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
+  });
+
+  it("treats a 200 with no handover as a failure, not a route", async () => {
+    // The branch that would let a MALFORMED success reach the choice screen: `ok: true` with
+    // nothing to show. Offering two routes there would promise a return we hold no figures
+    // for, so `handover` must stay null and the subbie stay on the form.
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(() => Promise.resolve(jsonResponse({ ok: true }))),
+    );
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText(/something went wrong/i)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /show me my figures/i }),
+    ).toBeNull();
   });
 });

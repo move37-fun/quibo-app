@@ -19,6 +19,7 @@
  */
 
 import { useState } from "react";
+import { CopyFigureButton } from "@/components/file-help/CopyFigureButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -252,10 +253,10 @@ function BoxRow({
               value={expenseInput.value}
               onChange={(e) => expenseInput.onChange(e.target.value)}
             />
-            {rawValue !== null && <CopyButton value={String(rawValue)} />}
+            {rawValue !== null && <CopyFigureButton value={String(rawValue)} />}
           </>
         ) : rawValue !== null ? (
-          <CopyButton value={String(rawValue)} />
+          <CopyFigureButton value={String(rawValue)} />
         ) : (
           // Two different instructions, so they must not share one message: "enter it yourself"
           // (we hold no real figure) vs "leave it blank" (the form only wants it if positive).
@@ -267,40 +268,5 @@ function BoxRow({
         )}
       </ItemFooter>
     </Item>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Copy button                                                         */
-/* ------------------------------------------------------------------ */
-
-// Copies just the bare numeric value (no "£", no commas) so it pastes straight into
-// an HMRC form box. Shows a transient "Copied" confirmation.
-function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function onCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard can be unavailable (permissions / insecure context); fail quietly
-      // — the figure is still shown above for the subbie to type manually.
-    }
-  }
-
-  return (
-    // A small inline chip, not a full-width action, so it keeps its own dimensions
-    // rather than taking the `cta` size — the pill shape is the brand's, the scale is
-    // local to this row.
-    <Button
-      type="button"
-      variant="outline"
-      onClick={onCopy}
-      className="h-auto self-start rounded-full px-4 py-1.5 text-xs font-semibold"
-    >
-      {copied ? "Copied ✓" : "Copy figure"}
-    </Button>
   );
 }
