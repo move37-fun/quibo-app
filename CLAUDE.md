@@ -250,7 +250,13 @@ the sandbox returned ~1 month and cannot answer that question.
 An **internal, staff-only** dashboard behind Supabase magic-link auth, **off by default**: the gate
 `ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false**, and the
 [middleware.ts](middleware.ts) matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only —
-customer routes are never touched, and when off those routes `notFound()`. Edge-runtime `middleware.ts`,
+customer routes are never touched, and when off `/admin` + `/api/admin/*` `notFound()`. That flag gates
+**less than the matcher lists**: `/dashboard` rides `CUSTOMER_DASHBOARD_ENABLED`, and the shared sign-in
+surface (`/login`, `/auth/callback`, plus middleware's session refresh) rides the derived
+`AUTH_SURFACE_ENABLED` ([config/auth-surface.ts](config/auth-surface.ts)) — the union of the two — so a
+customer-only environment can actually sign a customer in. Redirects for a signed-in user go through
+`signedInHomePath` ([lib/auth/home-path.ts](lib/auth/home-path.ts)) so nobody lands on a dark route.
+Edge-runtime `middleware.ts`,
 **not** Next 16's Node-only `proxy.ts` (OpenNext/Workers rejects Node.js middleware). Auth handles
 **identity only** — every PII/table read still goes through the service-role client. CIS
 `utr_encrypted`/`ni_encrypted` are shown as "provided/not" and **never decrypted**. Three routes are

@@ -1,8 +1,17 @@
 /**
- * Shared login page. Dark unless the dashboard is enabled. If already signed in,
- * bounces to the role's home. Otherwise renders the magic-link form, handing the
- * runtime-resolved Supabase url + anon key down to the client component (no
- * NEXT_PUBLIC_ build-time vars — see lib/env.ts).
+ * Shared login page — the ONE door into a session for staff and customers alike.
+ * Dark only when BOTH dashboards are (AUTH_SURFACE_ENABLED, config/auth-surface.ts);
+ * gating it on the admin flag alone used to 404 the only route into the customer
+ * dashboard. If already signed in, bounces to the role's home — degraded to a lit
+ * one, since either dashboard can be dark here. Otherwise renders the magic-link
+ * form, handing the runtime-resolved Supabase url + anon key down to the client
+ * component (no NEXT_PUBLIC_ build-time vars — see lib/env.ts).
+ *
+ * COPY IS AUDIENCE-NEUTRAL ON PURPOSE. It read as staff-only ("The Quibo control
+ * room", "Internal tool · staff access only", "Work email") back when only staff
+ * could reach it. A customer signing in must not be told they are somewhere they
+ * shouldn't be, and branching the copy on which flag is lit would leak the
+ * environment's configuration to anyone who loads the page. One page, one voice.
  *
  * Layout: a two-column split — a branded amber-gradient panel (design cue taken
  * from Shadcn Studio's two-column login, adapted by hand to our single-hue brand
@@ -12,8 +21,9 @@
 
 import { notFound, redirect } from "next/navigation";
 import { LoginForm } from "@/components/admin/LoginForm";
-import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
+import { AUTH_SURFACE_ENABLED } from "@/config/auth-surface";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { signedInHomePath } from "@/lib/auth/home-path";
 import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
 
 // Auth state is per-request; never cache this page.
@@ -32,10 +42,10 @@ function Brandmark({ className }: { className?: string }) {
 }
 
 export default async function LoginPage() {
-  if (!ADMIN_DASHBOARD_ENABLED) notFound();
+  if (!AUTH_SURFACE_ENABLED) notFound();
 
   const profile = await getCurrentProfile();
-  if (profile) redirect(roleHomePath(profile.role));
+  if (profile) redirect(signedInHomePath(profile.role));
 
   const cfg = getSupabaseAnonConfig();
 
@@ -47,16 +57,16 @@ export default async function LoginPage() {
         <Brandmark className="relative z-10 flex items-center gap-2" />
         <div className="relative z-10 max-w-md space-y-3">
           <h1 className="text-3xl font-semibold tracking-tight">
-            The Quibo control room.
+            Your tax refund, tracked.
           </h1>
           <p className="text-muted-foreground">
-            Leads, documents, payments and conversations — every
-            subcontractor&apos;s journey, in one place.
+            Documents, questions and progress — the whole claim in one place.
           </p>
         </div>
-        <p className="relative z-10 text-xs text-muted-foreground">
-          Internal tool · staff access only
-        </p>
+        {/* The "Internal tool · staff access only" footer line was removed with
+            the flag decoupling — customers sign in here too now. That leaves the
+            justify-between panel with two slots rather than three, so the
+            headline sits at the foot under the brandmark, which is intended. */}
       </div>
 
       {/* Sign-in form. */}
@@ -66,8 +76,7 @@ export default async function LoginPage() {
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
             <p className="text-sm text-muted-foreground">
-              Internal tool. Sign in with your work email — we&apos;ll send a
-              one-time link.
+              Enter your email — we&apos;ll send you a one-time sign-in link.
             </p>
           </div>
           {cfg ? (

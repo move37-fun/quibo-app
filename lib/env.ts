@@ -59,17 +59,20 @@ export interface AppEnv {
    */
   STRIPE_PUBLISHABLE_KEY?: string;
   /**
-   * Per-environment gate for the internal admin dashboard + auth surface (/login,
-   * /admin, /dashboard, /api/admin/*). Unset/absent ⇒ off (the routes 404 and the
-   * middleware is a pass-through). NON-secret. Set to "true" per environment to
-   * enable it there — see config/admin.ts (ADMIN_DASHBOARD_ENABLED).
+   * Per-environment gate for the internal admin dashboard (/admin, /api/admin/*).
+   * Unset/absent ⇒ off (those routes 404). NON-secret. Set to "true" per
+   * environment to enable it there — see config/admin.ts. It does NOT gate
+   * /dashboard, nor (on its own) /login and /auth/callback: those read the
+   * derived AUTH_SURFACE_ENABLED, which is the union of the two flags below.
    */
   ADMIN_DASHBOARD_ENABLED?: string;
   /**
    * Per-environment gate for the customer-facing dashboard (/dashboard and its
    * subpaths). Unset/absent ⇒ off. NON-secret. SEPARATE from
    * ADMIN_DASHBOARD_ENABLED on purpose — see config/customer-dashboard.ts —
-   * so enabling one surface can never expose the other.
+   * so enabling one surface can never expose the other. Either one being set
+   * lights the SHARED sign-in surface (/login, /auth/callback) and middleware's
+   * session refresh; both unset leaves them dark.
    */
   CUSTOMER_DASHBOARD_ENABLED?: string;
   /**

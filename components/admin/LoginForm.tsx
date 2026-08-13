@@ -6,6 +6,11 @@
  * only users who already exist (admins invited via the service-role admin API, or
  * future seeded users) can sign in; a random email gets no link. url + anonKey are
  * passed as props from the server (the app reads env at runtime, not build time).
+ *
+ * Serves BOTH audiences since the sign-in surface was decoupled from the admin
+ * flag (config/auth-surface.ts), so its copy is audience-neutral — no "work
+ * email", no "internal tool". It still lives under components/admin/ purely for
+ * history; nothing about it is admin-specific.
  */
 
 import { useState } from "react";
@@ -32,7 +37,8 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
       options: {
         // Land on the callback route, which exchanges the code and role-routes.
         emailRedirectTo: `${window.location.origin}/auth/callback`,
-        // Internal tool: don't auto-provision accounts for unknown emails.
+        // Accounts are provisioned deliberately (staff invite, seed script), never
+        // by someone typing an address here — so an unknown email gets no link.
         shouldCreateUser: false,
       },
     });
@@ -60,13 +66,13 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="email">Work email</Label>
+        <Label htmlFor="email">Email</Label>
         <Input
           id="email"
           type="email"
           autoComplete="email"
           required
-          placeholder="you@company.com"
+          placeholder="you@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           disabled={status === "sending"}
