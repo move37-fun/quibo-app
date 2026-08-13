@@ -2,10 +2,28 @@
 
 import { useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
+import {
+  QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
+  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
+} from "@/config/billing";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { formatPence } from "@/lib/statement-parse/money";
 import { AuthorisationSummary } from "./AuthorisationSummary";
+
+/**
+ * What `POST /api/dashboard/authorise` reports about the fee.
+ *
+ * `"none"` means there was no mandate to charge — the ordinary case for the free
+ * First-20 cohort and for any environment with billing off. `"skipped"` means a
+ * mandate existed but the charge gate refused it.
+ */
+type AuthoriseOutcome = {
+  charge: "succeeded" | "processing" | "failed" | "skipped" | "none";
+  /** The amount charged, in pence, as stored on the payment row. */
+  feePence: number | null;
+};
 
 /**
  * The thin client bridge around `AuthorisationSummary` — it owns POSTing the
@@ -41,6 +59,10 @@ export function AuthorisationFlow({
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
   const [cardSaved, setCardSaved] = useState(false);
+  // What happened to the money, as reported by the route. Null once authorised
+  // means the response body could not be read — the authorisation still stands
+  // (the route had already committed it), so this must never downgrade `done`.
+  const [outcome, setOutcome] = useState<AuthoriseOutcome | null>(null);
 
   async function authorise() {
     setState("saving");
@@ -50,7 +72,17 @@ export function AuthorisationFlow({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ leadId }),
       });
-      setState(res.ok ? "done" : "failed");
+      if (!res.ok) {
+        setState("failed");
+        return;
+      }
+      // Read the fee outcome before settling on "done". A parse failure leaves
+      // `outcome` null and shows the plain acknowledgement rather than claiming
+      // anything about a card.
+      setOutcome(
+        (await res.json().catch(() => null)) as AuthoriseOutcome | null,
+      );
+      setState("done");
     } catch {
       setState("failed");
     }
@@ -61,8 +93,43 @@ export function AuthorisationFlow({
       <div className="flex flex-col gap-4">
         <p data-slot="authorised-notice" className="text-sm">
           Thanks — we&apos;ve recorded that you&apos;re happy with this figure.
-          We&apos;ll be in touch before anything is filed.
+          We&apos;ll check it over and be in touch about signing and posting
+          your return.
         </p>
+
+        {/* THE RECEIPT. Authorising is the moment the fee is taken, so a screen
+            that acknowledges only the figure is a payment with no receipt — and
+            the decline branch below is the only place a customer whose card
+            failed is ever told. Both were previously invisible: the route
+            already reported this and the client discarded it. */}
+        {(outcome?.charge === "succeeded" ||
+          outcome?.charge === "processing") &&
+          outcome.feePence !== null && (
+            <p data-slot="charge-receipt" className="text-sm">
+              We&apos;ve taken the {formatPence(outcome.feePence)} filing fee
+              from your saved card
+              {outcome.charge === "processing"
+                ? ", and your bank is still confirming it"
+                : ""}
+              . It shows on your statement as{" "}
+              {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
+              {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX} — the account name is our
+              parent company.
+            </p>
+          )}
+
+        {/* Says plainly that nothing was taken AND that the authorisation is
+            safe. The route saves the authorisation before charging and never
+            makes it conditional on the card, so "we couldn't take payment" must
+            not read as "you need to do this again". */}
+        {outcome?.charge === "failed" && (
+          <p data-slot="charge-failed" className="text-sm text-destructive">
+            We couldn&apos;t take the filing fee from your card, so nothing has
+            been charged. Your figure is authorised either way — we&apos;ll be
+            in touch about payment.
+          </p>
+        )}
+
         {/* Still shown afterwards: the customer has just authorised a number
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
