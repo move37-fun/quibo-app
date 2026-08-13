@@ -41,11 +41,21 @@ function ChoiceRow<TFieldValues extends FieldValues>({
   control,
   name,
   question,
+  hint,
   options = YES_NO_OPTIONS,
 }: {
   control: Control<TFieldValues>;
   name: FieldPath<TFieldValues>;
   question: string;
+  /**
+   * Optional plain-English gloss under the question. Secondary text only — it
+   * never replaces `question`, which on the TR2 rows is HMRC's own printed
+   * heading and is what the subbie matches against the form in their hand.
+   *
+   * Deliberately NOT part of the group's accessible name: the name has to stay
+   * the question, or a screen reader announces a paragraph before every answer.
+   */
+  hint?: string | null;
   options?: readonly { value: string; label: string }[];
 }) {
   return (
@@ -62,6 +72,14 @@ function ChoiceRow<TFieldValues extends FieldValues>({
         <FormItem className="gap-3 border-b border-border py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:*:w-auto">
           <div className="flex flex-col gap-1 sm:flex-1">
             <span className="text-sm">{question}</span>
+            {hint && (
+              <span
+                data-slot="choice-hint"
+                className="text-sm text-muted-foreground"
+              >
+                {hint}
+              </span>
+            )}
             <FormMessage />
           </div>
           <FormControl>

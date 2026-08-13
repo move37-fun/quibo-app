@@ -66,6 +66,7 @@ import {
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
 import type { TaxRegion } from "@/config/tax-rates";
+import { tr2HintFor } from "@/config/tr2-hints";
 import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
@@ -846,6 +847,10 @@ export function PrepareReturnForm({
                 control={form.control}
                 name={key}
                 question={`${number}. ${label}`}
+                // HMRC's heading stays the question; the hint is secondary text
+                // beneath it, and is null until Aaron has reviewed the wording
+                // (TR2_HINTS_SIGNED_OFF) — so today this renders exactly as before.
+                hint={tr2HintFor(key)}
               />
             ))}
           </div>
