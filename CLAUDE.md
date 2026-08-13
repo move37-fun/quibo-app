@@ -64,7 +64,7 @@ npm run probe:truelayer  # Same, for the TrueLayer fallback.
 npm run probe:stripe     # Prove the saved-card rail (mandate → off-session charge → idempotent
                          # retry → decline) against the Quibo SANDBOX. Needs a sk_test_
                          # STRIPE_SECRET_KEY in .dev.vars; REFUSES to run on a live key.
-                         # Does NOT enable billing — BILLING_ENABLED stays false.
+                         # Does NOT touch BILLING_ENABLED, and never the live account.
 
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
 # NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
@@ -230,11 +230,20 @@ above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
 
 ## Billing (Stripe) — paid "test 2" cohort only
 
-A **flat one-off fee** charged when the subbie files, via a saved-card mandate. **TEST MODE only** until live
-keys are wired by hand. `BILLING_ENABLED` in [config/billing.ts](config/billing.ts) defaults **false**, and
-`isBillingEligible(cohort)` is the authoritative default-closed gate — **First-20 stays free and the charge
-path can never fire for it**. The fee lives in config, **never in Supabase**; only Stripe id references are
-persisted, never card data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at handover** — when the customer authorises their figure — but `BILLING_ENABLED` is still `false`, so nothing can be charged yet.
+A **flat one-off fee** charged when the subbie files, via a saved-card mandate. Live keys are wired on
+production, and **`BILLING_ENABLED` is now `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026) —
+so the "it's all dark anyway" reassurance no longer applies, and `isBillingEligible(cohort)` is now the
+**only** gate between a real card and a real charge: **First-20 stays free and the charge path can never fire
+for it**. The fee lives in config, **never in Supabase**; only Stripe id references are persisted, never card
+data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
+handover** — when the customer authorises their figure.
+
+**Nothing can be charged yet, for reasons that are NOT this flag** — worth knowing before you "fix" one of
+them: `CUSTOMER_DASHBOARD_ENABLED` is unset in both wrangler environments so `/dashboard` 404s and the mandate
+form cannot render; `leads.cohort` and `return_authorisations` don't exist on quibo-live, so cohort resolution
+fails closed; and every lead resolves to the **free** cohort until 20 clients have authorised returns.
+`payments` on quibo-live is 0 rows. Setting `CUSTOMER_DASHBOARD_ENABLED` in production is therefore the second
+half of go-live, not a routine flag flip — see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

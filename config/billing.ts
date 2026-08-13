@@ -17,19 +17,49 @@
  *  TWO HARD SAFETY RULES:
  *   1. The FREE First-20 cohort must NEVER be charged. Every charge path is
  *      double-gated by `BILLING_ENABLED` AND the paid-cohort check
- *      (`isBillingEligible`), and the charge is not mounted in the live flow.
- *   2. Going live is a DELIBERATE one-line flip of `BILLING_ENABLED` to `true`
- *      (with real Stripe keys wired). While it is `false`, no charge or mandate
- *      can be created.
+ *      (`isBillingEligible`). ⚠️ This rule is now the ONLY thing standing between
+ *      a real card and a real charge, because rule 2 has been spent — so treat
+ *      `isBillingEligible` and `resolveCohortForLead` as load-bearing money code,
+ *      not as configuration. The charge IS mounted in the live flow now
+ *      (app/api/dashboard/authorise), which an earlier version of this note
+ *      denied.
+ *   2. Going live was a DELIBERATE one-line flip of `BILLING_ENABLED` to `true`.
+ *      **DONE, 13 Aug 2026** — see the flag's own comment for what still stops a
+ *      charge reaching a customer. This is no longer the safety net it describes.
  *  ----------------------------------------------------------------------------
  */
 
 /**
  * Global go-live gate. While `false`, no mandate is created and no card is
- * charged — the one-line flip to `true` (with Stripe keys configured) is the
- * deliberate go-live change. Mirrors RATES_SIGNED_OFF in config/trade-rates.ts.
+ * charged. Mirrors RATES_SIGNED_OFF in config/trade-rates.ts.
+ *
+ * ⚠️ **FLIPPED TO `true` ON 13 AUG 2026 — Gabriel's explicit instruction.** The
+ * live Stripe keys are wired on production (both secrets set 12 Aug, the
+ * publishable key merged 13 Aug in #277), so this is no longer inert config.
+ *
+ * WHAT THIS DOES NOT DO, and this is the important part: it does **not** start
+ * charging anyone. `isBillingEligible` still requires `PAID_COHORT`, and
+ * `resolveCohortForLead` hands out `FREE_COHORT` until `FREE_CLIENT_ALLOWANCE`
+ * (20) clients have been served. On quibo-live that counter reads **0** — the
+ * `return_authorisations` table does not exist there yet — so every lead
+ * resolves to `first-20` and cannot be charged. Three independent things would
+ * each still have to change before a real card is touched:
+ *
+ *   1. `CUSTOMER_DASHBOARD_ENABLED` is unset in BOTH wrangler environments, so
+ *      /dashboard and /dashboard/questions 404 — the mandate form and the
+ *      authorise route (where the charge fires) are unreachable in production.
+ *   2. `leads.cohort` and `return_authorisations` are missing from quibo-live
+ *      (develop→main has not been released since they were built). Until they
+ *      exist, `servedClientCount()` errors, `resolveCohortForLead` returns null,
+ *      and `isBillingEligible` refuses — it fails closed, by design.
+ *   3. Twenty clients must actually be served before `cohortForServedCount`
+ *      starts returning `PAID_COHORT` at all.
+ *
+ * So this flag being `true` is necessary for a charge and nowhere near
+ * sufficient. Reverting it is still a one-line change, and nothing persisted
+ * depends on it.
  */
-export const BILLING_ENABLED = false;
+export const BILLING_ENABLED = true;
 
 /**
  * The STANDARD fee, in PENCE (Stripe's smallest-currency-unit convention) — the
