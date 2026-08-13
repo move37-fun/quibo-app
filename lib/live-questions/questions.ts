@@ -318,6 +318,20 @@ export function buildQuestions(
   if (!answered.has(turnoverId))
     questions.push({ id: turnoverId, kind: "turnover_declared" });
 
+  // UNCONDITIONAL for the same reason as turnover: nothing in the pipeline can
+  // detect a disposal, so not asking is indistinguishable from "they sold
+  // nothing". `groupMoneyOut` classifies money OUT only, so a sale never
+  // reaches the categoriser at all — this is the symmetric half of Aaron's cash
+  // basis (see config/disposal.ts), and it is on the INCOME side, which is
+  // exactly why it is easy to forget.
+  //
+  // Asked even while DISPOSAL_BOX_SIGNED_OFF is closed: capturing the amount is
+  // what makes the gap visible, and a customer who has already answered does
+  // not have to be asked again when the box is settled.
+  const disposalId = questionId("disposal_proceeds");
+  if (!answered.has(disposalId))
+    questions.push({ id: disposalId, kind: "disposal_proceeds" });
+
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only when
   // there is evidence of a vehicle at all — including a vehicle the customer

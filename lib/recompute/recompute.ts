@@ -8,6 +8,7 @@
  * failure modes produce a return that renders perfectly and reconciles against
  * every other figure on the page, so nothing downstream would ever reveal them.
  */
+import { disposalProceedsToInclude } from "@/config/disposal";
 import { computeSa103sBoxes } from "@/config/hmrc-boxes";
 import { canonicalTaxYear } from "@/config/live-questions";
 import {
@@ -16,6 +17,7 @@ import {
   TAX_YEAR,
 } from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
+import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { computeExpenseComponents } from "./expenses";
 import type { RecomputeInput, RecomputeOutcome } from "./types";
@@ -46,6 +48,19 @@ function penceToPounds(pence: Pence): number {
   return pence / 100;
 }
 
+/**
+ * What the customer said they sold previously-expensed kit for, or null when
+ * they have not been asked yet.
+ *
+ * Null and zero are DIFFERENT: zero is "no, I sold nothing" — a real answer —
+ * while null means the question is outstanding. Only the first is safe to treat
+ * as nothing to add.
+ */
+function disposalProceedsFrom(answers: readonly Answer[]): Pence | null {
+  const answer = answers.find((a) => a.kind === "disposal_proceeds");
+  return answer?.kind === "disposal_proceeds" ? answer.proceedsPence : null;
+}
+
 export function recompute(input: RecomputeInput): RecomputeOutcome {
   if (!recomputeSupportsTaxYear(input.taxYear)) {
     return { ok: false, refusal: "unsupported_tax_year" };
@@ -69,6 +84,29 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     return { ok: false, refusal: "missing_turnover" };
   }
 
+  // THE INCOME SIDE OF THE CASH BASIS. Aaron, 7 Aug 2026: sale proceeds of kit
+  // a subbie previously expensed "count as trading income on the return". The
+  // RULE is settled; WHICH BOX is not (turnover vs other business income), and
+  // both feed the same profit while misstating its composition — so
+  // `disposalProceedsToInclude` returns null while the gate is closed and the
+  // proceeds reach no box at all.
+  //
+  // Reported as `withheldDisposalPence` rather than dropped, so a customer who
+  // told us about a disposal can see that it is not in the figure yet.
+  const declaredDisposalPence = disposalProceedsFrom(input.answers);
+  const includedDisposalPence =
+    declaredDisposalPence === null
+      ? null
+      : disposalProceedsToInclude(declaredDisposalPence);
+  // Only a NON-ZERO withheld amount is worth reporting: a customer who answered
+  // "no" has nothing missing from their figure and must not be told otherwise.
+  const withheldDisposalPence =
+    includedDisposalPence === null &&
+    declaredDisposalPence !== null &&
+    declaredDisposalPence > 0
+      ? declaredDisposalPence
+      : null;
+
   const expenses = computeExpenseComponents(
     input.applied,
     input.answers,
@@ -79,7 +117,10 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
   // THE single definition of the box arithmetic. Never re-derive box 21 here —
   // a second copy would drift from the one the PDF filler uses.
   const boxes = computeSa103sBoxes({
-    turnover: penceToPounds(input.turnoverPence),
+    // Disposal proceeds are added to TURNOVER, per Aaron's "count as trading
+    // income" — but only once the box is signed off. Until then
+    // `includedDisposalPence` is null and this is the CIS turnover alone.
+    turnover: penceToPounds(input.turnoverPence + (includedDisposalPence ?? 0)),
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
   });
@@ -109,6 +150,7 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       boxes,
       taxDuePence,
       overpaidPence,
+      withheldDisposalPence,
     },
   };
 }

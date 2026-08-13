@@ -92,6 +92,23 @@ export function AuthorisationSummary({
           </ul>
         )}
 
+        {/* The INCOME side, kept out of the list above on purpose: every entry
+            there is an expense left out, so a reader takes them to mean "your
+            total could be higher". A withheld disposal means the opposite —
+            income not yet added — and merging the two would point a customer
+            in exactly the wrong direction about their figure. */}
+        {result.withheldDisposalPence !== null && (
+          <p
+            data-slot="withheld-disposal"
+            className="text-sm text-muted-foreground"
+          >
+            You told us you sold {formatPence(result.withheldDisposalPence)} of
+            tools or equipment. That counts as income, and it isn&apos;t in
+            these figures yet — we&apos;re confirming how it should be shown on
+            your return and will come back to you before anything is filed.
+          </p>
+        )}
+
         {flags.length > 0 && (
           <ul
             data-slot="second-check-flags"

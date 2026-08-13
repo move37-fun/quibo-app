@@ -52,6 +52,14 @@ const state = vi.hoisted(() => ({
       kind: "use_of_home_hours",
       hoursPerMonth: 10,
     },
+    // Unconditional since the cash-basis disposal question landed: nothing can
+    // detect a sale, so it is asked of everyone and a case is not final until
+    // it is answered. Zero is the "sold nothing" answer.
+    {
+      questionId: "disposal_proceeds",
+      kind: "disposal_proceeds",
+      proceedsPence: 0,
+    },
   ] as unknown[],
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
   // Empty by default, which is what the real `runSecondCheck` returns while
@@ -271,6 +279,11 @@ describe("POST /api/dashboard/authorise", () => {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
       },
     ];
   });

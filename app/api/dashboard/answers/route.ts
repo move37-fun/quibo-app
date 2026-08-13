@@ -129,6 +129,12 @@ function isValidAnswer(value: unknown): value is Answer {
         isNonNegativeInteger(v.turnoverPence) &&
         isNonNegativeInteger(v.cisDeductedPence)
       );
+    // Integer pence, and NOT nullable: zero is the "no, I sold nothing" answer
+    // and must be storable, while an absent answer means the question is still
+    // outstanding. Allowing null here would collapse those two into one value
+    // and let an unanswered case reach a final figure.
+    case "disposal_proceeds":
+      return isNonNegativeInteger(v.proceedsPence);
     case "missing_vehicle_costs":
       return (
         isNonEmptyString(v.vehicleId) &&

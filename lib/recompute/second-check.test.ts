@@ -52,6 +52,7 @@ function result(box9: number, box20: number): RecomputeResult {
     },
     taxDuePence: 0,
     overpaidPence: 0,
+    withheldDisposalPence: null,
   };
 }
 

@@ -152,3 +152,47 @@ describe("recompute", () => {
     expect(out.result.expenses.withheld).toContain("use_of_home_below_minimum");
   });
 });
+
+/**
+ * The INCOME half of Aaron's cash basis: proceeds of previously-expensed kit
+ * count as trading income. The rule is settled, the BOX is not, so nothing may
+ * reach a figure yet — see config/disposal.ts.
+ */
+describe("disposal proceeds", () => {
+  const sold = (proceedsPence: number): Answer => ({
+    questionId: "disposal_proceeds",
+    kind: "disposal_proceeds",
+    proceedsPence,
+  });
+
+  it("does NOT add declared proceeds to turnover while the box is unsigned", () => {
+    const withDisposal = recompute(input({ answers: [sold(45_000)] }));
+    const without = recompute(input({ answers: [] }));
+    if (!withDisposal.ok || !without.ok) throw new Error("expected ok");
+
+    // Identical boxes: the £450 sale has moved nothing. Adding it to the wrong
+    // box would still reconcile, which is why this must be all-or-nothing.
+    expect(withDisposal.result.boxes).toEqual(without.result.boxes);
+    expect(withDisposal.result.taxDuePence).toBe(without.result.taxDuePence);
+  });
+
+  it("REPORTS the withheld proceeds so the customer is not left guessing", () => {
+    const out = recompute(input({ answers: [sold(45_000)] }));
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.result.withheldDisposalPence).toBe(45_000);
+  });
+
+  // A customer who answered "no" has nothing missing from their figure, and
+  // telling them otherwise would invite them to add a sale that never happened.
+  it("reports nothing when they declared a nil disposal", () => {
+    const out = recompute(input({ answers: [sold(0)] }));
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.result.withheldDisposalPence).toBeNull();
+  });
+
+  it("reports nothing when the question has not been asked yet", () => {
+    const out = recompute(input({ answers: [] }));
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.result.withheldDisposalPence).toBeNull();
+  });
+});

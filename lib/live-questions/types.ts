@@ -43,7 +43,16 @@ export type QuestionKind =
   | "use_of_home_hours"
   | "use_of_home_months"
   | "missing_vehicle_costs"
-  | "turnover_declared";
+  | "turnover_declared"
+  /**
+   * Did they sell any tools, plant or equipment this year, and for how much?
+   *
+   * ASKED, never derived — see config/disposal.ts. The categoriser groups money
+   * OUT only, so a sale never reaches it, and turnover comes from CIS
+   * statements plus the customer's declaration. A disposal is invisible to
+   * every automated path in the product.
+   */
+  | "disposal_proceeds";
 
 /**
  * A question's stable identity.
@@ -90,6 +99,7 @@ export type Question =
   | { id: string; kind: "use_of_home_months" }
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
+  | { id: string; kind: "disposal_proceeds" }
   /**
    * Which vehicle this motor spend was for.
    *
@@ -178,6 +188,19 @@ export type Answer =
       kind: "turnover_declared";
       turnoverPence: Pence;
       cisDeductedPence: Pence;
+    }
+  /**
+   * What they sold previously-expensed kit for this year.
+   *
+   * ZERO IS A REAL ANSWER — "no, I sold nothing" — and is why this is stored
+   * rather than left unasked. An ABSENT answer means the question is still
+   * outstanding; a zero means they have told us. Collapsing the two would let
+   * an unanswered case reach a final figure.
+   */
+  | {
+      questionId: string;
+      kind: "disposal_proceeds";
+      proceedsPence: Pence;
     }
   /** Per vehicle, like the method it is gated on — a two-van subbie has two sets of costs. */
   | {
