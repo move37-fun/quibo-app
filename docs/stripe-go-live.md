@@ -4,9 +4,12 @@ The manual, non-code steps that turn the shared **Allen Living** Stripe account 
 that can take a real payment from a subbie. Each step has a named owner. Claude Code does
 not do any of the entity, bank or card work here — see [Boundaries](#boundaries).
 
-The code side is already built and dark: `BILLING_ENABLED` in
-[config/billing.ts](../config/billing.ts) is `false`, and `isBillingEligible(cohort)`
-refuses every cohort but `test-2`, so the free First-20 can never be charged.
+The code side is built and, as of 13 Aug 2026, **armed**: `BILLING_ENABLED` in
+[config/billing.ts](../config/billing.ts) is now `true`. `isBillingEligible(cohort)` still
+refuses every cohort but `test-2`, so the free First-20 can never be charged — and since
+every lead currently resolves to the free cohort, nothing can be charged at all yet. See
+[§8](#8-go-live-gate--gabriel--flipped-13-aug-2026) for the three separate things that still
+stand between this flag and a real card.
 
 Design behind this document:
 [docs/superpowers/specs/2026-08-11-stripe-account-go-live-design.md](superpowers/specs/2026-08-11-stripe-account-go-live-design.md).
@@ -180,8 +183,8 @@ Production only. Staging keeps **test** keys.
 ### The exact sequence
 
 Everything below runs from the repo root, in a **real terminal** (not an agent shell, not
-`!`-prefixed) for the reason in the warning further down. Nothing here enables charging:
-`BILLING_ENABLED` is still `false`, and §8 is the only step that changes that.
+`!`-prefixed) for the reason in the warning further down. Nothing in §4 itself enables
+charging — it wires keys. `BILLING_ENABLED` was flipped separately in §8.
 
 **4.1 — Mint a RESTRICTED live key.** Stripe dashboard in **live** mode → Developers → API
 keys → *Create restricted key*. Name it `quibo-production-charge`, and grant **Write** on
@@ -301,8 +304,9 @@ on **test** mode.
 
 The secrets are live immediately (each `put` publishes a version), but the **publishable
 key** from §4.4 is a `var` and only ships on the next production deploy. So the last action
-is a release — and note that `BILLING_ENABLED` is still `false`, so none of this can charge
-anyone until §8.
+is a release. `BILLING_ENABLED` is now `true` (§8), so the keys wired here are live keys on
+an armed rail — what still stops a charge is the cohort gate and the unreachable customer
+dashboard, not this flag.
 
 ## 6. Shared-account hygiene — Gabriel and Rich
 
@@ -355,25 +359,54 @@ longer hold, so keep the parallel-running promise in mind when that flow is buil
 Note the descriptor problem in §2 was found **after** he decided, and was deliberately not
 re-opened with him: it is solved in code rather than by choosing a different account.
 
-## 8. Go-live gate — Gabriel
+## 8. Go-live gate — Gabriel — FLIPPED 13 Aug 2026
 
-`BILLING_ENABLED` in [config/billing.ts](../config/billing.ts) flips only once §2–§5 are
-green.
+`BILLING_ENABLED` in [config/billing.ts](../config/billing.ts) is **`true`** as of 13 Aug
+2026, on Gabriel's explicit instruction. §2–§5 are green and the pricing shape that used to
+block this is settled: two bands by claim size, £49 under a **£999** claim and £99 at or
+above (Rich, 12 Aug — he moved the boundary down from £2,000 on the acquisition economics).
+`QUIBO_FEE_AMOUNT` is no longer a placeholder, and `INTRODUCTORY_PRICING_ACTIVE` means every
+eligible charge is £10 until that flag is turned off.
 
-**That is necessary and still not sufficient.** The charge step is blocked on Rich choosing
-a pricing shape. He has described two incompatible axes — bands by claim size (£49 under a
-£2,000 claim, £99 at or above) and separately cheap-year-one-plus-extra-for-the-other-three
-— and was asked on 11 Aug which one holds. `QUIBO_FEE_AMOUNT` is still a placeholder.
+### The flag is necessary and nowhere near sufficient
 
-**This document does not authorise the flip.** It gets the account ready; the flip waits on
-pricing.
+Flipping it did not start charging anyone, and it is worth being exact about why — three
+independent things would each still have to change first:
+
+| # | What still blocks a charge | Where |
+| --- | --- | --- |
+| 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404. The mandate form and the authorise route — where the charge fires — are unreachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
+| 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug, read-only). `servedClientCount()` therefore errors, `resolveCohortForLead` returns `null`, and `isBillingEligible` refuses. Fails closed by design. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
+| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. That counter is **0**. | [config/billing.ts](../config/billing.ts) |
+
+`payments` on quibo-live is still **0 rows** (verified 13 Aug), so no card has ever been
+saved and no charge has ever been attempted.
+
+### What to watch once the release lands
+
+The develop→main release carries the missing migrations *and* this flag together. After it,
+(2) resolves and the only remaining brake is the free-20 allowance in (3) plus the
+unreachable dashboard in (1). **The first real charge becomes possible the moment
+`CUSTOMER_DASHBOARD_ENABLED` is set in production AND twenty clients have authorised
+returns** — so treat setting that var as the second half of this go-live, not as a routine
+flag flip.
+
+Also outstanding, tracked in [docs/terms-fee-wording-draft.md](terms-fee-wording-draft.md):
+Aaron has not seen the reworded fee paragraph, and whether to add a floor (no charge on a
+small estimate) is Rich's open call.
 
 ## Boundaries
 
 What Claude Code does not do here, and why this is a human task:
 
 - Never enters entity, bank or card details, and never creates the account.
-- Never flips `BILLING_ENABLED`.
+- Never flips `BILLING_ENABLED` **on its own initiative**. Amended 13 Aug 2026: Gabriel
+  instructed the flip directly and Claude Code made the edit, so the original absolute
+  wording no longer describes what happened. The boundary that actually matters is intact —
+  the decision to charge money was the human's, and the flag is not something to flip as a
+  side effect of other work, to "unblock" a test, or because it looks like leftover
+  scaffolding. If you are reading this while considering flipping it back, that is also a
+  Gabriel/Rich decision, not a tidy-up.
 - Never writes to the Stripe account — the restricted read-only key makes this a mechanism
   rather than a promise.
 - Never places live keys in the repository or in the staging environment.

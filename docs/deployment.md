@@ -201,8 +201,10 @@ npm run push:email-templates -- --live
 
 ## Billing (Stripe)
 
-Billing is **built and dark** — `BILLING_ENABLED` in [config/billing.ts](../config/billing.ts)
-is `false`, so no mandate is created and no card is charged in any environment. The manual
+Billing is **built and armed** — `BILLING_ENABLED` in [config/billing.ts](../config/billing.ts)
+is `true` as of 13 Aug 2026. No card has been charged in any environment yet, but that is now
+down to the cohort gate and an unreachable customer dashboard rather than to this flag; the
+production keys are **live** keys. The manual
 account, entity and payout work is a separate, owner-tagged runbook:
 **[docs/stripe-go-live.md](stripe-go-live.md)**. Do not go looking for the entity steps here.
 

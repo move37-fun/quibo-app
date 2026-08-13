@@ -12,9 +12,12 @@
  *  ----------------------------------------------------------------------------
  *  WHY `status` EXISTS — the trap this file is shaped around:
  *
- *  Most of this stack is BUILT BUT DARK. BILLING_ENABLED and BANK_FEED_ENABLED
- *  both default false, neither flow is mounted, and lib/statement-parse/ has no
- *  transport at all. The previous role-based list named "our payment processor"
+ *  Most of this stack is BUILT BUT DARK — and "dark" is not the same as "flag
+ *  off". BILLING_ENABLED is now `true` (13 Aug 2026) while Stripe still receives
+ *  nothing, because the customer dashboard is unreachable in production and every
+ *  lead resolves to the free cohort; BANK_FEED_ENABLED still defaults false. So
+ *  read the STATUS field, never a config flag, to know who actually receives
+ *  data. The previous role-based list named "our payment processor"
  *  and "our FCA-regulated Open Banking provider" as CURRENT recipients anyway —
  *  a privacy policy overstating who receives customer data.
  *
@@ -215,6 +218,18 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     location: "United States (AWS regions)",
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    // STILL "planned" even though BILLING_ENABLED became `true` on 13 Aug 2026,
+    // and that is deliberate: the flag arms the rail, it does not make Stripe a
+    // recipient. No card can reach Stripe today — CUSTOMER_DASHBOARD_ENABLED is
+    // unset in production so the mandate form cannot render, and every lead
+    // resolves to the free cohort. Naming Stripe as a CURRENT recipient now would
+    // be the exact overstatement this file's header warns about.
+    //
+    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG. Flip it when the mandate form
+    // can actually render for a real customer — i.e. when CUSTOMER_DASHBOARD_ENABLED
+    // is set in production and a lead can resolve to PAID_COHORT. That is the same
+    // deploy that first sends card data to Stripe, so the disclosure has to land
+    // with it, not after.
     status: "planned",
     registrationNumber: "08480771",
     confirmed: true,
