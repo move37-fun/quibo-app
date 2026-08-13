@@ -21,8 +21,12 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
 });
 
 const state = vi.hoisted(() => ({
-  /** The lead's saved mandate, if any. Null is the common case: no card on file. */
-  mandate: null as { id: string } | null,
+  /**
+   * The lead's saved mandate, if any. Null is the common case: no card on file.
+   * `amountPence` is the fee resolved and persisted at mandate time — the value
+   * the route reports back, and the only defensible source for it.
+   */
+  mandate: null as { id: string; amountPence: number | null } | null,
   profile: { id: "profile-1", email: "subbie@example.com" } as {
     id: string;
     email: string | null;
@@ -98,7 +102,10 @@ vi.mock("@/lib/billing/charge", () => ({
 }));
 
 const latestMandateForLead = vi.fn(
-  async (_leadId: string): Promise<{ id: string } | null> => state.mandate,
+  async (
+    _leadId: string,
+  ): Promise<{ id: string; amountPence: number | null } | null> =>
+    state.mandate,
 );
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
@@ -150,7 +157,7 @@ describe("POST /api/dashboard/authorise — the charge at handover", () => {
   });
 
   it("charges the mandate found from the lead, never an id from the body", async () => {
-    state.mandate = { id: "pay_real" };
+    state.mandate = { id: "pay_real", amountPence: 1000 };
     // A caller trying to point the charge at someone else's mandate.
     const res = await POST(
       post({ leadId: "lead-1", paymentId: "pay_someone_else" }),
@@ -163,7 +170,7 @@ describe("POST /api/dashboard/authorise — the charge at handover", () => {
   it("records the authorisation even when the card is declined", async () => {
     // The customer authorised — that is a fact, and losing it because a card
     // failed would be the worse outcome. The decline is reported, not thrown.
-    state.mandate = { id: "pay_1" };
+    state.mandate = { id: "pay_1", amountPence: 1000 };
     chargeFilingFee.mockResolvedValueOnce({
       status: "failed" as const,
       paymentIntentId: "pi_declined",
@@ -174,9 +181,33 @@ describe("POST /api/dashboard/authorise — the charge at handover", () => {
     expect(saveAuthorisation).toHaveBeenCalled();
   });
 
+  it("reports the fee from the PAYMENT ROW, so the receipt names what was charged", async () => {
+    // The amount is persisted at mandate time and `chargeFilingFee` charges that
+    // stored value. Reporting anything re-derived from config here would let the
+    // receipt quote a price the customer never authorised — and the introductory
+    // £10 override means config and the row genuinely can differ.
+    state.mandate = { id: "pay_1", amountPence: 4900 };
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({
+      charge: "succeeded",
+      feePence: 4900,
+    });
+  });
+
+  it("reports no fee at all when there is no mandate", async () => {
+    // The free cohort's path. A number here would put a fee on a screen we
+    // promised would cost nothing.
+    const res = await POST(post({ leadId: "lead-1" }));
+    await expect(res.json()).resolves.toMatchObject({
+      charge: "none",
+      feePence: null,
+    });
+  });
+
   it("does not charge when the authorisation could not be saved", async () => {
     // No handover, no charge — the order in the route is what guarantees this.
-    state.mandate = { id: "pay_1" };
+    state.mandate = { id: "pay_1", amountPence: 1000 };
     state.saveResult = false;
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);

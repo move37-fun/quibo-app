@@ -173,8 +173,22 @@ export async function POST(request: Request) {
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
 
+  // `feePence` is read off the PAYMENT ROW, never re-derived from config here:
+  // the fee was resolved and persisted when the mandate was created, and
+  // `chargeFilingFee` charges that stored value. A fresh `feeToChargePence` call
+  // could quote a price the customer never authorised — the same reason the
+  // charge helper does not re-derive it either.
+  //
+  // Both fields exist so the client can say what happened to the money. This is
+  // the ONLY moment it can: `return_authorisations` is append-only and the
+  // customer never re-POSTs, so an outcome dropped here is one a declined
+  // customer is never told about.
   return NextResponse.json(
-    { ok: true, charge: charge?.status ?? "none" },
+    {
+      ok: true,
+      charge: charge?.status ?? "none",
+      feePence: payment?.amountPence ?? null,
+    },
     { status: 201 },
   );
 }
