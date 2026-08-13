@@ -80,10 +80,15 @@ function validBody() {
       utr: "1234567890",
       nino: "AB123456C",
       dateOfBirth: "1985-03-07",
+      // The HOME postcode is deliberately DIFFERENT from businessPostcode below.
+      // SES 1 box 2 legitimately shows the BUSINESS postcode in the online handover,
+      // so if the two matched, an assertion that the home postcode never reaches the
+      // browser would trip on that legitimate box — or, worse, be quietly satisfied by
+      // it and stop testing anything. Distinct values make the leak assertion real.
       address: {
         line1: "12 Example Row",
         town: "Newcastle",
-        postcode: "NE1 1AA",
+        postcode: "NE2 2BB",
       },
       businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
@@ -679,15 +684,35 @@ describe("POST /api/prepared-return?format=boxes — the online handover", () =>
     withBank.personal.bankDetails = validBank();
     const text = await (await POST(boxesPost(withBank))).text();
     for (const secret of [
-      "Jordan Reyes",
-      "1234567890",
-      "AB123456C",
-      "1985-03-07",
-      "12 Example Row",
-      "01234567",
+      "Jordan Reyes", // name
+      "1234567890", // UTR
+      "AB123456C", // NI number
+      "1985-03-07", // date of birth
+      "12 Example Row", // address line
+      "Newcastle", // town — was missing, so a town leak would not have been caught
+      "NE2 2BB", // HOME postcode (distinct from the business one shown in box 2)
+      "Example Bank plc", // bank name — was missing
+      "00-44-55", // sort code as typed — was missing
+      "004455", // …and normalised, since the route may strip separators
+      "01234567", // account number
     ]) {
       expect(text).not.toContain(secret);
     }
+  });
+
+  // The control for the assertion above. Without it, every `not.toContain` would pass
+  // just as happily against an empty body or an error response, and the test would be
+  // asserting nothing at all — which is the failure mode a PII allow-list test cannot
+  // afford. The business postcode is the one location value the handover is SUPPOSED to
+  // carry (SES 1 box 2), so it doubles as proof the response is the real box list.
+  it("still carries the business postcode, proving the leak check reads a real handover", async () => {
+    state.flag = true;
+    const withBank = validBody() as Record<string, unknown> & {
+      personal: Record<string, unknown>;
+    };
+    withBank.personal.bankDetails = validBank();
+    const text = await (await POST(boxesPost(withBank))).text();
+    expect(text).toContain("NE1 1AA");
   });
 
   it("404s while the flow is dark, like every other branch", async () => {

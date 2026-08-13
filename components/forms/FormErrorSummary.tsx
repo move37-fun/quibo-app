@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 /**
  * The single live region for a failed submit.
  *
- * Replaces one `role="alert"` per field: a blank submit on the prepare-to-post form used
+ * Replaces one `role="alert"` per field: a blank submit on the prepare-return form used
  * to insert roughly nineteen assertive announcements at once, which a screen reader
  * either interrupts itself over or mostly drops — so the subbie learned nothing
  * actionable about a form they must complete correctly for a legal filing.
