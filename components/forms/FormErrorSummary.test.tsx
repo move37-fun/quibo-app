@@ -3,7 +3,7 @@
 /**
  * The single live region for a failed submit.
  *
- * What it replaces: one `role="alert"` per field, which on the prepare-to-post form
+ * What it replaces: one `role="alert"` per field, which on the prepare-return form
  * meant roughly nineteen assertive announcements inserted at once. A screen reader
  * either interrupts itself over that repeatedly or drops most of it.
  *
