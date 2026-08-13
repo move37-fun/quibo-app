@@ -76,6 +76,20 @@ export interface AppEnv {
    */
   CUSTOMER_DASHBOARD_ENABLED?: string;
   /**
+   * Per-environment gate for the "Continue with Google" button on /login and
+   * /signup. Unset/absent ⇒ off (the button does not render; the magic link is
+   * the only route). NON-secret.
+   *
+   * It exists because the Google half needs CONSOLE work that no deploy can do:
+   * an OAuth client and consent screen in Google Cloud, and the provider enabled
+   * in the Supabase dashboard — per project, so quibo-test and quibo-live are
+   * configured separately. Rendering the button before that is done gives a
+   * customer a button that dead-ends on Supabase's "provider is not enabled"
+   * error, so the code ships dark and the flag is flipped once the consoles
+   * agree with it. See config/google-auth.ts.
+   */
+  GOOGLE_AUTH_ENABLED?: string;
+  /**
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
    * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only;

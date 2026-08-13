@@ -19,9 +19,13 @@
  * where a compact brandmark stands in.
  */
 
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { LoginForm } from "@/components/admin/LoginForm";
+import { GoogleButton } from "@/components/auth/GoogleButton";
 import { AUTH_SURFACE_ENABLED } from "@/config/auth-surface";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { GOOGLE_AUTH_ENABLED } from "@/config/google-auth";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { signedInHomePath } from "@/lib/auth/home-path";
 import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
@@ -80,7 +84,34 @@ export default async function LoginPage() {
             </p>
           </div>
           {cfg ? (
-            <LoginForm url={cfg.url} anonKey={cfg.anonKey} />
+            <div className="space-y-6">
+              <LoginForm url={cfg.url} anonKey={cfg.anonKey} />
+
+              {GOOGLE_AUTH_ENABLED ? (
+                <>
+                  <div className="flex items-center gap-3">
+                    <span className="h-px flex-1 bg-border" />
+                    <span className="text-xs text-muted-foreground">or</span>
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+                  <GoogleButton url={cfg.url} anonKey={cfg.anonKey} />
+                </>
+              ) : null}
+
+              {/* The sign-up link is shown only where signing up is possible.
+                  In an admin-only environment /signup 404s, so offering it here
+                  would send a staff member to a dead route — and it would also
+                  leak which flags are lit, which is the same reason the rest of
+                  this page's copy is audience-neutral. */}
+              {CUSTOMER_DASHBOARD_ENABLED ? (
+                <p className="text-sm text-muted-foreground">
+                  New here?{" "}
+                  <Link href="/signup" className="underline underline-offset-4">
+                    Create an account
+                  </Link>
+                </p>
+              ) : null}
+            </div>
           ) : (
             <p className="text-sm text-destructive">
               Sign-in is not configured in this environment.

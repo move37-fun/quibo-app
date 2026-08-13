@@ -27,6 +27,13 @@
  *  already exist get a link), and what they may then see is still decided by
  *  each dashboard's own flag plus requireAdmin()/getCurrentProfile().
  *
+ *  IT DOES NOT GATE /signup, which is deliberately NARROWER. Account creation
+ *  reads CUSTOMER_DASHBOARD_ENABLED on its own, because there is nothing to sign
+ *  up for when the customer dashboard is dark — and deriving it from this union
+ *  instead would let anyone self-provision an account on an admin-only
+ *  deployment. So: /login and /auth/callback are the shared door and use this
+ *  flag; /signup is a customer-only door and uses the customer flag alone.
+ *
  *  SERVER-SIDE ONLY, like both flags it derives from.
  * ============================================================================
  */
