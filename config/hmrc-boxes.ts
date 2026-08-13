@@ -420,6 +420,45 @@ export interface Sa103sBoxFigures {
 }
 
 /**
+ * HMRC'S ROUNDING RULE, always in the taxpayer's favour — the instruction printed
+ * on the form itself, and confirmed by Aaron on 2026-08-10 ("A is correct",
+ * against a recommendation to follow the form's own rule).
+ *
+ * Income rounds DOWN, costs and tax already paid round UP. Every one of those
+ * moves the return in the same direction: a smaller declared profit, or a larger
+ * credit for tax withheld.
+ *
+ * WHY THIS REPLACED Math.round, which was wrong in both directions roughly half
+ * the time. The materiality is about £1 per box — trivially small, and that is
+ * exactly why it is worth pinning: the form STATES the rule, so a return of ours
+ * that rounds the other way is visibly not following the instruction printed on
+ * the page it is filed on. Nothing downstream would ever flag it, because the
+ * figure reconciles perfectly either way.
+ *
+ * Two boundaries worth stating, because both are load-bearing:
+ *  - These are used ONLY for whole-pound boxes. SA110 carries pence and is
+ *    unaffected — do not apply them there (`moneyCombChars` handles that form).
+ *  - Derived boxes are NOT rounded again. box21 = box9 − box20 is computed from
+ *    two already-rounded integers, so it inherits the favourable direction for
+ *    free (income floored, costs ceiled ⇒ profit at its smallest). Rounding it
+ *    a second time could only push it back the other way.
+ */
+export function roundIncomeDown(value: number): number {
+  return Math.floor(value);
+}
+
+/**
+ * Costs and tax already paid round UP — see `roundIncomeDown` for the rule and
+ * why it is not `Math.round`. Separate named function rather than one helper
+ * taking a direction flag, so a call site reads as the tax rule it is
+ * implementing and cannot pass the wrong direction by getting an argument order
+ * wrong.
+ */
+export function roundCostUp(value: number): number {
+  return Math.ceil(value);
+}
+
+/**
  * THE single definition of the SA103S box arithmetic, over RAW figures (no RefundEstimate).
  * Both the estimate-based guide (`deriveSa103sValues`) and the paper-return generator
  * (`lib/filing/sa103s-return.ts`) call this, so the box→field mapping and the net-profit
@@ -438,9 +477,12 @@ export interface Sa103sBoxFigures {
  * user-supplied figures. This helper just does the arithmetic on what it's given.
  */
 export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
-  const box9 = Math.round(figures.turnover);
-  const box20 = Math.round(figures.totalAllowableExpenses);
-  const box38 = Math.round(figures.cisDeducted);
+  // HMRC's OWN rounding rule, printed on the form and signed off by Aaron on
+  // 2026-08-10 ("A is correct"): round in the taxpayer's favour every time.
+  // Income DOWN, expenses and tax paid UP. See roundIncomeDown / roundCostUp.
+  const box9 = roundIncomeDown(figures.turnover);
+  const box20 = roundCostUp(figures.totalAllowableExpenses);
+  const box38 = roundCostUp(figures.cisDeducted);
   // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
   // not read from any pre-computed profit. Both integers already, so this reconciles.
   const box21 = box9 - box20;
