@@ -13,9 +13,17 @@
  *  "internal staff surface, dark by default" — the customer surface under
  *  /dashboard must not ride it. Flipping ADMIN_DASHBOARD_ENABLED must never
  *  expose this customer surface, and flipping this flag must never expose the
- *  admin one. This is why middleware.ts's early return checks BOTH flags: the
- *  Supabase session cookie must still refresh for a signed-in customer even
- *  while the admin dashboard is dark.
+ *  admin one.
+ *
+ *  SEPARATE IS NOT THE SAME AS DISJOINT. Sign-in itself is shared — there is one
+ *  /login and one /auth/callback for both audiences — so those two surfaces (and
+ *  middleware's session-cookie refresh) gate on the union of the two flags,
+ *  AUTH_SURFACE_ENABLED (config/auth-surface.ts). This flag being on is enough to
+ *  light the door, which is what makes the customer dashboard reachable without
+ *  the admin flag: before that, /dashboard rendered but redirected an
+ *  unauthenticated visitor to a /login that 404'd, and no magic link could be
+ *  redeemed. Lighting the door grants nothing on the other side — /admin still
+ *  checks its own flag and requireAdmin().
  *
  *  STATUS (as of Task 11): this promise is now real, not merely intent.
  *  app/dashboard/page.tsx calls notFound() when this is false, and renders

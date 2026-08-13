@@ -23,7 +23,16 @@ export const CONSENT = {
    *
    * `/admin` is the internal staff surface and `/login` is a *shared* sign-in
    * page (any role lands there) — neither has a data subject the marketing
-   * consent layer is meant to protect. `/dashboard` USED to be here too, but
+   * consent layer is meant to protect. `/login` STAYS here now that customers
+   * genuinely sign in on it (the sign-in surface no longer rides
+   * `ADMIN_DASHBOARD_ENABLED` — see config/auth-surface.ts): suppression means
+   * no Pixel and no non-essential cookie is set there at all, which is the
+   * privacy-preserving direction. Removing it would START tracking on the
+   * sign-in page, the opposite of what the `/dashboard` removal fixed — that
+   * one un-suppressed a page where a customer is being shown their own case,
+   * not one where nothing fires either way.
+   *
+   * `/dashboard` USED to be here too, but
    * only because it was a staff-only placeholder behind
    * `ADMIN_DASHBOARD_ENABLED`. It came OUT in Task 9, ahead of the customer
    * dashboard itself landing in Task 11, so there was never a commit where a
