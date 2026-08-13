@@ -3,10 +3,19 @@
  * details + the figures already in their calculator state, and return the HTML they
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
- * STATELESS by design: the personal details (name / UTR / NI / address) flow through
- * this request only — they are used to render the return and are NEVER persisted. There
- * is no store, no Supabase write, and no PII at rest. Mirrors the shape of
- * app/api/return-declaration/route.ts (manual server-side validation, `{ ok, ... }` body).
+ * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
+ * estimate. The dashboard posts `authorisedCase: { leadId }` and no figures, and the
+ * money is then loaded SERVER-SIDE from the `return_authorisations` snapshot they
+ * already authorised, so an evidence-backed box 20 reaches the form instead of a
+ * self-reported one. See the note above the branch for why the body is ignored rather
+ * than preferred in that mode.
+ *
+ * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
+ * flow through this request only — they are used to render the return and are NEVER
+ * persisted. There is no store write and no PII at rest. The authorised path adds a
+ * READ of a row this app already wrote; it does not add anything to it. Mirrors the
+ * shape of app/api/return-declaration/route.ts (manual server-side validation,
+ * `{ ok, ... }` body).
  *
  * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
  * the whole flow is dark in production. The client guard is a courtesy; this route
@@ -34,6 +43,7 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
+import { getCurrentProfile } from "@/lib/admin/session";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
@@ -49,6 +59,11 @@ import {
   unsupportedSupplementaryPages,
   unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import {
+  type AuthorisedFigures,
+  getAuthorisationStore,
+} from "@/lib/recompute/authorisation-store";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -163,13 +178,69 @@ export async function POST(request: Request) {
     );
   }
 
+  // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
+  // difference is the whole point of this branch:
+  //
+  //   - the CALCULATOR posts `figures` — the subbie's own estimate, typed by
+  //     them into the expenses field. Their assertion to make on their own
+  //     return, and the only source this route had until now.
+  //   - the DASHBOARD posts `authorisedCase: { leadId }` and no figures — the
+  //     evidence-backed total that categorisation, the live questions and
+  //     recompute produced from real bank statements, which the customer has
+  //     already authorised.
+  //
+  // In the second mode any `figures` in the body are IGNORED, not preferred.
+  // Preferring would still let a tampered payload win, and the reason this path
+  // exists is that the money is NOT client-supplied. The tax year and region
+  // come from the same row for the same reason: read separately they could
+  // disagree with the figures they were computed against.
+  const rawAuthorised = body.authorisedCase;
+  const authorisedLeadId =
+    typeof rawAuthorised === "object" && rawAuthorised !== null
+      ? asRequired((rawAuthorised as Record<string, unknown>).leadId)
+      : null;
+
+  let authorised: AuthorisedFigures | null = null;
+  if (authorisedLeadId) {
+    // The lead id is client-controlled, so it is checked against THIS session's
+    // own lookup rather than trusted — the same discipline as /dashboard's
+    // `?case=` re-check. findAdoptableCases has no session of its own and
+    // trusts its caller to have verified the address, which getCurrentProfile
+    // has. 404 rather than 403 on a case they don't own, so the response does
+    // not confirm that the lead exists.
+    const profile = await getCurrentProfile();
+    const cases = profile?.email ? await findAdoptableCases(profile.email) : [];
+    if (!cases.some((c) => c.leadId === authorisedLeadId)) {
+      return NextResponse.json(
+        { ok: false, error: "Not found." },
+        { status: 404 },
+      );
+    }
+    authorised = await getAuthorisationStore().latestForLead(authorisedLeadId);
+    // REFUSE rather than fall back to the body. A missing snapshot is also what
+    // a store outage looks like, and quietly preparing the return from
+    // whatever the browser sent would defeat the guarantee in one line.
+    if (!authorised) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "We can't find a figure you've authorised for this case. Please authorise your figure first.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
   if (
     typeof rawPersonal !== "object" ||
     rawPersonal === null ||
-    typeof rawFigures !== "object" ||
-    rawFigures === null
+    // Figures are required ONLY in calculator mode — the dashboard has none to
+    // send, which is the point.
+    (authorised === null &&
+      (typeof rawFigures !== "object" || rawFigures === null))
   ) {
     return NextResponse.json(
       { ok: false, error: "Missing your details or figures." },
@@ -192,13 +263,23 @@ export async function POST(request: Request) {
   const town = asRequired(addr.town);
   const postcode = asRequired(addr.postcode);
   const businessPostcode = asRequired(p.businessPostcode);
-  const taxYear = asRequired(p.taxYear);
+  // In authorised mode the year comes from the SNAPSHOT, not the browser: it is
+  // an input to the figures, and a year read separately could disagree with the
+  // table they were computed on. Every existing year refusal below still runs
+  // against it — a snapshot from a year we no longer hold a form for must be
+  // rejected exactly like a hand-posted one.
+  const taxYear = authorised ? authorised.taxYear : asRequired(p.taxYear);
   // Which income tax bands the SA110 figures are computed against. Anything that
   // isn't a region we offer is REJECTED below rather than defaulted: silently
   // falling back to rest-of-UK would print understated tax for a Scottish subbie on
   // a return they sign and post, which is the same class of failure as the
   // wrong-tax-year trap this route already guards.
-  const region = isTaxRegion(p.region) ? p.region : null;
+  // Same substitution as the tax year, and re-narrowed through `isTaxRegion`
+  // rather than trusted: the store widens the stored text to `TaxRegion` on the
+  // way out without checking it, so an old row holding a region we have since
+  // stopped recognising must fail the gate below, not slip past it.
+  const regionSource = authorised ? authorised.taxRegion : p.region;
+  const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
   // line2 is optional — keep it only when it's a usable string.
@@ -458,13 +539,20 @@ export async function POST(request: Request) {
     bankDetails = { bankName, accountHolder, sortCode, accountNumber };
   }
 
-  // Figures — client-supplied (the estimate is computed client-side, like the box guide),
-  // so we don't recompute them here, but we DO re-validate their shape/bounds and never
-  // trust the payload blindly.
-  const f = rawFigures as Record<string, unknown>;
-  const turnover = asMoney(f.turnover);
-  const totalAllowableExpenses = asMoney(f.totalAllowableExpenses);
-  const cisDeducted = asMoney(f.cisDeducted);
+  // Figures. In CALCULATOR mode they are client-supplied (the estimate is computed
+  // client-side, like the box guide), so we don't recompute them here, but we DO
+  // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
+  // mode they come from the snapshot the customer signed off and the body is not read
+  // at all — see the note on `authorisedCase` above.
+  //
+  // The snapshot's boxes are already whole pounds, which is the same unit
+  // `FilingFigures` wants, so nothing is re-rounded on the way through.
+  const f = (rawFigures ?? {}) as Record<string, unknown>;
+  const turnover = authorised ? authorised.box9 : asMoney(f.turnover);
+  const totalAllowableExpenses = authorised
+    ? authorised.box20
+    : asMoney(f.totalAllowableExpenses);
+  const cisDeducted = authorised ? authorised.box38 : asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||

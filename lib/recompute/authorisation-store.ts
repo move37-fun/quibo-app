@@ -35,8 +35,44 @@ export interface SaveAuthorisationInput {
   claimCount: number;
 }
 
+/**
+ * The stored figures a customer already authorised — the ONLY figures the
+ * prepared return may be built from for a dashboard case.
+ *
+ * Deliberately a narrow projection of the row rather than the row itself: this
+ * feeds `POST /api/prepared-return`, so anything added here ends up printed on
+ * an HMRC form. Boxes are WHOLE POUNDS, as stored and as the customer saw them
+ * — never re-derived from `expenses` or from pence, which would re-round a
+ * figure that has already been signed off.
+ */
+export interface AuthorisedFigures {
+  taxYear: string;
+  /** An input to the figures, so it travels with them and cannot disagree. */
+  taxRegion: TaxRegion;
+  /** Box 9 — turnover. */
+  box9: number;
+  /** Box 20 — total allowable expenses. */
+  box20: number;
+  /** Box 38 — CIS deducted. */
+  box38: number;
+}
+
 export interface AuthorisationStore {
   saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean>;
+  /**
+   * The LATEST authorisation for a lead, or null when they have never
+   * authorised one.
+   *
+   * "Latest" is `authorised_at desc, seq desc`, matching the index and the
+   * append-only rule in the migration: re-authorising writes a new row, and the
+   * newest wins. Reading anything older would prepare a return from a figure
+   * the customer has since superseded.
+   *
+   * Returns null on error as well as on absence, so the caller REFUSES to
+   * prepare rather than falling back to a client-supplied figure — the whole
+   * point of this path is that the money is not client-supplied.
+   */
+  latestForLead(leadId: string): Promise<AuthorisedFigures | null>;
   /**
    * How many DISTINCT clients have had a return authorised — the count billing uses
    * to decide whether the free allowance is used up (see lib/billing/cohort.ts).
@@ -72,6 +108,40 @@ function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
   };
 }
 
+/**
+ * Project a stored row onto the narrow figure set, shared by both
+ * implementations so the memory stub cannot drift from the real one.
+ *
+ * Returns null unless every field is the type the form needs. A row missing a
+ * box is a corrupt record, and preparing a return from a partial one would
+ * print a zero where a real figure belongs.
+ */
+function toAuthorisedFigures(
+  row: Record<string, unknown>,
+): AuthorisedFigures | null {
+  const { tax_year, tax_region, box9, box20, box38 } = row;
+  if (typeof tax_year !== "string" || typeof tax_region !== "string") {
+    return null;
+  }
+  if (
+    typeof box9 !== "number" ||
+    typeof box20 !== "number" ||
+    typeof box38 !== "number"
+  ) {
+    return null;
+  }
+  return {
+    taxYear: tax_year,
+    // Narrowed by the caller, which holds the region vocabulary; the store
+    // deliberately does not import the predicate just to re-check a value it
+    // wrote itself.
+    taxRegion: tax_region as TaxRegion,
+    box9,
+    box20,
+    box38,
+  };
+}
+
 /** In-memory stub — local dev and tests only. */
 class MemoryAuthorisationStore implements AuthorisationStore {
   private readonly rows: Record<string, unknown>[] = [];
@@ -79,6 +149,19 @@ class MemoryAuthorisationStore implements AuthorisationStore {
   async saveAuthorisation(input: SaveAuthorisationInput): Promise<boolean> {
     this.rows.push(toRow(input));
     return true;
+  }
+
+  /**
+   * Insertion order stands in for `authorised_at desc, seq desc`. Scanned
+   * backwards rather than with `findLast`, which this tsconfig's lib target
+   * does not carry.
+   */
+  async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i];
+      if (row.lead_id === leadId) return toAuthorisedFigures(row);
+    }
+    return null;
   }
 
   async servedClientCount(): Promise<number | null> {
@@ -100,6 +183,34 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Newest row for this lead. Ordered by `authorised_at desc, seq desc` to match
+   * the index and to break ties deterministically — two authorisations in the
+   * same millisecond are possible, and picking the wrong one would prepare a
+   * return from a superseded figure.
+   *
+   * NOT filtered by tax year: the caller does not know the year until it has the
+   * row, and the year travels with the figures precisely so it cannot disagree
+   * with them.
+   */
+  async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
+    const { data, error } = await this.client
+      .from("return_authorisations")
+      .select("tax_year, tax_region, box9, box20, box38")
+      .eq("lead_id", leadId)
+      .order("authorised_at", { ascending: false })
+      .order("seq", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Message only — never the row, which carries a customer's figures.
+      console.error("[recompute] latestForLead failed", error.message);
+      return null;
+    }
+    return data ? toAuthorisedFigures(data as Record<string, unknown>) : null;
   }
 
   /**

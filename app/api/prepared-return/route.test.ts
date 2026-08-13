@@ -26,6 +26,34 @@ vi.mock("@/lib/filing/load-templates", () => ({
   },
 }));
 
+// The authorised-case path — session, case ownership and the stored snapshot.
+// Mocked as three thin seams rather than a fake Supabase, because what is under
+// test is the route's SUBSTITUTION and its refusals, not how a row is fetched.
+const authState = vi.hoisted(() => ({
+  email: null as string | null,
+  caseIds: [] as string[],
+  authorised: null as {
+    taxYear: string;
+    taxRegion: string;
+    box9: number;
+    box20: number;
+    box38: number;
+  } | null,
+}));
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: async () =>
+    authState.email ? { id: "profile_1", email: authState.email } : null,
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () =>
+    authState.caseIds.map((leadId) => ({ leadId })),
+}));
+vi.mock("@/lib/recompute/authorisation-store", () => ({
+  getAuthorisationStore: () => ({
+    latestForLead: async () => authState.authorised,
+  }),
+}));
+
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -779,3 +807,167 @@ describe.each(["pdf", "boxes"] as const)(
     });
   },
 );
+
+describe("POST /api/prepared-return — the authorised-case figure source", () => {
+  const LEAD = "11111111-1111-4111-8111-111111111111";
+
+  const boxesPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  /**
+   * Every copyable box value from the online handover, keyed by box number.
+   * Reads the body ONCE — a Response body cannot be consumed twice, so a
+   * per-box helper would throw on the second call in the same test.
+   */
+  async function boxValues(res: Response): Promise<Record<string, string>> {
+    const body = (await res.json()) as {
+      handover: {
+        figures: { box: string; action: { copyValue?: string } }[];
+      };
+    };
+    return Object.fromEntries(
+      body.handover.figures
+        .filter((f) => f.action.copyValue !== undefined)
+        .map((f) => [f.box, f.action.copyValue as string]),
+    );
+  }
+
+  afterEach(() => {
+    authState.email = null;
+    authState.caseIds = [];
+    authState.authorised = null;
+  });
+
+  /**
+   * A signed-in customer who owns LEAD and has authorised a figure. Overrides
+   * let a test spoil one field of the snapshot without rebuilding it.
+   */
+  function signedInWithAuthorisation(
+    overrides: Partial<NonNullable<typeof authState.authorised>> = {},
+  ) {
+    authState.email = "subbie@example.com";
+    authState.caseIds = [LEAD];
+    authState.authorised = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 31_000,
+      box20: 7_250,
+      box38: 6_200,
+      ...overrides,
+    };
+  }
+
+  // THE POINT OF THE WHOLE PATH. The body still carries the calculator's
+  // figures (42,000 / 9,000 / 8,400) and every one of them must lose to the
+  // snapshot — an evidence-backed box 20 rather than a self-reported one.
+  it("prepares from the SNAPSHOT and ignores the figures in the body", async () => {
+    state.flag = true;
+    signedInWithAuthorisation();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
+  it("takes turnover and CIS deducted from the snapshot too", async () => {
+    state.flag = true;
+    signedInWithAuthorisation();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    const boxes = await boxValues(res);
+    expect(boxes["9"]).toBe("31000");
+    expect(boxes["38"]).toBe("6200");
+  });
+
+  // 404, not 403: the response must not confirm that someone else's lead exists.
+  it("refuses a case this session does not own", async () => {
+    state.flag = true;
+    authState.email = "someone.else@example.com";
+    authState.caseIds = ["22222222-2222-4222-8222-222222222222"];
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses when nobody is signed in", async () => {
+    state.flag = true;
+    authState.email = null;
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  // The refusal that stops the guarantee being one line from useless: with no
+  // snapshot the route must NOT quietly fall back to the body's figures.
+  it("refuses rather than falling back when there is no authorisation", async () => {
+    state.flag = true;
+    authState.email = "subbie@example.com";
+    authState.caseIds = [LEAD];
+    authState.authorised = null;
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  // Every existing refusal still runs against the SUBSTITUTED values — a
+  // snapshot is not a way past the gates a hand-posted body must clear.
+  it("still refuses a snapshot from an unsupported tax year", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ taxYear: "2022/23" });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses a snapshot at or above the short-form turnover limit", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box9: 90_000 });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  // A region we hold no signed-off band table for must fail the gate even
+  // though the store widened the stored text to TaxRegion on the way out.
+  it("still refuses a snapshot carrying an unrecognised region", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ taxRegion: "atlantis" });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  // The calculator must be completely unaffected: no session, no snapshot, and
+  // the body's own figures are still what gets prepared.
+  it("leaves the calculator path alone when no authorisedCase is sent", async () => {
+    state.flag = true;
+    authState.email = null;
+
+    const res = await POST(boxesPost(validBody()));
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("9000");
+  });
+});
