@@ -63,9 +63,14 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   // Keep this in lockstep with the flag's promise: admin/auth paths only.
+  // /signup is here for the same reason as /login — both redirect an ALREADY
+  // signed-in visitor to their home, and that check reads the session, so a
+  // token expiring mid-visit would otherwise offer a signed-in customer a
+  // second account instead of bouncing them to /dashboard.
   matcher: [
     "/admin/:path*",
     "/login",
+    "/signup",
     "/dashboard/:path*",
     "/api/admin/:path*",
   ],
