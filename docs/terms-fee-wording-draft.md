@@ -13,9 +13,11 @@ a rail nobody is on yet. It removed the *worse* state, where the site promised
 *"we never charge a card before HMRC confirms"* while the built code charges at
 handover — publishing accurate copy early beats publishing a false promise.
 
-**Aaron's sign-off is still outstanding and is still a gate on `BILLING_ENABLED`**,
-not on this copy. His four questions are at the end of this document and unanswered;
-expect the wording to change once he replies.
+**Aaron answered all four on 13 Aug 2026, and two of his answers changed this copy** —
+the fee paragraph was self-contradictory and the estimate sentence came out. See
+[Aaron's answers](#aarons-answers--received-13-aug-2026-all-four); the wording below
+is the revised version, not what he was sent. One item is now **Rich's**, not Aaron's:
+whether to keep a floor so we never charge on a small estimate.
 
 **Earlier instruction, now superseded** (recorded so the reversal is visible rather
 than silently edited away): this section previously read *"Do not merge this into the
@@ -80,7 +82,7 @@ generate file we dont"*.
 **Problem:** "the same amount whatever the size of your refund" becomes untrue the
 day the bands ship (£49 / £99 by claim size).
 
-**Proposed — heading "A fixed fee, never a percentage":**
+**First draft — REJECTED by Aaron, 13 Aug 2026:**
 
 > We charge a single, fixed fee for using Quibo. It is never a percentage of your
 > refund and never a cut of what you get back — however large your refund turns out
@@ -90,6 +92,31 @@ day the bands ship (£49 / £99 by claim size).
 > pays you: **£49** where the claim is under £999, and **£99** where it is £999 or
 > more. Whichever applies to you is shown before you commit, and that is the amount
 > you pay. No hidden extras.
+
+**Aaron:** *"The second sentence contradicts the first. You say the fee doesn't grow
+with the refund, but then say if your refund is over £999 the fee rises to £99. This
+needs rewording to make sense and make clear."*
+
+**He is right, and it is worth being precise about why.** The band is set from the
+claim, and the claim *is* the refund being claimed (`claimPence` is
+`result.overpaidPence` — see `AuthorisationFlow`). So the fee does grow with the
+refund; it just grows once, in a single step, rather than continuously. "Our fee does
+not grow with it" was simply false, and it was false in the direction that flatters us.
+
+**Applied — heading "A fixed fee, never a percentage":**
+
+> We charge a single, fixed fee for using Quibo — **never** a percentage of your
+> refund, and never a cut of what you get back.
+>
+> There are two prices, and the size of the claim we prepare decides which one you
+> pay: **£49** where the claim is under £999, and **£99** where it is £999 or more.
+> That is the whole of it — **£99 is the most we ever charge**, however large your
+> refund turns out to be. The price you are shown before you commit is the price you
+> pay, with no hidden extras.
+
+The fix is to state the **cap** rather than to deny the step. "£99 is the most we ever
+charge" is the true and checkable version of what the rejected sentence was reaching
+for — `feeToChargePence` cannot return more than `QUIBO_FEE_AMOUNT`.
 
 ### Section 3 — currently "No win, no fee"
 
@@ -223,34 +250,51 @@ Two things went further than the table below asked, both flagged for Rich:
 
 ---
 
-## Questions for Aaron
+## Aaron's answers — received 13 Aug 2026, all four
 
-Framed as what they are — tax and how we describe the service — not as contract law.
+Asked 12 Aug, answered inline in red on 13 Aug. Verbatim, because two of them changed
+the copy.
 
 1. **Does banding the fee by claim size still keep us clearly outside acting as an
-   agent?** Rich rejected a percentage of the refund for exactly that reason. Two
-   fixed bands set from the *estimated* claim before any work starts, which then
-   never move with the outcome, look materially different from a contingent fee to
-   me — but you raised the agent point, so you should be the one to say whether that
-   distinction holds.
+   agent?** → **"ok"**. The two-band structure stands; it is not a contingent fee. This
+   was the question that could have killed the bands, and it did not.
 
-2. **Is "we hand you the completed return to submit to HMRC" an accurate
-   description** of what the pack you reviewed actually is? You have seen the
-   SA100/SA103S output. If "completed return" overstates it, tell us what it should
-   say instead.
+2. **Is "we hand you the completed return to submit to HMRC" accurate?** → **"this
+   should be ok."** With a forward-looking caveat on the surrounding paragraph: *"That's
+   correct for now, but we are going to look into them submitting through our software,
+   so will need re wording then."* **Nothing to change today** — but if in-app submission
+   is ever built, this section and the mandate sentence in `CardMandateForm` both
+   describe an event that no longer happens, and both must move together.
 
-3. **Removing "only if the refund exceeds the fee" means a subbie can pay us and
-   receive less than he expected.** The estimate is conservative by design, which is
-   what should make that rare — but you own whether it is conservative *enough* for
-   us to drop that protection, and this is the Tommy's Tax failure mode you flagged
-   in July. If you are not comfortable, the alternative is keeping a floor: no
-   charge where the estimate is below some multiple of the fee.
+3. **Is the estimate conservative enough to drop "only if the refund exceeds the
+   fee"?** → **Not his call: "This is Rich's call."** His view, for Rich: *"I think £49
+   bottom fee is still cheap enough for them to pay. We may then open the market to sole
+   traders that do not have cis stopped. Again though, this i richs call as this is
+   strategy to get customers."* So **no floor is being built**, and Aaron is not asking
+   for one. ⚠️ **This is the one open item that could still change what we build** — if
+   Rich wants a floor (no charge where the estimate is below some multiple of the fee),
+   that is new logic in `feeToChargePence`'s callers, not a copy edit.
 
-4. **Does the section 3 estimate sentence hold as written?** — *"Our estimate is
-   deliberately conservative and always labelled an estimate — but HMRC decides what
-   you are owed, and that decision can differ from any estimate."* This sits next to
-   the §16 "no guaranteed refund" line and we would rather it were in your words
-   than ours.
+4. **Does the section 3 estimate sentence hold?** → **"Remove this, it implies our
+   figures can be wrong."** Removed from section 3.
+
+   **What was NOT removed, deliberately:** section 4, *"Estimates, not guarantees"*,
+   which is pre-existing, was not part of what he reviewed, and says the same thing in
+   its own right (*"a conservative estimate, not a guarantee… we can't promise a
+   specific amount, or that you'll receive a refund at all"*). Aaron's objection is to
+   that caveat sitting in the paragraph that takes the money; deleting the caveat
+   everywhere would leave us charging with no estimate disclaimer at all, which is worse
+   for us, not better. Section 3 now points at section 4 instead of repeating it.
+
+**On the 14-day question, which was flagged to him as explicitly NOT his to sign off:**
+*"No idea on this one. Its not like they can return the product, they will have received
+the service already."* Treated as **no answer**, which is what it is — the refund-until-
+download policy stands on Rich's decision and on being more generous than the statutory
+minimum, not on this.
+
+**Status: Aaron's two requested changes are applied. He has not seen the replacement
+section 2 wording**, so a short confirmation of that one paragraph is worth sending
+before `BILLING_ENABLED` flips — not a re-review of the whole document.
 
 ## What this costs to build
 

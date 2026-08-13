@@ -85,18 +85,25 @@ export default function Terms() {
           <h2 className="text-2xl font-bold sm:text-3xl">
             A fixed fee, never a percentage
           </h2>
+          {/* Aaron, 13 Aug 2026, on the first draft of this section: "The second
+              sentence contradicts the first. You say the fee doesn't grow with
+              the refund, but then say if your refund is over £999 the fee rises
+              to £99." He is right — the band is set from the claim, which IS the
+              refund being claimed, so "our fee does not grow with it" was false.
+              The honest version of that claim is the CAP: £99 is the ceiling, so
+              say that instead of denying the step exists. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We charge a single, fixed fee for using Quibo. It is{" "}
-            <strong>never</strong> a percentage of your refund and never a cut
-            of what you get back — however large your refund turns out to be,
-            our fee does not grow with it.
+            We charge a single, fixed fee for using Quibo —{" "}
+            <strong>never</strong> a percentage of your refund, and never a cut
+            of what you get back.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            The fee depends on the size of the claim we prepare, not on what
-            HMRC eventually pays you: <strong>£49</strong> where the claim is
-            under £999, and <strong>£99</strong> where it is £999 or more.
-            Whichever applies to you is shown before you commit, and that is the
-            amount you pay. No hidden extras.
+            There are two prices, and the size of the claim we prepare decides
+            which one you pay: <strong>£49</strong> where the claim is under
+            £999, and <strong>£99</strong> where it is £999 or more. That is the
+            whole of it — <strong>£99 is the most we ever charge</strong>,
+            however large your refund turns out to be. The price you are shown
+            before you commit is the price you pay, with no hidden extras.
           </p>
         </div>
       </section>
@@ -120,12 +127,20 @@ export default function Terms() {
           If we never produce a return for you, we never charge you. If you
           check your figure and go no further, there is nothing to pay.
         </p>
+        {/* Aaron, 13 Aug 2026, Q4: "Remove this, it implies our figures can be
+            wrong." The cut sentence was "Our estimate is deliberately
+            conservative and always labelled an estimate — but HMRC decides what
+            you are owed, and that decision can differ from any estimate."
+            His objection is to it sitting HERE, in the section that takes money.
+            The disclaimer itself is NOT dropped — section 4 below ("Estimates,
+            not guarantees") is pre-existing, unchanged, and says the same thing
+            in its own right; removing that would leave us charging with no
+            estimate caveat anywhere, which is worse for us, not better. So the
+            caveat keeps its own section and this paragraph points at it. */}
         <p className="text-muted-foreground mt-4 max-w-xl">
           We do not wait for HMRC to pay you before we charge, and we do not
-          promise that your refund will be larger than our fee. Our estimate is
-          deliberately conservative and always labelled an estimate — but HMRC
-          decides what you are owed, and that decision can differ from any
-          estimate.
+          promise that your refund will be larger than our fee — see{" "}
+          <em>Estimates, not guarantees</em> below.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Your refund is always paid directly to your own bank account by HMRC.

@@ -88,7 +88,7 @@ const PLANS = [
     name: "£999 and over",
     price: "£99",
     blurb:
-      "Where the claim we prepare comes to £999 or more — which is most CIS claims. Our fee never grows with your refund.",
+      "Where the claim we prepare comes to £999 or more — which is most CIS claims. £99 is the most we ever charge, however large your refund.",
     points: ["Fixed fee, never a percentage", "Full refund until you download"],
     featured: true,
   },
