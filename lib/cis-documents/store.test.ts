@@ -19,11 +19,11 @@ const identity = {
   address: "12 Example Street, Leeds",
   postcode: "LS1 4DY",
   phone: "07123 456789",
-  employerRef: "123/AB456",
   consent: true,
 };
 
-// The six identity PII values that must never appear in any log line.
+// The seven identity PII values that must never appear in any log line. (Employer
+// reference used to be an eighth; it is no longer collected — Aaron, 2026-08-10.)
 const PII_VALUES = [
   identity.utr,
   identity.ni,
@@ -32,7 +32,6 @@ const PII_VALUES = [
   identity.address,
   identity.postcode,
   identity.phone,
-  identity.employerRef,
 ];
 
 /** Mint a fresh single-use token from the stub and pull it out of the returned link. */
@@ -54,12 +53,15 @@ describe("MemoryCisDocumentStore.submitCisDocuments (identity fields)", () => {
     expect(result).toEqual({ ok: true });
   });
 
-  it("accepts a submission with no employer reference (optional field)", async () => {
+  // The employer reference is no longer part of SubmitInput at all (Aaron, 2026-08-10),
+  // so its old "optional field accepts blank" case is gone rather than adapted — there
+  // is no longer a field whose optionality could be asserted. This replaces it with the
+  // property that now matters: the identity set is complete WITHOUT it.
+  it("accepts a submission carrying no employer reference at all", async () => {
     const token = await mintToken();
     const result = await memoryCisDocumentStore.submitCisDocuments({
       token,
       ...identity,
-      employerRef: "",
       files: [pdf()],
     });
     expect(result.ok).toBe(true);
