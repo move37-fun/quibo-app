@@ -28,7 +28,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { ExpenseMethod, MethodLock, Vehicle } from "./method-lock";
+import {
+  DEFAULT_VEHICLE_KIND,
+  type ExpenseMethod,
+  isVehicleKind,
+  type MethodLock,
+  type Vehicle,
+  type VehicleKind,
+} from "./method-lock";
 import type { Answer } from "./types";
 
 /** Input to `saveAnswer` — one row of `live_question_answers`. */
@@ -60,7 +67,11 @@ export interface LiveQuestionStore {
    * lock hangs off it, so a client-supplied id would let one customer's choice
    * be recorded against another customer's vehicle.
    */
-  createVehicle(profileId: string, label: string): Promise<Vehicle | null>;
+  createVehicle(
+    profileId: string,
+    label: string,
+    kind: VehicleKind,
+  ): Promise<Vehicle | null>;
 }
 
 /**
@@ -127,8 +138,12 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
       .map(({ profileId: _profileId, ...vehicle }) => vehicle);
   }
 
-  async createVehicle(profileId: string, label: string): Promise<Vehicle> {
-    const vehicle = { id: crypto.randomUUID(), label };
+  async createVehicle(
+    profileId: string,
+    label: string,
+    kind: VehicleKind,
+  ): Promise<Vehicle> {
+    const vehicle = { id: crypto.randomUUID(), label, kind };
     this.vehicles.push({ ...vehicle, profileId });
     return vehicle;
   }
@@ -254,7 +269,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
   async listVehicles(profileId: string): Promise<readonly Vehicle[]> {
     const { data, error } = await this.client
       .from("vehicles")
-      .select("id, label")
+      .select("id, label, kind")
       .eq("profile_id", profileId)
       .order("created_at", { ascending: true });
 
@@ -262,27 +277,39 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       console.error("[live-questions] vehicles select failed", error.message);
       return [];
     }
-    return (data ?? []).map((row) => ({ id: row.id, label: row.label }));
+    // A row written before the column existed reads as the migration's default.
+    // Falling back here as well means a null from any source lands on car/van
+    // rather than on `undefined`, which would type-lie its way into recompute.
+    return (data ?? []).map((row) => ({
+      id: row.id,
+      label: row.label,
+      kind: isVehicleKind(row.kind) ? row.kind : DEFAULT_VEHICLE_KIND,
+    }));
   }
 
   async createVehicle(
     profileId: string,
     label: string,
+    kind: VehicleKind,
   ): Promise<Vehicle | null> {
     // `select().single()` so the DEFAULT-generated id comes back — it is the key
     // the method lock is written against, and inventing one here would defeat
     // the point of minting it server-side.
     const { data, error } = await this.client
       .from("vehicles")
-      .insert({ profile_id: profileId, label })
-      .select("id, label")
+      .insert({ profile_id: profileId, label, kind })
+      .select("id, label, kind")
       .single();
 
     if (error || !data) {
       console.error("[live-questions] vehicle insert failed", error?.message);
       return null;
     }
-    return { id: data.id, label: data.label };
+    return {
+      id: data.id,
+      label: data.label,
+      kind: isVehicleKind(data.kind) ? data.kind : DEFAULT_VEHICLE_KIND,
+    };
   }
 }
 

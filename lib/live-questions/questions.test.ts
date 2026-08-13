@@ -31,8 +31,8 @@ const motor = proposal("shell", {
  * the roster and method answers so each test stays about the question set.
  * Passing `null` means nothing has been chosen yet.
  */
-const VAN: Vehicle = { id: "veh-van", label: "White Transit" };
-const CAR: Vehicle = { id: "veh-car", label: "Blue Astra" };
+const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "car_van" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "car_van" };
 
 function rosterAnswer(...vehicles: Vehicle[]): Answer {
   return { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles };

@@ -33,8 +33,8 @@ const motor = proposal("shell", {
  * from a lock handed in beside it — see `methodsFromAnswers`. `applyWith` keeps
  * that plumbing out of each test so the assertions stay about what is claimed.
  */
-const VAN: Vehicle = { id: "veh-van", label: "White Transit" };
-const CAR: Vehicle = { id: "veh-car", label: "Blue Astra" };
+const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "car_van" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "car_van" };
 
 const actuals = "actuals" as const;
 const mileage = "mileage" as const;

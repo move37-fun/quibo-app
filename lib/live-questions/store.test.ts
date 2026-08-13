@@ -179,12 +179,24 @@ describe("the in-memory store", () => {
     // The id is what the method lock is keyed on, so it is never accepted from
     // a request body — see LiveQuestionStore.createVehicle.
     const store = createInMemoryLiveQuestionStore();
-    const van = await store.createVehicle("p-1", "White Transit");
-    await store.createVehicle("p-2", "Someone else's car");
+    const van = await store.createVehicle("p-1", "White Transit", "car_van");
+    await store.createVehicle("p-2", "Someone else's car", "car_van");
 
     expect(van?.id).toBeTruthy();
     expect(await store.listVehicles("p-1")).toEqual([
-      { id: van?.id, label: "White Transit" },
+      { id: van?.id, label: "White Transit", kind: "car_van" },
+    ]);
+  });
+
+  // The kind decides whether HMRC's car-and-van mileage table may be applied at
+  // all, so it has to survive the round trip rather than being defaulted on read.
+  it("keeps a motorcycle's kind through create and list", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    const bike = await store.createVehicle("p-1", "Honda", "motorcycle");
+
+    expect(bike?.kind).toBe("motorcycle");
+    expect(await store.listVehicles("p-1")).toEqual([
+      { id: bike?.id, label: "Honda", kind: "motorcycle" },
     ]);
   });
 });
