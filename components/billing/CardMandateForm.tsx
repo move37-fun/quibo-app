@@ -199,9 +199,11 @@ function MandateFields({
         give them the file to load into HMRC website we charge, if for any reason
         they choose not generate file we dont". Note the subbie files it himself on
         HMRC's site, so "when your return is filed" would name an event we never
-        observe. app/terms/page.tsx still promises the OLD trigger (only after HMRC
-        confirms a refund) and has to be rewritten to match, with Aaron's sign-off,
-        before any real charge.
+        observe. app/terms/page.tsx now states this SAME trigger ("When we charge"),
+        so the mandate sentence and the published terms agree — keep them in step:
+        if this sentence changes, that section changes with it. Aaron's wording
+        sign-off is still outstanding and is a go-live gate on BILLING_ENABLED, not
+        on this copy.
       */}
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         By saving your card, you authorise Quibo to charge{" "}

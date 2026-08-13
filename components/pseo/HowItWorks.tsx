@@ -10,7 +10,7 @@ const STEPS = [
   },
   {
     title: "Sign up free",
-    body: "Like your number? Leave your details and we'll set you up. No card, no commitment — you only ever pay a flat fee if a refund lands.",
+    body: "Like your number? Leave your details and we'll set you up. No card, no commitment — checking your estimate is free, and you only pay if we prepare your return.",
   },
   {
     title: "Upload your statements",
@@ -21,7 +21,7 @@ const STEPS = [
   },
   {
     title: "Refund to your account",
-    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a flat fee only once it's confirmed — never a cut.",
+    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee when we hand you the finished return — never a cut of your refund.",
   },
 ];
 

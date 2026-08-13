@@ -59,26 +59,37 @@ const STEPS = [
   },
   {
     title: "Sign, submit, get paid",
-    body: "You file your own claim and the refund lands in your account, usually within 3–6 weeks. We only charge once it's confirmed.",
+    body: "You file your own claim and the refund lands in your account, usually within 3–6 weeks. We charge when we hand you the finished return, not a cut of your refund.",
   },
 ];
 
-// Flat, no-win-no-fee tiers. Figures from the brief (pricing still under test).
+// The two FEE BANDS from config/billing.ts — £49 below a £999 claim, £99 at or
+// above it (bandedFeePence / FEE_BAND_BOUNDARY_PENCE). Rich set these on
+// 12 Aug 2026, replacing the earlier £99/£299 "last 2 years / full 4 years"
+// tiers, which priced by year count and contradicted the banded fee the code
+// actually charges. There is no £299 charge path in the codebase — see the
+// header of config/billing.ts ("NOT the £299 older-years charge — those are
+// later, separate builds").
+//
+// Keep these in step with config/billing.ts by hand: this is marketing copy, so
+// it is deliberately NOT imported from there — a price shown to a visitor and a
+// price charged to a card have different review requirements, and importing
+// would make a config change silently rewrite published prices.
 const PLANS = [
   {
-    name: "Last 2 years",
-    price: "£99",
+    name: "Smaller claims",
+    price: "£49",
     blurb:
-      "We claim the most recent two tax years — where most refunds sit — from the statements you upload.",
-    points: ["No-win, no-fee", "Charged only when your refund lands"],
+      "Where the claim we prepare comes to under £999. The fee is the same however many years it covers.",
+    points: ["Fixed fee, never a percentage", "Charged when we hand it over"],
     featured: false,
   },
   {
-    name: "Full 4 years",
-    price: "£299",
+    name: "£999 and over",
+    price: "£99",
     blurb:
-      "Go back the full four years HMRC allows — every year claimed from the statements you upload.",
-    points: ["No-win, no-fee", "Only charged if you're owed more than the fee"],
+      "Where the claim we prepare comes to £999 or more — which is most CIS claims. Our fee never grows with your refund.",
+    points: ["Fixed fee, never a percentage", "Full refund until you download"],
     featured: true,
   },
 ];
@@ -90,7 +101,7 @@ const FAQS = [
   },
   {
     q: "What does it cost?",
-    a: "A flat fee — £99 for the last two years or £299 for the full four. Never a percentage of your refund. It's no-win, no-fee: you're only charged once your refund is confirmed, and only if it's worth more than the fee.",
+    a: "A fixed fee based on the size of the claim we prepare — £49 under £999, £99 at £999 or more. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
   },
   {
     q: "Does the money come to me?",
@@ -267,12 +278,12 @@ export default function Home() {
       >
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">
-            One flat fee. Never a cut of your refund.
+            One fixed fee. Never a cut of your refund.
           </h2>
           <p className="text-muted-foreground mt-2 max-w-xl">
-            No-win, no-fee. We only charge once HMRC confirms your refund — and
-            only if it&apos;s worth more than the fee. Checking your estimate is
-            always free.
+            We charge when we hand you the finished return to submit — and you
+            can cancel for a full refund any time before you download it.
+            Checking your estimate is always free.
           </p>
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">

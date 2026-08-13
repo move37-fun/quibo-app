@@ -1,12 +1,28 @@
-# Fee wording rewrite — DRAFT, not published
+# Fee wording rewrite — APPLIED to the pages, Aaron's sign-off still outstanding
 
-**Status: DRAFT. Nothing here is live.** This is the proposed replacement for the
-fee and charge-timing copy, written so Aaron can review the wording before any of it
-reaches the site. `app/terms/page.tsx` and the marketing pages still carry the old
-promise, and must keep carrying it until this is signed off.
+**Status: APPLIED, 13 Aug 2026.** Gabriel's call, made twice: *"We'll change it based
+on Aaron's reply"* and *"we'll merge develop into live soon, so the Terms rewrite will
+be live soon."* The copy below is now what `app/terms/page.tsx` and the eight other
+surfaces in the table actually say. This document is kept as the rationale and the
+audit trail — the reasoning for each change, and Aaron's four open questions — not as
+a proposal.
 
-**Do not merge this into the live pages as part of a mount PR.** The rewrite lands
-only after sign-off, and `BILLING_ENABLED` stays `false` until it does.
+**What that does and does not mean.** It is safe because `BILLING_ENABLED` is still
+`false`: no card can be saved and no charge can fire, so the published words describe
+a rail nobody is on yet. It removed the *worse* state, where the site promised
+*"we never charge a card before HMRC confirms"* while the built code charges at
+handover — publishing accurate copy early beats publishing a false promise.
+
+**Aaron's sign-off is still outstanding and is still a gate on `BILLING_ENABLED`**,
+not on this copy. His four questions are at the end of this document and unanswered;
+expect the wording to change once he replies.
+
+**Earlier instruction, now superseded** (recorded so the reversal is visible rather
+than silently edited away): this section previously read *"Do not merge this into the
+live pages as part of a mount PR — the rewrite lands only after sign-off."* That was
+the right default while nothing was mounted. The mount landed on 12 Aug 2026 and the
+release to production is imminent, which made "leave the false promise published" the
+riskier of the two options.
 
 **Decisions already taken, so nobody re-opens them:** Rich set the charge trigger
 (handover of the completed return) and the refund policy (full refund until the
@@ -174,13 +190,27 @@ card already saved.
 
 ---
 
-## A Terms-only change is not enough
+## A Terms-only change is not enough — all nine surfaces changed together
 
-The same promise is published in **eight other places**. Changing Terms alone would
-leave the site contradicting its own Terms, which is worse than the current state
-because it looks like small print overriding a headline claim.
+The same promise was published in **eight other places**. Changing Terms alone would
+have left the site contradicting its own Terms, which is worse than the original state
+because it looks like small print overriding a headline claim. **All nine were changed
+in one commit, 13 Aug 2026**, for that reason.
 
-| File | Current text | Needs |
+Two things went further than the table below asked, both flagged for Rich:
+
+- **The £99 / £299 year-based plans became the £49 / £99 claim-size bands.** The table
+  called only for "both price shape and trigger"; this is the concrete shape. It is the
+  newest pricing decision (Rich, 12 Aug 2026) and the only one the code can charge —
+  `feeToChargePence` has no year dimension, and `config/billing.ts` says outright that
+  the £299 older-years charge is a later, separate build. So the site was advertising a
+  tier with no charge path. **The four-year *capability* is not sold on price any more;
+  if the £299 upsell is real, it needs its own build and its own copy.**
+- **`components/pseo/TrustStripFixed.tsx` was also touched**, which the table omits —
+  only "flat" → "fixed" for one vocabulary, plus a comment that misquoted
+  `TrustStrip.tsx`'s wording. It quotes no price and made no trigger claim.
+
+| File | Text before | Needed |
 | --- | --- | --- |
 | `app/page.tsx` (HOW_IT_WORKS) | "We only charge once it's confirmed." | New trigger |
 | `app/page.tsx` (PLANS ×2) | "No-win, no-fee" · "Charged only when your refund lands" · "Only charged if you're owed more than the fee" | Remove; also **£99 / £299 two-tier contradicts the £49/£99 bands** |

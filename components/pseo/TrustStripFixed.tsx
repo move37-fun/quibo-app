@@ -1,11 +1,12 @@
 /** Section 3 — Trust strip. FIXED.
  *  The exact four reassurance points specified for the pSEO pages. (Distinct from
- *  components/TrustStrip.tsx, whose wording — "Flat fee from £99" — differs; these
- *  pages use the fixed pSEO copy "flat fee, never a cut".) */
+ *  components/TrustStrip.tsx, whose wording — "Fixed fee from £49" — differs; these
+ *  pages use the fixed pSEO copy "fixed fee, never a cut", which quotes no price
+ *  and so needs no change when the bands move.) */
 
 const POINTS = [
   "Conservative, accountant-set rules",
-  "Flat fee, never a cut",
+  "Fixed fee, never a cut",
   "Refund to your account",
   "Free to check",
 ];
