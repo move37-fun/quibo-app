@@ -21,6 +21,7 @@ afterEach(cleanup);
 const soleCase: AdoptableCase = {
   leadId: "lead-1",
   taxYear: "2025/26",
+  taxRegion: null,
   maskedName: "J**** S*********",
   capturedAt: "2026-06-15T00:00:00.000Z",
 };
@@ -28,6 +29,7 @@ const soleCase: AdoptableCase = {
 const secondCase: AdoptableCase = {
   leadId: "lead-2",
   taxYear: "2024/25",
+  taxRegion: null,
   maskedName: "A** B****",
   capturedAt: "2026-05-01T00:00:00.000Z",
 };

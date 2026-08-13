@@ -17,7 +17,11 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/config/billing", () => ({
-  isBillingEligible: () => h.state.eligible,
+  // The real comparison, not a stubbed boolean: this suite has to prove the gate is
+  // applied to the cohort STORED on the payment record, which a stub that ignores
+  // its argument could not show.
+  isBillingEligible: (cohort: string | null | undefined) =>
+    h.state.eligible && cohort === "test-2",
   QUIBO_FEE_AMOUNT: 9900,
   QUIBO_FEE_CURRENCY: "gbp",
   PAID_COHORT: "test-2",
@@ -51,12 +55,26 @@ beforeEach(() => {
 });
 
 describe("chargeFilingFee", () => {
-  it("skips (never charges) when the cohort is ineligible — First-20 safety", async () => {
+  // The cohort now comes off the payment record, so First-20 safety is proved by a
+  // First-20 RECORD rather than by stubbing the gate to false. No caller input can
+  // change this outcome, which is the point.
+  it("skips (never charges) a payment whose stored cohort is First-20", async () => {
+    h.store.get.mockResolvedValue({ ...RECORD, cohort: "first-20" });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({ status: "skipped" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("skips a payment with no stored cohort at all", async () => {
+    h.store.get.mockResolvedValue({ ...RECORD, cohort: null });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({ status: "skipped" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("skips everything while BILLING_ENABLED is false", async () => {
     h.state.eligible = false;
-    const result = await chargeFilingFee({
-      paymentId: "pay_1",
-      cohort: "first-20",
-    });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
     expect(result).toEqual({ status: "skipped" });
     expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
   });
@@ -68,7 +86,6 @@ describe("chargeFilingFee", () => {
     });
     const result = await chargeFilingFee({
       paymentId: "pay_1",
-      cohort: "test-2",
     });
     expect(result).toEqual({ status: "succeeded", paymentIntentId: "pi_ok" });
     expect(h.store.recordChargeAttempt).toHaveBeenCalledWith("pay_1", "pi_ok");
@@ -83,7 +100,7 @@ describe("chargeFilingFee", () => {
       id: "pi_ok",
       status: "succeeded",
     });
-    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    await chargeFilingFee({ paymentId: "pay_1" });
     const [, options] = h.stripeMock.paymentIntents.create.mock.calls[0];
     expect(options).toEqual({ idempotencyKey: "filing-fee-pay_1" });
   });
@@ -96,7 +113,7 @@ describe("chargeFilingFee", () => {
       id: "pi_ok",
       status: "succeeded",
     });
-    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    await chargeFilingFee({ paymentId: "pay_1" });
     const [params] = h.stripeMock.paymentIntents.create.mock.calls[0];
     expect(params.statement_descriptor_suffix).toBe("QUIBO");
   });
@@ -111,7 +128,7 @@ describe("chargeFilingFee", () => {
       id: "pi_ok",
       status: "succeeded",
     });
-    await chargeFilingFee({ paymentId: "pay_1", cohort: "test-2" });
+    await chargeFilingFee({ paymentId: "pay_1" });
     const [params] = h.stripeMock.paymentIntents.create.mock.calls[0];
     expect(params.amount).toBe(1_000);
     expect(params.amount).not.toBe(9900);
@@ -123,7 +140,6 @@ describe("chargeFilingFee", () => {
     h.store.get.mockResolvedValue({ ...RECORD, amountPence: null });
     const result = await chargeFilingFee({
       paymentId: "pay_1",
-      cohort: "test-2",
     });
     expect(result).toEqual({ status: "failed" });
     expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
@@ -140,7 +156,6 @@ describe("chargeFilingFee", () => {
 
     const result = await chargeFilingFee({
       paymentId: "pay_1",
-      cohort: "test-2",
     });
     expect(result).toEqual({
       status: "failed",

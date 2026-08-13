@@ -34,7 +34,20 @@ export type WithheldReason =
   | "use_of_home_months_not_answered";
 
 /** Why recompute produced no figure at all. */
-export type RecomputeRefusal = "unsupported_tax_year" | "missing_turnover";
+export type RecomputeRefusal =
+  | "unsupported_tax_year"
+  | "missing_turnover"
+  /**
+   * A region we hold no signed-off band table for — Scotland today.
+   *
+   * Derived from `isSupportedTaxRegion`, the SAME predicate behind the
+   * calculator's region gate and the prepared-return 400, so re-opening
+   * Scotland re-opens every surface at once. Without this, recompute would
+   * quietly fall back to rest-of-UK bands via `incomeTaxBandsFor` and hand a
+   * Scottish subbie a figure that reconciles against every other box on the
+   * form — while the calculator was refusing to estimate for them.
+   */
+  | "unsupported_tax_region";
 
 export interface RecomputeInput {
   /** e.g. "2025/26". Canonicalised internally; no default — see `recompute`. */

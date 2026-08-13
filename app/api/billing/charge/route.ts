@@ -11,7 +11,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { isBillingEligible } from "@/config/billing";
+import { BILLING_ENABLED } from "@/config/billing";
 import { chargeFilingFee } from "@/lib/billing/charge";
 
 // Never prerender / cache — this mutates (creates a charge).
@@ -31,25 +31,22 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isNonEmpty(body.paymentId) || !isNonEmpty(body.cohort)) {
+  if (!isNonEmpty(body.paymentId)) {
     return NextResponse.json(
-      { ok: false, error: "Missing paymentId or cohort." },
+      { ok: false, error: "Missing paymentId." },
       { status: 400 },
     );
   }
 
-  const cohort = body.cohort.trim();
-
-  // Explicit route-level gate (defence in depth — the helper checks too). The free
-  // First-20 or a disabled flag is refused before any Stripe call.
-  if (!isBillingEligible(cohort)) {
+  // A cohort in the body is IGNORED — chargeFilingFee reads the cohort stored against
+  // the payment record, so no request can name the value that decides whether someone
+  // is charged. What stays here is the cheap half of the gate: while the flag is down,
+  // refuse without touching the store or Stripe at all.
+  if (!BILLING_ENABLED) {
     return NextResponse.json({ ok: true, status: "skipped" }, { status: 200 });
   }
 
-  const result = await chargeFilingFee({
-    paymentId: body.paymentId.trim(),
-    cohort,
-  });
+  const result = await chargeFilingFee({ paymentId: body.paymentId.trim() });
 
   // A failed (declined) charge is a normal outcome, not a server error — 200 with
   // the status so the caller can prompt the user for another card.

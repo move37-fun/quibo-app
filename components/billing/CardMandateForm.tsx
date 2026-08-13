@@ -4,15 +4,17 @@
  * Card-mandate form (client island) — saves a card off-session for the paid
  * (test-2) flow, ready to be charged the flat filing fee later.
  *
- * ⚠️ BUILT BUT NOT MOUNTED. Nothing in the app imports this component yet —
- * exactly like components/declaration/DeclarationGate.tsx. It exists so a future
- * cohort-aware filing flow can drop it in. Mounting it in the FREE First-20 flow
- * would risk charging that cohort, which must never happen (see config/billing.ts).
+ * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
+ * renders immediately BEFORE the authorise step, because the charge fires when the
+ * customer authorises, so the mandate has to exist by then. It appears only when
+ * the questions page has decided `needsCard` server-side (billing enabled AND the
+ * paid cohort AND no mandate yet), so the free First-20 never sees it.
  *
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
- * paymentId } → render Stripe Elements → present the mandate authorisation text →
- * stripe.confirmSetup to save the card. The later charge is taken server-side via
- * lib/billing/charge.ts (POST /api/billing/charge) using this paymentId.
+ * paymentId, amountPence } → render Stripe Elements → present the mandate
+ * authorisation text → stripe.confirmSetup to save the card. The later charge is
+ * taken server-side at handover, in app/api/dashboard/authorise/route.ts, which
+ * finds this payment record from the lead rather than being handed its id.
  */
 
 import {
@@ -26,7 +28,6 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  PAID_COHORT,
   QUIBO_STATEMENT_DESCRIPTOR_PREFIX,
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
@@ -47,14 +48,16 @@ interface SetupIntentResponse {
 export function CardMandateForm({
   leadId,
   email,
-  cohort = PAID_COHORT,
   claimPence,
   onSaved,
 }: {
-  leadId?: string;
+  /**
+   * Required: the server reads this lead's cohort to decide whether a mandate is
+   * allowed at all. There is deliberately no `cohort` prop — the client cannot name
+   * the value that decides whether it can be charged.
+   */
+  leadId: string;
   email?: string;
-  /** Cohort tag; defaults to the paid cohort. Non-paid cohorts are refused server-side. */
-  cohort?: string;
   /**
    * The claim being made — estimated refund, in integer pence. Required: the fee
    * is banded by claim size, and the server refuses a mandate without it rather
@@ -79,7 +82,9 @@ export function CardMandateForm({
         const res = await fetch("/api/billing/setup-intent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ leadId, email, cohort, claimPence }),
+          // No cohort: the server resolves it from leadId. Sending one would be
+          // ignored, and offering the field at all invites someone to trust it.
+          body: JSON.stringify({ leadId, email, claimPence }),
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (cancelled) return;
@@ -107,7 +112,7 @@ export function CardMandateForm({
     return () => {
       cancelled = true;
     };
-  }, [leadId, email, cohort, claimPence]);
+  }, [leadId, email, claimPence]);
 
   if (error) {
     return (

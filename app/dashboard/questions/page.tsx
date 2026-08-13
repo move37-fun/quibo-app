@@ -12,14 +12,17 @@
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorisationSummary } from "@/components/dashboard/AuthorisationSummary";
+import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -65,10 +68,14 @@ export default async function QuestionsPage({
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
 
+  // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
+  // rule follows the vehicle across tax years, so both are keyed on profile.id
+  // while the answers are keyed on this lead.
   const store = getLiveQuestionStore();
-  const [answers, lock] = await Promise.all([
+  const [answers, locks, knownVehicles] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
-    store.getMethodLock(profile.id),
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
   ]);
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
@@ -95,7 +102,7 @@ export default async function QuestionsPage({
   }
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
-  const questions = buildQuestions(proposals, answers, lock);
+  const questions = buildQuestions(proposals, answers, locks, knownVehicles);
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -112,29 +119,46 @@ export default async function QuestionsPage({
     // Recompute REFUSES rather than approximating, so each refusal falls back
     // to the plain card below rather than rendering a figure we don't stand
     // behind.
-    const applied = applyAnswers(proposals, answers, lock);
+    const applied = applyAnswers(proposals, answers, locks, knownVehicles);
     const built = recomputeInputFromAnswers({
       applied,
       answers,
       taxYear: selectedCase.taxYear ?? "",
-      // The region gate is CLOSED (SCOTTISH_RATES_SIGNED_OFF is false), so
-      // incomeTaxBandsFor returns rest-of-UK bands for everyone and this value
-      // is inert today. Threading `leads.tax_region` through
-      // findAdoptableCases is the follow-up if Scotland is ever served.
-      region: DEFAULT_TAX_REGION,
+      // The lead's OWN region, not a default — recompute refuses a region we
+      // hold no signed-off bands for, and it can only do that if it is told
+      // the truth. A lead captured before the region question existed has
+      // null, which falls back to rest-of-UK: the same assumption the
+      // calculator makes for an unanswered region, and the one that was
+      // already live for every such lead.
+      region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
     });
     const outcome = built.ok ? recompute(built.input) : null;
 
     if (outcome?.ok) {
+      // Does this customer have to save a card before authorising? Decided here,
+      // server-side, and only at the point they are actually about to authorise —
+      // which is also where their cohort is first assigned, so their price is
+      // fixed the moment they reach this step rather than drifting with the
+      // served-client count afterwards. Anyone not billing-eligible (the free
+      // cohort, or billing switched off) gets `false` and sees exactly the screen
+      // they saw before.
+      const cohort = await resolveCohortForLead(selectedCase.leadId);
+      const needsCard =
+        isBillingEligible(cohort) &&
+        (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
+          null;
+
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <AuthorisationSummary
+          <AuthorisationFlow
+            leadId={selectedCase.leadId}
             result={outcome.result}
             applied={applied}
             // Already filtered through the CLOSED sign-off gate, so this is
             // empty today — the component never runs the check itself.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
+            needsCard={needsCard}
           />
         </main>
       );

@@ -124,8 +124,25 @@ export type BatchGroupingVerdict =
   | { kind: "ready"; statements: readonly Reconciled<ParsedBankStatement>[] }
   /** At least one file is unparsed, failed or pathless — or the batch is empty. */
   | { kind: "incomplete"; reconciled: number; files: number }
-  /** Every file reconciled, but the run has a hole, an overlap or a balance break. */
-  | { kind: "unchained" };
+  /** Every file reconciled, but the batch cannot be grouped. `reason` says why. */
+  | { kind: "unchained"; reason: BatchUnchainedReason };
+
+/**
+ * Why a fully-reconciled batch still cannot be grouped.
+ *
+ * The distinction exists because the two send an operator to do different
+ * things, and one of them used to be reported as the other. `broken` means go
+ * and find the statement that is missing, duplicated or misread. `period_unreadable`
+ * means the statements we hold may well be complete — we simply could not read the
+ * period line off the one we have, so we cannot prove it covers the year.
+ *
+ * ⚠️ `period_unreadable` is deliberately limited to a batch of ONE. With two or
+ * more statements an unreadable period also means an ADJACENT PAIR went unchecked,
+ * which is the missing-month case again — so a mixed batch reports `broken`, the
+ * more serious reading. Widening this to "every issue is missing_period" would
+ * quietly downgrade that.
+ */
+export type BatchUnchainedReason = "broken" | "period_unreadable";
 
 export function assessBatchForGrouping(
   statuses: readonly FileParseStatus[],
@@ -144,7 +161,21 @@ export function assessBatchForGrouping(
   // Only meaningful over a complete set — the chain joins each statement to the
   // next, which says nothing across a file that was never transcribed.
   const outcome = reconcileBankBatch(reconciled);
-  if (outcome.status !== "reconciled") return { kind: "unchained" };
+  if (outcome.status !== "reconciled") {
+    // A batch of one has no join to fail: there is no neighbour to gap against,
+    // overlap with, or break a balance chain to. So its only possible complaint
+    // is that we could not read its period dates — a real evidence gap (nothing
+    // then proves the statement covers the year the return is for), but NOT the
+    // missing month that "these statements don't join up" tells an operator to
+    // go and look for. The gate is unchanged; only the reason it reports is.
+    const periodUnreadable =
+      reconciled.length === 1 &&
+      outcome.issues.every((issue) => issue.code === "missing_period");
+    return {
+      kind: "unchained",
+      reason: periodUnreadable ? "period_unreadable" : "broken",
+    };
+  }
   // The batch outcome's `statements` are sorted by period start, so grouping and
   // any figure derived from it reads the run in the order it happened.
   return { kind: "ready", statements: outcome.statements };

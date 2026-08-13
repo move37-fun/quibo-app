@@ -38,6 +38,7 @@
  */
 
 import "server-only";
+import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** Neutral placeholder for a lead with no name on file (never throws). */
@@ -68,6 +69,16 @@ export function maskName(name: string): string {
 export interface AdoptableCase {
   leadId: string;
   taxYear: string | null;
+  /**
+   * Where HMRC treats them as resident, or null when never captured.
+   *
+   * Carried so recompute can REFUSE a region we hold no signed-off band table
+   * for rather than silently computing rest-of-UK bands. Without it the
+   * dashboard would hand a Scottish subbie a figure that reconciles against
+   * every other box on the form, while the calculator was refusing to estimate
+   * for them — see `isSupportedTaxRegion`.
+   */
+  taxRegion: TaxRegion | null;
   maskedName: string;
   capturedAt: string;
 }
@@ -76,6 +87,7 @@ export interface AdoptableCase {
 interface LeadRow {
   id: string;
   tax_year: string | null;
+  tax_region: string | null;
   name: string;
   created_at: string;
 }
@@ -119,7 +131,7 @@ export async function findAdoptableCases(
 
   const { data, error } = await client
     .from("leads")
-    .select("id, tax_year, name, created_at")
+    .select("id, tax_year, tax_region, name, created_at")
     .ilike("email", escapeForIlike(normalized));
 
   if (error) {
@@ -131,6 +143,10 @@ export async function findAdoptableCases(
   return ((data ?? []) as LeadRow[]).map((row) => ({
     leadId: String(row.id),
     taxYear: row.tax_year,
+    // Validated, never cast: the column is free-form text at the DB level, and
+    // an unrecognised value must read as "not captured" rather than smuggle a
+    // bogus region past `isSupportedTaxRegion`.
+    taxRegion: isTaxRegion(row.tax_region) ? row.tax_region : null,
     maskedName: maskName(row.name),
     capturedAt: row.created_at,
   }));

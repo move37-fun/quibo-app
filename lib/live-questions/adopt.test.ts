@@ -133,12 +133,47 @@ describe("findAdoptableCases", () => {
       {
         leadId: "lead-1",
         taxYear: "2025/26",
+        // Absent from the row, so null — a lead captured before the region
+        // question existed must not be given one.
+        taxRegion: null,
         maskedName: "J**** S*********",
         capturedAt: "2026-06-01T00:00:00.000Z",
       },
     ]);
     // The raw name must not appear anywhere in the returned value.
     expect(JSON.stringify(cases)).not.toContain("James Sutherland");
+  });
+
+  it("carries a recognised region through, and nulls anything else", async () => {
+    // `leads.tax_region` is free-form at the DB level, so the value is
+    // VALIDATED rather than cast. An unrecognised string must read as "not
+    // captured" — casting it would let a bogus region past
+    // `isSupportedTaxRegion` and produce a figure on the wrong band table.
+    mockGetClient.mockReturnValue(
+      fakeLeadsClient({
+        data: [
+          {
+            id: "lead-1",
+            tax_year: "2025/26",
+            tax_region: "scotland",
+            name: "A B",
+            created_at: "2026-06-01T00:00:00.000Z",
+          },
+          {
+            id: "lead-2",
+            tax_year: "2025/26",
+            tax_region: "narnia",
+            name: "C D",
+            created_at: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
+    );
+
+    const cases = await findAdoptableCases("james@example.com");
+    expect(cases[0]?.taxRegion).toBe("scotland");
+    expect(cases[1]?.taxRegion).toBeNull();
   });
 
   it("case-folds and trims the verified email before querying, and escapes ILIKE wildcards", async () => {

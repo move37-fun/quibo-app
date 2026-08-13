@@ -1,0 +1,180 @@
+/**
+ * Record that a customer authorised their computed return figure.
+ *
+ * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a lead id and
+ * nothing else: this route re-loads the answers and proposals and RECOMPUTES
+ * server-side, then stores what it computed. A client-supplied box 20 would let
+ * anyone authorise any number against their own case — and it would render
+ * perfectly on every later screen, because nothing downstream re-derives it.
+ * Same instinct as `POST /api/dashboard/answers` re-deriving ownership from the
+ * session rather than trusting `leadId`.
+ *
+ * A refusal from recompute is a 409, not a 500: an unsupported tax year or
+ * region is a legitimate state for a case to be in, not a fault.
+ */
+import { NextResponse } from "next/server";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
+import { getCurrentProfile } from "@/lib/admin/session";
+import { chargeFilingFee } from "@/lib/billing/charge";
+import { getPaymentStore } from "@/lib/billing/store";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { applyAnswers } from "@/lib/live-questions/apply";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
+import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
+import { recompute } from "@/lib/recompute/recompute";
+import { runSecondCheck } from "@/lib/recompute/second-check";
+
+export async function POST(request: Request) {
+  // Both gates first, before the session is read — same posture as the answers
+  // route, and a 404 for both so this route does not confirm it exists while
+  // the flow is dark.
+  if (!CUSTOMER_DASHBOARD_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  let body: { leadId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+  const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+
+  // Re-derive ownership from the VERIFIED session email, never the body — a
+  // claimed id outside that set 404s rather than confirming it exists.
+  const cases = profile.email ? await findAdoptableCases(profile.email) : [];
+  const selectedCase = cases.find((c) => c.leadId === claimedLeadId);
+  if (!selectedCase) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  // Refused rather than defaulted, exactly as the answers route does: a subbie
+  // can claim four years back and the year is never shown, so a misattribution
+  // would be invisible.
+  if (!selectedCase.taxYear) {
+    return NextResponse.json(
+      { error: "lead_missing_tax_year" },
+      { status: 400 },
+    );
+  }
+
+  // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
+  // across tax years); answers are per lead. Both are passed to `applyAnswers`
+  // only so it can re-derive the OUTSTANDING set the same way the questions
+  // page does — what is claimed comes from this lead's own answers.
+  const store = getLiveQuestionStore();
+  const [answers, locks, knownVehicles, loaded] = await Promise.all([
+    store.listAnswers(selectedCase.leadId),
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
+    loadCaseProposals(selectedCase.leadId),
+  ]);
+
+  // A read outage must not authorise a figure computed over a partial set: the
+  // missing proposals would simply be absent from box 20, an under-claim that
+  // reconciles against everything else on the row.
+  if (loaded.kind === "unavailable") {
+    return NextResponse.json({ error: "unavailable" }, { status: 503 });
+  }
+  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+
+  const applied = applyAnswers(proposals, answers, locks, knownVehicles);
+
+  // Nothing outstanding, or there is no final figure to authorise. Provisional
+  // totals are silent under-claims, which is why the screen hides the control —
+  // this is the server-side half of that rule, since the screen can be bypassed.
+  if (applied.outstanding.length > 0) {
+    return NextResponse.json(
+      { error: "questions_outstanding" },
+      { status: 409 },
+    );
+  }
+
+  const built = recomputeInputFromAnswers({
+    applied,
+    answers,
+    taxYear: selectedCase.taxYear,
+    region: selectedCase.taxRegion ?? DEFAULT_TAX_REGION,
+  });
+  if (!built.ok) {
+    return NextResponse.json({ error: built.missing }, { status: 409 });
+  }
+
+  const outcome = recompute(built.input);
+  if (!outcome.ok) {
+    // A legitimate state for a case to be in (unsupported year or region), not
+    // a fault — so 409 rather than 500, and the reason is passed through.
+    return NextResponse.json({ error: outcome.refusal }, { status: 409 });
+  }
+
+  // The auto second check GATES the authorisation rather than annotating it. A
+  // check that blocks nothing is decorative, and what it catches is a total that
+  // looks aggressive — precisely the figure that must not be committable in one
+  // click. The flags are returned so the client can say which points to look at.
+  //
+  // `SECOND_CHECK_SIGNED_OFF` is false, so `runSecondCheck` returns nothing
+  // whatever the rules would say and this branch is unreachable today. It is
+  // written now so that opening that gate does not also require changing the one
+  // route that decides whether a figure may be committed — the flags would
+  // otherwise start appearing on screen while remaining trivially bypassable by
+  // a direct POST.
+  const flags = runSecondCheck(outcome.result, applied.confirmed);
+  if (flags.length > 0) {
+    return NextResponse.json(
+      { error: "second_check_flags", flags },
+      { status: 409 },
+    );
+  }
+
+  const saved = await getAuthorisationStore().saveAuthorisation({
+    leadId: selectedCase.leadId,
+    profileId: profile.id,
+    taxYear: selectedCase.taxYear,
+    taxRegion: built.input.region,
+    result: outcome.result,
+    claimCount: applied.confirmed.length,
+  });
+
+  if (!saved) {
+    return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  // ── The charge, at handover ────────────────────────────────────────────────
+  // Rich, 12 Aug 2026: "once we give them the file to load into HMRC website we
+  // charge, if for any reason they choose not generate file we dont". Authorising
+  // is that moment in this flow — it is the point the customer commits and the
+  // return becomes theirs, and it is the same event that counts them as a served
+  // client (lib/billing/cohort.ts), so the two can never disagree about who was
+  // charged and who counted.
+  //
+  // ORDER MATTERS: the authorisation is saved FIRST and its success is never
+  // conditional on the charge. A failed card must not lose an authorisation the
+  // customer has given — they authorised, that is a fact, and it is recorded.
+  //
+  // The payment record is found from the lead the SERVER resolved, never from a
+  // `paymentId` in the body: that would let one customer name another's mandate
+  // and charge their card. `chargeFilingFee` re-checks the stored cohort and
+  // never throws on a decline, so `charge` below is an outcome, not an error path.
+  // No mandate (the common case — First-20, or billing off) means no charge and
+  // nothing to report.
+  const payment = await getPaymentStore().latestMandateForLead(
+    selectedCase.leadId,
+  );
+  const charge = payment
+    ? await chargeFilingFee({ paymentId: payment.id })
+    : null;
+
+  return NextResponse.json(
+    { ok: true, charge: charge?.status ?? "none" },
+    { status: 201 },
+  );
+}

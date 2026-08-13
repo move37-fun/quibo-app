@@ -173,6 +173,151 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
   });
 });
 
+/**
+ * Fake client for the TOKEN door: a `cis_documents` lookup instead of a `leads` one,
+ * plus capture of the inserted row so the tests can assert what was actually written.
+ */
+function tokenFakeClient(opts: {
+  cis: {
+    lead_id: string | null;
+    token_expires_at: string;
+    submitted_at?: string | null;
+  } | null;
+  captured?: { row?: Record<string, unknown> };
+}): SupabaseClient {
+  return {
+    from(table: string) {
+      if (table === "cis_documents") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: opts.cis, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: row.id }, error: null }),
+            }),
+          };
+        },
+      };
+    },
+    storage: {
+      from: () => ({ upload: async () => ({ error: null }) }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+const FUTURE = "2099-01-01T00:00:00.000Z";
+const PAST = "2020-01-01T00:00:00.000Z";
+
+const tokenInput = (over: Record<string, unknown> = {}) => ({
+  token: "tok-123",
+  consent: true,
+  consentAt: "2026-08-12T00:00:00.000Z",
+  files: [pdf()],
+  ...over,
+});
+
+describe("SupabaseBankStatementStore.submitStatementsByToken", () => {
+  it("resolves the lead from the token and never from the caller", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: { lead_id: "lead-from-token", token_expires_at: FUTURE },
+        captured,
+      }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(true);
+    // The lead came from the cis_documents row, not from anything the caller passed.
+    expect(captured.row?.lead_id).toBe("lead-from-token");
+  });
+
+  it("records session_id as NULL, marking which door the batch came through", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: { lead_id: "lead-1", token_expires_at: FUTURE },
+        captured,
+      }),
+    );
+    await store.submitStatementsByToken(tokenInput());
+    expect(captured.row?.session_id).toBeNull();
+  });
+
+  it("ACCEPTS a token whose CIS half has already been submitted", async () => {
+    // The property this door exists to hold. Single-use belongs to the CIS
+    // submission, not to the link: burning the token on the CIS half would shut a
+    // repeatable door the subbie was told they could come back through, and they
+    // would have no way to know a fresh link was needed.
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: {
+          lead_id: "lead-1",
+          token_expires_at: FUTURE,
+          submitted_at: "2026-08-01T00:00:00.000Z",
+        },
+      }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(true);
+  });
+
+  it("refuses an expired token", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: { lead_id: "lead-1", token_expires_at: PAST } }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/expired/i);
+  });
+
+  it("refuses an unknown token, with the same message as an expired one", async () => {
+    // Identical copy on purpose: a prober must not be able to tell a real token from
+    // a bogus one by reading the error.
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: null }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/expired/i);
+  });
+
+  it("still enforces consent and the file limits on this door", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: { lead_id: "lead-1", token_expires_at: FUTURE } }),
+    );
+    const noConsent = await store.submitStatementsByToken(
+      tokenInput({ consent: false }),
+    );
+    expect(noConsent.ok).toBe(false);
+    expect(noConsent.error).toMatch(/tick the box/i);
+
+    const tooMany = await store.submitStatementsByToken(
+      tokenInput({
+        files: Array.from({ length: MAX_BANK_STATEMENT_FILES + 1 }, () =>
+          pdf(),
+        ),
+      }),
+    );
+    expect(tooMany.ok).toBe(false);
+  });
+
+  it("rejects an empty token before touching the database", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: null }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput({ token: "" }));
+    expect(res.ok).toBe(false);
+  });
+});
+
 // Fake client covering exactly the `createSignedUrls` read (files select + storage
 // mint) — separate from `fakeClient` above, which shapes the submit-path queries.
 function signedUrlsFakeClient(opts: {

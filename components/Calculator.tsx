@@ -408,8 +408,9 @@ export function Calculator({
 
       {step === "upload" && leadId && (
         <StatementUploadForm
-          leadId={leadId}
-          sessionId={sessionId}
+          // In-calculator upload: the browser holds both halves of the session proof.
+          // The tokenised upload page passes the other member of this union instead.
+          ownership={{ kind: "session", leadId, sessionId }}
           // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
           // block only renders with a lead.

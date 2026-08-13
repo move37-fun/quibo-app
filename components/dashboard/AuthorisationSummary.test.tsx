@@ -197,4 +197,26 @@ describe("AuthorisationSummary", () => {
       screen.getByText(/expenses are high compared with what you were paid/i),
     ).toBeTruthy();
   });
+
+  it("REFUSES authorisation while a second-check flag stands", () => {
+    render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[
+          {
+            code: "expense_ratio_high",
+            message: "Your expenses are high compared with what you were paid.",
+            merchantKey: null,
+          },
+        ]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // A flag BLOCKS rather than annotates — a second check that gates nothing
+    // is decorative. Absent, not disabled, for the same reason as the
+    // provisional case above: a disabled button invites a workaround.
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(screen.getByText(/check the points above/i)).toBeTruthy();
+  });
 });

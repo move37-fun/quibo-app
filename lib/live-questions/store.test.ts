@@ -89,28 +89,65 @@ describe("the in-memory store", () => {
     expect(await store.listAnswers("lead-none")).toEqual([]);
   });
 
-  it("returns null for a profile with no method lock", async () => {
+  it("returns no locks for a profile that has never chosen", async () => {
     const store = createInMemoryLiveQuestionStore();
-    expect(await store.getMethodLock("p-none")).toBeNull();
+    expect(await store.listMethodLocks("p-none")).toEqual([]);
   });
 
-  it("returns the FIRST-chosen method lock, not the latest", async () => {
-    // The lock is the original choice; a subbie switching methods must not be
-    // able to silently override it by writing a later row.
+  it("returns the FIRST-chosen method lock per vehicle, not the latest", async () => {
+    // The lock is that vehicle's original choice; a subbie switching methods
+    // must not be able to silently override it by writing a later row.
     const store = createInMemoryLiveQuestionStore();
     await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
       method: "mileage",
       chosenAt: "2025-06-01T00:00:00.000Z",
       firstTaxYear: "2025/26",
     });
     await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
       method: "actuals",
       chosenAt: "2026-06-01T00:00:00.000Z",
       firstTaxYear: "2026/27",
     });
 
-    const lock = await store.getMethodLock("p-1");
-    expect(lock).toMatchObject({ method: "mileage", firstTaxYear: "2025/26" });
+    expect(await store.listMethodLocks("p-1")).toEqual([
+      {
+        vehicleId: "veh-van",
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    ]);
+  });
+
+  it("keeps a lock PER VEHICLE — one van on mileage, another on actuals", async () => {
+    // THE POINT OF THE RE-KEY. Under the per-person lock the second vehicle's
+    // choice was swallowed by the first, so a two-van subbie could not be
+    // represented at all. gov.uk: "You do not have to use flat rates for all
+    // your vehicles."
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "mileage",
+      chosenAt: "2025-06-01T00:00:00.000Z",
+      firstTaxYear: "2025/26",
+    });
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-car",
+      method: "actuals",
+      chosenAt: "2025-06-02T00:00:00.000Z",
+      firstTaxYear: "2025/26",
+    });
+
+    const locks = await store.listMethodLocks("p-1");
+    expect(locks).toHaveLength(2);
+    expect(locks).toContainEqual(
+      expect.objectContaining({ vehicleId: "veh-van", method: "mileage" }),
+    );
+    expect(locks).toContainEqual(
+      expect.objectContaining({ vehicleId: "veh-car", method: "actuals" }),
+    );
   });
 
   it("returns the earliest-chosenAt lock even when rows are saved OUT of chronological order", async () => {
@@ -121,18 +158,34 @@ describe("the in-memory store", () => {
     // wins regardless of which row was saved first.
     const store = createInMemoryLiveQuestionStore();
     await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
       method: "actuals",
       chosenAt: "2026-06-01T00:00:00.000Z", // pushed FIRST, chosen LATER
       firstTaxYear: "2026/27",
     });
     await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
       method: "mileage",
       chosenAt: "2025-06-01T00:00:00.000Z", // pushed SECOND, chosen EARLIER
       firstTaxYear: "2025/26",
     });
 
-    const lock = await store.getMethodLock("p-1");
-    expect(lock).toMatchObject({ method: "mileage", firstTaxYear: "2025/26" });
+    expect(await store.listMethodLocks("p-1")).toEqual([
+      expect.objectContaining({ method: "mileage", firstTaxYear: "2025/26" }),
+    ]);
+  });
+
+  it("mints a server-side id for each vehicle and lists them per profile", async () => {
+    // The id is what the method lock is keyed on, so it is never accepted from
+    // a request body — see LiveQuestionStore.createVehicle.
+    const store = createInMemoryLiveQuestionStore();
+    const van = await store.createVehicle("p-1", "White Transit");
+    await store.createVehicle("p-2", "Someone else's car");
+
+    expect(van?.id).toBeTruthy();
+    expect(await store.listVehicles("p-1")).toEqual([
+      { id: van?.id, label: "White Transit" },
+    ]);
   });
 });
 
@@ -155,18 +208,24 @@ function fakeAnswersClient(result: {
   return { from: () => chain } as unknown as SupabaseClient;
 }
 
-/** Minimal fake covering the select→eq→order→limit→maybeSingle chain getMethodLock uses. */
+/**
+ * Minimal fake covering the select→eq→order chain `listMethodLocks` uses.
+ *
+ * No `limit`/`maybeSingle` any more, and that is the point: under the
+ * per-person key one row WAS the answer, so the query took the first and
+ * stopped. A person may now hold one lock per vehicle, so the query returns
+ * them all and the reduction happens in the store — a fake still offering
+ * `.limit()` would let a regression back to `limit(1)` pass.
+ */
 function fakeLockClient(result: {
   data: unknown;
   error: { message: string } | null;
 }): SupabaseClient {
-  const chain: Record<string, unknown> = {
+  const chain = Object.assign(Promise.resolve(result), {
     select: () => chain,
     eq: () => chain,
     order: () => chain,
-    limit: () => chain,
-    maybeSingle: () => Promise.resolve(result),
-  };
+  });
   return { from: () => chain } as unknown as SupabaseClient;
 }
 
@@ -245,42 +304,66 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
     });
   });
 
-  describe("getMethodLock", () => {
-    it("returns the earliest-chosen_at row, not the latest", async () => {
-      // The query itself orders `chosen_at asc, limit 1` — this only proves
-      // the ROW getMethodLock maps is the one the mocked chain hands back,
-      // which is the earliest one by construction of the fake result.
+  describe("listMethodLocks", () => {
+    it("keeps the FIRST row per vehicle and discards the later override", async () => {
+      // Rows arrive oldest-first (the query orders `chosen_at asc`), so the
+      // first sighting of each vehicle is its original choice. This is the
+      // assertion that would fail if the reduction were dropped and the raw
+      // rows returned — the van would come back twice, the second saying
+      // "actuals", and a caller reading `.find()` could get either.
       mockGetClient.mockReturnValue(
         fakeLockClient({
-          data: {
-            method: "mileage",
-            first_tax_year: "2025/26",
-            chosen_at: "2025-06-01T00:00:00.000Z",
-          },
+          data: [
+            {
+              vehicle_id: "veh-van",
+              method: "mileage",
+              first_tax_year: "2025/26",
+              chosen_at: "2025-06-01T00:00:00.000Z",
+            },
+            {
+              vehicle_id: "veh-car",
+              method: "actuals",
+              first_tax_year: "2025/26",
+              chosen_at: "2025-06-02T00:00:00.000Z",
+            },
+            {
+              vehicle_id: "veh-van",
+              method: "actuals",
+              first_tax_year: "2026/27",
+              chosen_at: "2026-06-01T00:00:00.000Z",
+            },
+          ],
           error: null,
         }),
       );
 
-      const lock = await getLiveQuestionStore().getMethodLock("p-1");
+      const locks = await getLiveQuestionStore().listMethodLocks("p-1");
 
-      expect(lock).toEqual({
-        method: "mileage",
-        firstTaxYear: "2025/26",
-        chosenAt: "2025-06-01T00:00:00.000Z",
-      });
+      expect(locks).toEqual([
+        {
+          vehicleId: "veh-van",
+          method: "mileage",
+          firstTaxYear: "2025/26",
+          chosenAt: "2025-06-01T00:00:00.000Z",
+        },
+        {
+          vehicleId: "veh-car",
+          method: "actuals",
+          firstTaxYear: "2025/26",
+          chosenAt: "2025-06-02T00:00:00.000Z",
+        },
+      ]);
     });
 
-    it("returns null when no lock row exists", async () => {
-      mockGetClient.mockReturnValue(
-        fakeLockClient({ data: null, error: null }),
-      );
+    it("returns [] when no lock row exists", async () => {
+      mockGetClient.mockReturnValue(fakeLockClient({ data: [], error: null }));
 
       await expect(
-        getLiveQuestionStore().getMethodLock("p-1"),
-      ).resolves.toBeNull();
+        getLiveQuestionStore().listMethodLocks("p-1"),
+      ).resolves.toEqual([]);
     });
 
-    it("returns null (not throwing) when the query errors", async () => {
+    it("returns [] (not throwing) when the query errors", async () => {
       mockGetClient.mockReturnValue(
         fakeLockClient({
           data: null,
@@ -289,8 +372,8 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       );
 
       await expect(
-        getLiveQuestionStore().getMethodLock("p-1"),
-      ).resolves.toBeNull();
+        getLiveQuestionStore().listMethodLocks("p-1"),
+      ).resolves.toEqual([]);
     });
   });
 });

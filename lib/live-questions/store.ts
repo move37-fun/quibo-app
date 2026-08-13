@@ -16,14 +16,19 @@
  *
  * - `listAnswers` returns the LATEST answer per `question_id` — re-answering
  *   supersedes what came before.
- * - `getMethodLock` returns the FIRST-chosen lock — the lock is the person's
- *   *original* choice, and a later row is history, not a permitted override
- *   (see lib/live-questions/method-lock.ts for why the switch is forbidden).
+ * - `listMethodLocks` returns the FIRST-chosen lock PER VEHICLE — the lock is
+ *   that vehicle's *original* choice, and a later row is history, not a
+ *   permitted override (see lib/live-questions/method-lock.ts for why the
+ *   switch is forbidden, and why the key is the vehicle rather than the person).
+ *
+ * `vehicles` is the one table here that is NOT append-only: a label is a human
+ * handle the customer may correct, and correcting it destroys no evidence. It
+ * cannot be DELETED, though — a lock points at it (see the migration).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { ExpenseMethod, MethodLock } from "./method-lock";
+import type { ExpenseMethod, MethodLock, Vehicle } from "./method-lock";
 import type { Answer } from "./types";
 
 /** Input to `saveAnswer` — one row of `live_question_answers`. */
@@ -40,9 +45,22 @@ export interface LiveQuestionStore {
   /** The current answer to every question asked on this lead — latest wins. */
   listAnswers(leadId: string): Promise<readonly Answer[]>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
-  /** The person's original mileage-vs-actuals choice, or null if never asked. */
-  getMethodLock(profileId: string): Promise<MethodLock | null>;
+  /**
+   * The original mileage-vs-actuals choice for each of this person's vehicles.
+   * One entry per vehicle that has ever been chosen for; empty if never asked.
+   */
+  listMethodLocks(profileId: string): Promise<readonly MethodLock[]>;
   saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean>;
+  /** Every vehicle this person has declared, in the order they declared them. */
+  listVehicles(profileId: string): Promise<readonly Vehicle[]>;
+  /**
+   * Create a vehicle and return it WITH ITS SERVER-MINTED ID.
+   *
+   * The id is minted here and never accepted from a request body: the method
+   * lock hangs off it, so a client-supplied id would let one customer's choice
+   * be recorded against another customer's vehicle.
+   */
+  createVehicle(profileId: string, label: string): Promise<Vehicle | null>;
 }
 
 /**
@@ -53,6 +71,7 @@ export interface LiveQuestionStore {
 class MemoryLiveQuestionStore implements LiveQuestionStore {
   private answers: (SaveAnswerInput & { answeredAt: string })[] = [];
   private locks: (MethodLock & { profileId: string })[] = [];
+  private vehicles: (Vehicle & { profileId: string })[] = [];
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
     this.answers.push({ ...input, answeredAt: new Date().toISOString() });
@@ -83,17 +102,35 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     return true;
   }
 
-  async getMethodLock(profileId: string): Promise<MethodLock | null> {
-    const rows = this.locks.filter((l) => l.profileId === profileId);
-    if (rows.length === 0) return null;
-    // EARLIEST by chosenAt, NOT insertion order. chosenAt is caller-supplied
-    // (unlike answeredAt above, which this stub stamps itself), so a backfill
-    // or a retried request can save locks out of chronological order — this
-    // must still agree with the Supabase path's
-    // `order(chosen_at, asc).limit(1)`, or the two implementations drift.
-    const earliest = rows.reduce((a, b) => (b.chosenAt < a.chosenAt ? b : a));
-    const { profileId: _profileId, ...lock } = earliest;
-    return lock;
+  async listMethodLocks(profileId: string): Promise<readonly MethodLock[]> {
+    // EARLIEST PER VEHICLE by chosenAt, NOT insertion order. chosenAt is
+    // caller-supplied (unlike answeredAt above, which this stub stamps itself),
+    // so a backfill or a retried request can save locks out of chronological
+    // order — this must still agree with the Supabase path's
+    // `order(chosen_at, asc)` + first-sighting reduction, or the two
+    // implementations drift.
+    const earliest = new Map<string, MethodLock>();
+    for (const row of this.locks) {
+      if (row.profileId !== profileId) continue;
+      const { profileId: _profileId, ...lock } = row;
+      const seen = earliest.get(lock.vehicleId);
+      if (!seen || lock.chosenAt < seen.chosenAt) {
+        earliest.set(lock.vehicleId, lock);
+      }
+    }
+    return [...earliest.values()];
+  }
+
+  async listVehicles(profileId: string): Promise<readonly Vehicle[]> {
+    return this.vehicles
+      .filter((v) => v.profileId === profileId)
+      .map(({ profileId: _profileId, ...vehicle }) => vehicle);
+  }
+
+  async createVehicle(profileId: string, label: string): Promise<Vehicle> {
+    const vehicle = { id: crypto.randomUUID(), label };
+    this.vehicles.push({ ...vehicle, profileId });
+    return vehicle;
   }
 }
 
@@ -161,36 +198,44 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return true;
   }
 
-  async getMethodLock(profileId: string): Promise<MethodLock | null> {
-    // FIRST row by chosen_at ASC — the lock is the original choice; a later
-    // row is history, not a permitted override (see method-lock.ts).
+  async listMethodLocks(profileId: string): Promise<readonly MethodLock[]> {
+    // Rows arrive OLDEST FIRST, and the first sighting of each vehicle wins —
+    // that vehicle's original choice. A later row is history, not a permitted
+    // override (see method-lock.ts). `.limit(1)` is gone deliberately: under the
+    // per-person key one row was the whole answer, but a person may now hold one
+    // lock per vehicle, and taking the first row alone would hand a two-van
+    // subbie whichever method he happened to choose first for BOTH vans.
     const { data, error } = await this.client
       .from("expense_method_locks")
-      .select("method, first_tax_year, chosen_at")
+      .select("vehicle_id, method, first_tax_year, chosen_at")
       .eq("profile_id", profileId)
-      .order("chosen_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
+      .order("chosen_at", { ascending: true });
 
     if (error) {
       console.error(
         "[live-questions] method lock select failed",
         error.message,
       );
-      return null;
+      return [];
     }
-    if (!data) return null;
 
-    return {
-      method: data.method as ExpenseMethod,
-      firstTaxYear: data.first_tax_year,
-      chosenAt: data.chosen_at,
-    };
+    const earliest = new Map<string, MethodLock>();
+    for (const row of data ?? []) {
+      if (earliest.has(row.vehicle_id)) continue;
+      earliest.set(row.vehicle_id, {
+        vehicleId: row.vehicle_id,
+        method: row.method as ExpenseMethod,
+        firstTaxYear: row.first_tax_year,
+        chosenAt: row.chosen_at,
+      });
+    }
+    return [...earliest.values()];
   }
 
   async saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean> {
     const { error } = await this.client.from("expense_method_locks").insert({
       profile_id: profileId,
+      vehicle_id: lock.vehicleId,
       method: lock.method,
       first_tax_year: lock.firstTaxYear,
       chosen_at: lock.chosenAt,
@@ -204,6 +249,40 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       return false;
     }
     return true;
+  }
+
+  async listVehicles(profileId: string): Promise<readonly Vehicle[]> {
+    const { data, error } = await this.client
+      .from("vehicles")
+      .select("id, label")
+      .eq("profile_id", profileId)
+      .order("created_at", { ascending: true });
+
+    if (error) {
+      console.error("[live-questions] vehicles select failed", error.message);
+      return [];
+    }
+    return (data ?? []).map((row) => ({ id: row.id, label: row.label }));
+  }
+
+  async createVehicle(
+    profileId: string,
+    label: string,
+  ): Promise<Vehicle | null> {
+    // `select().single()` so the DEFAULT-generated id comes back — it is the key
+    // the method lock is written against, and inventing one here would defeat
+    // the point of minting it server-side.
+    const { data, error } = await this.client
+      .from("vehicles")
+      .insert({ profile_id: profileId, label })
+      .select("id, label")
+      .single();
+
+    if (error || !data) {
+      console.error("[live-questions] vehicle insert failed", error?.message);
+      return null;
+    }
+    return { id: data.id, label: data.label };
   }
 }
 

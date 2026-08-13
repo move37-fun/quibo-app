@@ -222,6 +222,15 @@ likely to be introduced by a later "tidy-up" that renumbers questions.
 
 ### 8. The method lock — keyed on the person, not the case
 
+> **SUPERSEDED 2026-08-12 — the lock is now keyed on the VEHICLE.** This section records the
+> decision as taken on 2026-08-09 and is kept for that history; it no longer describes the code.
+> Aaron ruled on 2026-08-10 that HMRC's published rule governs rather than the broader one
+> recorded from him: *"hmrc one is correct, mine was more broad. If it's easy to build the split
+> per hmrc then I think we do that."* The "vehicle-change exception is not implemented" paragraph
+> below was correct when written and is now the thing that changed. Current behaviour:
+> [.claude/rules/document-intake.md](../../../.claude/rules/document-intake.md) and
+> [lib/live-questions/method-lock.ts](../../../lib/live-questions/method-lock.ts).
+
 `expense_method_locks`, keyed on `profiles.id`, **not `lead_id`**. A new tax year means a new lead row, so
 keying on the case is exactly how a subbie silently switches methods across two returns we filed.
 

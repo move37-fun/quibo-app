@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "./apply";
+import type { Vehicle } from "./method-lock";
+import type { Answer } from "./types";
 
 function proposal(
   merchantKey: string,
@@ -24,22 +26,55 @@ const motor = proposal("shell", {
   confidence: "high",
   reason: "Fuel.",
 });
-const actuals = {
-  method: "actuals" as const,
-  chosenAt: "2026-08-10",
-  firstTaxYear: "2025/26",
-};
-const mileage = {
-  method: "mileage" as const,
-  chosenAt: "2026-08-10",
-  firstTaxYear: "2025/26",
-};
+/**
+ * The single-vehicle case, which is what almost every test below is about.
+ *
+ * The method now comes from the case's own `motor_method` ANSWER rather than
+ * from a lock handed in beside it — see `methodsFromAnswers`. `applyWith` keeps
+ * that plumbing out of each test so the assertions stay about what is claimed.
+ */
+const VAN: Vehicle = { id: "veh-van", label: "White Transit" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra" };
+
+const actuals = "actuals" as const;
+const mileage = "mileage" as const;
+
+function rosterAnswer(...vehicles: Vehicle[]): Answer {
+  return {
+    questionId: "vehicle_roster",
+    kind: "vehicle_roster",
+    vehicles,
+  };
+}
+
+function methodAnswer(vehicle: Vehicle, method: "mileage" | "actuals"): Answer {
+  return {
+    questionId: `motor_method:${vehicle.id}`,
+    kind: "motor_method",
+    vehicleId: vehicle.id,
+    method,
+    businessMiles: method === "mileage" ? 8_000 : null,
+  };
+}
+
+/** applyAnswers for a one-vehicle case running on `method`. */
+function applyWith(
+  proposals: readonly Proposal[],
+  answers: readonly Answer[],
+  method: "mileage" | "actuals",
+) {
+  return applyAnswers(proposals, [
+    rosterAnswer(VAN),
+    methodAnswer(VAN, method),
+    ...answers,
+  ]);
+}
 
 describe("applyAnswers", () => {
   it("keeps 'said no' distinct from 'not asked yet'", () => {
     // Collapsing these makes an unasked question read as a declined claim — a
     // silent UNDER-claim, as invisible as the over-claim direction.
-    const declined = applyAnswers(
+    const declined = applyWith(
       [motor],
       [
         {
@@ -59,7 +94,7 @@ describe("applyAnswers", () => {
       ),
     ).toBe(false);
 
-    const unasked = applyAnswers([motor], [], actuals);
+    const unasked = applyWith([motor], [], actuals);
     // Never asked: nothing is excluded, and the merchant is STILL being asked about.
     // Asserted per-merchant, not by count — case-level questions (use_of_home_hours,
     // missing_vehicle_costs) are always present, so a count assertion here would pass
@@ -74,7 +109,7 @@ describe("applyAnswers", () => {
 
   it("lets no motor proposal reach confirmed when mileage was chosen", () => {
     // THE double-claim guard. Vehicle capital allowances included.
-    const applied = applyAnswers(
+    const applied = applyWith(
       [motor],
       [
         {
@@ -100,7 +135,7 @@ describe("applyAnswers", () => {
       },
       10_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [phone],
       [
         {
@@ -126,7 +161,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       40_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [cash],
       [
         {
@@ -163,7 +198,7 @@ describe("applyAnswers", () => {
       },
       300_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [digger],
       [
         {
@@ -195,7 +230,7 @@ describe("applyAnswers", () => {
       },
       5_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [tools],
       [
         {
@@ -220,7 +255,7 @@ describe("applyAnswers", () => {
       { kind: "never_allowable", matched: "HMRC penalty" },
       20_000,
     );
-    const applied = applyAnswers([fine], [], actuals);
+    const applied = applyWith([fine], [], actuals);
     expect(applied.excluded).toHaveLength(1);
     expect(applied.confirmed).toHaveLength(0);
     expect(applied.excluded[0]?.reason).toContain("HMRC penalty");
@@ -234,7 +269,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       15_000,
     );
-    const applied = applyAnswers([mystery], [], actuals);
+    const applied = applyWith([mystery], [], actuals);
     expect(applied.excluded).toHaveLength(0);
     expect(applied.confirmed).toHaveLength(0);
   });
@@ -247,7 +282,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       15_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [unknown],
       [
         {
@@ -271,7 +306,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       40_000,
     );
-    const cashApplied = applyAnswers(
+    const cashApplied = applyWith(
       [cash],
       [
         {
@@ -291,7 +326,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       15_000,
     );
-    const unknownApplied = applyAnswers(
+    const unknownApplied = applyWith(
       [unknown],
       [
         {
@@ -319,7 +354,7 @@ describe("applyAnswers", () => {
       },
       8_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [paint],
       [
         {
@@ -349,7 +384,7 @@ describe("applyAnswers", () => {
       },
       5_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [kit],
       [
         {
@@ -374,7 +409,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       40_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [cash],
       [
         {
@@ -397,7 +432,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       15_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [unknown],
       [
         {
@@ -429,7 +464,7 @@ describe("applyAnswers", () => {
       },
       5_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [kit],
       [
         {
@@ -458,7 +493,7 @@ describe("applyAnswers", () => {
       },
       8_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [paint],
       [
         {
@@ -483,7 +518,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       40_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [cash],
       [
         {
@@ -517,7 +552,7 @@ describe("applyAnswers", () => {
       },
       10_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [phone],
       [
         {
@@ -554,7 +589,7 @@ describe("applyAnswers", () => {
       },
       24_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [energy],
       [
         {
@@ -587,7 +622,7 @@ describe("applyAnswers", () => {
       },
       24_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [merchant],
       [
         {
@@ -615,7 +650,7 @@ describe("applyAnswers", () => {
       { kind: "unplaceable", reason: "unknown" },
       40_000,
     );
-    const applied = applyAnswers(
+    const applied = applyWith(
       [cash],
       [
         {
@@ -629,5 +664,126 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed).toHaveLength(1);
     expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
+  });
+});
+
+/**
+ * The two-vehicle cases, which the per-person lock could not represent at all.
+ *
+ * gov.uk: "You do not have to use flat rates for all your vehicles." So a subbie
+ * may run mileage on one and actual costs on another at the same time, and the
+ * motor spend has to be split between them.
+ */
+describe("applyAnswers with more than one vehicle", () => {
+  const mixed: Answer[] = [
+    rosterAnswer(VAN, CAR),
+    methodAnswer(VAN, "mileage"),
+    methodAnswer(CAR, "actuals"),
+  ];
+  const accepted: Answer = {
+    questionId: "confirm_batch:shell",
+    kind: "confirm_batch",
+    accepted: true,
+    category: null,
+  };
+
+  it("leaves motor spend OUTSTANDING while nobody has said which vehicle it was for", () => {
+    // Neither claimed nor excluded. Claiming it would claim spend the mileage
+    // rate already covers; excluding it would silently lose a real cost on the
+    // actuals car. The customer is the only one who can say which.
+    const applied = applyAnswers([motor], [...mixed, accepted]);
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(0);
+    expect(
+      applied.outstanding.some(
+        (q) =>
+          q.kind === "vehicle_attribution" && q.group.merchantKey === "shell",
+      ),
+    ).toBe(true);
+  });
+
+  it("claims the spend once it is attributed to the ACTUALS vehicle", () => {
+    const applied = applyAnswers(
+      [motor],
+      [
+        ...mixed,
+        accepted,
+        {
+          questionId: "vehicle_attribution:shell",
+          kind: "vehicle_attribution",
+          vehicleId: CAR.id,
+        },
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.confirmed[0]?.category).toBe("motor_and_fuel");
+  });
+
+  it("drops the spend once it is attributed to the MILEAGE vehicle", () => {
+    const applied = applyAnswers(
+      [motor],
+      [
+        ...mixed,
+        accepted,
+        {
+          questionId: "vehicle_attribution:shell",
+          kind: "vehicle_attribution",
+          vehicleId: VAN.id,
+        },
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded[0]?.reason).toContain("mileage");
+  });
+
+  it("never asks which vehicle when BOTH are on actual costs", () => {
+    // Attribution cannot change the outcome when the methods agree, so asking
+    // would be pure friction — and a screen a one-van subbie must never see.
+    const applied = applyAnswers(
+      [motor],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "actuals"),
+        methodAnswer(CAR, "actuals"),
+        accepted,
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(1);
+    expect(
+      applied.outstanding.some((q) => q.kind === "vehicle_attribution"),
+    ).toBe(false);
+  });
+
+  it("drops motor spend for both when BOTH vehicles are on mileage", () => {
+    const applied = applyAnswers(
+      [motor],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "mileage"),
+        methodAnswer(CAR, "mileage"),
+        accepted,
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(1);
+  });
+
+  it("ignores a method answer for a vehicle no longer on the roster", () => {
+    // A van sold and dropped from this year's roster must not make the case look
+    // mixed-method — that would raise an attribution question listing a vehicle
+    // the customer no longer has.
+    const applied = applyAnswers(
+      [motor],
+      [
+        rosterAnswer(CAR),
+        methodAnswer(CAR, "actuals"),
+        methodAnswer(VAN, "mileage"), // stale: VAN is not on this year's roster
+        accepted,
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(1);
+    expect(
+      applied.outstanding.some((q) => q.kind === "vehicle_attribution"),
+    ).toBe(false);
   });
 });

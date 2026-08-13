@@ -49,7 +49,7 @@ import {
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
-import type { Answer, Question } from "@/lib/live-questions/types";
+import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
 import { GroupLines } from "./GroupLines";
@@ -67,7 +67,7 @@ export interface QuestionRunnerProps {
    * they will simply be asked again — and, when the failure is deterministic,
    * a loop they cannot get out of.
    */
-  onAnswer: (answer: Answer) => Promise<boolean>;
+  onAnswer: (answer: AnswerDraft) => Promise<boolean>;
 }
 
 /** A native `<select>` styled to match `Input` — see the module doc for why a
@@ -125,7 +125,7 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   }
 
   // Advance only on a SAVED answer — see `onAnswer`'s doc.
-  async function submit(answer: Answer) {
+  async function submit(answer: AnswerDraft) {
     if (await onAnswer(answer)) advance();
   }
 
@@ -170,12 +170,16 @@ function SingleQuestion({
   onAnswer,
 }: {
   question: Question;
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   switch (question.kind) {
+    case "vehicle_roster":
+      return <VehicleRosterQuestion question={question} onAnswer={onAnswer} />;
     case "motor_method":
+      return <MotorMethodQuestion question={question} onAnswer={onAnswer} />;
+    case "vehicle_attribution":
       return (
-        <MotorMethodQuestion questionId={question.id} onAnswer={onAnswer} />
+        <VehicleAttributionQuestion question={question} onAnswer={onAnswer} />
       );
     case "use_of_home_hours":
       return (
@@ -187,10 +191,7 @@ function SingleQuestion({
       );
     case "missing_vehicle_costs":
       return (
-        <MissingVehicleCostsQuestion
-          questionId={question.id}
-          onAnswer={onAnswer}
-        />
+        <MissingVehicleCostsQuestion question={question} onAnswer={onAnswer} />
       );
     case "turnover_declared":
       return (
@@ -234,7 +235,7 @@ function SingleQuestion({
     case "apportionment":
       return <ApportionmentQuestion question={question} onAnswer={onAnswer} />;
     default: {
-      // Exhaustiveness check: a tenth QuestionKind added to types.ts without a
+      // Exhaustiveness check: a new QuestionKind added to types.ts without a
       // case here is a compile error, not a silently-blank screen.
       const _exhaustive: never = question;
       return _exhaustive;
@@ -242,17 +243,226 @@ function SingleQuestion({
   }
 }
 
-function MotorMethodQuestion({
-  questionId,
+/**
+ * Which vehicles they used for work this year.
+ *
+ * Asked before any other motor question, because HMRC's method rule is per
+ * vehicle and there is nothing to ask about until the vehicles are named. A
+ * returning subbie ticks the ones they already told us about — that tick IS the
+ * "same vehicle as last year?" answer, and it is what carries the method lock
+ * forward to the right van.
+ *
+ * Labels are the customer's own words and never a registration number: see the
+ * `Vehicle` type. Ids are minted by the API, so a vehicle named here posts
+ * `id: null` and comes back with a real one.
+ */
+function VehicleRosterQuestion({
+  question,
   onAnswer,
 }: {
-  questionId: string;
-  onAnswer: (answer: Answer) => void;
+  question: Question & { kind: "vehicle_roster" };
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
-  const [method, setMethod] = useState<"mileage" | "actuals" | null>(null);
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  const [added, setAdded] = useState<readonly string[]>([]);
+  const [draft, setDraft] = useState("");
+
+  const trimmedDraft = draft.trim();
+  const entries = [
+    ...question.known
+      .filter((v) => picked.includes(v.id))
+      .map((v) => ({ id: v.id as string | null, label: v.label })),
+    ...added.map((label) => ({ id: null as string | null, label })),
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which vehicles did you use for work?</CardTitle>
+        <CardDescription>
+          List each one separately. You can claim mileage on one vehicle and
+          actual costs on another — HMRC treats each vehicle on its own.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {question.known.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              Vehicles you&apos;ve told us about before:
+            </p>
+            {question.known.map((vehicle) => (
+              // `htmlFor`/`id` rather than wrapping the control: Base UI's
+              // Checkbox renders a <button>, not an <input>, so a wrapping
+              // <label> associates with nothing and the label text is not a
+              // click target or an accessible name.
+              <div key={vehicle.id} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id={`vehicle-${vehicle.id}`}
+                  checked={picked.includes(vehicle.id)}
+                  onCheckedChange={(checked) =>
+                    setPicked((current) =>
+                      checked
+                        ? [...current, vehicle.id]
+                        : current.filter((id) => id !== vehicle.id),
+                    )
+                  }
+                />
+                <label htmlFor={`vehicle-${vehicle.id}`}>{vehicle.label}</label>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {added.map((label) => (
+          <p key={label} className="text-sm">
+            {label}
+          </p>
+        ))}
+
+        <div className="flex gap-2">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="e.g. White Transit"
+            maxLength={60}
+          />
+          <Button
+            variant="outline"
+            disabled={
+              trimmedDraft.length === 0 ||
+              added.includes(trimmedDraft) ||
+              entries.length >= 10
+            }
+            onClick={() => {
+              setAdded((current) => [...current, trimmedDraft]);
+              setDraft("");
+            }}
+          >
+            Add
+          </Button>
+        </div>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={entries.length === 0}
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: "vehicle_roster",
+              vehicles: entries,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Which vehicle a motor cost belongs to.
+ *
+ * Only ever rendered when the case's vehicles are split across both methods —
+ * `buildQuestions` does not emit this otherwise. Each option states what picking
+ * it MEANS for this spend, because that consequence is the whole reason the
+ * question is being asked and is not something a subbie should have to infer
+ * from a choice they made three screens ago.
+ */
+function VehicleAttributionQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_attribution" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which vehicle was this for?</CardTitle>
+        <CardDescription>
+          {question.group.exampleDescription} ·{" "}
+          {formatPence(question.group.totalPence)} across{" "}
+          {question.group.lines.length} payment
+          {question.group.lines.length === 1 ? "" : "s"}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {question.choices.map((choice) => (
+          <Button
+            key={choice.vehicle.id}
+            variant="outline"
+            className="h-auto justify-start py-2 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "vehicle_attribution",
+                vehicleId: choice.vehicle.id,
+              })
+            }
+          >
+            {choice.vehicle.label} —{" "}
+            {choice.method === "mileage"
+              ? "on mileage, so this isn't claimed separately"
+              : "on actual costs, so this is claimed"}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MotorMethodQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "motor_method" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const questionId = question.id;
+  const vehicleId = question.vehicle.id;
+  // A locked vehicle has no choice left to make — only miles to give. Starting
+  // the screen already on the locked method skips a question whose answer HMRC
+  // has already settled, and the route rejects any other value anyway.
+  const [method, setMethod] = useState<"mileage" | "actuals" | null>(
+    question.locked,
+  );
   // Never prefilled — same instinct as the phone apportionment below, just for
   // a figure rather than a percentage.
   const [miles, setMiles] = useState("");
+
+  // An actuals-locked vehicle has nothing at all left to ask: no choice, and no
+  // miles. Record the carried-forward method so this year's case has its own
+  // answer, and move on.
+  if (question.locked === "actuals") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{question.vehicle.label}</CardTitle>
+          <CardDescription>
+            You claimed actual running costs for this vehicle before, so it
+            stays on actual costs — HMRC doesn&apos;t allow switching methods
+            for a vehicle you&apos;re still using.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter className="justify-end">
+          <Button
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "motor_method",
+                vehicleId,
+                method: "actuals",
+                businessMiles: null,
+              })
+            }
+          >
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
 
   if (method === "mileage") {
     const parsed = miles.trim() === "" ? null : Number(miles);
@@ -271,20 +481,19 @@ function MotorMethodQuestion({
            * opposite — they "must be told that plainly on screen rather than
            * left to discover a missing box".
            *
-           * STILL TRUE AFTER AARON'S 2026-08-10 SIGN-OFF, but for a different
-           * reason than before, which is why this note is worth keeping. The
-           * rates are now confirmed for 2025/26, so `mileageClaimPence` returns
-           * a figure rather than withholding one. What is still missing is a
-           * caller: the recompute step that would turn the answer into a box 20
-           * figure is not built. So "worked out at a later step that isn't ready
-           * yet" is accurate today and becomes FALSE the moment recompute lands
-           * — revisit this copy in that change, not before.
+           * RECOMPUTE HAS NOW LANDED, so the previous note's own condition is
+           * met and this copy has been rewritten. `mileageClaimPence` returns a
+           * confirmed 2025/26 figure and `lib/recompute/` consumes it, so the
+           * mileage amount DOES appear — on the summary at the end of this
+           * flow. What must survive every rewrite is the first half: choosing
+           * mileage drops every actual motor cost, and the customer has to be
+           * told that plainly here rather than discover a missing box later.
            */}
           <CardDescription>
             We&apos;ll record your miles now. Choosing mileage means your fuel
-            and other vehicle costs aren&apos;t claimed separately, and the
-            mileage amount itself is worked out at a later step that isn&apos;t
-            ready yet — so you won&apos;t see a figure for it here.
+            and other vehicle costs aren&apos;t claimed separately — we work out
+            one mileage figure instead, and you&apos;ll see it in your total
+            once you&apos;ve answered everything.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -307,6 +516,7 @@ function MotorMethodQuestion({
               onAnswer({
                 questionId,
                 kind: "motor_method",
+                vehicleId,
                 method: "mileage",
                 businessMiles: parsed,
               })
@@ -322,11 +532,24 @@ function MotorMethodQuestion({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>How do you want to claim for your vehicle?</CardTitle>
+        <CardTitle>
+          How do you want to claim for the {question.vehicle.label}?
+        </CardTitle>
+        {/*
+         * PER VEHICLE, and the copy has to say so. Aaron ruled on 2026-08-10
+         * that HMRC's published rule governs: "Once you use the flat rates for
+         * a vehicle, you must continue to do so as long as you use that vehicle
+         * for your business", and "You do not have to use flat rates for all
+         * your vehicles." The previous wording ("this can't be switched later")
+         * stated the broader per-person rule and would now be wrong twice over
+         * — it hides that a NEW vehicle is a fresh choice, and it implies the
+         * choice binds their other van too.
+         */}
         <CardDescription>
-          Once chosen for this tax year, this can&apos;t be switched later —
-          HMRC doesn&apos;t allow moving between mileage and actual costs year
-          to year.
+          This choice sticks to this vehicle for as long as you use it for work
+          — HMRC doesn&apos;t allow switching between mileage and actual costs
+          for the same vehicle. You can still choose differently for a different
+          vehicle.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -344,6 +567,7 @@ function MotorMethodQuestion({
             onAnswer({
               questionId,
               kind: "motor_method",
+              vehicleId,
               method: "actuals",
               businessMiles: null,
             })
@@ -362,7 +586,7 @@ function UseOfHomeHoursQuestion({
   onAnswer,
 }: {
   questionId: string;
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [hours, setHours] = useState("");
   const parsed = hours.trim() === "" ? null : Number(hours);
@@ -431,7 +655,7 @@ function UseOfHomeMonthsQuestion({
   onAnswer,
 }: {
   questionId: string;
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [months, setMonths] = useState("");
   const parsed = months.trim() === "" ? null : Number(months);
@@ -495,7 +719,7 @@ function TurnoverDeclaredQuestion({
   onAnswer,
 }: {
   questionId: string;
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [turnover, setTurnover] = useState("");
   const [cis, setCis] = useState("");
@@ -568,12 +792,14 @@ function TurnoverDeclaredQuestion({
 }
 
 function MissingVehicleCostsQuestion({
-  questionId,
+  question,
   onAnswer,
 }: {
-  questionId: string;
-  onAnswer: (answer: Answer) => void;
+  question: Question & { kind: "missing_vehicle_costs" };
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
+  const questionId = question.id;
+  const vehicleId = question.vehicle.id;
   const [hasCosts, setHasCosts] = useState<boolean | null>(null);
   const [amount, setAmount] = useState("");
   // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE — it exists to
@@ -587,18 +813,24 @@ function MissingVehicleCostsQuestion({
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Anything missing for your vehicle?</CardTitle>
+          {/* Named, because a two-vehicle subbie sees this screen once per
+              vehicle and an unlabelled "your vehicle" would make the second one
+              look like a repeat of the first. */}
+          <CardTitle>
+            Anything missing for the {question.vehicle.label}?
+          </CardTitle>
           {/*
-           * "tell us and we'll add them" was a promise this branch cannot
-           * keep: `additionalPence` is recorded and never becomes money —
-           * nothing consumes it, because recompute is not built. Says what
-           * actually happens instead.
+           * "tell us and we'll add them" was once a promise this branch could
+           * not keep — `additionalPence` was recorded and never became money,
+           * because recompute was not built. It IS now: `computeExpenseComponents`
+           * adds this figure on the ACTUALS branch, which is the only branch
+           * that reaches this question, so the promise is now kept and the copy
+           * says so again.
            */}
           <CardDescription>
             For a vehicle you use all year, tax, MOT and insurance should
             usually show up somewhere. If they&apos;re not in what we&apos;ve
-            found, tell us — we&apos;ll record the amount now, and it goes into
-            your claim at a later step that isn&apos;t ready yet.
+            found, tell us the amount and we&apos;ll add it to your claim.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -609,6 +841,7 @@ function MissingVehicleCostsQuestion({
               onAnswer({
                 questionId,
                 kind: "missing_vehicle_costs",
+                vehicleId,
                 additionalPence: null,
               })
             }
@@ -650,6 +883,7 @@ function MissingVehicleCostsQuestion({
             onAnswer({
               questionId,
               kind: "missing_vehicle_costs",
+              vehicleId,
               additionalPence: parsedPence,
             })
           }
@@ -666,7 +900,7 @@ function ConfirmQuestion({
   onAnswer,
 }: {
   question: Question & { kind: "confirm_batch" | "confirm_group" };
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const category = expenseCategoryById(question.category);
   return (
@@ -774,7 +1008,7 @@ function PlaceUnknownQuestion({
   onAnswer,
 }: {
   question: Question & { kind: "place_unknown" };
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [category, setCategory] = useState<
     ExpenseCategoryId | typeof NOT_BUSINESS | ""
@@ -836,7 +1070,7 @@ function CashWithdrawalQuestion({
   onAnswer,
 }: {
   question: Question & { kind: "cash_withdrawal" };
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [category, setCategory] = useState<
     ExpenseCategoryId | typeof NOT_BUSINESS | ""
@@ -923,7 +1157,7 @@ function ApportionmentQuestion({
   onAnswer,
 }: {
   question: Question & { kind: "apportionment" };
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: AnswerDraft) => void;
 }) {
   // NEVER prefilled — see the module doc and PHONE_PRIVATE_USE_GUIDANCE's own
   // comment. A default value here is the exact thing "software, not agents"
@@ -1021,7 +1255,7 @@ export function LiveQuestionsFlow({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
-  async function handleAnswer(answer: Answer): Promise<boolean> {
+  async function handleAnswer(answer: AnswerDraft): Promise<boolean> {
     setError(null);
     try {
       const res = await fetch("/api/dashboard/answers", {
@@ -1063,7 +1297,7 @@ function BatchSweep({
   onDone,
 }: {
   questions: readonly Question[];
-  onAnswer: (answer: Answer) => Promise<boolean>;
+  onAnswer: (answer: AnswerDraft) => Promise<boolean>;
   onDone: () => void;
 }) {
   // Default to accepted: these are the categoriser's HIGH-confidence matches

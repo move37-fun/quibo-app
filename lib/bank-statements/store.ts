@@ -14,15 +14,34 @@
  * Use `getBankStatementStore()` (server-side) to get the right implementation. Files hold
  * financial data — this module must run server-side only and must NEVER log file contents.
  *
- * NOTE (security): the upload is bound to a lead via the unguessable `leadId` (UUIDv4,
- * returned only to the capturing browser) plus the `qb_sid` session id, which must match
- * the value stamped on the lead at capture. The session id alone is soft (a client cookie),
- * so it is defence-in-depth on a write-only append path — the leadId is the real secret.
- * If stronger binding is needed later, mint a server-side upload token like the CIS flow.
+ * NOTE (security): there are TWO ownership proofs, and a batch must satisfy exactly one.
+ *
+ *  1. SESSION (`submitStatements`) — the unguessable `leadId` (UUIDv4, returned only to
+ *     the capturing browser) plus the `qb_sid` session id, which must match the value
+ *     stamped on the lead at capture. The session id alone is soft (a client cookie), so
+ *     it is defence-in-depth on a write-only append path — the leadId is the real secret.
+ *  2. TOKEN (`submitStatementsByToken`) — a server-minted, expiring upload token that
+ *     resolves to the lead server-side. This is the stronger of the two: nothing
+ *     lead-identifying crosses the wire at all.
+ *
+ * The second door was the one this header used to predict ("if stronger binding is needed
+ * later, mint a server-side upload token like the CIS flow"), and it turned out to be
+ * needed for reach, not strength: ~90% of real leads are cohort/Meta imports that never
+ * ran the calculator, so they have no `session_id` and door 1 rejects them HERE, in the
+ * store, not merely in the UI. It reuses the CIS flow's existing token rather than
+ * minting a parallel one, so a subbie follows one link, not two.
+ *
+ * Adding a THIRD door means adding an ownership proof, never relaxing one of these.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+// The upload token lives on `cis_documents`, so the CIS store owns what one means —
+// this module asks it rather than re-implementing expiry against another module's table.
+import {
+  memoryCisDocumentStore,
+  SupabaseCisDocumentStore,
+} from "@/lib/cis-documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   sanitiseFilename,
@@ -53,6 +72,36 @@ export interface SubmitStatementsInput {
   files: UploadFile[];
 }
 
+/**
+ * The SECOND door into this store: a batch authorised by a tokenised upload link
+ * rather than by an in-browser calculator session.
+ *
+ * Carries NO leadId. The token resolves to one server-side (see
+ * CisDocumentStore.findLeadForUnexpiredToken), so the client is never told which
+ * lead it is uploading against — strictly less than the session door hands out,
+ * where the browser holds the leadId itself.
+ *
+ * This exists because ~90% of real leads are cohort/Meta imports that never ran the
+ * calculator, so they have no `session_id` and the session door rejects them at the
+ * store, not merely in the UI. Without this they could not supply statements at all,
+ * which left the expense side of the engine with no intake for almost every customer.
+ */
+export interface SubmitStatementsByTokenInput {
+  /** Opaque upload token from the tokenised link. Proves ownership on its own. */
+  token: string;
+  /** Free-text account label, e.g. "Barclays current account". Optional. */
+  accountLabel?: string;
+  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
+  periodStart?: string;
+  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
+  periodEnd?: string;
+  /** Explicit consent to store the statements. Required. */
+  consent: boolean;
+  /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
+  consentAt: string;
+  files: UploadFile[];
+}
+
 export interface SubmitStatementsResult {
   ok: boolean;
   /** The upload (batch) id on success. */
@@ -70,6 +119,21 @@ export interface BankStatementStore {
   /** Accept one batch of statements for a lead: validate, store files, record the batch. */
   submitStatements(
     input: SubmitStatementsInput,
+  ): Promise<SubmitStatementsResult>;
+
+  /**
+   * Same, but authorised by a tokenised upload link instead of a calculator session.
+   *
+   * A SECOND ownership proof, not a weakening of the first: `submitStatements`
+   * still demands the session match, and neither door can satisfy the other's
+   * check. The token is the stronger of the two — server-minted, expiring, and
+   * never held by the client as a lead id.
+   *
+   * Repeatable while the token lives, because the batch model is explicitly
+   * many-per-lead (one account each). See SubmitStatementsByTokenInput.
+   */
+  submitStatementsByToken(
+    input: SubmitStatementsByTokenInput,
   ): Promise<SubmitStatementsResult>;
 
   /**
@@ -136,15 +200,40 @@ export interface BankStatementStore {
 const BINDING_ERROR =
   "We couldn't match this upload to your session. Please start again.";
 
-/** Server-side shape validation shared by both implementations (never trusts the client). */
-function validateSubmission(input: SubmitStatementsInput): string | null {
-  if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
-  if (!input.sessionId || input.sessionId.trim().length === 0)
-    return BINDING_ERROR;
+/** Friendly, non-revealing message when an upload token is unknown, expired or unreadable. */
+const INVALID_TOKEN_ERROR =
+  "This link has expired. Ask Quibo for a fresh one and we'll sort it.";
+
+/**
+ * The payload rules BOTH doors share — what is being uploaded, as opposed to who is
+ * allowed to. Kept separate from the ownership checks so adding a door can never
+ * accidentally skip the consent or file limits: every entry point calls this.
+ */
+function validatePayload(input: {
+  consent: boolean;
+  files: UploadFile[];
+}): string | null {
   if (!input.consent) return "Please tick the box to agree before uploading.";
   // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
   // or files 9–12 the route accepted would be silently rejected here.
   return validateStatementFiles(input.files, MAX_BANK_STATEMENT_FILES);
+}
+
+/** Server-side shape validation for the SESSION door (never trusts the client). */
+function validateSubmission(input: SubmitStatementsInput): string | null {
+  if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
+  if (!input.sessionId || input.sessionId.trim().length === 0)
+    return BINDING_ERROR;
+  return validatePayload(input);
+}
+
+/** Server-side shape validation for the TOKEN door. */
+function validateTokenSubmission(
+  input: SubmitStatementsByTokenInput,
+): string | null {
+  if (!input.token || input.token.trim().length === 0)
+    return INVALID_TOKEN_ERROR;
+  return validatePayload(input);
 }
 
 /** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
@@ -183,6 +272,37 @@ class MemoryBankStatementStore implements BankStatementStore {
         size: f.size,
       })),
     });
+    return { ok: true, id };
+  }
+
+  async submitStatementsByToken(
+    input: SubmitStatementsByTokenInput,
+  ): Promise<SubmitStatementsResult> {
+    const validationError = validateTokenSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // The stub CIS store holds its tokens in the same process, so the two singletons
+    // agree about what a token means here exactly as the Supabase pair do.
+    const leadId = await memoryCisDocumentStore.findLeadForUnexpiredToken(
+      input.token,
+    );
+    if (!leadId) return { ok: false, error: INVALID_TOKEN_ERROR };
+
+    const id = `bsu_${++this.seq}`;
+    // File names/sizes only — never file contents, and never the token.
+    // eslint-disable-next-line no-console
+    console.info(
+      "[bank-statements] token batch received (stub, not persisted)",
+      {
+        id,
+        leadId,
+        accountLabel: input.accountLabel,
+        files: input.files.map((f) => ({
+          name: sanitiseFilename(f.name),
+          size: f.size,
+        })),
+      },
+    );
     return { ok: true, id };
   }
 
@@ -244,6 +364,47 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       return { ok: false, error: BINDING_ERROR };
     }
 
+    return await this.writeBatch(input.leadId, input.sessionId, input);
+  }
+
+  async submitStatementsByToken(
+    input: SubmitStatementsByTokenInput,
+  ): Promise<SubmitStatementsResult> {
+    const validationError = validateTokenSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // The token IS the ownership proof — it resolves to the lead server-side, so no
+    // lead id ever crosses the wire in either direction on this door.
+    const leadId = await new SupabaseCisDocumentStore(
+      this.client,
+    ).findLeadForUnexpiredToken(input.token);
+    if (!leadId) return { ok: false, error: INVALID_TOKEN_ERROR };
+
+    // session_id is NULL: this batch had no calculator session, which is the whole
+    // reason this door exists. Null therefore reads as "arrived via an upload link".
+    return await this.writeBatch(leadId, null, input);
+  }
+
+  /**
+   * Store the files and record the batch. Shared by BOTH doors, deliberately: the
+   * ownership proof differs above, but what gets written must not, or the two would
+   * drift about consent, path layout or file metadata.
+   *
+   * Takes an already-PROVEN leadId — it performs no ownership check of its own, so it
+   * must never be called with a lead id straight off a request.
+   */
+  private async writeBatch(
+    leadId: string,
+    sessionId: string | null,
+    input: {
+      accountLabel?: string;
+      periodStart?: string;
+      periodEnd?: string;
+      consent: boolean;
+      consentAt: string;
+      files: UploadFile[];
+    },
+  ): Promise<SubmitStatementsResult> {
     // One row per batch — a fresh id doubles as the storage-path prefix so files and the
     // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{filename}.
     const batchId = crypto.randomUUID();
@@ -254,7 +415,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     const stored: ReturnType<typeof fileMetadata>[] = [];
     for (const file of input.files) {
       const safeName = sanitiseFilename(file.name);
-      const path = `${input.leadId}/${batchId}/${safeName}`;
+      const path = `${leadId}/${batchId}/${safeName}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
@@ -275,8 +436,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       .from("bank_statement_uploads")
       .insert({
         id: batchId,
-        lead_id: input.leadId,
-        session_id: input.sessionId,
+        lead_id: leadId,
+        session_id: sessionId,
         account_label: input.accountLabel?.trim() || null,
         period_start: input.periodStart || null,
         period_end: input.periodEnd || null,
@@ -309,6 +470,16 @@ export class SupabaseBankStatementStore implements BankStatementStore {
    * not try/catch-based) unavailable check straight to Next's generic error
    * boundary, rather than the retry state the questions page renders for a read
    * failure.
+   *
+   * KNOWN AND ACCEPTED: `null` means three things — no such row, a query error, or
+   * an unexpected throw — so the three admin routes that read `!batch` as 404
+   * report `not_found` for what may be a transient outage. That ambiguity PREDATES
+   * the try/catch (a query error already returned null); the wrap widened it by one
+   * case rather than introducing it, and `console.error` still gives an operator the
+   * real cause. Reviewed again on 2026-08-12 and left as is: the fix is a
+   * discriminated result instead of `null`, which changes this interface, its
+   * in-memory stub, all three routes and `loadCaseProposals` — worth doing when a
+   * staff member is actually misled by a `not_found`, not before.
    */
   async getBatch(uploadId: string): Promise<BatchRow | null> {
     try {

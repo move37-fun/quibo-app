@@ -64,6 +64,13 @@ const state = vi.hoisted(() => ({
   }[],
   saveAnswerResult: true,
   saveMethodLockResult: true,
+  locks: [] as {
+    vehicleId: string;
+    method: "mileage" | "actuals";
+    chosenAt: string;
+    firstTaxYear: string;
+  }[],
+  vehicles: [] as { id: string; label: string }[],
 }));
 
 const getCurrentProfile = vi.fn(async () => state.profile);
@@ -80,15 +87,27 @@ const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
 const saveMethodLock = vi.fn(
   async (_profileId: string, _lock: unknown) => state.saveMethodLockResult,
 );
+const listMethodLocks = vi.fn(async (_profileId: string) => state.locks);
+const listVehicles = vi.fn(async (_profileId: string) => state.vehicles);
+const createVehicle = vi.fn(async (_profileId: string, label: string) => ({
+  id: `veh-new-${label.toLowerCase().replace(/\s+/g, "-")}`,
+  label,
+}));
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     saveAnswer: (input: unknown) => saveAnswer(input),
     saveMethodLock: (profileId: string, lock: unknown) =>
       saveMethodLock(profileId, lock),
     listAnswers: vi.fn(async () => []),
-    getMethodLock: vi.fn(async () => null),
+    listMethodLocks: (profileId: string) => listMethodLocks(profileId),
+    listVehicles: (profileId: string) => listVehicles(profileId),
+    createVehicle: (profileId: string, label: string) =>
+      createVehicle(profileId, label),
   }),
 }));
+
+/** The vehicle this session's profile owns, for the ownership checks below. */
+const OWNED_VEHICLE = { id: "veh-van", label: "White Transit" };
 
 import { POST } from "./route";
 
@@ -124,12 +143,17 @@ beforeEach(() => {
   ];
   state.saveAnswerResult = true;
   state.saveMethodLockResult = true;
+  state.locks = [];
+  state.vehicles = [OWNED_VEHICLE];
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   getCurrentProfile.mockClear();
   findAdoptableCases.mockClear();
   saveAnswer.mockClear();
   saveMethodLock.mockClear();
+  listMethodLocks.mockClear();
+  listVehicles.mockClear();
+  createVehicle.mockClear();
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -210,10 +234,11 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveMethodLock).not.toHaveBeenCalled();
   });
 
-  it("also persists a method lock when the answer is motor_method", async () => {
+  it("also persists a method lock, keyed on the VEHICLE, when the answer is motor_method", async () => {
     const motorAnswer = {
-      questionId: "motor_method",
+      questionId: `motor_method:${OWNED_VEHICLE.id}`,
       kind: "motor_method",
+      vehicleId: OWNED_VEHICLE.id,
       method: "mileage",
       businessMiles: 1200,
     };
@@ -222,11 +247,144 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveMethodLock).toHaveBeenCalledTimes(1);
     const [profileId, lock] = saveMethodLock.mock.calls[0] as [
       string,
-      { method: string; firstTaxYear: string },
+      { vehicleId: string; method: string; firstTaxYear: string },
     ];
     expect(profileId).toBe("profile-1");
+    // The vehicle is what HMRC's rule turns on — a lock without it binds the
+    // person, which is the rule Aaron superseded on 2026-08-10.
+    expect(lock.vehicleId).toBe(OWNED_VEHICLE.id);
     expect(lock.method).toBe("mileage");
     expect(lock.firstTaxYear).toBe("2025/26");
+  });
+
+  it("REFUSES a method that contradicts the vehicle's existing lock", async () => {
+    // gov.uk: "Once you use the flat rates for a vehicle, you must continue to
+    // do so as long as you use that vehicle for your business."
+    //
+    // Under the per-person key this was enforced by SILENCE — the question was
+    // simply never re-asked. It cannot be now: the method question is asked
+    // every year to collect that year's mileage, so this route is the only
+    // place the lock can bite. Without it the answer and the claim would
+    // silently disagree — the claim right, the screen wrong.
+    state.locks = [
+      {
+        vehicleId: OWNED_VEHICLE.id,
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    ];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
+          kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
+          method: "actuals",
+          businessMiles: null,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("method_locked");
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("ACCEPTS re-answering with the same method a vehicle is already locked to", async () => {
+    // Re-answering is how this year's mileage is collected for a returning
+    // subbie, so it must not 409 — the store keeps the earliest lock per
+    // vehicle, making the extra row harmless.
+    state.locks = [
+      {
+        vehicleId: OWNED_VEHICLE.id,
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    ];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
+          kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
+          method: "mileage",
+          businessMiles: 9_000,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("REFUSES a vehicle id the session's profile does not own", async () => {
+    // The same class of hole `leadId` is re-derived to close: without this,
+    // knowing (or guessing) a vehicle id would let one customer record a
+    // regulated method choice against a stranger's van.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "motor_method:veh-someone-else",
+          kind: "motor_method",
+          vehicleId: "veh-someone-else",
+          method: "mileage",
+          businessMiles: 1200,
+        },
+      }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveMethodLock).not.toHaveBeenCalled();
+  });
+
+  it("MINTS vehicle ids server-side for a roster answer, never trusting the body", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [
+            { id: OWNED_VEHICLE.id, label: OWNED_VEHICLE.label },
+            { id: null, label: "Blue Astra" },
+          ],
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(createVehicle).toHaveBeenCalledTimes(1);
+    expect(createVehicle).toHaveBeenCalledWith("profile-1", "Blue Astra");
+    const [saved] = saveAnswer.mock.calls[0] as [
+      { answer: { vehicles: { id: string }[] } },
+    ];
+    // Every stored id is a real one — the null the client sent is gone.
+    expect(saved.answer.vehicles.every((v) => typeof v.id === "string")).toBe(
+      true,
+    );
+  });
+
+  it("REFUSES a roster claiming a vehicle the profile does not own", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [{ id: "veh-someone-else", label: "Not mine" }],
+        },
+      }),
+    );
+
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
   });
 
   it("writes no method lock for a non-motor answer", async () => {
@@ -426,8 +584,9 @@ describe("POST /api/dashboard/answers", () => {
       post({
         leadId: "lead-1",
         answer: {
-          questionId: "motor_method",
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
           kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
           method: "mileage",
           businessMiles: 8_200.5,
         },
@@ -443,8 +602,9 @@ describe("POST /api/dashboard/answers", () => {
       post({
         leadId: "lead-1",
         answer: {
-          questionId: "motor_method",
+          questionId: `motor_method:${OWNED_VEHICLE.id}`,
           kind: "motor_method",
+          vehicleId: OWNED_VEHICLE.id,
           method: "mileage",
           businessMiles: -100,
         },
