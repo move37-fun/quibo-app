@@ -26,6 +26,8 @@
 import { DECLARATION_VERSION } from "@/config/declaration";
 import {
   computeSa103sBoxes,
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
   SA103S_BOX_MAP,
   SA103S_CASH_BASIS_EMPTY_BOXES,
   SA103S_TAX_YEAR_END,
@@ -360,6 +362,32 @@ export const PREPARE_AND_POST_NOTICE =
   "file on your behalf, and you remain responsible for the figures on your return.";
 
 /**
+ * The deadline line that opens BOTH cover-sheet checklists.
+ *
+ * WHY IT HAS TO BE ON THE PAPER. The route-choice screen already tells a subbie that
+ * after the paper deadline a posted return counts as late and they would need to file
+ * online instead. That warning exists on screen only and is gone the moment the tab
+ * closes — while the pack it warned them about is sitting in their hands, undated. The
+ * scenario the deadline work was about (download in December, post in January, £100
+ * penalty) was therefore unmitigated on the one artefact that survives the session.
+ *
+ * BOTH DATES, not just the paper one. Naming only the paper deadline would tell someone
+ * who has missed it that they are late without telling them what to do instead, which is
+ * the more useful half — the online route stays open for another three months and is
+ * reachable from the same prepared figures.
+ *
+ * THE DATES COME FROM CONFIG, NEVER A CLOCK. `lib/filing/` is pure and deterministic, so
+ * there is no "is it past October yet" branch here and there must not be one: the module
+ * cannot know when the subbie will actually post. The copy states what changes and lets
+ * them apply it. Bump SA_PAPER_FILING_DEADLINE / SA_ONLINE_FILING_DEADLINE with the form
+ * year — config/hmrc-boxes.test.ts asserts they track SA103S_TAX_YEAR_END.
+ */
+export const POST_BY_DEADLINE_ITEM =
+  `Post it so HMRC receive it by ${SA_PAPER_FILING_DEADLINE}. Later counts as late ` +
+  `(£100 minimum penalty) — you would have to file online instead, by ` +
+  `${SA_ONLINE_FILING_DEADLINE}.`;
+
+/**
  * The steps only the subbie can do, printed on the generated PDF's cover sheet.
  *
  * HMRC will reject an unsigned return, and we deliberately never fill the box 22 signature or
@@ -368,6 +396,12 @@ export const PREPARE_AND_POST_NOTICE =
  * moment they close the tab, and we also drop HMRC's own guidance sheet from the PDF.
  */
 export const POST_CHECKLIST: readonly string[] = [
+  // FIRST because it is the only item with a hard date on it, and the only one whose
+  // cost is a penalty rather than a query. The route-choice SCREEN already warns that a
+  // posted return after 31 October counts as late — but that warning dies with the tab,
+  // and the failure it guards against is precisely someone downloading in December and
+  // posting in January. Until now the artefact in their hand said nothing.
+  POST_BY_DEADLINE_ITEM,
   "Check every figure against your own records — you are responsible for what you send.",
   // TR2 now carries the subbie's OWN answers, so this line asks them to check their answers
   // rather than ours. The PR #213 wording ("we have answered 'No' to every question except
@@ -402,6 +436,10 @@ export const POST_CHECKLIST: readonly string[] = [
  * pages are missing, which HMRC queries months later.
  */
 export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
+  // Same first line as POST_CHECKLIST, and it matters MORE here: this route asks the
+  // subbie to hand-write a page of details before posting, so the gap between download
+  // and post is longer by construction.
+  POST_BY_DEADLINE_ITEM,
   "In black ink, fill in the blanks we have left you — the details only you can give.",
   "Page TR 1: your UTR, National Insurance number, date of birth and address. HMRC cannot process the return without the UTR and NI number.",
   // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
