@@ -25,6 +25,12 @@ import { GroupLines } from "./GroupLines";
 const WITHHELD_TEXT: Record<WithheldReason, string> = {
   mileage_rates_not_signed_off:
     "We can't work out your mileage for this tax year yet, so it isn't included in this total.",
+  // Says plainly that the miles are NOT lost, only not priced yet. Without
+  // that, a rider reads "not included" as "you can't claim it" and either
+  // under-claims or adds it back by hand at the car rate — which is the
+  // over-claim this whole question exists to prevent.
+  mileage_motorcycle_not_supported:
+    "Motorcycles are paid at a different rate from cars and vans, so we work those miles out by hand. They're not in this total yet — we'll come back to you with the figure.",
   use_of_home_below_minimum:
     "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
   use_of_home_months_not_answered:

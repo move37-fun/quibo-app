@@ -48,7 +48,7 @@ const apportionQuestion: Question = {
 };
 
 /** The one vehicle almost every test here runs against. */
-const VAN = { id: "veh-van", label: "White Transit" };
+const VAN = { id: "veh-van", label: "White Transit", kind: "car_van" } as const;
 
 const motorMethodQuestion: Question = {
   id: `motor_method:${VAN.id}`,
@@ -235,7 +235,9 @@ describe("QuestionRunner", () => {
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      vehicles: [{ id: null, label: "Blue Astra" }],
+      // Car/van is the default segment — the overwhelming majority, and the
+      // safe direction to default in (see VehicleKind).
+      vehicles: [{ id: null, label: "Blue Astra", kind: "car_van" }],
     });
   });
 
@@ -257,7 +259,37 @@ describe("QuestionRunner", () => {
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      vehicles: [{ id: VAN.id, label: VAN.label }],
+      // The known vehicle's own stored kind rides along; the server re-reads it
+      // from its own row regardless, so this can never buy a different rate.
+      vehicles: [{ id: VAN.id, label: VAN.label, kind: VAN.kind }],
+    });
+  });
+
+  // The question that stops a rider being paid at the car rate. Without it the
+  // roster would record a motorcycle as a van and recompute would price its
+  // miles at 45p against HMRC's 24p.
+  it("records a motorcycle as such when the rider picks that segment", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Honda" },
+    });
+    fireEvent.click(screen.getByText("Motorcycle"));
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [{ id: null, label: "Honda", kind: "motorcycle" }],
     });
   });
 
@@ -290,7 +322,11 @@ describe("QuestionRunner", () => {
     // not something a subbie should have to infer from a choice made three
     // screens ago.
     const onAnswer = vi.fn(async () => true);
-    const CAR = { id: "veh-car", label: "Blue Astra" };
+    const CAR = {
+      id: "veh-car",
+      label: "Blue Astra",
+      kind: "car_van",
+    } as const;
     render(
       <QuestionRunner
         questions={[

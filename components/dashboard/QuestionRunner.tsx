@@ -53,6 +53,10 @@ import {
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  DEFAULT_VEHICLE_KIND,
+  type VehicleKind,
+} from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
@@ -275,15 +279,33 @@ function VehicleRosterQuestion({
   onAnswer: (answer: AnswerDraft) => void;
 }) {
   const [picked, setPicked] = useState<readonly string[]>([]);
-  const [added, setAdded] = useState<readonly string[]>([]);
+  const [added, setAdded] = useState<
+    readonly { label: string; kind: VehicleKind }[]
+  >([]);
   const [draft, setDraft] = useState("");
+  // The kind for the vehicle currently being typed. Defaulted to car/van
+  // because that is what nearly every subbie drives, and getting it wrong in
+  // THIS direction is safe: a car/van declared for a motorcycle is caught by
+  // the rider reading the segment, whereas the reverse would silently apply a
+  // rate we hold. The server still refuses an entry with no kind at all.
+  const [draftKind, setDraftKind] = useState<VehicleKind>(DEFAULT_VEHICLE_KIND);
 
   const trimmedDraft = draft.trim();
   const entries = [
     ...question.known
       .filter((v) => picked.includes(v.id))
-      .map((v) => ({ id: v.id as string | null, label: v.label })),
-    ...added.map((label) => ({ id: null as string | null, label })),
+      // The stored kind rides along, but the SERVER re-reads it from its own
+      // row for an existing vehicle — this value is never what decides the rate.
+      .map((v) => ({
+        id: v.id as string | null,
+        label: v.label,
+        kind: v.kind,
+      })),
+    ...added.map(({ label, kind }) => ({
+      id: null as string | null,
+      label,
+      kind,
+    })),
   ];
 
   return (
@@ -324,9 +346,10 @@ function VehicleRosterQuestion({
           </div>
         )}
 
-        {added.map((label) => (
+        {added.map(({ label, kind }) => (
           <p key={label} className="text-sm">
             {label}
+            {kind === "motorcycle" ? " — motorcycle" : ""}
           </p>
         ))}
 
@@ -341,16 +364,40 @@ function VehicleRosterQuestion({
             variant="outline"
             disabled={
               trimmedDraft.length === 0 ||
-              added.includes(trimmedDraft) ||
+              added.some((v) => v.label === trimmedDraft) ||
               entries.length >= 10
             }
             onClick={() => {
-              setAdded((current) => [...current, trimmedDraft]);
+              setAdded((current) => [
+                ...current,
+                { label: trimmedDraft, kind: draftKind },
+              ]);
               setDraft("");
+              setDraftKind(DEFAULT_VEHICLE_KIND);
             }}
           >
             Add
           </Button>
+        </div>
+
+        {/* Asked because HMRC pays a DIFFERENT rate for motorcycles (24p) than
+            for cars and vans (45p/25p), and we compute only the latter. A rider
+            who is never asked would silently be paid at nearly double the
+            approved rate on a return they sign. */}
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground" id="vehicle-kind-label">
+            Is it a car or van, or a motorcycle?
+          </p>
+          <SegmentedRadio
+            aria-labelledby="vehicle-kind-label"
+            value={draftKind}
+            onValueChange={(value) => setDraftKind(value as VehicleKind)}
+          >
+            <SegmentedRadioItem value="car_van">Car or van</SegmentedRadioItem>
+            <SegmentedRadioItem value="motorcycle">
+              Motorcycle
+            </SegmentedRadioItem>
+          </SegmentedRadio>
         </div>
       </CardContent>
       <CardFooter className="justify-end">

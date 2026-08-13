@@ -9,7 +9,7 @@ import type {
   Proposal,
 } from "@/lib/expense-categorise/types";
 import type { Pence } from "@/lib/statement-parse/money";
-import type { ExpenseMethod, Vehicle } from "./method-lock";
+import type { ExpenseMethod, Vehicle, VehicleKind } from "./method-lock";
 
 /**
  * One option on the attribution screen: a vehicle, plus the method it is locked
@@ -241,7 +241,20 @@ export type Answer =
 export interface VehicleRosterDraft {
   questionId: string;
   kind: "vehicle_roster";
-  vehicles: readonly { id: string | null; label: string }[];
+  vehicles: readonly {
+    id: string | null;
+    label: string;
+    /**
+     * Car/van or motorcycle — REQUIRED, because the route refuses a roster
+     * entry without one rather than defaulting (defaulting is how a motorcycle
+     * lands on the 45p car rate silently). Declared here so a client that
+     * stops sending it is a compile error, not a 400 discovered in production.
+     *
+     * Only honoured for a NEW vehicle (`id: null`); for an existing one the
+     * server reads the kind off its own row.
+     */
+    kind: VehicleKind;
+  }[];
 }
 
 /** Anything the question runner can post — see `VehicleRosterDraft`. */

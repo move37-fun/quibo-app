@@ -91,13 +91,16 @@ function stubAuthorise(body: unknown, ok = true): ReturnType<typeof vi.fn> {
   return fetchMock;
 }
 
-function renderFlow() {
+function renderFlow(
+  props: Partial<React.ComponentProps<typeof AuthorisationFlow>> = {},
+) {
   return render(
     <AuthorisationFlow
       leadId="lead-1"
       result={RESULT}
       applied={APPLIED}
       flags={[]}
+      {...props}
     />,
   );
 }
@@ -217,5 +220,35 @@ describe("AuthorisationFlow", () => {
       ).toBeTruthy(),
     );
     expect(screen.queryByText(/we've recorded that you're happy/i)).toBeNull();
+  });
+
+  // The link that carries the AUTHORISED figure into the SA100. It must appear
+  // only AFTER authorising, because the prepared-return page is built from the
+  // snapshot and refuses without one — offering it earlier would send the
+  // customer to a dead end.
+  it("offers the prepared return only once the figure is authorised", async () => {
+    const { container } = renderFlow({
+      preparedReturnHref: "/dashboard/return?case=lead-1",
+    });
+
+    expect(
+      container.querySelector('[data-slot="prepare-return-cta"]'),
+    ).toBeNull();
+
+    await authorise();
+
+    const cta = container.querySelector('[data-slot="prepare-return-cta"]');
+    expect(cta?.getAttribute("href")).toBe("/dashboard/return?case=lead-1");
+  });
+
+  // Null is what a dark PAPER_POST_FLOW_ENABLED produces, and it must leave the
+  // post-authorise screen exactly as it was.
+  it("shows no prepared-return link when that flow is dark", async () => {
+    const { container } = renderFlow({ preparedReturnHref: null });
+    await authorise();
+
+    expect(
+      container.querySelector('[data-slot="prepare-return-cta"]'),
+    ).toBeNull();
   });
 });

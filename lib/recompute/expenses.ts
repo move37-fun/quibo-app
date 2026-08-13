@@ -83,17 +83,48 @@ export function computeExpenseComponents(
   // product must not guess in. Aggregating consumes the 45p tier once and errs
   // toward under-claiming. Flagged for Aaron — see the task note; if he confirms
   // per-vehicle, this loop is where it changes.
+  // MOTORCYCLES ARE EXCLUDED FROM THE TIERED TOTAL, not run through it. HMRC's
+  // motorcycle rate is 24p against the 45p/25p car-and-van table these tiers
+  // hold, so including those miles would claim nearly double the approved
+  // amount — on a figure the subbie signs, and it would reconcile perfectly
+  // against every other box. Their miles are recorded and named in `withheld`
+  // for a human to price. See VehicleKind for the decision behind this.
+  const roster = caseAnswer(answers, "vehicle_roster");
+  const motorcycleIds = new Set(
+    roster?.kind === "vehicle_roster"
+      ? roster.vehicles.flatMap((v) => (v.kind === "motorcycle" ? [v.id] : []))
+      : [],
+  );
+
   let mileagePence: Pence | null = null;
-  if (mileageVehicles.size > 0) {
+  const mileageOnAMotorcycle = [...mileageVehicles].some((id) =>
+    motorcycleIds.has(id),
+  );
+  // Only the car-and-van vehicles reach the rate table.
+  const pricedMileageVehicles = [...mileageVehicles].filter(
+    (id) => !motorcycleIds.has(id),
+  );
+
+  if (pricedMileageVehicles.length > 0) {
     const totalBusinessMiles = motorAnswers.reduce(
       (miles, a) =>
-        a.kind === "motor_method" && a.method === "mileage"
+        a.kind === "motor_method" &&
+        a.method === "mileage" &&
+        !motorcycleIds.has(a.vehicleId)
           ? miles + (a.businessMiles ?? 0)
           : miles,
       0,
     );
     mileagePence = mileageClaimPence(totalBusinessMiles, taxYear);
     if (mileagePence === null) withheld.push("mileage_rates_not_signed_off");
+  }
+
+  // Pushed independently of the branch above: a subbie whose ONLY vehicle is a
+  // motorcycle has no priced vehicles at all, so nothing else would tell them
+  // their miles were left out. `mileagePence` stays null in that case, which is
+  // "withheld", never a nil claim.
+  if (mileageOnAMotorcycle) {
+    withheld.push("mileage_motorcycle_not_supported");
   }
 
   // Vehicle costs the bank statement never saw (cash fuel, a cash repair).

@@ -89,10 +89,13 @@ const saveMethodLock = vi.fn(
 );
 const listMethodLocks = vi.fn(async (_profileId: string) => state.locks);
 const listVehicles = vi.fn(async (_profileId: string) => state.vehicles);
-const createVehicle = vi.fn(async (_profileId: string, label: string) => ({
-  id: `veh-new-${label.toLowerCase().replace(/\s+/g, "-")}`,
-  label,
-}));
+const createVehicle = vi.fn(
+  async (_profileId: string, label: string, kind: string) => ({
+    id: `veh-new-${label.toLowerCase().replace(/\s+/g, "-")}`,
+    label,
+    kind,
+  }),
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     saveAnswer: (input: unknown) => saveAnswer(input),
@@ -101,13 +104,20 @@ vi.mock("@/lib/live-questions/store", () => ({
     listAnswers: vi.fn(async () => []),
     listMethodLocks: (profileId: string) => listMethodLocks(profileId),
     listVehicles: (profileId: string) => listVehicles(profileId),
-    createVehicle: (profileId: string, label: string) =>
-      createVehicle(profileId, label),
+    // Forwards the KIND too. This wrapper names its arguments explicitly, so a
+    // new one is silently dropped unless it is added here — which is what the
+    // "never trusting the body" test caught when `kind` was introduced.
+    createVehicle: (profileId: string, label: string, kind: string) =>
+      createVehicle(profileId, label, kind),
   }),
 }));
 
 /** The vehicle this session's profile owns, for the ownership checks below. */
-const OWNED_VEHICLE = { id: "veh-van", label: "White Transit" };
+const OWNED_VEHICLE = {
+  id: "veh-van",
+  label: "White Transit",
+  kind: "car_van",
+} as const;
 
 import { POST } from "./route";
 
@@ -352,8 +362,12 @@ describe("POST /api/dashboard/answers", () => {
           questionId: "vehicle_roster",
           kind: "vehicle_roster",
           vehicles: [
-            { id: OWNED_VEHICLE.id, label: OWNED_VEHICLE.label },
-            { id: null, label: "Blue Astra" },
+            {
+              id: OWNED_VEHICLE.id,
+              label: OWNED_VEHICLE.label,
+              kind: "car_van",
+            },
+            { id: null, label: "Blue Astra", kind: "car_van" },
           ],
         },
       }),
@@ -361,7 +375,11 @@ describe("POST /api/dashboard/answers", () => {
 
     expect(res.status).toBe(201);
     expect(createVehicle).toHaveBeenCalledTimes(1);
-    expect(createVehicle).toHaveBeenCalledWith("profile-1", "Blue Astra");
+    expect(createVehicle).toHaveBeenCalledWith(
+      "profile-1",
+      "Blue Astra",
+      "car_van",
+    );
     const [saved] = saveAnswer.mock.calls[0] as [
       { answer: { vehicles: { id: string }[] } },
     ];
@@ -378,13 +396,59 @@ describe("POST /api/dashboard/answers", () => {
         answer: {
           questionId: "vehicle_roster",
           kind: "vehicle_roster",
-          vehicles: [{ id: "veh-someone-else", label: "Not mine" }],
+          vehicles: [
+            { id: "veh-someone-else", label: "Not mine", kind: "car_van" },
+          ],
         },
       }),
     );
 
     expect(res.status).toBe(404);
     expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  // REFUSED, not defaulted. Defaulting an absent kind to car/van is exactly how
+  // a motorcycle would land on the 45p rate without anyone choosing it.
+  it("rejects a roster entry with no vehicle kind", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [{ id: null, label: "Blue Astra" }],
+        },
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  // The kind of an EXISTING vehicle comes from its stored row, so a body
+  // claiming a motorcycle is a van cannot buy the car-and-van mileage rate.
+  it("ignores a body that re-declares an owned vehicle's kind", async () => {
+    await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [
+            {
+              id: OWNED_VEHICLE.id,
+              label: OWNED_VEHICLE.label,
+              kind: "motorcycle",
+            },
+          ],
+        },
+      }),
+    );
+
+    const [saved] = saveAnswer.mock.calls[0] as [
+      { answer: { vehicles: { kind: string }[] } },
+    ];
+    expect(saved.answer.vehicles[0].kind).toBe(OWNED_VEHICLE.kind);
   });
 
   it("writes no method lock for a non-motor answer", async () => {
