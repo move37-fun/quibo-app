@@ -215,12 +215,17 @@ npx wrangler secret list --env production | grep STRIPE
 production `vars` block and needs a **PR** — it is a tracked file. It also only takes effect
 on the next production **deploy**, so it goes live with the release, not immediately.
 
-`STRIPE_PUBLISHABLE_KEY` is **not** a secret and goes in `wrangler.jsonc` as a production
-`var`. It must be **added** — the production `vars` block does not contain it today; the
-comment at lines 79–82 says Gabriel/Rich add it manually at go-live. (Staging's is present
-but still `pk_test_REPLACE_ME`, so Stripe is unwired in test mode too.) The key reaches the
-browser through the setup-intent route's response rather than a `NEXT_PUBLIC_` build-time
-var, because this app reads env at runtime on the Worker.
+`STRIPE_PUBLISHABLE_KEY` is **not** a secret and lives in `wrangler.jsonc` as a production
+`var`. **DONE, 13 Aug 2026** — `pk_live_51T6DGUAnoseFtqQt…` is in the production `vars`
+block; the `51T6DGUAnoseFtqQt` fragment is the account id, so a key from the wrong account
+shows up on inspection. It reaches the browser through the setup-intent route's response
+rather than a `NEXT_PUBLIC_` build-time var, because this app reads env at runtime on the
+Worker.
+
+**Staging is still `pk_test_REPLACE_ME`**, so the test rail is unwired in staging even though
+the Quibo sandbox now has real test keys (they are in `.dev.vars`, which is how
+`npm run probe:stripe` runs). That only matters if you want to exercise billing on staging;
+`BILLING_ENABLED` is false there too, so nothing is broken by leaving it.
 
 > ⚠️ **Run `wrangler secret put` in a real terminal.** With no TTY it reads the value from
 > **stdin**, uploads an **empty string**, and still prints `✨ Success! Uploaded secret`.

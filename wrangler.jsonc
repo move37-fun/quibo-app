@@ -39,8 +39,11 @@
   //   npx wrangler secret put STRIPE_SECRET_KEY            --env production
   //   npx wrangler secret put STRIPE_WEBHOOK_SECRET        --env production
   //   (repeat each with --env preview)
-  // Stripe: set the TEST-mode secrets on --env preview now; leave production (LIVE keys)
-  // for Gabriel/Rich to add manually later.
+  // Stripe: production's LIVE secrets (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) ARE
+  // set as of 12 Aug 2026 and its publishable key is in the production vars below.
+  // Preview's TEST-mode secrets are still unset, and its publishable key is still
+  // pk_test_REPLACE_ME — staging's rail is unwired. Neither can charge anyone:
+  // config/billing.ts BILLING_ENABLED is false.
   "env": {
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
@@ -104,13 +107,32 @@
         // here because both were decided together, not because they are one switch.
         // Also requires EXPENSE_TAXONOMY_SIGNED_OFF (config/expense-categories.ts), true
         // since Aaron's 5 Aug 2026 sign-off.
-        "EXPENSE_CATEGORISE_ENABLED": "true"
+        "EXPENSE_CATEGORISE_ENABLED": "true",
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
-        // Stripe LIVE keys are intentionally NOT set here yet — Gabriel/Rich add the
-        // live STRIPE_PUBLISHABLE_KEY (var) + STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET
-        // (secrets) manually when going live. Billing stays off until then
-        // (config/billing.ts BILLING_ENABLED = false).
+        // Stripe LIVE publishable key (NON-secret — it ships to every browser by
+        // design, which is why it belongs in this tracked file rather than in a
+        // secret). Account acct_1T6DGUAnoseFtqQt (Allen Living Limited); the
+        // `51T6DGUAnoseFtqQt` fragment is that account id, so a key pasted from the
+        // wrong account is visible on inspection.
+        //
+        // Reaches the browser through POST /api/billing/setup-intent's response, not
+        // a NEXT_PUBLIC_ build-time var, because this app reads env at runtime on the
+        // Worker (same reasoning as SUPABASE_ANON_KEY above).
+        //
+        // Its two SECRET counterparts are already set on this env via
+        // `wrangler secret put` and are NOT in this file: STRIPE_SECRET_KEY (a
+        // RESTRICTED live key, write on Customers/SetupIntents/PaymentIntents only)
+        // and STRIPE_WEBHOOK_SECRET. Verified 12 Aug 2026 — an unsigned POST to
+        // /api/stripe/webhook returns 400, not 503, which is what proves both are
+        // non-empty (see docs/stripe-go-live.md §5.3).
+        //
+        // ⚠️ THIS DOES NOT ENABLE BILLING. `BILLING_ENABLED` in config/billing.ts is
+        // still `false`, so no mandate is created and no card is charged. Going live
+        // is that separate one-line flip, and docs/stripe-go-live.md §8 requires the
+        // Terms rewrite to be PUBLISHED first — app/terms/page.tsx currently still
+        // promises we never charge before HMRC confirms a refund.
+        "STRIPE_PUBLISHABLE_KEY": "pk_live_51T6DGUAnoseFtqQtmPKKNDj7pgN2EvuzVmqkUVM0Ea9WnP1X1H3g5sdmrVpfPPJNojiWnDEJIAs05U0AvaNc653c00jRBLfYMv"
       }
     },
 
