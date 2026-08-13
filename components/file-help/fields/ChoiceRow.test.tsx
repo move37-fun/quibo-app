@@ -24,7 +24,13 @@ import { Form } from "@/components/ui/form";
 
 const QUESTION = "Did this business cease before 6 April 2026?";
 
-function Harness({ onValues }: { onValues?: (v: string) => void }) {
+function Harness({
+  onValues,
+  hint,
+}: {
+  onValues?: (v: string) => void;
+  hint?: string | null;
+}) {
   const form = useForm<{ ceased: string }>({
     defaultValues: { ceased: CHOICE_UNANSWERED },
   });
@@ -32,7 +38,12 @@ function Harness({ onValues }: { onValues?: (v: string) => void }) {
   onValues?.(value);
   return (
     <Form {...form}>
-      <ChoiceRow control={form.control} name="ceased" question={QUESTION} />
+      <ChoiceRow
+        control={form.control}
+        name="ceased"
+        question={QUESTION}
+        hint={hint}
+      />
     </Form>
   );
 }
@@ -105,5 +116,30 @@ describe("ChoiceRow", () => {
     );
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
     expect(latest).toBe("yes");
+  });
+
+  it("renders no hint when it isn't given one", () => {
+    const { container } = render(<Harness />);
+    expect(container.querySelector('[data-slot="choice-hint"]')).toBeNull();
+  });
+
+  it("shows a hint UNDER the question, without changing what is asked", () => {
+    const hint = "Yes only if you are formally in business with someone.";
+    const { container } = render(<Harness hint={hint} />);
+
+    expect(
+      container.querySelector('[data-slot="choice-hint"]')?.textContent,
+    ).toBe(hint);
+    // The heading is HMRC's printed wording and must survive intact — the subbie is
+    // matching it against the form in their hand, and paraphrasing a tax question
+    // changes what is being asked.
+    expect(screen.getByText(QUESTION)).toBeTruthy();
+    // And the hint must NOT join the group's accessible name, or a screen reader
+    // reads a paragraph before every answer.
+    expect(
+      screen
+        .getByRole("radiogroup", { name: QUESTION })
+        .getAttribute("aria-label"),
+    ).toBe(QUESTION);
   });
 });
