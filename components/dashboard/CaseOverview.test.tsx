@@ -19,11 +19,53 @@ describe("CaseOverview", () => {
     expect(screen.queryByText(/all done/i)).toBeNull();
   });
 
-  it("says done only when there were proposals and none are outstanding", () => {
+  // WAS "all done" WITH NO LINK, and that was the sharpest break in the whole
+  // journey: the estimate, the card form and the authorise button all live
+  // behind /dashboard/questions in its no-questions-left branch, so a customer
+  // who answered their last question and then reloaded /dashboard could never
+  // reach their own figure again. "All done" was true and useless.
+  it("sends an all-answered case on to check its figure", () => {
     render(
       <CaseOverview leadId="lead-1" proposalCount={12} outstanding={[]} />,
     );
-    expect(screen.getByText(/all done/i)).toBeTruthy();
+    expect(screen.getByText(/ready to check/i)).toBeTruthy();
+    const link = screen.getByRole("button", { name: /check my figure/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
+  });
+
+  it("points an AUTHORISED case at its prepared return", () => {
+    // The second break: /dashboard/return's only link used to be gated on
+    // AuthorisationFlow's in-memory `state === "done"`, so authorising and
+    // closing the tab lost the return for good. Now it comes from the
+    // authorisation artefact, which survives a reload.
+    render(
+      <CaseOverview
+        leadId="lead-9"
+        proposalCount={12}
+        outstanding={[]}
+        authorised
+        preparedReturnHref="/dashboard/return?case=lead-9"
+      />,
+    );
+    expect(screen.getByText(/approved your figure/i)).toBeTruthy();
+    const link = screen.getByRole("button", { name: /see my return/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/return?case=lead-9");
+  });
+
+  it("offers an authorised case NO link while the paper-post flow is dark", () => {
+    // Never a button into a route that 404s — but it still says the figure is
+    // in, because pretending nothing happened would be worse.
+    render(
+      <CaseOverview
+        leadId="lead-9"
+        proposalCount={12}
+        outstanding={[]}
+        authorised
+        preparedReturnHref={null}
+      />,
+    );
+    expect(screen.getByText(/approved your figure/i)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says how many questions are waiting when proposals exist and some are unanswered", () => {
@@ -81,13 +123,11 @@ describe("CaseOverview", () => {
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-7");
   });
 
-  it("offers no question link in the two states that have nothing to answer", () => {
+  it("offers NO link in the one state that genuinely has nowhere to go", () => {
+    // Nothing categorised and nothing outstanding. This is now the ONLY
+    // linkless state — the all-answered case deliberately gained one, since
+    // that was where customers were getting stranded.
     render(<CaseOverview leadId="lead-1" proposalCount={0} outstanding={[]} />);
-    expect(screen.queryByText(/answer them now/i)).toBeNull();
-    cleanup();
-    render(
-      <CaseOverview leadId="lead-1" proposalCount={12} outstanding={[]} />,
-    );
-    expect(screen.queryByText(/answer them now/i)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

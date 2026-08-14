@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { getTradeContent } from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
@@ -53,6 +54,9 @@ export default async function TradePage({
     <TradeCalculatorPage
       content={content}
       paperPostEnabled={paperPostEnabled}
+      // Read from config here, server-side, for the same reason as the flag
+      // above: a client-read value would offer a /signup that 404s.
+      accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
     />
   );
 }

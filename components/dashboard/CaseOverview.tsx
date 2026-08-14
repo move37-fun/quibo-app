@@ -7,6 +7,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  type CaseNextStep,
+  caseNextStep,
+  nextStepHref,
+} from "@/lib/case-status/next-step";
 import type { Question } from "@/lib/live-questions/types";
 
 export interface CaseOverviewProps {
@@ -32,6 +37,21 @@ export interface CaseOverviewProps {
   proposalCount: number;
   /** Questions still needing an answer (buildQuestions()/applyAnswers()'s third bucket). */
   outstanding: readonly Question[];
+  /**
+   * Whether this case already carries an authorisation, resolved SERVER-side
+   * from `return_authorisations`.
+   *
+   * An artefact, deliberately, not client state. The link to the prepared
+   * return used to exist only while `AuthorisationFlow` held `state === "done"`
+   * in memory, so authorising and closing the tab lost it for good.
+   */
+  authorised?: boolean;
+  /**
+   * `/dashboard/return?case=…`, or null when PAPER_POST_FLOW_ENABLED is dark.
+   * Read server-side like `AuthorisationFlow`'s copy of it — this component
+   * never reads a flag.
+   */
+  preparedReturnHref?: string | null;
 }
 
 /**
@@ -59,65 +79,97 @@ export function CaseOverview({
   leadId,
   proposalCount,
   outstanding,
+  authorised = false,
+  preparedReturnHref = null,
 }: CaseOverviewProps) {
-  if (outstanding.length === 0 && proposalCount === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>We&apos;re still reading your statements</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p>
-            We haven&apos;t categorised any transactions yet, so there&apos;s
-            nothing for you to answer right now.
-          </p>
-          <p>We&apos;ll let you know as soon as we have questions for you.</p>
-        </CardContent>
-      </Card>
-    );
-  }
+  // ONE derivation for all four states, so no branch can quietly ship without a
+  // way out of it — which is exactly how "All done" ended up a dead end.
+  const step = caseNextStep({
+    outstandingCount: outstanding.length,
+    proposalCount,
+    authorised,
+    preparedReturnHref,
+  });
+  const href = nextStepHref(step, leadId);
 
-  if (outstanding.length === 0) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>All done</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          <p>
-            You&apos;ve answered every question we had about your transactions.
-            Nothing outstanding right now.
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
+  const { title, body, action } = copyFor(step);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
-          {outstanding.length} question{outstanding.length === 1 ? "" : "s"}{" "}
-          waiting for you
-        </CardTitle>
+        <CardTitle>{title}</CardTitle>
       </CardHeader>
-      <CardContent className="text-sm text-muted-foreground">
-        <p>
-          We found a few transactions we need your help with before we can
-          finish your return.
-        </p>
+      <CardContent className="space-y-2 text-sm text-muted-foreground">
+        {body.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </CardContent>
       {/*
-       * THE ONLY route into the question runner. Without it /dashboard/questions
-       * was reachable only by typing the URL — including the `?case=` param —
-       * so the "N questions waiting for you" state was a dead end and CLAUDE.md's
-       * claim that the runner is "reached from the customer dashboard" was false.
+       * The route onward, whatever the state. Rendered only when there is
+       * somewhere real to go: `awaiting_categorisation` has no next step, and an
+       * authorised case has none while PAPER_POST_FLOW_ENABLED is dark — a
+       * button into a 404 is worse than no button.
        */}
-      <CardFooter>
-        <Button render={<Link href={`/dashboard/questions?case=${leadId}`} />}>
-          Answer them now
-        </Button>
-      </CardFooter>
+      {href && action && (
+        <CardFooter>
+          <Button render={<Link href={href} />}>{action}</Button>
+        </CardFooter>
+      )}
     </Card>
   );
+}
+
+/**
+ * Copy per state. A `Record` on the step kind, so a new state cannot ship
+ * without someone writing what the customer is told.
+ */
+function copyFor(step: CaseNextStep): {
+  title: string;
+  body: readonly string[];
+  action: string | null;
+} {
+  switch (step.kind) {
+    case "awaiting_categorisation":
+      return {
+        title: "We're still reading your statements",
+        body: [
+          "We haven't categorised any transactions yet, so there's nothing for you to answer right now.",
+          "We'll let you know as soon as we have questions for you.",
+        ],
+        action: null,
+      };
+    case "answer_questions":
+      return {
+        title: `${step.outstandingCount} question${step.outstandingCount === 1 ? "" : "s"} waiting for you`,
+        body: [
+          "We found a few transactions we need your help with before we can finish your return.",
+        ],
+        action: "Answer them now",
+      };
+    case "check_and_authorise":
+      // Was "All done" with no link — true but useless, since the figure they
+      // are waiting for sits one click away behind the question runner.
+      return {
+        title: "Your figure is ready to check",
+        body: [
+          "You've answered every question we had about your transactions.",
+          "Have a look at what we've worked out, and tell us it's right.",
+        ],
+        action: "Check my figure",
+      };
+    case "authorised":
+      return {
+        title: "You've approved your figure",
+        body: step.preparedReturnHref
+          ? [
+              "Thanks — that's everything we needed from you.",
+              "Your return is ready to look over, print and post.",
+            ]
+          : [
+              "Thanks — that's everything we needed from you.",
+              "We're preparing your return and will be in touch.",
+            ],
+        action: step.preparedReturnHref ? "See my return" : null,
+      };
+  }
 }

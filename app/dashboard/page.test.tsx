@@ -91,6 +91,15 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
 }));
 
+// The artefact that says the customer has already approved their figure. Null
+// by default — the state every other test in this file is in.
+const latestForLead = vi.fn().mockResolvedValue(null);
+vi.mock("@/lib/recompute/authorisation-store", () => ({
+  getAuthorisationStore: () => ({
+    latestForLead: (leadId: string) => latestForLead(leadId),
+  }),
+}));
+
 import { asProposal } from "@/lib/expense-categorise/types";
 import DashboardPage from "./page";
 
@@ -181,10 +190,11 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // THREE unconditional questions with zero proposals: use_of_home_hours,
-    // turnover_declared and disposal_proceeds. None can be answered by a bank
-    // line — a sale is money IN, so the categoriser never sees it either.
-    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
+    // FOUR unconditional questions with zero proposals: use_of_home_hours,
+    // turnover_declared, cis_materials_declared and disposal_proceeds. None can
+    // be answered by a bank line — a sale is money IN, so the categoriser never
+    // sees it either, and the CIS materials figure is on paper we never read.
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -214,6 +224,14 @@ describe("/dashboard", () => {
         kind: "disposal_proceeds",
         proceedsPence: 0,
       },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
@@ -238,13 +256,14 @@ describe("/dashboard", () => {
     });
     render(element);
     // buildQuestions([proposal], [], null) => confirm_batch +
-    // use_of_home_hours + turnover_declared + disposal_proceeds = 4.
-    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
+    // use_of_home_hours + turnover_declared + cis_materials_declared +
+    // disposal_proceeds = 5.
+    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
-  it("shows 'all done' when every question has already been answered", async () => {
+  it("sends an all-answered case on to check its figure, never to a dead end", async () => {
     listAnswers.mockResolvedValue([
       {
         questionId: "confirm_batch:screwfix",
@@ -268,6 +287,14 @@ describe("/dashboard", () => {
         questionId: "disposal_proceeds",
         kind: "disposal_proceeds",
         proceedsPence: 0,
+      },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -279,13 +306,21 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText(/all done/i)).toBeTruthy();
+    // WAS "all done" with no link — and the estimate, the card form and the
+    // authorise button all live behind /dashboard/questions, so that state
+    // stranded a customer one click from their own figure.
+    expect(screen.getByText(/ready to check/i)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: /check my figure/i })
+        .getAttribute("href"),
+    ).toBe("/dashboard/questions?case=lead-1");
   });
 
   it("surfaces missingMerchantKeys above the overview rather than dropping them", async () => {
     // Same silent-loss shape as the questions page: a merchant that
     // categorise attempted but couldn't turn into a usable Proposal must not
-    // make "all done" the only thing this page says.
+    // be the only thing this page says.
     listAnswers.mockResolvedValue([
       {
         questionId: "confirm_batch:screwfix",
@@ -310,6 +345,14 @@ describe("/dashboard", () => {
         kind: "disposal_proceeds",
         proceedsPence: 0,
       },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({
       kind: "ready",
@@ -320,7 +363,80 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText(/all done/i)).toBeTruthy();
+    expect(screen.getByText(/ready to check/i)).toBeTruthy();
     expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
+  });
+
+  // THE BREAK THIS CLOSES: no /dashboard page mounted the upload form in any
+  // form, so a signed-in customer had nowhere to send statements — the journey
+  // stopped at its second step. The other two doors cannot serve them: the
+  // session door needs the anonymous calculator session a returning visitor no
+  // longer has, and the token door needs a staff-minted link.
+  it("gives a signed-in customer somewhere to send their statements", async () => {
+    // Rendered regardless of case state — batches are many-per-lead, so there is
+    // no "already uploaded" state to hide it behind. `none` is the state a brand
+    // new customer is in, and precisely when they most need this.
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    // The control itself, not the heading: the claim is that a real upload
+    // surface is mounted, and the heading text appears in both the card and the
+    // form beneath it.
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+  });
+
+  it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
+    // The break this closes: /dashboard/return's only link lived in
+    // AuthorisationFlow's in-memory `state === "done"`, so a customer who
+    // authorised and closed the tab could never reach their return again.
+    // Reading `return_authorisations` instead makes it survive a reload.
+    latestForLead.mockResolvedValue({
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30_000,
+      box20: 5_000,
+      box38: 6_000,
+    });
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: null,
+      },
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/approved your figure/i)).toBeTruthy();
   });
 });

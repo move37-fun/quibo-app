@@ -52,6 +52,14 @@ const state = vi.hoisted(() => ({
       kind: "use_of_home_hours",
       hoursPerMonth: 10,
     },
+    // Unconditional too, and for a related reason: the CIS materials figure is
+    // asked of everyone precisely so we can say we do not use it as a cost.
+    // Zero is "my statements show no materials".
+    {
+      questionId: "cis_materials_declared",
+      kind: "cis_materials_declared",
+      materialsPence: 0,
+    },
     // Unconditional since the cash-basis disposal question landed: nothing can
     // detect a sale, so it is asked of everyone and a case is not final until
     // it is answered. Zero is the "sold nothing" answer.
@@ -279,6 +287,11 @@ describe("POST /api/dashboard/authorise", () => {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 10,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
       },
       {
         questionId: "disposal_proceeds",

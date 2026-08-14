@@ -61,6 +61,19 @@ function disposalProceedsFrom(answers: readonly Answer[]): Pence | null {
   return answer?.kind === "disposal_proceeds" ? answer.proceedsPence : null;
 }
 
+/**
+ * What the customer said their CIS statements show as materials.
+ *
+ * Read only so it can be REPORTED and cross-checked — never so it can be
+ * subtracted. See `RecomputeResult.declaredCisMaterialsPence`.
+ */
+function declaredCisMaterialsFrom(answers: readonly Answer[]): Pence | null {
+  const answer = answers.find((a) => a.kind === "cis_materials_declared");
+  return answer?.kind === "cis_materials_declared"
+    ? answer.materialsPence
+    : null;
+}
+
 export function recompute(input: RecomputeInput): RecomputeOutcome {
   if (!recomputeSupportsTaxYear(input.taxYear)) {
     return { ok: false, refusal: "unsupported_tax_year" };
@@ -107,6 +120,14 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       ? declaredDisposalPence
       : null;
 
+  // Read, reported, and then deliberately IGNORED by every line below. Aaron,
+  // 2026-08-13: the materials figure on a CIS voucher is not evidence a cost was
+  // incurred, so it must not reduce profit. It is not subtracted from turnover
+  // either — that figure is gross and materials are part of it (his answer to
+  // the same question). The customer's real materials spend arrives as ordinary
+  // categorised claims, evidenced by merchant invoices.
+  const declaredCisMaterialsPence = declaredCisMaterialsFrom(input.answers);
+
   const expenses = computeExpenseComponents(
     input.applied,
     input.answers,
@@ -151,6 +172,7 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       taxDuePence,
       overpaidPence,
       withheldDisposalPence,
+      declaredCisMaterialsPence,
     },
   };
 }

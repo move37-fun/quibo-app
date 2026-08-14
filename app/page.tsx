@@ -288,44 +288,55 @@ export default function Home() {
 
           <div className="mt-8 grid gap-4 sm:grid-cols-2">
             {PLANS.map((plan) => (
-              <Card
-                key={plan.name}
-                className={`relative rounded-3xl shadow-sm shadow-black/5 ${
-                  plan.featured ? "border-primary ring-primary ring-1" : ""
-                }`}
-              >
+              // The badge is a SIBLING of the card, not a child, and the positioning
+              // context is this wrapper. The Card primitive is `overflow-hidden` — it
+              // needs to be, to clip a first/last child image to its rounded corners —
+              // so a badge inside it sitting at `-top-3` was cut off at the card's edge
+              // instead of overflowing it. Hoisting the badge out keeps every bit of the
+              // card's own clipping intact. `h-full` on the Card because the wrapper is
+              // now the grid item, and the card would otherwise stop at its content
+              // height rather than matching its neighbour.
+              <div key={plan.name} className="relative h-full">
                 {plan.featured && (
-                  <Badge className="absolute -top-3 right-5 px-3 py-1 text-xs font-bold">
+                  <Badge className="absolute -top-3 right-5 z-10 px-3 py-1 text-xs font-bold">
                     Most claimed
                   </Badge>
                 )}
-                <CardHeader className="gap-2">
-                  <CardTitle className="text-lg">{plan.name}</CardTitle>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-4xl font-bold">{plan.price}</span>
-                    <span className="text-muted-foreground text-sm">flat</span>
-                  </div>
-                  <CardDescription>{plan.blurb}</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ul className="space-y-2">
-                    {plan.points.map((point) => (
-                      <li
-                        key={point}
-                        className="flex items-center gap-2 text-sm font-medium"
-                      >
-                        <span
-                          aria-hidden
-                          className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+                <Card
+                  className={`h-full rounded-3xl shadow-sm shadow-black/5 ${
+                    plan.featured ? "border-primary ring-primary ring-1" : ""
+                  }`}
+                >
+                  <CardHeader className="gap-2">
+                    <CardTitle className="text-lg">{plan.name}</CardTitle>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-4xl font-bold">{plan.price}</span>
+                      <span className="text-muted-foreground text-sm">
+                        flat
+                      </span>
+                    </div>
+                    <CardDescription>{plan.blurb}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ul className="space-y-2">
+                      {plan.points.map((point) => (
+                        <li
+                          key={point}
+                          className="flex items-center gap-2 text-sm font-medium"
                         >
-                          ✓
-                        </span>
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
+                          <span
+                            aria-hidden
+                            className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+                          >
+                            ✓
+                          </span>
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
+              </div>
             ))}
           </div>
         </div>

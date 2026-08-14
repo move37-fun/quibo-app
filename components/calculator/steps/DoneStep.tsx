@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/config/trades";
 
@@ -17,10 +18,20 @@ import type { Trade } from "@/config/trades";
 function DoneStep({
   trade,
   onFileHelp,
+  accountsEnabled = false,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
   onFileHelp: () => void;
+  /**
+   * Whether self-serve accounts exist yet. Evaluated SERVER-side in page.tsx
+   * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly like
+   * `paperPostEnabled` — never read from client env.
+   *
+   * Absent/false ⇒ no account link at all, because /signup 404s and the whole
+   * dashboard behind it is dark.
+   */
+  accountsEnabled?: boolean;
 }) {
   return (
     <div className="text-center">
@@ -33,6 +44,33 @@ function DoneStep({
         {trade.name}. Keep your CIS statements handy — they speed things up. If
         you don&apos;t hear from us, check your spam folder.
       </p>
+
+      {/*
+        The hand-off from an anonymous estimate to an account — the start of the
+        self-serve journey, and previously missing entirely: nothing on this
+        screen mentioned an account, so /signup was reachable only by typing the
+        URL.
+
+        Held back deliberately until a signed-in customer had somewhere to send
+        their statements. Offering an account before that shipped would have
+        delivered someone to a dashboard with no upload surface, which is the
+        dead end the whole journey pass exists to remove.
+
+        Says what the account is FOR rather than "sign up": on this screen the
+        subbie has just been told we will be in touch, so an unexplained account
+        link reads as another marketing step rather than the way to send us the
+        documents that decide their refund.
+      */}
+      {accountsEnabled && (
+        <Button
+          variant="subtle-link"
+          size="block"
+          className="mt-3"
+          render={<Link href="/signup" />}
+        >
+          Create an account to send your statements →
+        </Button>
+      )}
 
       <Button
         variant="subtle-link"

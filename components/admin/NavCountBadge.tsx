@@ -38,7 +38,15 @@ export function NavCountBadge({
       // (see AppSidebar), and a screen reader via `aria-label` above.
       className={cn(
         // Absolute so it can sit on the icon once the label text is hidden.
-        "pointer-events-none absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center",
+        //
+        // Two placements, because the menu button changes shape. Expanded, it is a
+        // 32px-high row with a label, and the pill belongs on that row's centre line —
+        // pinned to `top-1` it read noticeably high. Collapsed (`data-collapsible=icon`)
+        // the button becomes a 32px square holding only the icon, and a centred pill
+        // would sit across the middle of that icon; the top-right corner is both the
+        // conventional place for a count on an icon and the one that obscures least.
+        "pointer-events-none absolute top-1/2 right-1 flex h-4 min-w-4 -translate-y-1/2 items-center justify-center",
+        "group-data-[collapsible=icon]:top-1 group-data-[collapsible=icon]:translate-y-0",
         "rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums select-none",
         className,
       )}

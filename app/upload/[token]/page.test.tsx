@@ -4,6 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
+  leadId: "lead-1" as string | null,
+  artefacts: {
+    cisDocumentSubmitted: false,
+    statementBatchCount: 0,
+    parsedStatementCount: 0,
+  } as {
+    cisDocumentSubmitted: boolean;
+    statementBatchCount: number;
+    parsedStatementCount: number;
+  } | null,
 }));
 
 const notFound = vi.hoisted(() =>
@@ -17,7 +27,17 @@ vi.mock("next/navigation", () => ({ notFound }));
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
     resolveToken: async () => ({ status: state.status }),
+    // The progress panel resolves the lead through THIS method rather than
+    // resolveToken, because it must work for a `used` token too — the subbie
+    // most in need of "where is my case?" is the one who has already submitted.
+    findLeadForUnexpiredToken: async () => state.leadId,
   }),
+}));
+
+// Counts only. `null` is the "couldn't read them" case, which must render NO
+// panel rather than a default one that would read as "we lost your documents".
+vi.mock("@/lib/case-status/store", () => ({
+  loadCaseArtefacts: async () => state.artefacts,
 }));
 
 // The page's chrome is irrelevant here and drags in fonts/links; stub it out so the
@@ -37,10 +57,19 @@ import UploadPage from "./page";
 
 async function renderPage() {
   const ui = await UploadPage({ params: Promise.resolve({ token: "tok-1" }) });
-  render(ui);
+  // Returns the render result so a test can query by `data-slot` — the progress
+  // panel's ABSENCE is as meaningful as its presence, and absence is only
+  // assertable against a container.
+  return render(ui);
 }
 
 beforeEach(() => {
+  state.leadId = "lead-1";
+  state.artefacts = {
+    cisDocumentSubmitted: false,
+    statementBatchCount: 0,
+    parsedStatementCount: 0,
+  };
   state.status = "valid";
   notFound.mockClear();
 });
@@ -89,5 +118,70 @@ describe("/upload/[token] — both halves of one link", () => {
     state.status = "not_found";
     await expect(renderPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(notFound).toHaveBeenCalled();
+  });
+});
+
+/**
+ * "Where is my case?" — the post-upload gap Aaron raised on 3 Jul 2026.
+ *
+ * The panel's job is to be truthful about what we hold, so the cases that matter
+ * are the ones where it would otherwise say something false.
+ */
+describe("/upload/[token] — the case progress panel", () => {
+  it("shows where the case stands on a valid token", async () => {
+    const { container } = await renderPage();
+    expect(container.querySelector('[data-slot="case-progress"]')).toBeTruthy();
+    expect(screen.getByText(/waiting for your documents/i)).toBeTruthy();
+  });
+
+  // THE ONE THAT MATTERS MOST. A subbie who has already submitted sees a `used`
+  // token — and they are precisely the person returning to ask whether we have
+  // forgotten them. Resolving the lead through resolveToken would have shown
+  // them nothing at all.
+  it("still shows progress after the CIS half has been used", async () => {
+    state.status = "used";
+    state.artefacts = {
+      cisDocumentSubmitted: true,
+      statementBatchCount: 1,
+      parsedStatementCount: 0,
+    };
+    const { container } = await renderPage();
+    expect(container.querySelector('[data-slot="case-progress"]')).toBeTruthy();
+    expect(screen.getByText(/we've got your documents/i)).toBeTruthy();
+  });
+
+  it("reports that work has started once a statement is parsed", async () => {
+    state.artefacts = {
+      cisDocumentSubmitted: true,
+      statementBatchCount: 1,
+      parsedStatementCount: 3,
+    };
+    await renderPage();
+    expect(screen.getByText(/going through your statements/i)).toBeTruthy();
+  });
+
+  // A failed read must render NOTHING. The default stage is "we're waiting for
+  // your documents", which to someone who uploaded last week reads as though we
+  // lost them — strictly worse than an absent panel.
+  it("renders NO panel when the counts cannot be read", async () => {
+    state.artefacts = null;
+    const { container } = await renderPage();
+    expect(container.querySelector('[data-slot="case-progress"]')).toBeNull();
+  });
+
+  it("renders no panel on an expired link", async () => {
+    state.status = "expired";
+    const { container } = await renderPage();
+    expect(container.querySelector('[data-slot="case-progress"]')).toBeNull();
+  });
+
+  // No timeframe is configured, so none may appear. Promising a turnaround we
+  // have not agreed is the failure mode config/case-status.ts exists to prevent.
+  it("promises no turnaround while none has been agreed", async () => {
+    const { container } = await renderPage();
+    const panel = container.querySelector('[data-slot="case-progress"]');
+    expect(panel?.textContent).not.toMatch(/\b\d+\s*(working )?days?\b/i);
+    // And never a figure — this surface has no account behind it.
+    expect(panel?.textContent).not.toContain("£");
   });
 });

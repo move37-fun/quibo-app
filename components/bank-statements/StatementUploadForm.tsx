@@ -71,7 +71,16 @@ export type StatementUploadOwnership =
   /** In-calculator: the browser holds the lead id and its capture session. */
   | { kind: "session"; leadId: string; sessionId: string }
   /** Tokenised link: the server resolves the lead; the client is never told it. */
-  | { kind: "token"; token: string };
+  | { kind: "token"; token: string }
+  /**
+   * Signed-in customer, on their own dashboard. The lead id is NOT the proof here —
+   * the session is; the route re-checks this id against findAdoptableCases before
+   * storing anything, so a forged one 404s.
+   *
+   * Sending it at all is safe for the same reason the session door's is: /dashboard
+   * only ever renders an id this session already resolved for itself.
+   */
+  | { kind: "case"; leadId: string };
 
 export function StatementUploadForm({
   ownership,
@@ -128,16 +137,27 @@ export function StatementUploadForm({
     // The proof and the endpoint come from the SAME value, so a session payload can
     // never be posted at the token door or vice versa.
     const body = new FormData();
-    if (ownership.kind === "session") {
-      body.set("leadId", ownership.leadId);
-      body.set("sessionId", ownership.sessionId);
-    } else {
-      body.set("token", ownership.token);
+    let endpoint: string;
+    // One switch decides BOTH the proof and the door, so a payload for one can never
+    // be posted at another's. Exhaustive on purpose: a fourth ownership kind added
+    // without its endpoint is a compile error, not a silently misrouted upload.
+    switch (ownership.kind) {
+      case "session":
+        body.set("leadId", ownership.leadId);
+        body.set("sessionId", ownership.sessionId);
+        endpoint = "/api/bank-statements/submit";
+        break;
+      case "token":
+        body.set("token", ownership.token);
+        endpoint = "/api/bank-statements/submit-by-token";
+        break;
+      case "case":
+        // No secret rides along: the session cookie is the proof, and the route
+        // re-checks this id against findAdoptableCases before storing anything.
+        body.set("leadId", ownership.leadId);
+        endpoint = "/api/dashboard/bank-statements/submit";
+        break;
     }
-    const endpoint =
-      ownership.kind === "session"
-        ? "/api/bank-statements/submit"
-        : "/api/bank-statements/submit-by-token";
     if (values.accountLabel) body.set("accountLabel", values.accountLabel);
     if (values.periodStart) body.set("periodStart", values.periodStart);
     if (values.periodEnd) body.set("periodEnd", values.periodEnd);
