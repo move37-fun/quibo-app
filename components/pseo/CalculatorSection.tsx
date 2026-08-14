@@ -14,6 +14,7 @@ export function CalculatorSection({
   trade,
   town,
   paperPostEnabled,
+  accountsEnabled,
 }: {
   trade: Trade;
   /** Town slug for analytics attribution on town pages. */
@@ -21,6 +22,8 @@ export function CalculatorSection({
   /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
    *  through to the client Calculator (never read from client env). Absent ⇒ off. */
   paperPostEnabled?: boolean;
+  /** Same server-side-only treatment as paperPostEnabled — see Calculator. */
+  accountsEnabled?: boolean;
 }) {
   return (
     <section
@@ -33,6 +36,7 @@ export function CalculatorSection({
           expenseRate={avgExpensePctFor(trade.id)}
           town={town}
           paperPostEnabled={paperPostEnabled}
+          accountsEnabled={accountsEnabled}
         />
       ) : (
         <CalculatorPlaceholder />

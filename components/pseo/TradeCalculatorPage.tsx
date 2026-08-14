@@ -31,6 +31,7 @@ export function TradeCalculatorPage({
   content,
   town,
   paperPostEnabled,
+  accountsEnabled,
 }: {
   content: TradeContent;
   /** Present on the town variant; omit for the canonical trade page. */
@@ -38,6 +39,8 @@ export function TradeCalculatorPage({
   /** Staging-only paper-post gate — evaluated server-side in page.tsx and threaded
    *  to the calculator (never read from client env). Absent ⇒ off. */
   paperPostEnabled?: boolean;
+  /** Same server-side-only treatment as paperPostEnabled — see Calculator. */
+  accountsEnabled?: boolean;
 }) {
   const { trade } = content;
   const townName = town?.displayName;
@@ -70,6 +73,7 @@ export function TradeCalculatorPage({
         trade={trade}
         town={town?.id}
         paperPostEnabled={paperPostEnabled}
+        accountsEnabled={accountsEnabled}
       />
 
       {/* 5 · What you can claim — TRADE */}

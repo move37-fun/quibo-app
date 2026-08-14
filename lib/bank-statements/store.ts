@@ -31,7 +31,26 @@
  * store, not merely in the UI. It reuses the CIS flow's existing token rather than
  * minting a parallel one, so a subbie follows one link, not two.
  *
- * Adding a THIRD door means adding an ownership proof, never relaxing one of these.
+ *  3. VERIFIED CASE (`submitStatementsForVerifiedCase`) — a signed-in customer whose
+ *     Supabase session email `findAdoptableCases` has matched to this lead. The
+ *     STRONGEST of the three: a verified identity rather than a secret someone could
+ *     forward, and the only one that survives the subbie losing their link.
+ *
+ *     It exists because doors 1 and 2 both leave a SIGNED-IN customer with nowhere to
+ *     upload: door 1 needs the anonymous calculator session that a returning visitor no
+ *     longer has, and door 2 needs a staff-minted link. Before this, no /dashboard page
+ *     mounted the upload form at all, so the self-serve journey broke at its second step.
+ *
+ *     ⚠️ THIS DOOR'S CHECK IS NOT IN THIS MODULE. The store has no session to inspect, so
+ *     `submitStatementsForVerifiedCase` TRUSTS ITS CALLER to have re-checked the lead id
+ *     against `findAdoptableCases(profile.email)` — the session's own verified email,
+ *     never anything read from the request body. Same trusted-caller contract as
+ *     `findAdoptableCases` itself, whose module doc says in caps that it "trusts this
+ *     call site completely to have already verified the address". The name says
+ *     "verified" so a new call site reads as an assertion it has to earn. One caller
+ *     today: app/api/dashboard/bank-statements/submit/route.ts.
+ *
+ * Adding a FOURTH door means adding an ownership proof, never relaxing one of these.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -102,6 +121,34 @@ export interface SubmitStatementsByTokenInput {
   files: UploadFile[];
 }
 
+/**
+ * The VERIFIED-CASE door: a signed-in customer uploading against their own case.
+ *
+ * Carries a bare `leadId` and no secret, because the proof is the session itself —
+ * see the caps warning in the module doc about who is responsible for checking it.
+ */
+export interface SubmitStatementsForCaseInput {
+  /**
+   * The lead this batch belongs to.
+   *
+   * ⚠️ MUST already have been re-checked against `findAdoptableCases(profile.email)`
+   * by the caller. Passing a client-supplied id straight through would let anyone
+   * file statements against any case.
+   */
+  leadId: string;
+  /** Free-text account label, e.g. "Barclays current account". Optional. */
+  accountLabel?: string;
+  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
+  periodStart?: string;
+  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
+  periodEnd?: string;
+  /** Explicit consent to store the statements. Required. */
+  consent: boolean;
+  /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
+  consentAt: string;
+  files: UploadFile[];
+}
+
 export interface SubmitStatementsResult {
   ok: boolean;
   /** The upload (batch) id on success. */
@@ -134,6 +181,19 @@ export interface BankStatementStore {
    */
   submitStatementsByToken(
     input: SubmitStatementsByTokenInput,
+  ): Promise<SubmitStatementsResult>;
+
+  /**
+   * Same again, authorised by a VERIFIED SIGNED-IN SESSION owning the case.
+   *
+   * The door a returning customer uses: no calculator session to remember, no
+   * link to keep. Repeatable like the token door, because the batch model is
+   * many-per-lead (one account each).
+   *
+   * ⚠️ TRUSTS ITS CALLER for the ownership check — see the module doc.
+   */
+  submitStatementsForVerifiedCase(
+    input: SubmitStatementsForCaseInput,
   ): Promise<SubmitStatementsResult>;
 
   /**
@@ -236,6 +296,20 @@ function validateTokenSubmission(
   return validatePayload(input);
 }
 
+/**
+ * Server-side shape validation for the VERIFIED-CASE door.
+ *
+ * Checks only that a lead id is PRESENT — whether it is THIS customer's lead is the
+ * caller's job and cannot be answered here, since the store holds no session. Reusing
+ * BINDING_ERROR keeps the customer-facing wording identical to the session door's.
+ */
+function validateCaseSubmission(
+  input: SubmitStatementsForCaseInput,
+): string | null {
+  if (!input.leadId || input.leadId.trim().length === 0) return BINDING_ERROR;
+  return validatePayload(input);
+}
+
 /** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
 function fileMetadata(file: UploadFile, path: string) {
   return {
@@ -272,6 +346,30 @@ class MemoryBankStatementStore implements BankStatementStore {
         size: f.size,
       })),
     });
+    return { ok: true, id };
+  }
+
+  async submitStatementsForVerifiedCase(
+    input: SubmitStatementsForCaseInput,
+  ): Promise<SubmitStatementsResult> {
+    const validationError = validateCaseSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    const id = `bsu_${++this.seq}`;
+    // File names/sizes only — never file contents.
+    // eslint-disable-next-line no-console
+    console.info(
+      "[bank-statements] case batch received (stub, not persisted)",
+      {
+        id,
+        leadId: input.leadId,
+        accountLabel: input.accountLabel,
+        files: input.files.map((f) => ({
+          name: sanitiseFilename(f.name),
+          size: f.size,
+        })),
+      },
+    );
     return { ok: true, id };
   }
 
@@ -365,6 +463,23 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     }
 
     return await this.writeBatch(input.leadId, input.sessionId, input);
+  }
+
+  async submitStatementsForVerifiedCase(
+    input: SubmitStatementsForCaseInput,
+  ): Promise<SubmitStatementsResult> {
+    const validationError = validateCaseSubmission(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // NO lead lookup here, and that is not an omission. The session door queries
+    // `leads.session_id` because its proof lives on that row; this door's proof is
+    // the signed-in session, which the ROUTE has already matched to this lead via
+    // findAdoptableCases. Re-reading the row would check nothing extra — a lead id
+    // that exists is not a lead id that belongs to this customer.
+    //
+    // session_id NULL, exactly like the token door: it marks "not the calculator
+    // session door", which is what the column means (see 20260812140000).
+    return await this.writeBatch(input.leadId, null, input);
   }
 
   async submitStatementsByToken(

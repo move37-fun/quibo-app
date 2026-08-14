@@ -318,6 +318,20 @@ export function buildQuestions(
   if (!answered.has(turnoverId))
     questions.push({ id: turnoverId, kind: "turnover_declared" });
 
+  // UNCONDITIONAL, and asked immediately after turnover because it is read off
+  // the SAME CIS statements — making the subbie dig them out twice would be the
+  // only reason they'd give up here.
+  //
+  // Asked even though the answer never reduces profit. That is the point: Aaron
+  // ruled on 2026-08-13 that the materials figure on a CIS voucher is not proof
+  // a cost was incurred, so we must "make it clear we do not use that figure as
+  // the cost, so they need to tell us the cost separately". A question we ask
+  // and visibly set aside says that far better than a sentence nobody reads,
+  // and it gives the second check a declared figure to compare against.
+  const materialsId = questionId("cis_materials_declared");
+  if (!answered.has(materialsId))
+    questions.push({ id: materialsId, kind: "cis_materials_declared" });
+
   // UNCONDITIONAL for the same reason as turnover: nothing in the pipeline can
   // detect a disposal, so not asking is indistinguishable from "they sold
   // nothing". `groupMoneyOut` classifies money OUT only, so a sale never

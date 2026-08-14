@@ -544,6 +544,58 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).toHaveBeenCalled();
   });
 
+  it("accepts a CIS materials declaration, including a zero", async () => {
+    // Zero is "my statements show no materials" — a real answer that must be
+    // storable, or the question can never be cleared.
+    for (const materialsPence of [800_000, 0]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "cis_materials_declared",
+            kind: "cis_materials_declared",
+            materialsPence,
+          },
+        }),
+      );
+      expect(res.status).toBe(201);
+    }
+  });
+
+  it("rejects fractional or negative CIS materials pence", async () => {
+    for (const materialsPence of [800_000.5, -100]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "cis_materials_declared",
+            kind: "cis_materials_declared",
+            materialsPence,
+          },
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("accepts CIS materials LARGER than a turnover already declared", async () => {
+    // Deliberately not cross-validated. The two arrive as separate answers in
+    // either order, so a rule rejecting materials above turnover would reject a
+    // truthful figure typed first. Their relationship is a second-check
+    // concern, not a validity one.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "cis_materials_declared",
+          kind: "cis_materials_declared",
+          materialsPence: 99_000_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+
   it("rejects a turnover declaration missing its CIS figure", async () => {
     // BOTH are required: a turnover with no CIS figure would compute a refund
     // of the entire tax due. Zero is a real answer (gross-payment status) and
