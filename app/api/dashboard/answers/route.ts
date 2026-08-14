@@ -134,6 +134,14 @@ function isValidAnswer(value: unknown): value is Answer {
         isNonNegativeInteger(v.turnoverPence) &&
         isNonNegativeInteger(v.cisDeductedPence)
       );
+    // Integer pence, NOT nullable: zero is "my statements show no materials",
+    // a real answer, while an absent one means still outstanding. No upper
+    // bound against turnover here on purpose — the two arrive as separate
+    // answers and either order is legitimate, so a cross-field rule would
+    // reject a truthful materials figure typed before the turnover it exceeds.
+    // Their relationship is a second-check concern, not a validity one.
+    case "cis_materials_declared":
+      return isNonNegativeInteger(v.materialsPence);
     // Integer pence, and NOT nullable: zero is the "no, I sold nothing" answer
     // and must be storable, while an absent answer means the question is still
     // outstanding. Allowing null here would collapse those two into one value

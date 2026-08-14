@@ -281,6 +281,14 @@ describe("/dashboard/questions", () => {
         kind: "disposal_proceeds",
         proceedsPence: 0,
       },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -326,6 +334,14 @@ describe("/dashboard/questions", () => {
         kind: "disposal_proceeds",
         proceedsPence: 0,
       },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -366,6 +382,14 @@ describe("/dashboard/questions", () => {
         questionId: "disposal_proceeds",
         kind: "disposal_proceeds",
         proceedsPence: 0,
+      },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
       },
     ]);
 

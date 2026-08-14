@@ -41,6 +41,20 @@ export interface SecondCheckThresholds {
   maxSingleCategoryRatio: number;
   /** A single claim at or above this is re-asked on its own. In PENCE. */
   maxSingleClaimPence: number;
+  /**
+   * How far the materials a customer CLAIMED (from merchant invoices) may fall
+   * short of the materials they said their CIS statements show, before we ask
+   * them about it. A ratio of the declared figure, so 0.5 means "claimed less
+   * than half of what the statements showed".
+   *
+   * A TOLERANCE IS REQUIRED, not a nicety. Some shortfall is normal and
+   * innocent — VAT, a merchant paid in cash, materials bought in a different
+   * tax year, or a contractor who printed a materials figure when there were
+   * none at all (Aaron's own point: it is sometimes shown purely so tax is not
+   * stopped at source). A strict "claimed < declared" test would fire on
+   * almost every honest case and train people to click past the check.
+   */
+  minMaterialsClaimedRatio: number;
 }
 
 /**
@@ -55,4 +69,5 @@ export const SECOND_CHECK_THRESHOLDS: SecondCheckThresholds = {
   maxExpenseRatio: 0.6,
   maxSingleCategoryRatio: 0.4,
   maxSingleClaimPence: 500_000, // £5,000
+  minMaterialsClaimedRatio: 0.5, // claimed less than half of what they declared
 };

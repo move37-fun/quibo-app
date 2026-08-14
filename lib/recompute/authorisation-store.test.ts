@@ -41,6 +41,7 @@ function result(box20: number): RecomputeResult {
     // Not part of what this file asserts — the store snapshots the BOXES — but
     // required on RecomputeResult since the cash-basis disposal question landed.
     withheldDisposalPence: null,
+    declaredCisMaterialsPence: null,
   };
 }
 

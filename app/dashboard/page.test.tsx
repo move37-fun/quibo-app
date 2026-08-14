@@ -181,10 +181,11 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // THREE unconditional questions with zero proposals: use_of_home_hours,
-    // turnover_declared and disposal_proceeds. None can be answered by a bank
-    // line — a sale is money IN, so the categoriser never sees it either.
-    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
+    // FOUR unconditional questions with zero proposals: use_of_home_hours,
+    // turnover_declared, cis_materials_declared and disposal_proceeds. None can
+    // be answered by a bank line — a sale is money IN, so the categoriser never
+    // sees it either, and the CIS materials figure is on paper we never read.
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -214,6 +215,14 @@ describe("/dashboard", () => {
         kind: "disposal_proceeds",
         proceedsPence: 0,
       },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
@@ -238,8 +247,9 @@ describe("/dashboard", () => {
     });
     render(element);
     // buildQuestions([proposal], [], null) => confirm_batch +
-    // use_of_home_hours + turnover_declared + disposal_proceeds = 4.
-    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
+    // use_of_home_hours + turnover_declared + cis_materials_declared +
+    // disposal_proceeds = 5.
+    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -268,6 +278,14 @@ describe("/dashboard", () => {
         questionId: "disposal_proceeds",
         kind: "disposal_proceeds",
         proceedsPence: 0,
+      },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -309,6 +327,14 @@ describe("/dashboard", () => {
         questionId: "disposal_proceeds",
         kind: "disposal_proceeds",
         proceedsPence: 0,
+      },
+      // Unconditional too: asked of everyone precisely so we can tell them we
+      // do NOT treat the CIS materials figure as a cost. Zero is "none on my
+      // statements", and without it the case never reaches a final figure.
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
       },
     ]);
     loadCaseProposals.mockResolvedValue({

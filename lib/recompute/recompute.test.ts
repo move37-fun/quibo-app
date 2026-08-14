@@ -158,6 +158,59 @@ describe("recompute", () => {
  * count as trading income. The rule is settled, the BOX is not, so nothing may
  * reach a figure yet — see config/disposal.ts.
  */
+/**
+ * CIS materials — declared, reported, and never used as a cost.
+ *
+ * Aaron, 2026-08-13: "we shouldn't pull the expense of the materials from the
+ * CIS statements… the cis voucher isn't proof, the builders merchant
+ * invoices/payments are."
+ */
+describe("declared CIS materials", () => {
+  const materials = (materialsPence: number): Answer => ({
+    questionId: "cis_materials_declared",
+    kind: "cis_materials_declared",
+    materialsPence,
+  });
+
+  it("moves NOTHING — not expenses, not turnover, not tax", () => {
+    const withMaterials = recompute(input({ answers: [materials(800_000)] }));
+    const without = recompute(input({ answers: [] }));
+    if (!withMaterials.ok || !without.ok) throw new Error("expected ok");
+
+    // The whole ruling in one assertion. An £8,000 materials declaration must
+    // not reduce profit (it is not proof of a cost) and must not reduce
+    // turnover either (it is part of what they were paid) — so every box is
+    // untouched. Either mistake would still reconcile against the rest of the
+    // return, which is why it is pinned rather than left to review.
+    expect(withMaterials.result.boxes).toEqual(without.result.boxes);
+    expect(withMaterials.result.taxDuePence).toBe(without.result.taxDuePence);
+    expect(withMaterials.result.expenses.totalPence).toBe(
+      without.result.expenses.totalPence,
+    );
+  });
+
+  it("reports the declared figure so the screen can say it was set aside", () => {
+    const outcome = recompute(input({ answers: [materials(800_000)] }));
+    if (!outcome.ok) throw new Error("expected ok");
+    expect(outcome.result.declaredCisMaterialsPence).toBe(800_000);
+  });
+
+  it("is null when they have not been asked yet", () => {
+    const outcome = recompute(input({ answers: [] }));
+    if (!outcome.ok) throw new Error("expected ok");
+    expect(outcome.result.declaredCisMaterialsPence).toBeNull();
+  });
+
+  it("keeps a declared ZERO distinct from never having been asked", () => {
+    // Zero is a real answer — "my statements show no materials" — and the
+    // second check divides by this figure, so collapsing zero into null would
+    // change which customers get asked about a shortfall.
+    const outcome = recompute(input({ answers: [materials(0)] }));
+    if (!outcome.ok) throw new Error("expected ok");
+    expect(outcome.result.declaredCisMaterialsPence).toBe(0);
+  });
+});
+
 describe("disposal proceeds", () => {
   const sold = (proceedsPence: number): Answer => ({
     questionId: "disposal_proceeds",
