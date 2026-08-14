@@ -12,6 +12,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
+import { CaseStatementUpload } from "@/components/dashboard/CaseStatementUpload";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { Button } from "@/components/ui/button";
 import {
@@ -202,6 +203,13 @@ export default async function DashboardPage({
             : null
         }
       />
+      {/*
+        BELOW the overview, not above it: someone mid-questions is here to answer
+        them, and someone with nothing to answer reads down to this and finds the
+        thing to do next. Always rendered — see CaseStatementUpload on why there
+        is no "already uploaded" state to hide it behind.
+      */}
+      <CaseStatementUpload leadId={selectedCase.leadId} />
     </main>
   );
 }

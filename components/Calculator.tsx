@@ -46,6 +46,7 @@ export function Calculator({
   expenseRate,
   town,
   paperPostEnabled,
+  accountsEnabled,
 }: {
   trade: Trade;
   /**
@@ -64,6 +65,12 @@ export function Calculator({
    * env. Absent/false ⇒ the "prepare my return" CTA and step are not rendered at all.
    */
   paperPostEnabled?: boolean;
+  /**
+   * Whether self-serve accounts exist. Same server-side-only treatment as
+   * `paperPostEnabled` (CUSTOMER_DASHBOARD_ENABLED, read in page.tsx), because a
+   * client-read flag would offer a /signup that 404s.
+   */
+  accountsEnabled?: boolean;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   // The submitted figures are the single source of truth for everything downstream:
@@ -444,6 +451,7 @@ export function Calculator({
       {step === "done" && (
         <DoneStep
           trade={trade}
+          accountsEnabled={accountsEnabled ?? false}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
             // intro component doesn't receive. Mirrors the calc_vat_gate transition —
