@@ -65,6 +65,27 @@ const missingVehicleQuestion: Question = {
   vehicle: VAN,
 };
 
+/** The one vehicle the three capital-allowance question tests below run against. */
+const CAR = { id: "veh-car", label: "Astra", kind: "car" } as const;
+
+const vehiclePrivateUseQuestion: Question = {
+  id: `vehicle_private_use:${VAN.id}`,
+  kind: "vehicle_private_use",
+  vehicle: VAN,
+};
+
+const vehicleAcquisitionQuestion: Question = {
+  id: `vehicle_acquisition:${CAR.id}`,
+  kind: "vehicle_acquisition",
+  vehicle: CAR,
+};
+
+const vehicleCo2Question: Question = {
+  id: `vehicle_co2:${CAR.id}`,
+  kind: "vehicle_co2",
+  vehicle: CAR,
+};
+
 const confirmGroupQuestion: Question = {
   id: "confirm_group:b&q",
   kind: "confirm_group",
@@ -492,6 +513,140 @@ describe("QuestionRunner", () => {
       kind: "missing_vehicle_costs",
       vehicleId: VAN.id,
       additionalPence: 5_000,
+    });
+  });
+
+  it("asks for the private-use share of a named vehicle, with nothing prefilled", () => {
+    // Named so a two-vehicle subbie knows which one is being asked about, and
+    // framed as the PRIVATE share so it can't be misread as business use.
+    render(
+      <QuestionRunner
+        questions={[vehiclePrivateUseQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/White Transit/)).toBeTruthy();
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(input.value).toBe("");
+  });
+
+  it("posts the private-use share against the right vehicle", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehiclePrivateUseQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_private_use:${VAN.id}`,
+      kind: "vehicle_private_use",
+      vehicleId: VAN.id,
+      privateUsePercent: 20,
+    });
+  });
+
+  it("asks for the cost only once the car was bought this year, with nothing pre-selected", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    // No cost field until "yes" is picked — an empty box would be
+    // indistinguishable from an unanswered question.
+    expect(screen.queryByLabelText(/how much/i)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    expect(screen.getByLabelText(/how much/i)).toBeTruthy();
+  });
+
+  it("posts costPence: null when the car was not bought this year", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /no/i }));
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_acquisition:${CAR.id}`,
+      kind: "vehicle_acquisition",
+      vehicleId: CAR.id,
+      acquiredInTaxYear: false,
+      costPence: null,
+    });
+  });
+
+  it("posts the parsed cost when the car was bought this year", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "12500" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_acquisition:${CAR.id}`,
+      kind: "vehicle_acquisition",
+      vehicleId: CAR.id,
+      acquiredInTaxYear: true,
+      costPence: 1_250_000,
+    });
+  });
+
+  it("refuses a negative acquisition cost client-side rather than letting the API 400 it", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "-50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("hints that the CO2 figure is on the V5C log book, with no default", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleCo2Question]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/V5C/i)).toBeTruthy();
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(input.value).toBe("");
+  });
+
+  it("posts the CO2 figure against the right vehicle", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[vehicleCo2Question]} onAnswer={onAnswer} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "120" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_co2:${CAR.id}`,
+      kind: "vehicle_co2",
+      vehicleId: CAR.id,
+      co2GramsPerKm: 120,
     });
   });
 
