@@ -12,11 +12,20 @@ import { describe, expect, it, vi } from "vitest";
 // the same pattern as lib/live-questions/store.test.ts.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: () => null }));
 
-import { getAuthorisationStore } from "./authorisation-store";
+import { getAuthorisationStore, toRow } from "./authorisation-store";
 import type { RecomputeResult } from "./types";
 
 /** A minimal recompute result whose boxes are what we assert on. */
 function result(box20: number): RecomputeResult {
+  return resultWithBox25(box20, null);
+}
+
+/**
+ * Same minimal result as `result`, but with box25 set explicitly — used to
+ * assert box25 survives the snapshot (and that null never becomes 0) without
+ * disturbing every other test's `result(box20)` call.
+ */
+function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
   return {
     status: "final",
     outstandingCount: 0,
@@ -32,7 +41,7 @@ function result(box20: number): RecomputeResult {
       box9: 30_000,
       box20,
       box21: 30_000 - box20,
-      box25: null,
+      box25,
       box28: 30_000 - box20,
       box31: 30_000 - box20,
       box38: 6_000,
@@ -72,8 +81,59 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       box9: 30_000,
       box20: 5_000,
+      // No car in this fixture — null, not 0. See the box25 tests below.
+      box25: null,
       box38: 6_000,
     });
+  });
+
+  // Box 25 must survive the round trip through BOTH implementations' write
+  // path (toRow) and read projection (toAuthorisedFigures) — not just one,
+  // since a figure written but not read back is silently lost.
+  it("snapshots box 25 so the PDF cannot lose the allowance", async () => {
+    const row = toRow({
+      leadId: "lead-5",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: resultWithBox25(5_000, 1_200),
+      claimCount: 3,
+    });
+    expect(row.box25).toBe(1_200);
+
+    await getAuthorisationStore().saveAuthorisation({
+      leadId: "lead-5",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: resultWithBox25(5_000, 1_200),
+      claimCount: 3,
+    });
+    const latest = await getAuthorisationStore().latestForLead("lead-5");
+    expect(latest?.box25).toBe(1_200);
+  });
+
+  it("carries a null box 25 through as null, never as zero", async () => {
+    const row = toRow({
+      leadId: "lead-6",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: resultWithBox25(5_000, null),
+      claimCount: 3,
+    });
+    expect(row.box25).toBeNull();
+
+    await getAuthorisationStore().saveAuthorisation({
+      leadId: "lead-6",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: resultWithBox25(5_000, null),
+      claimCount: 3,
+    });
+    const latest = await getAuthorisationStore().latestForLead("lead-6");
+    expect(latest?.box25).toBeNull();
   });
 
   // The table is append-only, so re-authorising ADDS a row. Reading an older
