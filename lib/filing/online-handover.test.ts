@@ -47,6 +47,7 @@ const PROFIT = {
   turnover: 42_000,
   totalAllowableExpenses: 6_240,
   cisDeducted: 8_400,
+  capitalAllowances: 0,
 };
 
 function handover(figures = PROFIT, who: FilingPersonalDetails = personal()) {
@@ -86,6 +87,7 @@ describe("onlineHandoverFrom — the figure rows", () => {
       turnover: 42_000,
       totalAllowableExpenses: 42_000,
       cisDeducted: 8_400,
+      capitalAllowances: 0,
     }).figures;
     expect(rows.find((r) => r.box === "28")?.hint).toBeTruthy();
   });
@@ -106,6 +108,7 @@ describe("onlineHandoverFrom — the figure rows", () => {
       turnover: 42_000,
       totalAllowableExpenses: 42_000,
       cisDeducted: 8_400,
+      capitalAllowances: 0,
     }).figures;
     const box28 = rows.find((r) => r.box === "28");
     const box31 = rows.find((r) => r.box === "31");

@@ -100,6 +100,9 @@ export default async function PreparedReturnPage({
           turnover: authorised.box9,
           totalAllowableExpenses: authorised.box20,
           cisDeducted: authorised.box38,
+          // Not wired here yet — recompute.ts still hardcodes a nil (Task 6
+          // wires the real figure into the snapshot this page reads).
+          capitalAllowances: 0,
         }}
         taxYear={authorised.taxYear}
         region={authorised.taxRegion}

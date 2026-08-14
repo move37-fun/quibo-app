@@ -699,6 +699,9 @@ export async function POST(request: Request) {
     turnover,
     totalAllowableExpenses,
     cisDeducted,
+    // Not wired here yet — Task 7 replaces this with the authorised snapshot's
+    // capital-allowance figure. A real nil for now, not a stand-in.
+    capitalAllowances: 0,
   };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the

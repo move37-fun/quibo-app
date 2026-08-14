@@ -144,6 +144,9 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     turnover: penceToPounds(input.turnoverPence + (includedDisposalPence ?? 0)),
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
+    // Car-on-actuals capital allowances are not wired into recompute yet — that
+    // is Task 6. A real nil for now, not a stand-in for a figure we hold.
+    capitalAllowances: 0,
   });
 
   // Tax is computed from the WHOLE-POUND box figures, not from unrounded pence,

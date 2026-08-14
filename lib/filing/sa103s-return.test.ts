@@ -31,6 +31,7 @@ function fixture(
       turnover: 42_000,
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
+      capitalAllowances: 0,
     },
     personal: {
       // The default route: we print every identifier the subbie gave us.
@@ -126,6 +127,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           turnover: 42_000,
           totalAllowableExpenses: 42_000,
           cisDeducted: 8_400,
+          capitalAllowances: 0,
         },
       }),
     );
@@ -141,6 +143,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           turnover: 42_000.4,
           totalAllowableExpenses: 9_000.6,
           cisDeducted: 8_399.5,
+          capitalAllowances: 0,
         },
       }),
     );
@@ -389,6 +392,7 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
         turnover: 37_956,
         totalAllowableExpenses: 6_180,
         cisDeducted: 7_592,
+        capitalAllowances: 0,
       },
       personal: {
         identifiers: "handwritten",
@@ -528,6 +532,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
       turnover: number;
       totalAllowableExpenses: number;
       cisDeducted: number;
+      capitalAllowances: number;
     };
   }[] = [
     {
@@ -536,6 +541,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         turnover: 42_000,
         totalAllowableExpenses: 9_000,
         cisDeducted: 8_400,
+        capitalAllowances: 0,
       },
     },
     {
@@ -544,6 +550,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         turnover: 20_000,
         totalAllowableExpenses: 20_000,
         cisDeducted: 4_000,
+        capitalAllowances: 0,
       },
     },
     {
@@ -552,6 +559,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         turnover: 12_000,
         totalAllowableExpenses: 18_000,
         cisDeducted: 2_400,
+        capitalAllowances: 0,
       },
     },
     {
@@ -560,6 +568,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         turnover: 30_000,
         totalAllowableExpenses: 0,
         cisDeducted: 6_000,
+        capitalAllowances: 0,
       },
     },
     {
@@ -568,6 +577,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         turnover: 89_999,
         totalAllowableExpenses: 12_345,
         cisDeducted: 17_999,
+        capitalAllowances: 0,
       },
     },
   ];
@@ -605,8 +615,10 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
     // assertion above pass while checking nothing.
     expect(SA103S_CASH_BASIS_EMPTY_BOXES.length).toBeGreaterThan(0);
     expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
-    // The capital-allowance block and the balancing charge, per Aaron's wording.
-    for (const box of ["23", "24", "25", "25.1", "25.2", "26"]) {
+    // The capital-allowance block (minus box 25, which the car-on-actuals feature
+    // legitimately populates — see config/hmrc-boxes.ts) and the balancing charge,
+    // per Aaron's wording.
+    for (const box of ["23", "24", "25.1", "25.2", "26"]) {
       expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
     }
   });
@@ -614,9 +626,12 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
   it("THROWS if a forbidden box ever reaches the prepared return", async () => {
     // The fail-closed floor, and the only test here that proves the guard does
     // anything. Simulates the realistic future mistake: someone adds a
-    // capital-allowance box to SA103S_BOX_MAP (say for the car-on-actuals case) and
-    // wires it to an existing value, without touching computeSa103sBoxes's
-    // box 28 = box 21 shortcut. Silent today; loud now.
+    // STILL-forbidden capital-allowance box to SA103S_BOX_MAP (box 23, AIA — cars
+    // never qualify for it) and wires it to an existing value, without ever adding
+    // a real box-23 term to computeSa103sBoxes. Box 25 is deliberately NOT used
+    // here any more: it left SA103S_CASH_BASIS_EMPTY_BOXES together with the
+    // car-on-actuals feature, so it is now a legitimate box, not an example of a
+    // forbidden one.
     vi.resetModules();
     vi.doMock("@/config/hmrc-boxes", async () => {
       const actual = await vi.importActual<
@@ -627,11 +642,11 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         SA103S_BOX_MAP: [
           ...actual.SA103S_BOX_MAP,
           {
-            box: "25",
+            box: "23",
             // Reuses an existing key so the value lookup resolves — the point is that
-            // a REAL FIGURE reaches box 25, not that the map is malformed.
+            // a REAL FIGURE reaches box 23, not that the map is malformed.
             key: "netProfit" as const,
-            label: "Other capital allowances",
+            label: "Annual Investment Allowance",
             hint: "Should never be filled on the cash basis.",
           },
         ],
@@ -644,6 +659,6 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
 
     const { prepareSa103sReturn: prepare } = await import("./sa103s-return");
     expect(() => prepare(fixture())).toThrow(/cash-basis invariant violated/i);
-    expect(() => prepare(fixture())).toThrow(/25/);
+    expect(() => prepare(fixture())).toThrow(/23/);
   });
 });

@@ -81,12 +81,14 @@ export const SA103S_FORM_VERSION = "2025-26";
  * everyone", and "the software should refuse traditional accounting outright rather
  * than half-support it."
  *
- * A named constant rather than a comment because until now every consequence of this
- * decision was met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or the
- * capital-allowance boxes, so they come out unticked and empty because nothing
- * writes them. Nothing stated the requirement and nothing tested it, so a future
- * change adding one of those boxes would have silently altered a declaration the
- * subbie signs.
+ * A named constant rather than a comment because most of this decision's consequences
+ * are still met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or boxes 23,
+ * 24, 25.1, 25.2 or 26, so they come out unticked and empty because nothing writes
+ * them. Box 25 is the ONE EXCEPTION — a car claimed on actual costs writes it
+ * deliberately, via `computeSa103sBoxes` — so it has left `SA103S_CASH_BASIS_EMPTY_BOXES`
+ * below while the rest stay on the list. Nothing stated the requirement and nothing
+ * tested it, so a future change adding one of the REMAINING boxes would have silently
+ * altered a declaration the subbie signs.
  *
  * "Refuse traditional accounting" is enforced as an ABSENCE OF ANY PATH TO IT, not
  * as a rejected input: nothing in the flow asks the subbie for a basis, so there is
@@ -120,26 +122,28 @@ export const SA103S_ACCOUNTING_BASIS = "cash";
  * Buildings Allowance, 25.2 Freeport and Investment Zones Structures, 26 Total
  * balancing charges.
  *
- * WHY THIS IS LOAD-BEARING RATHER THAN TIDY. `computeSa103sBoxes` collapses box 28
- * and box 31 to box 21, and the form's real sums are
+ * WHY THIS IS LOAD-BEARING RATHER THAN TIDY. The form's real sums are
  *     box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
  *     box 31 = box 28 + box 30 − box 29
- * so the collapse is only correct while those boxes are empty. Before Aaron's ruling
- * that was an ASSUMPTION about a simplified route; his cash-basis decision makes it a
- * RULE, which is what turns the shortcut from lucky into correct by construction.
+ * and `computeSa103sBoxes` implements them properly rather than assuming they collapse
+ * to box 21 — because on this list, ALL the remaining terms are still forced to zero.
+ * Before Aaron's ruling that was an ASSUMPTION about a simplified route; his cash-basis
+ * decision makes it a RULE for every term except box 25, which is what turns each
+ * remaining shortcut from lucky into correct by construction.
  *
- * THE ONE FUTURE EXCEPTION, and it is deliberately not carved out here: a car claimed
- * on ACTUAL COSTS has allowances that belong in box 25. That case therefore breaks
- * both this list and the box-28 shortcut in the same change, and must implement the
- * real formula above rather than removing "25" from this array and leaving
- * `computeSa103sBoxes` alone. Owned by the Tax-correctness task "Build capital
- * allowances for the car-on-actuals case only".
+ * BOX 25 HAS LEFT THIS LIST, and the reason is the whole of the car-on-actuals
+ * feature. A car cannot be expensed under the cash basis, so its relief is a
+ * capital allowance in box 25 (Aaron, 7 Aug 2026). That is the ONLY box to have
+ * left, and it left together with the box-28 fix in `computeSa103sBoxes` — the
+ * two were never separable, because the OLD shortcut `box 28 = box 21` was correct
+ * only while boxes 22–25.2, 26, 27, 29 and 30 were ALL empty. Boxes 23 (AIA — cars
+ * do not qualify), 24, 25.1, 25.2 and 26 (balancing charges, which arise on
+ * disposal of a pooled car and are not built) all remain forbidden.
  */
 export const SA103S_CASH_BASIS_EMPTY_BOXES: readonly string[] = [
   "8",
   "23",
   "24",
-  "25",
   "25.1",
   "25.2",
   "26",
@@ -398,6 +402,13 @@ export interface Sa103sFigures {
   totalAllowableExpenses: number;
   /** CIS tax deducted (→ box 38) (£). */
   cisDeducted: number;
+  /**
+   * Capital allowances for box 25, in POUNDS. REQUIRED, never optional with a
+   * default: every call site must state its figure, and `0` is a real nil (the
+   * calculator estimate and the box guide have no vehicle at all, so they can
+   * never yield one).
+   */
+  capitalAllowances: number;
 }
 
 /** The SA103S box figures, each a whole-pound integer ready for the form. */
@@ -408,6 +419,13 @@ export interface Sa103sBoxFigures {
   box20: number;
   /** Box 21 — net profit (box 9 − box 20). */
   box21: number;
+  /**
+   * Box 25 — other capital allowances. `null` when nil, so the comb stays
+   * untouched rather than printing a 0 the subbie never asserted. Cars only:
+   * they do not qualify for AIA (box 23), and under the cash basis nothing else
+   * reaches a capital-allowance box at all.
+   */
+  box25: number | null;
   /**
    * Box 28 — net business profit for tax purposes. `null` when box 21 is not positive,
    * because the form says to complete this box only if the figure is positive.
@@ -468,7 +486,10 @@ export function roundCostUp(value: number): number {
  *   box 9  = turnover
  *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
  *   box 21 = box 9 − box 20   ← the net-profit formula, defined once, here
- *   box 28 = box 21           ← only if positive (see below)
+ *   box 25 = capital allowances (a car claimed on actual costs — the ONE exception to the
+ *            cash basis's otherwise-empty capital-allowance block; null when nil)
+ *   box 28 = box 21 − box 25  ← the form's real sum, with every other term structurally
+ *            empty on this route (see SA103S_CASH_BASIS_EMPTY_BOXES); only if positive
  *   box 31 = box 28           ← only if positive (see below)
  *   box 38 = CIS deducted
  *
@@ -487,20 +508,40 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // not read from any pre-computed profit. Both integers already, so this reconciles.
   const box21 = box9 - box20;
 
+  // BOX 25 — capital allowances on a car claimed on actual costs. The ONE
+  // exception to the cash basis's otherwise-empty capital-allowance block:
+  // a car cannot be expensed, so its relief comes this way instead (Aaron,
+  // 7 Aug 2026). Null rather than 0 when nil, so the filler's "absent ⇒ skip"
+  // branch leaves the cells alone — a printed 0 is an assertion nobody made.
+  //
+  // Rounds UP like every other cost: a larger allowance is a smaller profit,
+  // which is the taxpayer's favour, and that is the rule printed on the form.
+  const box25 =
+    figures.capitalAllowances > 0
+      ? roundCostUp(figures.capitalAllowances)
+      : null;
+
   // Boxes 28 and 31 (Aaron, 3 Aug 2026). The form's printed formulas are
   //   box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
   //   box 31 = box 28 + box 30 − box 29
-  // and this simplified <£90k route populates NONE of boxes 22–27, 29 or 30 — no capital
-  // allowances, no adjustments, no losses brought forward, no other business income — so
-  // both collapse to box 21. THAT COLLAPSE IS WHY A CONSTANT IS SAFE HERE: if any of those
-  // boxes ever gains a value, these two lines must become the real sums.
   //
-  // Both boxes are "complete if positive" on the form, so a nil or negative net profit
-  // leaves them BLANK rather than printing a 0 (or a minus sign) into a pound comb.
-  const box28 = box21 > 0 ? box21 : null;
+  // THIS USED TO COLLAPSE TO `box28 = box21`, and that was correct only while
+  // every one of those boxes stayed empty. Box 25 can now carry a figure, so
+  // the real subtraction is implemented. Getting this wrong is invisible: box
+  // 28 would over-state profit by the whole allowance and still reconcile
+  // against box 21, so neither the page nor the old tests would show it.
+  //
+  // Boxes 22–24, 25.1, 25.2, 26, 27, 29 and 30 remain structurally empty on the
+  // cash basis (SA103S_CASH_BASIS_EMPTY_BOXES), which is why they are not terms
+  // here — add one to the form and it must be added to this sum.
+  const netForTax = box21 - (box25 ?? 0);
+
+  // Both boxes are "complete if positive" on the form, so a nil or negative
+  // figure leaves them BLANK rather than printing a 0 (or a minus sign).
+  const box28 = netForTax > 0 ? netForTax : null;
   const box31 = box28;
 
-  return { box9, box20, box21, box28, box31, box38 };
+  return { box9, box20, box21, box25, box28, box31, box38 };
 }
 
 /**
@@ -530,6 +571,9 @@ export function deriveSa103sValues(
     turnover: b.totalPaidBeforeDeductions,
     totalAllowableExpenses: b.totalPaidBeforeDeductions - b.profit,
     cisDeducted: b.cisDeducted,
+    // The estimate has no vehicle, method or acquisition question at all, so it
+    // can never yield a capital allowance — this is a real nil, not a stand-in.
+    capitalAllowances: 0,
   });
 
   // The trade-average default must never become a filing figure (Aaron). Without a real

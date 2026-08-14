@@ -98,6 +98,9 @@ export function HmrcBoxGuide({
           turnover: box9,
           totalAllowableExpenses: enteredExpenses,
           cisDeducted: box38,
+          // The guide reflects the calculator's estimate, which has no vehicle
+          // question at all — a real nil, not a stand-in for a held figure.
+          capitalAllowances: 0,
         })
       : null;
 

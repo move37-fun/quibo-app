@@ -32,6 +32,7 @@ function result(box20: number): RecomputeResult {
       box9: 30_000,
       box20,
       box21: 30_000 - box20,
+      box25: null,
       box28: 30_000 - box20,
       box31: 30_000 - box20,
       box38: 6_000,

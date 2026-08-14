@@ -64,6 +64,7 @@ const RESULT: RecomputeResult = {
     box9: 30_000,
     box20: 5_000,
     box21: 25_000,
+    box25: null,
     box28: 25_000,
     box31: 25_000,
     box38: 6_000,
