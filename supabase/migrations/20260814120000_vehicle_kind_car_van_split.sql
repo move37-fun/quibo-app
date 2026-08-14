@@ -23,9 +23,14 @@
 -- would have failed against that row, aborted `db push`, and skipped every
 -- migration after it.
 --
--- So this migration backfills `car_van` -> 'van' BEFORE the new constraint is
--- added, and 'van' — not 'car' — is the only direction that is safe to pick
--- without asking anyone. Calling a real car a van LOSES it a capital
+-- So this migration DROPS THE OLD CONSTRAINT before backfilling, and backfills
+-- `car_van` -> 'van' before the NEW constraint goes on. Constraint validation
+-- runs on every UPDATE, not just at ADD CONSTRAINT time — backfilling while
+-- the old `check (kind in ('car_van', 'motorcycle'))` was still active would
+-- have rejected 'van' just as surely as skipping the backfill would have
+-- rejected 'car_van' under the new one, aborting the same transaction from the
+-- other direction. 'van' — not 'car' — is the only direction that is safe to
+-- pick without asking anyone. Calling a real car a van LOSES it a capital
 -- allowance: an under-claim, and the conservative direction this product is
 -- allowed to err in. Calling a real van a car GRANTS it an allowance it may
 -- not be entitled to: an over-claim, the direction this product must never
@@ -45,11 +50,17 @@
 alter table public.vehicles
   alter column kind drop default;
 
--- The one row this split could not leave ambiguous — see above.
-update public.vehicles set kind = 'van' where kind = 'car_van';
-
+-- DROPPED BEFORE THE BACKFILL, deliberately: the old constraint only allows
+-- 'car_van' and 'motorcycle', so backfilling to 'van' while it is still active
+-- would itself be rejected. There is a moment here with no CHECK constraint on
+-- `kind` at all — acceptable because the very next statement is the backfill,
+-- and the one after that puts the new constraint straight back on, all inside
+-- this migration's single transaction.
 alter table public.vehicles
   drop constraint if exists vehicles_kind_check;
+
+-- The one row this split could not leave ambiguous — see above.
+update public.vehicles set kind = 'van' where kind = 'car_van';
 
 alter table public.vehicles
   add constraint vehicles_kind_check check (kind in ('car', 'van', 'motorcycle'));
