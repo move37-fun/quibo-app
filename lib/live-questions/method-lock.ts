@@ -42,29 +42,36 @@ export interface Vehicle {
 }
 
 /**
- * What kind of vehicle this is, and the ONLY reason we ask.
+ * What kind of vehicle this is. TWO rules depend on it, and they need
+ * DIFFERENT cuts of the same question — which is why this union has three
+ * members rather than two.
  *
- * HMRC's approved mileage rates are per vehicle type: 45p/25p for cars and vans,
- * but **24p for motorcycles**. `MILEAGE_RATE_TIERS` holds the car-and-van table
- * only, so applying it to a motorcycle claims nearly double the approved rate —
- * on a figure the subbie signs, in the over-claiming direction this product
- * exists to avoid, and it would reconcile perfectly against every other box.
+ * MILEAGE cares about car-vs-motorcycle. HMRC's approved rates are 45p/25p for
+ * cars AND VANS alike, but 24p for motorcycles, and
+ * MILEAGE_RATE_TIERS_BY_TAX_YEAR holds the car-and-van table only. Applying it
+ * to a motorcycle claims nearly double the approved rate on a figure the subbie
+ * signs. Aaron ruled out building the motorcycle rate on 2026-08-10 ("extremely
+ * rare… I don't think it's worth the build"), so a motorcycle is asked about
+ * and routed to a human rather than to a rate we do not hold.
  *
- * Aaron ruled out BUILDING the motorcycle rate on 2026-08-10 ("motorcycle
- * complicates things and would be extremely rare… I don't think it's worth the
- * build") and offered three ways to cover the gap without choosing one. This is
- * the second: ask outright, and route a motorcycle to a human rather than to a
- * rate we have not built. It costs one radio button and errs conservative,
- * where assuming nobody rides errs generous and silently.
+ * CAPITAL ALLOWANCES care about car-vs-van, and this is why `car_van` had to be
+ * split. Under the cash basis a VAN's purchase is an ordinary expense in the
+ * year it is paid; a CAR cannot be expensed at all and earns a capital
+ * allowance in box 25 instead (Aaron, 7 Aug 2026). Fusing the two would make a
+ * van's cost eligible for an allowance it must never receive, and a car's cost
+ * an ordinary expense it must never be — both wrong, in opposite directions,
+ * and both reconciling perfectly against every other box.
+ *
+ * There is deliberately NO DEFAULT. `vehicles` was empty in every environment
+ * when this split landed, so no row needed one, and a default here is precisely
+ * how a car would silently become a van and lose its whole allowance. The
+ * answers route refuses a roster entry without an explicit kind (a 400).
  */
-export type VehicleKind = "car_van" | "motorcycle";
-
-/** The default for a vehicle recorded before we asked — see the migration. */
-export const DEFAULT_VEHICLE_KIND: VehicleKind = "car_van";
+export type VehicleKind = "car" | "van" | "motorcycle";
 
 /** Narrow an untrusted string to a `VehicleKind`. */
 export function isVehicleKind(value: unknown): value is VehicleKind {
-  return value === "car_van" || value === "motorcycle";
+  return value === "car" || value === "van" || value === "motorcycle";
 }
 
 /**

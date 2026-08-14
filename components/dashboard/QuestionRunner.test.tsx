@@ -48,7 +48,7 @@ const apportionQuestion: Question = {
 };
 
 /** The one vehicle almost every test here runs against. */
-const VAN = { id: "veh-van", label: "White Transit", kind: "car_van" } as const;
+const VAN = { id: "veh-van", label: "White Transit", kind: "van" } as const;
 
 const motorMethodQuestion: Question = {
   id: `motor_method:${VAN.id}`,
@@ -229,16 +229,39 @@ describe("QuestionRunner", () => {
     fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
       target: { value: "Blue Astra" },
     });
+    // No kind is pre-selected — it must be chosen explicitly, see the next test.
+    fireEvent.click(screen.getByText("Car"));
     fireEvent.click(screen.getByText("Add"));
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      // Car/van is the default segment — the overwhelming majority, and the
-      // safe direction to default in (see VehicleKind).
-      vehicles: [{ id: null, label: "Blue Astra", kind: "car_van" }],
+      vehicles: [{ id: null, label: "Blue Astra", kind: "car" }],
     });
+  });
+
+  it("refuses to add a vehicle until its kind is chosen", () => {
+    // NO default segment: car and van now decide a capital allowance, not just
+    // a mileage rate, so pre-selecting either would state something the
+    // customer never said — the same reasoning as SegmentedRadio's own
+    // `value={null}` contract.
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={async () => true}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
+      target: { value: "Blue Astra" },
+    });
+    const addButton = () => screen.getByText("Add") as HTMLButtonElement;
+    expect(addButton().disabled).toBe(true);
+
+    fireEvent.click(screen.getByText("Van or pickup"));
+    expect(addButton().disabled).toBe(false);
   });
 
   it("lets a returning subbie tick a vehicle they already told us about", () => {
@@ -325,7 +348,7 @@ describe("QuestionRunner", () => {
     const CAR = {
       id: "veh-car",
       label: "Blue Astra",
-      kind: "car_van",
+      kind: "car",
     } as const;
     render(
       <QuestionRunner

@@ -295,7 +295,7 @@ describe("computeExpenseComponents", () => {
  */
 describe("motorcycle mileage", () => {
   const roster = (
-    ...vehicles: { id: string; label: string; kind: "car_van" | "motorcycle" }[]
+    ...vehicles: { id: string; label: string; kind: "van" | "motorcycle" }[]
   ): Answer => ({
     questionId: "vehicle_roster",
     kind: "vehicle_roster",
@@ -311,7 +311,9 @@ describe("motorcycle mileage", () => {
   });
 
   const BIKE = { id: "veh-bike", label: "Honda", kind: "motorcycle" } as const;
-  const VAN = { id: "veh-van", label: "Transit", kind: "car_van" } as const;
+  // A genuine van, both by label ("Transit") and by what this suite tests
+  // (mileage, which treats car and van identically).
+  const VAN = { id: "veh-van", label: "Transit", kind: "van" } as const;
 
   it("claims NOTHING for a subbie whose only vehicle is a motorcycle", () => {
     const out = computeExpenseComponents(

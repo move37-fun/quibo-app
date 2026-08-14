@@ -53,10 +53,7 @@ import {
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
-import {
-  DEFAULT_VEHICLE_KIND,
-  type VehicleKind,
-} from "@/lib/live-questions/method-lock";
+import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
@@ -265,6 +262,13 @@ function SingleQuestion({
   }
 }
 
+/** Customer-facing label for each `VehicleKind`, used once a vehicle is added. */
+const VEHICLE_KIND_LABEL: Record<VehicleKind, string> = {
+  car: "car",
+  van: "van",
+  motorcycle: "motorcycle",
+};
+
 /**
  * Which vehicles they used for work this year.
  *
@@ -290,12 +294,12 @@ function VehicleRosterQuestion({
     readonly { label: string; kind: VehicleKind }[]
   >([]);
   const [draft, setDraft] = useState("");
-  // The kind for the vehicle currently being typed. Defaulted to car/van
-  // because that is what nearly every subbie drives, and getting it wrong in
-  // THIS direction is safe: a car/van declared for a motorcycle is caught by
-  // the rider reading the segment, whereas the reverse would silently apply a
-  // rate we hold. The server still refuses an entry with no kind at all.
-  const [draftKind, setDraftKind] = useState<VehicleKind>(DEFAULT_VEHICLE_KIND);
+  // The kind for the vehicle currently being typed. NO default: car and van now
+  // decide a capital allowance, not just a mileage rate (see VehicleKind's doc
+  // in lib/live-questions/method-lock.ts), so pre-selecting either one would
+  // silently misstate a customer's answer they never gave. `null` means "not
+  // yet chosen", and Add stays disabled until it is.
+  const [draftKind, setDraftKind] = useState<VehicleKind | null>(null);
 
   const trimmedDraft = draft.trim();
   const entries = [
@@ -353,10 +357,11 @@ function VehicleRosterQuestion({
           </div>
         )}
 
+        {/* Every added vehicle now shows its kind — there is no majority
+            segment left to leave unlabelled once car and van are separate. */}
         {added.map(({ label, kind }) => (
           <p key={label} className="text-sm">
-            {label}
-            {kind === "motorcycle" ? " — motorcycle" : ""}
+            {label} — {VEHICLE_KIND_LABEL[kind]}
           </p>
         ))}
 
@@ -372,35 +377,44 @@ function VehicleRosterQuestion({
             disabled={
               trimmedDraft.length === 0 ||
               added.some((v) => v.label === trimmedDraft) ||
-              entries.length >= 10
+              entries.length >= 10 ||
+              draftKind === null
             }
             onClick={() => {
+              // Belt-and-braces alongside `disabled` above: the button cannot
+              // be clicked with no kind chosen, but this keeps the compiler's
+              // narrowing (and the invariant) explicit rather than casting.
+              if (draftKind === null) return;
               setAdded((current) => [
                 ...current,
                 { label: trimmedDraft, kind: draftKind },
               ]);
               setDraft("");
-              setDraftKind(DEFAULT_VEHICLE_KIND);
+              setDraftKind(null);
             }}
           >
             Add
           </Button>
         </div>
 
-        {/* Asked because HMRC pays a DIFFERENT rate for motorcycles (24p) than
-            for cars and vans (45p/25p), and we compute only the latter. A rider
-            who is never asked would silently be paid at nearly double the
-            approved rate on a return they sign. */}
+        {/* Asked because the kind now decides TWO things: HMRC pays a
+            DIFFERENT mileage rate for motorcycles (24p) than for cars and vans
+            (45p/25p, and we compute only the latter), AND only a car earns a
+            capital allowance under the cash basis while a van's purchase is an
+            ordinary expense. A vehicle never asked about would silently be
+            priced at nearly double the approved mileage rate, or lose (or gain)
+            an allowance it was never asked to have. */}
         <div className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground" id="vehicle-kind-label">
-            Is it a car or van, or a motorcycle?
+            Is it a car, a van, or a motorcycle?
           </p>
           <SegmentedRadio
             aria-labelledby="vehicle-kind-label"
             value={draftKind}
             onValueChange={(value) => setDraftKind(value as VehicleKind)}
           >
-            <SegmentedRadioItem value="car_van">Car or van</SegmentedRadioItem>
+            <SegmentedRadioItem value="car">Car</SegmentedRadioItem>
+            <SegmentedRadioItem value="van">Van or pickup</SegmentedRadioItem>
             <SegmentedRadioItem value="motorcycle">
               Motorcycle
             </SegmentedRadioItem>

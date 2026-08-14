@@ -31,8 +31,11 @@ const motor = proposal("shell", {
  * the roster and method answers so each test stays about the question set.
  * Passing `null` means nothing has been chosen yet.
  */
-const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "car_van" };
-const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "car_van" };
+// Both are "van": this file tests method-lock/mileage behaviour, which treats
+// car and van identically, so "van" preserves the original fixture intent —
+// the CAR/VAN names distinguish two vehicles here, not two VehicleKinds.
+const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "van" };
 
 function rosterAnswer(...vehicles: Vehicle[]): Answer {
   return { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles };

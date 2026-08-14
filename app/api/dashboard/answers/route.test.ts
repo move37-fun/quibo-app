@@ -116,7 +116,7 @@ vi.mock("@/lib/live-questions/store", () => ({
 const OWNED_VEHICLE = {
   id: "veh-van",
   label: "White Transit",
-  kind: "car_van",
+  kind: "van",
 } as const;
 
 import { POST } from "./route";
@@ -365,9 +365,11 @@ describe("POST /api/dashboard/answers", () => {
             {
               id: OWNED_VEHICLE.id,
               label: OWNED_VEHICLE.label,
-              kind: "car_van",
+              // Ignored by the route for an EXISTING vehicle (the stored kind
+              // wins) — only needs to be a valid kind to pass validation.
+              kind: "van",
             },
-            { id: null, label: "Blue Astra", kind: "car_van" },
+            { id: null, label: "Blue Astra", kind: "car" },
           ],
         },
       }),
@@ -378,7 +380,7 @@ describe("POST /api/dashboard/answers", () => {
     expect(createVehicle).toHaveBeenCalledWith(
       "profile-1",
       "Blue Astra",
-      "car_van",
+      "car",
     );
     const [saved] = saveAnswer.mock.calls[0] as [
       { answer: { vehicles: { id: string }[] } },
@@ -397,7 +399,7 @@ describe("POST /api/dashboard/answers", () => {
           questionId: "vehicle_roster",
           kind: "vehicle_roster",
           vehicles: [
-            { id: "veh-someone-else", label: "Not mine", kind: "car_van" },
+            { id: "veh-someone-else", label: "Not mine", kind: "van" },
           ],
         },
       }),
