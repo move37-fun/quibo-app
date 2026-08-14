@@ -1,0 +1,340 @@
+"use client";
+
+/**
+ * Drives the statement-parse routes for ONE bank-statement batch, from the Bank
+ * statements card on /admin/leads/[id].
+ *
+ * ---------------------------------------------------------------------------
+ * ONE FILE AT A TIME. NEVER FAN OUT.
+ * ---------------------------------------------------------------------------
+ * MAX_BANK_STATEMENT_FILES is 12 (a full tax year), and twelve sequential Opus calls
+ * cannot finish inside Cloudflare's ~100s origin timeout — which is why the route parses
+ * ONE file per request. This loop awaits each file before starting the next. Sequential
+ * rather than concurrent is also what makes Stop meaningful (one file in flight) and what
+ * keeps the model's rate limits out of the picture; the bottleneck is the model, so
+ * concurrency buys little and costs both.
+ *
+ * ---------------------------------------------------------------------------
+ * IT SKIPS WHAT ALREADY RECONCILED — AND SO DOES THE ROUTE.
+ * ---------------------------------------------------------------------------
+ * Every parse re-transmits a customer's bank statement to a third-party processor, and a
+ * sent document cannot be recalled. So the batch button walks only the outstanding files
+ * (unparsed, failed, and never a path-less one), and re-running a reconciled file is a
+ * per-file action behind a confirm that names the cost. That rule is enforced AGAIN in
+ * the route (409 `already_reconciled` unless `force: true`), because this component is
+ * one caller among several — curl still works, and two open tabs are two callers.
+ *
+ * Stop halts the loop AFTER the file in flight, never mid-request: a request already sent
+ * cannot be unsent. Closing the tab does the same thing, and no beforeunload warning is
+ * shown — every completed file is already durable in parsed_statements, so pressing Parse
+ * again simply resumes on what is left.
+ */
+
+import { Sparkles, Square } from "lucide-react";
+import { useRouter } from "next/navigation";
+import * as React from "react";
+import { Button } from "@/components/ui/button";
+import type { BankParseFile } from "@/lib/admin/bank-parse-view";
+
+/** What the parse route returns for one file. Mirrors its exported FileReport. */
+interface FileReport {
+  path: string;
+  outcome: "reconciled" | "failed";
+  reconCode: string | null;
+  detail: string | null;
+  stored: boolean;
+}
+
+/** Live state for one file, layered over the server-rendered status. */
+type LiveState =
+  | { kind: "parsing" }
+  | { kind: "done"; report: FileReport }
+  | { kind: "error"; message: string };
+
+/**
+ * Failure copy by server error CODE — never the server's human prose, which gets
+ * reworded. Mirrors UploadLinkButton's messageFor.
+ */
+function messageFor(code: string | undefined, status: number): string {
+  switch (code) {
+    case "audit_unavailable":
+      return "Can't log this — retry";
+    case "not_configured":
+      return "ANTHROPIC_API_KEY isn't set";
+    case "read_failed":
+      return "Can't check what's already parsed — retry";
+    case "already_reconciled":
+      return "Already parsed (another tab got there first)";
+    default:
+      return status === 404
+        ? "Parsing is off in this environment"
+        : "Could not parse this file.";
+  }
+}
+
+/**
+ * A file is outstanding when it has a path and has not reconciled — checked against
+ * BOTH the server-rendered `status` and this session's own live result. Reading only
+ * the `files` prop would leave the button showing stale work right after a run: props
+ * don't update until `router.refresh()` lands, so a second click could re-post a file
+ * this same tab just reconciled — landing a 409 the admin then reads as "another tab
+ * got there first" about a file THIS tab just finished.
+ */
+function isOutstanding(f: BankParseFile, live: LiveState | undefined): boolean {
+  if (f.path === null) return false;
+  if (
+    live?.kind === "done" &&
+    live.report.outcome === "reconciled" &&
+    live.report.stored
+  ) {
+    return false;
+  }
+  return f.status !== "reconciled";
+}
+
+export function StatementParseRunner({
+  batchId,
+  files,
+  readFailed,
+}: {
+  batchId: string;
+  files: BankParseFile[];
+  readFailed: boolean;
+}) {
+  const router = useRouter();
+  const [live, setLive] = React.useState<Record<number, LiveState>>({});
+  const [running, setRunning] = React.useState(false);
+  const [batchVerdict, setBatchVerdict] = React.useState<string | null>(null);
+  // A ref, not state: the loop reads it between awaits, and a state read there would
+  // close over the value from the render that started the run.
+  const stopRef = React.useRef(false);
+
+  /** Send one file. Returns nothing — the outcome lands in `live`. */
+  async function parseOne(index: number, force: boolean) {
+    setLive((prev) => ({ ...prev, [index]: { kind: "parsing" } }));
+    try {
+      const res = await fetch(`/api/admin/bank-statements/${batchId}/parse`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(force ? { index, force: true } : { index }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | (FileReport & { error?: string })
+        | null;
+
+      if (!res.ok || !data || data.error) {
+        const message = messageFor(data?.error, res.status);
+        setLive((prev) => ({ ...prev, [index]: { kind: "error", message } }));
+        return;
+      }
+      setLive((prev) => ({ ...prev, [index]: { kind: "done", report: data } }));
+    } catch {
+      setLive((prev) => ({
+        ...prev,
+        [index]: { kind: "error", message: messageFor(undefined, 0) },
+      }));
+    }
+  }
+
+  async function run() {
+    stopRef.current = false;
+    setRunning(true);
+    setBatchVerdict(null);
+
+    const outstanding = files
+      .map((f, i) => (isOutstanding(f, live[i]) ? i : -1))
+      .filter((i) => i >= 0);
+
+    for (const index of outstanding) {
+      // Checked between files, never mid-request.
+      if (stopRef.current) break;
+      // Awaited one at a time — see the header. A Promise.all here would 524.
+      await parseOne(index, false);
+    }
+
+    // The batch verdict is meaningless over anything less than the complete set, so it
+    // is asked for once, at the end — not per file.
+    if (!stopRef.current) {
+      try {
+        const res = await fetch(`/api/admin/bank-statements/${batchId}/chain`, {
+          method: "POST",
+        });
+        const data = (await res.json().catch(() => null)) as {
+          batch?: string;
+        } | null;
+        if (res.ok && data?.batch) setBatchVerdict(data.batch);
+      } catch {
+        // A missing verdict is not worth an error state: every per-file outcome is
+        // already on screen and durable.
+      }
+    }
+
+    setRunning(false);
+    // Re-render the server tree so the card matches what is stored.
+    router.refresh();
+  }
+
+  async function reparse(index: number) {
+    if (
+      !window.confirm(
+        "This re-sends this statement to Anthropic. It already reconciled, so there is nothing to gain unless you know the stored result is wrong.",
+      )
+    ) {
+      return;
+    }
+    setRunning(true);
+    await parseOne(index, true);
+    setRunning(false);
+    router.refresh();
+  }
+
+  if (readFailed) {
+    return (
+      <p className="mt-2 text-xs text-destructive" role="alert">
+        Couldn't load parse state — retry.
+      </p>
+    );
+  }
+
+  const outstandingCount = files.filter((f, i) =>
+    isOutstanding(f, live[i]),
+  ).length;
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-border pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          AI parse
+          {batchVerdict ? ` — batch ${batchVerdict}` : ""}
+        </span>
+        <div className="flex items-center gap-2">
+          {running ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                stopRef.current = true;
+              }}
+            >
+              <Square />
+              Stop
+            </Button>
+          ) : null}
+          {outstandingCount > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={running}
+              onClick={run}
+            >
+              <Sparkles />
+              {running
+                ? "Parsing…"
+                : `Parse ${outstandingCount} file${outstandingCount === 1 ? "" : "s"}`}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <ul className="space-y-1">
+        {files.map((f, i) => (
+          // Keyed by index, not `path`: a non-null path carries no uniqueness
+          // guarantee across a batch, while this list itself never reorders, inserts,
+          // or removes — it is index-aligned 1:1 with the batch's fixed file list on
+          // every render, and the index IS the identity the parse route addresses.
+          <FileRow
+            // biome-ignore lint/suspicious/noArrayIndexKey: list order is fixed by the batch.
+            key={i}
+            file={f}
+            live={live[i]}
+            busy={running}
+            onReparse={() => reparse(i)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One file's line: name, current state, and (for a reconciled file) a re-parse action. */
+function FileRow({
+  file,
+  live,
+  busy,
+  onReparse,
+}: {
+  file: BankParseFile;
+  live: LiveState | undefined;
+  busy: boolean;
+  onReparse: () => void;
+}) {
+  // The live result of this session wins over the server-rendered status; on refresh the
+  // server value catches up.
+  const label = describe(file, live);
+  const reconciled =
+    live?.kind === "done"
+      ? live.report.outcome === "reconciled"
+      : file.status === "reconciled";
+
+  return (
+    <li className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+      <span className="font-medium">{file.name}</span>
+      <span className="flex items-center gap-2">
+        <span
+          className={
+            label.tone === "bad" ? "text-destructive" : "text-muted-foreground"
+          }
+        >
+          {label.text}
+        </span>
+        {reconciled && file.path && !busy ? (
+          // "Send again" names the irreversible act plainly, matching the confirm
+          // dialog's own wording below.
+          <Button type="button" variant="ghost" size="sm" onClick={onReparse}>
+            Send again
+          </Button>
+        ) : null}
+      </span>
+    </li>
+  );
+}
+
+/** Human state for one file, preferring this session's live result. */
+function describe(
+  file: BankParseFile,
+  live: LiveState | undefined,
+): { text: string; tone: "ok" | "bad" } {
+  if (live?.kind === "parsing") return { text: "Parsing…", tone: "ok" };
+  if (live?.kind === "error") return { text: live.message, tone: "bad" };
+  if (live?.kind === "done") {
+    const r = live.report;
+    if (!r.stored) {
+      // The document WAS transmitted but nothing persisted, so a reload will show this
+      // file as outstanding again. Saying "reconciled" here would be a success claim
+      // with no row behind it.
+      return { text: "Parsed but not recorded — retry", tone: "bad" };
+    }
+    return r.outcome === "reconciled"
+      ? { text: "Reconciled", tone: "ok" }
+      : { text: detailText(r.reconCode, r.detail), tone: "bad" };
+  }
+
+  switch (file.status) {
+    case "reconciled":
+      return { text: "Reconciled", tone: "ok" };
+    case "failed":
+      return { text: detailText(file.reconCode, file.detail), tone: "bad" };
+    case "no_file":
+      return { text: "No stored file", tone: "bad" };
+    default:
+      return { text: "Not parsed", tone: "ok" };
+  }
+}
+
+/** "code — detail", falling back to whichever is present. */
+function detailText(code: string | null, detail: string | null): string {
+  if (code && detail) return `${code} — ${detail}`;
+  return code ?? detail ?? "Failed";
+}

@@ -34,6 +34,7 @@ function estimateStub(expensesWereDefaulted = false): RefundEstimate {
       materials: 0,
       expenses: 10500,
       profit: 31500,
+      region: "rest_of_uk",
       incomeTax: 3766,
       class4Nic: 0,
       taxDue: 3766,
@@ -61,6 +62,14 @@ function context(overrides: Partial<ResumeContext> = {}): ResumeContext {
 const EMPTY = context();
 /** The stored total was at/above the VAT threshold, so the live flow showed the gate. */
 const VAT_GATED = context({ outcome: { kind: "vat" } });
+/**
+ * The stored region has no signed-off band table, so the live flow showed the region
+ * gate. Distinct from VAT_GATED because the two gates are different screens with
+ * opposite messages, and a token for one must never restore the other.
+ */
+const REGION_GATED = context({
+  outcome: { kind: "region", region: "scotland" },
+});
 /** Figures that support an estimate, but no capture yet. */
 const ESTIMATED = context({
   outcome: { kind: "estimate", estimate: estimateStub() },
@@ -102,6 +111,7 @@ const PAPER_POST_DEFAULTED = context({
 const ALL_CONTEXTS: Array<{ label: string; context: ResumeContext }> = [
   { label: "EMPTY", context: EMPTY },
   { label: "VAT_GATED", context: VAT_GATED },
+  { label: "REGION_GATED", context: REGION_GATED },
   { label: "ESTIMATED", context: ESTIMATED },
   { label: "CAPTURED_NO_ID", context: CAPTURED_NO_ID },
   { label: "CAPTURED", context: CAPTURED },
@@ -134,13 +144,41 @@ describe("clampStep", () => {
     });
   });
 
+  describe("when the stored region was gated", () => {
+    it("shows the region gate for every step that needs an estimate", () => {
+      for (const step of CALC_STEPS) {
+        expect(clampStep(step, REGION_GATED)).toBe(
+          step === "input" ? "input" : "region",
+        );
+      }
+    });
+
+    // The two gates must not leak into each other. A "vat" token in a region-gated
+    // context is stale — the live flow never showed the VAT screen to this subbie,
+    // because estimateFrom checks region FIRST and returned before the VAT branch.
+    // Showing "this one needs a human" here would promise help we have decided not
+    // to give, which is the exact confusion the separate `kind` exists to prevent.
+    it("does not honour a stale vat token", () => {
+      expect(clampStep("vat", REGION_GATED)).toBe("region");
+    });
+
+    it("does not honour a stale region token once the figures estimate fine", () => {
+      // The other direction: a subbie who switched their region back to rest-of-UK
+      // must not keep the "we don't cover Scotland" screen on a reload.
+      expect(clampStep("region", ESTIMATED)).toBe("input");
+      expect(clampStep("region", VAT_GATED)).toBe("vat");
+      expect(clampStep("region", EMPTY)).toBe("input");
+    });
+  });
+
   describe("with an estimate but no capture", () => {
     const cases: Array<[Step, Step]> = [
       ["result", "result"],
       ["capture", "capture"],
-      // The VAT screen is unreachable for figures that produced an estimate, so a
+      // Neither gate screen is reachable for figures that produced an estimate, so a
       // token saying otherwise is stale.
       ["vat", "input"],
+      ["region", "input"],
       // Everything past capture needs a captured lead; result is the deepest
       // screen the live flow could be showing.
       ["upload", "result"],
@@ -259,6 +297,7 @@ describe("clampStep", () => {
     const REACHABLE_STEPS: Record<string, Step[]> = {
       EMPTY: ["input"],
       VAT_GATED: ["input", "vat"],
+      REGION_GATED: ["input", "region"],
       ESTIMATED: ["input", "result", "capture"],
       // "capture" is absent from every captured-context list below: once
       // captured, clampStep never returns "capture" (see the post-capture rule

@@ -88,15 +88,10 @@ export const isValidDob = (s: string): boolean => {
   return age >= CIS_MIN_AGE_YEARS && age <= CIS_MAX_AGE_YEARS;
 };
 
-/**
- * Employer reference (SA100 front block) is OPTIONAL. Blank ⇒ valid (the subbie has
- * none). If present, HMRC employer/PAYE refs vary in shape, so only bound the length —
- * a loose sanity check, not a format rule.
- */
-export const isValidEmployerRef = (s: string): boolean => {
-  const trimmed = s.trim();
-  return trimmed.length === 0 || trimmed.length <= 30;
-};
+// `isValidEmployerRef` was removed on 2026-08-13 along with the field itself (Aaron,
+// 2026-08-10: "If you mean on the front page I don't think we need it"). Deleted rather
+// than left exported-but-unused, so nothing reads as an available validator for a field
+// we deliberately no longer collect.
 
 // Generic, upload-agnostic file helpers — re-exported so CIS call sites (and the
 // validation test) can keep importing them from this module.

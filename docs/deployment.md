@@ -60,6 +60,10 @@ birth, office address, box 2 / box 21 ticks and repayment boxes). Flipping it ba
 `false` is the safe response to any doubt about placement: the subbie then receives the
 official forms with only HMRC's own named AcroForm fields filled.
 
+The table above is not the full set — variables belonging to one feature are documented in
+that feature's own section: Stripe under [Billing (Stripe)](#billing-stripe), Twilio under
+[WhatsApp / SMS inbox (Twilio)](#whatsapp--sms-inbox-twilio).
+
 For local dev, copy [.dev.vars.example](../.dev.vars.example) → `.dev.vars`
 (gitignored) and point it at the **test** project.
 
@@ -194,6 +198,62 @@ npm run push:email-templates -- --live
 > ([public/brandmark-email.png](../public/brandmark-email.png), regenerate with
 > `npm run export:brandmark`). It **must be deployed to production before** the
 > templates reference it, or the logo will break in sent emails.
+
+## Billing (Stripe)
+
+Billing is **built and armed** — `BILLING_ENABLED` in [config/billing.ts](../config/billing.ts)
+is `true` as of 13 Aug 2026. No card has been charged in any environment yet, but that is now
+down to the cohort gate and an unreachable customer dashboard rather than to this flag; the
+production keys are **live** keys. The manual
+account, entity and payout work is a separate, owner-tagged runbook:
+**[docs/stripe-go-live.md](stripe-go-live.md)**. Do not go looking for the entity steps here.
+
+Three environment variables, per environment:
+
+| Variable | Kind | Production (`quibo.co.uk`) | Staging (`staging.quibo.co.uk`) |
+| --- | --- | --- | --- |
+| `STRIPE_SECRET_KEY` | **secret** | `sk_live_…` | `sk_test_…` |
+| `STRIPE_WEBHOOK_SECRET` | **secret** | `whsec_…` from the live endpoint | `whsec_…` from the test endpoint |
+| `STRIPE_PUBLISHABLE_KEY` | non-secret `var` in `wrangler.jsonc` | `pk_live_…` | `pk_test_…` |
+
+Secrets are set per environment, **in a real terminal** — with no TTY, `wrangler secret put`
+uploads an empty string and still reports success:
+
+```sh
+npx wrangler secret put STRIPE_SECRET_KEY     --env production   # or --env preview
+npx wrangler secret put STRIPE_WEBHOOK_SECRET --env production   # or --env preview
+```
+
+`STRIPE_PUBLISHABLE_KEY` is not a secret because it is safe in the browser; it is still set
+per environment rather than as a `NEXT_PUBLIC_` build-time var, because this app reads env at
+runtime on the Worker. It reaches the client through the setup-intent route's response.
+
+Absent keys are not an error state: `getStripe()` returns `null` when `STRIPE_SECRET_KEY` is
+unset, and the webhook route answers 503, mirroring `SUPABASE_SERVICE_ROLE_KEY`.
+
+### Pointing the webhook
+
+| Environment | Endpoint URL | Stripe mode |
+| --- | --- | --- |
+| Production | `https://quibo.co.uk/api/stripe/webhook` | **live** |
+| Staging | `https://staging.quibo.co.uk/api/stripe/webhook` | **test** |
+
+Subscribe each endpoint to **`payment_intent.succeeded`** and
+**`payment_intent.payment_failed`** only — that is exactly what
+[app/api/stripe/webhook/route.ts](../app/api/stripe/webhook/route.ts) handles; every other
+event type is acknowledged with a 200 and dropped. A `setup_intent` webhook is deliberately
+not needed: [lib/billing/charge.ts](../lib/billing/charge.ts) retrieves the payment method
+from the SetupIntent directly.
+
+Signature verification uses `constructEventAsync` with a SubtleCrypto provider — required on
+the Workers runtime, where the synchronous `constructEvent` throws — and reads the raw body
+verbatim, so anything that re-parses the request body breaks it.
+
+The Stripe account is **shared** with two other businesses — verified 11 Aug 2026: five live
+endpoints already registered on it, four enabled — so name our endpoint `quibo-production`
+(or `quibo-staging`) rather than accepting a default, and never edit theirs. The account-wide
+statement descriptor is theirs too; Quibo's name reaches the customer's statement through a
+per-payment suffix instead. See [docs/stripe-go-live.md](stripe-go-live.md) §2 and §6.
 
 ## WhatsApp / SMS inbox (Twilio)
 

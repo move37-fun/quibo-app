@@ -9,7 +9,7 @@ tools: Read, Grep, Glob, Bash
 ## Purpose
 Find security vulnerabilities:
 - Injection attacks (SQL, NoSQL, command)
-- Authentication/authorization issues
+- Authentication/authorisation issues
 - Cryptography mistakes
 - Data exposure risks
 - OWASP Top 10

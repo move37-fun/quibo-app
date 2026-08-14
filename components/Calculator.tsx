@@ -1,42 +1,32 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type Control, useForm } from "react-hook-form";
-import { z } from "zod";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
+import { DoneStep } from "@/components/calculator/steps/DoneStep";
+import { InputStep } from "@/components/calculator/steps/InputStep";
+import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
+import { ResultStep } from "@/components/calculator/steps/ResultStep";
+import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
-import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
+import {
+  LEAVE_PREPARE_RETURN_WARNING,
+  PrepareReturnForm,
+} from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { CONSENT } from "@/config/consent";
-import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
-import {
+  DEFAULT_TAX_REGION,
   TAX_YEAR,
-  TAX_YEAR_OPTIONS,
-  VAT_REGISTRATION_THRESHOLD,
+  type TaxRegion,
 } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
+import { type InputValues, inputSchema } from "@/lib/calculator/input-schema";
 import {
   estimateFrom,
   type ResumeFigures,
@@ -44,102 +34,8 @@ import {
   writeResumeState,
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
-import { useConsent } from "@/lib/consent/context";
-import {
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
-import type { RefundEstimate } from "@/lib/engine/types";
-import { formatGBP, parseMoney } from "@/lib/format";
+import { parseMoney } from "@/lib/format";
 import { getOrCreateSessionId } from "@/lib/session";
-
-// Shared CTA styling — the chunky, full-width pill the brand uses for primary
-// actions (shadcn Button defaults to a compact h-9 rect).
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-// Muted, dotted-underline text link used for the secondary "back"/"edit" actions.
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
-/* ------------------------------------------------------------------ */
-/* Validation schemas                                                  */
-/* ------------------------------------------------------------------ */
-
-// Money fields stay strings in the form (users type "42,000", "£8,400"); zod
-// only validates them via parseMoney, and we parse to numbers in onSubmit. This
-// keeps parseMoney as the single source of truth for what a valid figure is.
-const isMoney = (v: string) => {
-  const n = parseMoney(v);
-  return n !== null && n >= 0;
-};
-const optionalMoney = (message: string) =>
-  z.string().refine((v) => v.trim() === "" || isMoney(v), { message });
-
-const inputSchema = z
-  .object({
-    total: z
-      .string()
-      .refine((v) => v.trim() !== "" && parseMoney(v) !== null, {
-        message:
-          "Enter the total you were paid before deductions — numbers only.",
-      })
-      .refine((v) => parseMoney(v) === null || (parseMoney(v) as number) > 0, {
-        message: "Total paid must be more than 0.",
-      }),
-    cis: optionalMoney("CIS tax deducted must be a number (e.g. 8,400)."),
-    materials: optionalMoney("Materials must be a number (e.g. 5,000)."),
-    expenses: optionalMoney("Yearly expenses must be a number (e.g. 3,500)."),
-    // Capital items — CAPTURE ONLY. Validated as money, parsed on submit, and
-    // persisted with the lead, but NEVER passed to calculateRefund: capital
-    // assets have no single tax treatment, so the engine must not touch them
-    // (see onCalculate). No superRefine constraint — assets are unrelated to the
-    // labour/materials maths and can legitimately exceed the total paid.
-    assetPurchases: optionalMoney(
-      "Assets bought must be a number (e.g. 12,000).",
-    ),
-    assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
-  })
-  .superRefine((vals, ctx) => {
-    // CIS only comes off the labour element, so materials can't exceed the total.
-    const total = parseMoney(vals.total);
-    const materials = parseMoney(vals.materials);
-    if (total !== null && materials !== null && materials > total) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["materials"],
-        message: "Materials can't be more than the total you were paid.",
-      });
-    }
-  });
-
-type InputValues = z.infer<typeof inputSchema>;
-
-const captureSchema = z.object({
-  name: z.string().trim().min(1, "Please enter your name."),
-  mobile: z
-    .string()
-    .trim()
-    .min(1, "Please enter your mobile number.")
-    // Allow digits + the usual separators, but require at least 7 actual digits.
-    .refine(
-      (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number — digits only." },
-    ),
-  email: z
-    .string()
-    .trim()
-    .min(1, "Please enter your email.")
-    .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
-      message: "Please enter a valid email address.",
-    }),
-  consent: z.boolean().refine((v) => v === true, {
-    message: "Please tick the box so we can get back to you.",
-  }),
-  // Optional free-text trade, shown only on the Other calculator. Follow-up
-  // metadata only — never blocks submit and never feeds the calculation.
-  selfDescribedTrade: z.string().trim().max(80).optional(),
-});
-
-type CaptureValues = z.infer<typeof captureSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Container                                                           */
@@ -188,18 +84,43 @@ export function Calculator({
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
+  // Which income tax regime applies. UNLIKE taxYear this DOES feed the engine —
+  // Scotland's income tax is devolved — so it has to be in the estimate's
+  // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
+  // exactly as it did before the question existed.
+  const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
+  // Which filing routes have already fired filing_route_chosen THIS CALCULATOR SESSION.
+  // Task 7b's Back button gave the choice screen its first repeatable path — without
+  // this guard, going back and re-choosing the same route (or bouncing to the box list
+  // and back) would re-fire it and inflate the only metric this event exists to produce.
+  // A Set (not a boolean) because "online" and "post" are independent and either could
+  // legitimately fire once each if the subbie explores both before settling on one.
+  //
+  // Scope is DELIBERATELY the whole session, not one PrepareReturnForm instance — this
+  // ref lives on Calculator, so it survives a full exit back to "file_help" and a fresh
+  // re-entry through the declaration gate (a brand new, blank PrepareReturnForm). The
+  // event counts SUBBIES choosing a route, not button presses or form instances: a
+  // subbie who leaves the step, re-confirms the declaration and comes back to pick the
+  // same route again is still the same person making the same choice about the same
+  // return, so that second choice is deliberately NOT recorded — recording it would
+  // inflate the metric exactly as the simpler back-and-forth case would. It resets only
+  // when Calculator itself remounts, i.e. a genuinely new subbie session.
+  const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
   // through the same estimateFrom call. The VAT-gate half of `outcome` needs no
   // bound variable — the only places that set `step` to "vat" (onCalculate below,
   // and clampStep's restore path) already gate on `outcome.kind === "vat"` first.
+  // `region` MUST stay in the dependency list: it changes the income tax band table,
+  // so omitting it would leave a stale figure on screen after the subbie switches
+  // region. (taxYear is absent for the opposite reason — it never moves the maths.)
   const outcome = useMemo(
     () =>
       submitted
-        ? estimateFrom(submitted, { trade: trade.id, expenseRate })
+        ? estimateFrom(submitted, { trade: trade.id, expenseRate, region })
         : ({ kind: "none" } as const),
-    [submitted, trade.id, expenseRate],
+    [submitted, trade.id, expenseRate, region],
   );
   const estimate = outcome.kind === "estimate" ? outcome.estimate : null;
   // Capital items — CAPTURE ONLY, derived from the submitted figures. They are
@@ -212,21 +133,40 @@ export function Calculator({
     ? (parseMoney(submitted.assetDisposals) ?? undefined)
     : undefined;
 
+  // True while PrepareReturnForm holds typed, unsaved answers. A ref rather than
+  // state: it is read inside the popstate handler, and making it state would
+  // re-render the whole calculator on the first keystroke of a 20-field form.
+  const prepareDirtyRef = useRef(false);
+  const setPrepareDirty = useCallback((dirty: boolean) => {
+    prepareDirtyRef.current = dirty;
+  }, []);
+
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
   // walks the flow. The context is a getter: popstate reads it long after mount.
-  const { step, setStep, restore } = useStepUrl(() => ({
-    // The union goes straight through — the clamp decides what it supports.
-    outcome,
-    captured,
-    hasLeadId: leadId !== null,
-    paperPostEnabled: paperPostEnabled ?? false,
-  }));
+  const { step, pane, setStep, setPane, restore } = useStepUrl(
+    () => ({
+      // The union goes straight through — the clamp decides what it supports.
+      outcome,
+      captured,
+      hasLeadId: leadId !== null,
+      paperPostEnabled: paperPostEnabled ?? false,
+    }),
+    // Only "prepare_return" can veto a Back, and only while something is typed.
+    // Every other step rebuilds from sessionStorage, so leaving one costs nothing
+    // — a confirm there would be a false alarm on a cold funnel. This step is the
+    // exception because resume.ts's allow-list forbids storing PII, so its work
+    // is genuinely unrecoverable once the form unmounts.
+    (from) =>
+      from !== "prepare_return" ||
+      !prepareDirtyRef.current ||
+      window.confirm(LEAVE_PREPARE_RETURN_WARNING),
+  );
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.
   const resumeSlug = town ? `${trade.slug}/${town}` : trade.slug;
 
-  // The input form lives here (not in <InputForm>) so the entered figures
+  // The input form lives here (not in <InputStep>) so the entered figures
   // survive the result → "edit my numbers" round-trip, which unmounts the form.
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
@@ -264,6 +204,9 @@ export function Calculator({
     if (stored) {
       setSubmitted(stored.figures);
       setTaxYear(stored.taxYear);
+      // Absent on any session stored before the region question shipped; those were
+      // estimated against rest-of-UK, which is exactly what the default restores.
+      setRegion(stored.region ?? DEFAULT_TAX_REGION);
       setShowAdvanced(stored.showAdvanced);
       setCaptured(stored.captured);
       if (stored.leadId) setLeadId(stored.leadId);
@@ -275,7 +218,11 @@ export function Calculator({
     // haven't landed yet. `restore` no-ops when the URL carries no step, and
     // normalises the URL when it carries one we can't honour.
     const rebuilt = stored
-      ? estimateFrom(stored.figures, { trade: trade.id, expenseRate })
+      ? estimateFrom(stored.figures, {
+          trade: trade.id,
+          expenseRate,
+          region: stored.region,
+        })
       : ({ kind: "none" } as const);
     restore({
       outcome: rebuilt,
@@ -294,11 +241,12 @@ export function Calculator({
       slug: resumeSlug,
       figures: submitted,
       taxYear,
+      region,
       showAdvanced,
       captured,
       leadId: leadId ?? undefined,
     });
-  }, [resumeSlug, submitted, taxYear, showAdvanced, captured, leadId]);
+  }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured, leadId]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -338,7 +286,37 @@ export function Calculator({
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
     // deterministic, so the figures we track and the figures we render can't disagree.
-    const result = estimateFrom(values, { trade: trade.id, expenseRate });
+    const result = estimateFrom(values, {
+      trade: trade.id,
+      expenseRate,
+      region,
+    });
+
+    if (result.kind === "region") {
+      // Region gate: we hold no signed-off band table for where this subbie lives, so
+      // we decline rather than estimate on the wrong schedule. Checked before the VAT
+      // branch below for the reason given in estimateFrom — the VAT screen offers a
+      // human, and for an uncovered region there is nobody to offer.
+      //
+      // This event is the ONLY trace a gated subbie leaves: they never reach calc_done
+      // and no lead row is written, so without it refused demand for a market we have
+      // declined would be invisible.
+      track(
+        "calc_region_gate",
+        {
+          product: trade.id,
+          source: trade.slug,
+          town,
+          // Which region was refused — read off the outcome, not the state variable,
+          // so it cannot disagree with the decision that produced this screen.
+          region: result.region,
+          total: parseMoney(values.total) ?? 0,
+        },
+        { sessionId },
+      );
+      setStep("region");
+      return;
+    }
 
     if (result.kind === "vat") {
       // VAT gate: at or above the registration threshold the subbie is out of scope
@@ -383,6 +361,9 @@ export function Calculator({
         // materials or trade-average expense is interpretable in analytics.
         expensesWereDefaulted: result.estimate.expensesWereDefaulted,
         cisWasDefaulted: result.estimate.cisWasDefaulted,
+        // Which income tax regime produced these figures. Read off the breakdown,
+        // not the state variable, so it can never disagree with the maths above.
+        region: result.estimate.breakdown.region,
       },
       // Anonymous — no leadId yet; the session id ties this to a later capture.
       { sessionId },
@@ -392,7 +373,7 @@ export function Calculator({
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       {step === "input" && (
-        <InputForm
+        <InputStep
           form={form}
           onSubmit={onCalculate}
           showAdvanced={showAdvanced}
@@ -400,11 +381,13 @@ export function Calculator({
           trade={trade}
           taxYear={taxYear}
           onTaxYearChange={setTaxYear}
+          region={region}
+          onRegionChange={setRegion}
         />
       )}
 
       {step === "result" && estimate && (
-        <ResultView
+        <ResultStep
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
@@ -416,15 +399,18 @@ export function Calculator({
         />
       )}
 
-      {step === "vat" && <VatGateView onEdit={() => setStep("input")} />}
+      {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
+
+      {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
 
       {step === "capture" && (
-        <CaptureForm
+        <CaptureStep
           trade={trade}
           town={town}
           refValue={ref}
           sessionId={sessionId}
           taxYear={taxYear}
+          region={region}
           // Capture-only capital items, remembered from the input step (undefined
           // if not entered) — sent with the lead, never used in the estimate.
           assetPurchases={assetPurchases}
@@ -444,8 +430,9 @@ export function Calculator({
 
       {step === "upload" && leadId && (
         <StatementUploadForm
-          leadId={leadId}
-          sessionId={sessionId}
+          // In-calculator upload: the browser holds both halves of the session proof.
+          // The tokenised upload page passes the other member of this union instead.
+          ownership={{ kind: "session", leadId, sessionId }}
           // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
           // block only renders with a lead.
@@ -455,7 +442,7 @@ export function Calculator({
       )}
 
       {step === "done" && (
-        <DoneView
+        <DoneStep
           trade={trade}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
@@ -488,9 +475,10 @@ export function Calculator({
             );
             setStep("box_guide");
           }}
-          // The prepare-and-post CTA is offered ONLY when the flow is enabled AND we hold real
-          // expenses: the generator needs the subbie's actual total expenses, and Aaron's rule
-          // forbids the trade-average default feeding a filing return (see config/hmrc-boxes.ts /
+          // The prepare-return CTA (leads to a choice of filing route, post or online) is
+          // offered ONLY when the flow is enabled AND we hold real expenses: the generator
+          // needs the subbie's actual total expenses, and Aaron's rule forbids the
+          // trade-average default feeding a filing return (see config/hmrc-boxes.ts /
           // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
           onPrepareReturn={
             paperPostEnabled && estimate && !estimate.expensesWereDefaulted
@@ -524,7 +512,7 @@ export function Calculator({
             <DeclarationGate
               framed={false}
               heading="Before we prepare your return"
-              intro="Please confirm each of these. All four are required before we prepare your return to print and post."
+              intro="Please confirm each of these. All four are required before we prepare your return."
               ctaLabel="Confirm and continue"
               leadId={leadId ?? undefined}
               product={trade.id}
@@ -533,20 +521,24 @@ export function Calculator({
             />
             <Button
               type="button"
-              variant="link"
+              variant="subtle-link"
+              size="block"
               onClick={() => setStep("file_help")}
-              className="mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
+              className="mt-3"
             >
               Back
             </Button>
           </>
         )}
 
-      {/* Prepare-and-post PII step. Triple-guarded (gate prop + non-null estimate + real expenses)
-          so it is unreachable in production even if the step were forced: the CTA that sets it
-          is dark, and this block renders nothing when paperPostEnabled is off. Figures are derived
-          from the estimate the SAME way the box guide does — total allowable expenses folded into
-          one figure as turnover − net profit (valid only because expenses weren't defaulted). */}
+      {/* Prepare-return PII step — collects the SA100 details, then ends in a choice of filing
+          route (post the printed SA100+SA103S, or a box-by-box online handover; both come from
+          the same prepareSa103sReturn call). Triple-guarded (gate prop + non-null estimate + real
+          expenses) so it is unreachable in production even if the step were forced: the CTA that
+          sets it is dark, and this block renders nothing when paperPostEnabled is off. Figures
+          are derived from the estimate the SAME way the box guide does — total allowable expenses
+          folded into one figure as turnover − net profit (valid only because expenses weren't
+          defaulted). */}
       {step === "prepare_return" &&
         paperPostEnabled &&
         estimate &&
@@ -560,6 +552,13 @@ export function Calculator({
               cisDeducted: estimate.breakdown.cisDeducted,
             }}
             taxYear={taxYear}
+            // Carried ONLY so a TR2 refusal can be attributed to this lead — a
+            // return we cannot prepare is a qualified lead, not a dead end.
+            // Null when they reached here without capturing, which is allowed.
+            leadId={leadId ?? undefined}
+            // Read off the breakdown rather than the state variable, so the return is
+            // prepared against the same bands that produced the estimate on screen.
+            region={estimate.breakdown.region}
             // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
             // by contract, so capitalise it for the form; the field stays editable because the
             // generic "other" trade would otherwise describe everyone as "Subcontractor".
@@ -567,6 +566,32 @@ export function Calculator({
               trade.name.charAt(0).toUpperCase() + trade.name.slice(1)
             }
             onBack={() => setStep("file_help")}
+            // The step's three screens each get their own history entry, so the
+            // browser's Back walks them instead of unmounting the form (see
+            // PREPARE_PANES). Owned here because this component owns the URL.
+            pane={pane}
+            onPane={setPane}
+            // Feeds the popstate veto above. `useCallback` so the form's reporting
+            // effect doesn't re-run on every parent render.
+            onDirtyChange={setPrepareDirty}
+            // Fired HERE, not in the form: the payload needs trade/town, which the form
+            // doesn't receive — the same reason file_help_opened and prepared_return_opened
+            // are fired from this component. The form reports only which route was picked.
+            // Guarded so each route reports at most once per CALCULATOR SESSION, not per
+            // PrepareReturnForm instance (see firedFilingRoutesRef above for why) — the
+            // child fires again on every choice, including a repeat one after Back or a
+            // full exit-and-return. "post" fires on the subbie's CLICK, before the PDF
+            // request resolves, so this measures intent to file that way, not a delivered
+            // file.
+            onRouteChosen={(route) => {
+              if (firedFilingRoutesRef.current.has(route)) return;
+              firedFilingRoutesRef.current.add(route);
+              track(
+                "filing_route_chosen",
+                { product: trade.id, source: trade.slug, town, route },
+                { sessionId, leadId: leadId ?? undefined },
+              );
+            }}
           />
         )}
 
@@ -582,674 +607,5 @@ export function Calculator({
         />
       )}
     </Card>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Screen 2a — inputs                                                  */
-/* ------------------------------------------------------------------ */
-
-function InputForm({
-  form,
-  onSubmit,
-  showAdvanced,
-  setShowAdvanced,
-  trade,
-  taxYear,
-  onTaxYearChange,
-}: {
-  form: ReturnType<typeof useForm<InputValues>>;
-  onSubmit: (values: InputValues) => void;
-  showAdvanced: boolean;
-  setShowAdvanced: (v: boolean) => void;
-  trade: Trade;
-  /** Chosen tax year (capture-only; never affects the calculation). */
-  taxYear: string;
-  onTaxYearChange: (year: string) => void;
-}) {
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
-        <h2 className="text-2xl font-bold">Your CIS refund estimate</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Just one figure to start. The rest we estimate from {trade.name}{" "}
-          averages.
-        </p>
-
-        <MoneyField
-          control={form.control}
-          name="total"
-          label="Total paid to you this year, before deductions"
-          hint="£"
-          placeholder="e.g. 42,000"
-          itemClassName="mt-4"
-          inputClassName="h-12 text-lg md:text-lg"
-          autoFocus
-        />
-
-        {/* Capture-only tax-year selector. Held as lifted state on the container and
-            stored on the lead — it never changes the estimate (see onCalculate /
-            calculateRefund, which always use the signed-off current-year rates). Kept
-            out of react-hook-form / inputSchema, which are money-string specific. */}
-        <div className="mt-4 grid gap-1.5">
-          <label htmlFor="tax-year" className="text-sm font-semibold">
-            Which tax year are you claiming for?
-          </label>
-          <Select
-            value={taxYear}
-            onValueChange={(value) => onTaxYearChange(value ?? "")}
-          >
-            <SelectTrigger id="tax-year" className="h-11 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TAX_YEAR_OPTIONS.map((year) => (
-                <SelectItem key={year} value={year}>
-                  {year}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Button
-          type="button"
-          variant="link"
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="mt-3 h-auto p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4"
-        >
-          {showAdvanced ? "Hide" : "Know your numbers? Add them"}
-        </Button>
-
-        {showAdvanced && (
-          <div className="mt-3 grid gap-3">
-            <MoneyField
-              control={form.control}
-              name="cis"
-              label="CIS tax already deducted"
-              hint="optional — we assume 20%"
-              placeholder="e.g. 8,400"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="materials"
-              label="Materials in that total"
-              hint="optional — CIS isn't charged on materials"
-              placeholder="e.g. 5,000"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="expenses"
-              label="Your yearly expenses"
-              hint="optional — we use a trade average"
-              placeholder="tools, travel, gear…"
-              inputClassName="h-11"
-            />
-            {/* Capital items — recorded for the accountant, NOT used in the
-                estimate. Their tax treatment (AIA, written-down value, …) has no
-                single rule, so we capture the raw figures and leave the treatment
-                to a human. */}
-            <MoneyField
-              control={form.control}
-              name="assetPurchases"
-              label="Assets bought this year — van, large tools (optional)"
-              hint="optional — recorded for your accountant, not used here"
-              placeholder="e.g. 12,000"
-              inputClassName="h-11"
-            />
-            <MoneyField
-              control={form.control}
-              name="assetDisposals"
-              label="Assets sold this year (optional)"
-              hint="optional — recorded for your accountant, not used here"
-              placeholder="e.g. 3,000"
-              inputClassName="h-11"
-            />
-          </div>
-        )}
-
-        <Button type="submit" className={ctaClass}>
-          See my estimate →
-        </Button>
-
-        <p className="text-muted-foreground mt-3 text-center text-xs">
-          Not a guarantee. You can also claim free at gov.uk.
-        </p>
-      </form>
-    </Form>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Screen 2b — result range                                            */
-/* ------------------------------------------------------------------ */
-
-function ResultView({
-  estimate,
-  trade,
-  taxYear,
-  assetsEntered,
-  onEdit,
-  onWantExact,
-}: {
-  estimate: RefundEstimate;
-  trade: Trade;
-  /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
-  taxYear: string;
-  /** True if the subbie entered an asset purchase/disposal — shows the note that
-   *  those figures are recorded for the accountant but not in this estimate. */
-  assetsEntered: boolean;
-  onEdit: () => void;
-  onWantExact: () => void;
-}) {
-  const { low, high, noRefundDue, breakdown } = estimate;
-  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
-  // not rendered) when disabled in config or when there's no single-year refund.
-  const band = multiYearBandFor(low, high);
-  // Soft, honest steer when the single-year figure is low — never hides the
-  // estimate; config decides the threshold/basis (see lowFigureNudge).
-  const showNudge = shouldShowLowFigureNudge(low, high);
-
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        {estimate.disclaimer}
-      </span>
-
-      {noRefundDue ? (
-        <>
-          <h2 className="mt-2 text-2xl font-bold">
-            No refund showing on these figures
-          </h2>
-          <p className="text-muted-foreground mt-2 text-sm">
-            Based on what you entered, your CIS deductions roughly match the tax
-            due — so there may be little or nothing to reclaim. Real expenses
-            often change this. Want us to check properly?
-          </p>
-        </>
-      ) : (
-        <>
-          <h2 className="text-muted-foreground mt-2 text-sm font-semibold">
-            You could be owed around
-          </h2>
-          <p className="mt-1 text-4xl font-bold tracking-tight sm:text-5xl">
-            {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
-            {formatGBP(high)}
-          </p>
-          {band && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              Most CIS subbies claim 3–4 years back. If your other years look
-              similar, that&rsquo;s roughly{" "}
-              <span className="text-foreground font-semibold">
-                {formatGBP(band.low)}–{formatGBP(band.high)}
-              </span>{" "}
-              in total — we work out each year separately on your real figures.
-            </p>
-          )}
-          {showNudge && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              At this level, once our fee comes off, the gain may be small —
-              it&rsquo;s your call. The figure above is free and yours to check.
-            </p>
-          )}
-        </>
-      )}
-
-      <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row
-          label="Income used"
-          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
-        />
-        {breakdown.materials > 0 && (
-          <Row
-            label="Materials (no CIS)"
-            value={formatGBP(breakdown.materials)}
-          />
-        )}
-        <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
-        <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
-        <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row
-          label="Est. refund"
-          value={formatGBP(Math.max(0, breakdown.refund))}
-        />
-      </dl>
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided —
-        not a filed tax return.
-      </p>
-
-      {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          {estimate.expensesWereDefaulted &&
-            `Expenses estimated using a ${trade.name} average. `}
-          {estimate.cisWasDefaulted && "CIS assumed at the standard 20%. "}
-          Add your real figures for a tighter estimate.
-        </p>
-      )}
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        This estimate is based only on the figures you&rsquo;ve entered and
-        assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the
-        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
-        not told us about them. If any apply to you, your actual refund may
-        differ.
-      </p>
-
-      {/* The engine only holds the signed-off current-year (2025/26) rates, so an
-          earlier claim year is estimated on those as a guide. Be honest about it;
-          when the chosen year IS the current year, no caveat is needed. */}
-      {taxYear !== TAX_YEAR && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          This estimate is calculated using current-year ({TAX_YEAR}) rates as a
-          guide. Your exact figure for {taxYear} will be confirmed on that
-          year&rsquo;s rates.
-        </p>
-      )}
-
-      {assetsEntered && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your
-          accountant. They&rsquo;re not reflected in this estimate — capital
-          items (e.g. the Annual Investment Allowance) are handled case by case.
-        </p>
-      )}
-
-      <Button onClick={onWantExact} className={ctaClass}>
-        Want the exact figure? →
-      </Button>
-      <Button variant="link" onClick={onEdit} className={linkClass}>
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* VAT gate — out of scope for a self-serve estimate                   */
-/* ------------------------------------------------------------------ */
-
-// Shown when the entered total is at/above the VAT-registration threshold: these
-// subbies are out of scope for the estimator, so we surface a "speak to us"
-// message instead of a refund range. No engine call, no calc_done event.
-function VatGateView({ onEdit }: { onEdit: () => void }) {
-  return (
-    <div>
-      <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-        Let&rsquo;s talk
-      </span>
-      <h2 className="mt-2 text-2xl font-bold">This one needs a human</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you&rsquo;re into
-        VAT-registration territory, so a quick estimate won&rsquo;t do your
-        situation justice. Get in touch and we&rsquo;ll work it out with you
-        properly.
-      </p>
-
-      <Button variant="link" onClick={onEdit} className={linkClass}>
-        Edit my numbers
-      </Button>
-
-      <p className="text-muted-foreground mt-3 text-center text-xs">
-        Not a guarantee. You can also claim free at gov.uk.
-      </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Screen 3 — lead capture                                             */
-/* ------------------------------------------------------------------ */
-
-function CaptureForm({
-  trade,
-  town,
-  refValue,
-  sessionId,
-  taxYear,
-  assetPurchases,
-  assetDisposals,
-  onBack,
-  onCaptured,
-}: {
-  trade: Trade;
-  town?: string;
-  refValue?: string;
-  sessionId: string;
-  /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
-  taxYear: string;
-  /** Capture-only capital items from the input step; sent with the lead if set. */
-  assetPurchases?: number;
-  assetDisposals?: number;
-  onBack: () => void;
-  /** Called with the new lead id so the caller can bind the follow-on upload step. */
-  onCaptured: (leadId: string) => void;
-}) {
-  const form = useForm<CaptureValues>({
-    resolver: zodResolver(captureSchema),
-    defaultValues: {
-      name: "",
-      mobile: "",
-      email: "",
-      consent: false,
-      selfDescribedTrade: "",
-    },
-  });
-  // Server/network failures aren't field-level — surfaced above the button.
-  const [serverError, setServerError] = useState<string | null>(null);
-  // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
-  // Distinct from the form's marketing-consent checkbox (`values.consent`).
-  const { analyticsGranted } = useConsent();
-  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
-  // and the consent action must be deliberate). zod also re-validates consent on
-  // submit, so bypassing the disabled state still can't post without consent.
-  const consentGiven = form.watch("consent");
-
-  async function onSubmit(values: CaptureValues) {
-    setServerError(null);
-
-    let result: { ok: boolean; id?: string; error?: string };
-    try {
-      const res = await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          product: trade.id,
-          source: trade.slug,
-          name: values.name,
-          mobile: values.mobile,
-          email: values.email,
-          consent: values.consent,
-          ref: refValue,
-          // Stamped onto the lead so anonymous calc_done events join back to it.
-          sessionId,
-          // Only ever set on the Other calculator (field hidden elsewhere); optional.
-          selfDescribedTrade: values.selfDescribedTrade,
-          // Capture-only: which tax year the subbie is claiming for. Never affects
-          // the estimate (always computed on the signed-off 2025/26 rates).
-          taxYear,
-          // Capture-only capital items; omitted from JSON when undefined. Never
-          // used in the estimate — stored for the accountant's case-by-case call.
-          assetPurchases,
-          assetDisposals,
-        }),
-      });
-      result = await res.json();
-    } catch {
-      result = { ok: false, error: "Network error. Please try again." };
-    }
-
-    if (!result.ok) {
-      setServerError(result.error ?? "Something went wrong. Please try again.");
-      return;
-    }
-
-    track(
-      "lead_captured",
-      {
-        product: trade.id,
-        source: trade.slug,
-        town,
-        ref: refValue,
-        // Present only for Other leads who typed a trade; omitted otherwise.
-        selfDescribedTrade: values.selfDescribedTrade || undefined,
-        // Which tax year the subbie is claiming for (capture-only metadata).
-        taxYear,
-      },
-      // Now we know the lead — link the event to it and the same session.
-      { sessionId, leadId: result.id },
-    );
-
-    // Meta Pixel Lead — fires ONLY with analytics/ads consent and ONLY after the
-    // lead is persisted (this success branch). Bare event: never send refund,
-    // income, CIS or any monetary/tax figure. No consent ⇒ don't fire, don't
-    // queue. `window.fbq` exists only once MetaPixel has loaded (same gate).
-    if (analyticsGranted) {
-      window.fbq?.("track", CONSENT.LEAD_EVENT);
-    }
-
-    // Hand the new lead id up so the caller can bind the bank-statement upload step.
-    onCaptured(result.id ?? "");
-  }
-
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
-        <h2 className="text-2xl font-bold">Want the exact figure?</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Leave your details and we&apos;ll confirm exactly what you&apos;re
-          owed — flat fee from £99.
-        </p>
-
-        <div className="mt-4 grid gap-3">
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Full name"
-                    autoComplete="name"
-                    className="h-11"
-                    aria-label="Full name"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="mobile"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Mobile number"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    className="h-11"
-                    aria-label="Mobile number"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Email"
-                    inputMode="email"
-                    autoComplete="email"
-                    className="h-11"
-                    aria-label="Email"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* Other calculator only: capture what the subbie actually does so we
-              know their real trade for follow-up. Optional; never affects the
-              calculation. Named trades already know the trade, so it's hidden. */}
-          {trade.id === "other" && (
-            <FormField
-              control={form.control}
-              name="selfDescribedTrade"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="What's your trade? (optional)"
-                      autoComplete="off"
-                      maxLength={80}
-                      className="h-11"
-                      aria-label="What's your trade?"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          )}
-        </div>
-
-        <FormField
-          control={form.control}
-          name="consent"
-          render={({ field }) => (
-            <FormItem className="mt-4">
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                </FormControl>
-                <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
-                  {/* Rendered from config so the exact wording is versioned: the lead row
-                      records WEB_CONSENT_STATEMENT.version, so a future rewrite (the copy
-                      is still awaiting legal sign-off) can't retroactively change what
-                      past consents meant. */}
-                  {WEB_CONSENT_STATEMENT.text}
-                </FormLabel>
-              </div>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
-        )}
-
-        <Button
-          type="submit"
-          disabled={form.formState.isSubmitting || !consentGiven}
-          className={ctaClass}
-        >
-          {form.formState.isSubmitting ? "Sending…" : "Send me my exact figure"}
-        </Button>
-        <Button
-          type="button"
-          variant="link"
-          onClick={onBack}
-          className={linkClass}
-        >
-          Back to my estimate
-        </Button>
-      </form>
-    </Form>
-  );
-}
-
-function DoneView({
-  trade,
-  onFileHelp,
-}: {
-  trade: Trade;
-  /** Opt into the (future) guided HMRC self-assessment help step. */
-  onFileHelp: () => void;
-}) {
-  return (
-    <div className="text-center">
-      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
-        ✓
-      </div>
-      <h2 className="mt-4 text-2xl font-bold">You&apos;re on the list</h2>
-      <p className="text-muted-foreground mt-2 text-sm">
-        We&apos;ll be in touch to confirm exactly what you&apos;re owed as a{" "}
-        {trade.name}. Keep your CIS statements handy — they speed things up. If
-        you don&apos;t hear from us, check your spam folder.
-      </p>
-
-      <Button variant="link" onClick={onFileHelp} className={linkClass}>
-        Help me file my return →
-      </Button>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Small shared bits                                                   */
-/* ------------------------------------------------------------------ */
-
-// A labelled money input wired to react-hook-form, with the label/hint row and
-// per-field validation message. Used for all four calculator figures.
-function MoneyField({
-  control,
-  name,
-  label,
-  hint,
-  placeholder,
-  itemClassName,
-  inputClassName,
-  autoFocus,
-}: {
-  control: Control<InputValues>;
-  name: keyof InputValues;
-  label: string;
-  hint?: string;
-  placeholder: string;
-  itemClassName?: string;
-  inputClassName?: string;
-  autoFocus?: boolean;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem className={itemClassName}>
-          <FormLabel className="flex w-full items-baseline justify-between font-semibold">
-            <span>{label}</span>
-            {hint && (
-              <span className="text-muted-foreground font-normal">{hint}</span>
-            )}
-          </FormLabel>
-          <FormControl>
-            <Input
-              inputMode="decimal"
-              autoFocus={autoFocus}
-              placeholder={placeholder}
-              className={inputClassName}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
-    </div>
   );
 }

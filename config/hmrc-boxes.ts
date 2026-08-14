@@ -76,6 +76,76 @@ export const HMRC_BOXES_SIGNED_OFF = true;
 export const SA103S_FORM_VERSION = "2025-26";
 
 /**
+ * THE ACCOUNTING BASIS THIS FLOW USES. Cash basis, for everyone, with no
+ * alternative offered — Aaron, 7 Aug 2026 22:52: "we should use the cash basis for
+ * everyone", and "the software should refuse traditional accounting outright rather
+ * than half-support it."
+ *
+ * A named constant rather than a comment because until now every consequence of this
+ * decision was met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or the
+ * capital-allowance boxes, so they come out unticked and empty because nothing
+ * writes them. Nothing stated the requirement and nothing tested it, so a future
+ * change adding one of those boxes would have silently altered a declaration the
+ * subbie signs.
+ *
+ * "Refuse traditional accounting" is enforced as an ABSENCE OF ANY PATH TO IT, not
+ * as a rejected input: nothing in the flow asks the subbie for a basis, so there is
+ * no field to reject. What is enforced mechanically is the output —
+ * `SA103S_CASH_BASIS_EMPTY_BOXES` below, the guard in `prepareSa103sReturn`, and the
+ * tests that assert on a derived return.
+ */
+export const SA103S_ACCOUNTING_BASIS = "cash";
+
+/**
+ * The SA103S boxes that MUST stay empty on the cash basis, as box numbers.
+ *
+ * Aaron, 7 Aug 2026 22:52, giving the form-level consequences: "On the form that
+ * means box 8 on the SA103S must be left unticked (ticking it declares traditional
+ * accounting — unticked is cash basis), and the capital allowances boxes 23 to 25.2
+ * and the balancing charges box 26 all stay empty."
+ *
+ * BOX 8'S POLARITY IS THE TRAP HERE, and it is verified against the template rather
+ * than remembered. The 2025-26 form prints "If you've used traditional accounting
+ * rather than cash basis to calculate your income and expenses, put 'X' in the box"
+ * — so a tick declares ACCRUALS and blank declares cash. On the pre-April-2024
+ * SA103S the same box meant the OPPOSITE (cash basis was the opt-in), because the
+ * cash basis only became the default for sole traders from 6 April 2024. A session
+ * working from the older form would read this invariant as backwards and "fix" it by
+ * ticking box 8 — which would declare traditional accounting on a cash-basis return,
+ * a false statement that renders perfectly and reconciles against every figure.
+ *
+ * The other six are the capital-allowance block and the balancing charge, printed on
+ * the form as: 23 Annual Investment Allowance, 24 Allowance for small balance of
+ * unrelieved expenditure, 25 Other capital allowances, 25.1 The Structures and
+ * Buildings Allowance, 25.2 Freeport and Investment Zones Structures, 26 Total
+ * balancing charges.
+ *
+ * WHY THIS IS LOAD-BEARING RATHER THAN TIDY. `computeSa103sBoxes` collapses box 28
+ * and box 31 to box 21, and the form's real sums are
+ *     box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
+ *     box 31 = box 28 + box 30 − box 29
+ * so the collapse is only correct while those boxes are empty. Before Aaron's ruling
+ * that was an ASSUMPTION about a simplified route; his cash-basis decision makes it a
+ * RULE, which is what turns the shortcut from lucky into correct by construction.
+ *
+ * THE ONE FUTURE EXCEPTION, and it is deliberately not carved out here: a car claimed
+ * on ACTUAL COSTS has allowances that belong in box 25. That case therefore breaks
+ * both this list and the box-28 shortcut in the same change, and must implement the
+ * real formula above rather than removing "25" from this array and leaving
+ * `computeSa103sBoxes` alone. Owned by the Tax-correctness task "Build capital
+ * allowances for the car-on-actuals case only".
+ */
+export const SA103S_CASH_BASIS_EMPTY_BOXES: readonly string[] = [
+  "8",
+  "23",
+  "24",
+  "25",
+  "25.1",
+  "25.2",
+  "26",
+] as const;
+
+/**
  * The tax year `SA103S_FORM_VERSION` covers, as ISO calendar dates. Taken from the form's
  * own printed heading ("Tax year 6 April 2025 to 5 April 2026") and from the wording of
  * boxes 5Q/6Q ("start after 5 April 2025", "cease before 6 April 2026"), so the bounds a
@@ -84,6 +154,30 @@ export const SA103S_FORM_VERSION = "2025-26";
  */
 export const SA103S_TAX_YEAR_START = "2025-04-06";
 export const SA103S_TAX_YEAR_END = "2026-04-05";
+
+/**
+ * THE TWO STATUTORY FILING DEADLINES for `SA103S_FORM_VERSION`'s tax year, as the display
+ * strings the customer-facing screens print.
+ *
+ * HMRC's rule, which is what these are derived from: a PAPER return is due by 31 October
+ * following the end of the tax year, an ONLINE return by the following 31 January. For the
+ * 2025/26 year (`SA103S_TAX_YEAR_END` = 5 April 2026) that is 31 October 2026 and 31 January
+ * 2027.
+ *
+ * BUMP THESE TOGETHER WITH `SA103S_FORM_VERSION` (and the tax-year bounds above) — that is
+ * the whole reason they live here rather than as literals in FilingRouteChoice. The dates
+ * carry a YEAR precisely because the unyeared "31 October" the cards used to print becomes a
+ * PASSED deadline on 1 November next to a live Download button, and a subbie who follows it
+ * files late (£100 minimum penalty). A stale year here is the same defect, so the constants
+ * sit beside the year they belong to and `config/hmrc-boxes.test.ts` asserts they agree with
+ * it.
+ *
+ * DISPLAY STRINGS, not dates to compute with: nothing in this flow compares them to a clock.
+ * `lib/filing/` is pure and deterministic, and the paper route stays offered after 31 October
+ * because we cannot know when the subbie will post — the copy tells them what changes instead.
+ */
+export const SA_PAPER_FILING_DEADLINE = "31 October 2026";
+export const SA_ONLINE_FILING_DEADLINE = "31 January 2027";
 
 /**
  * Turnover ceiling for the SHORT self-employment page. The form prints it twice — "Business
@@ -135,13 +229,22 @@ export interface Sa103sBox {
  *
  * Order is the form's own reading order: 9 → 20 (SES 1), then 21 → 28 → 31 → 38 (SES 2).
  *
- * TODO(aaron): two of the four gaps found against your test return are still open, and are
- * deliberately left blank rather than guessed — both are tax judgements, not code fixes:
- *   - SES 1 box 7 ("date your books or accounts are made up to"): yours shows 05/04/2026,
- *     ours is blank. Is it always 5 April for a cash-basis CIS case?
- *   - TR1 "HM Revenue and Customs office address": yours is blank, ours prints the standard
- *     Self Assessment address (see HMRC_OFFICE_ADDRESS in config/hmrc-pdf-layout.ts).
- * Boxes 28/31 and boxes 5Q/6Q were resolved by your email of 3 Aug 2026 and are now filled.
+ * ALL FOUR gaps found against Aaron's test return are now CLOSED. Boxes 28/31 and 5Q/6Q by his
+ * email of 3 Aug 2026; the remaining two by his review of 5 Aug 2026:
+ *   - SES 1 box 7 ("date your books or accounts are made up to") — "fill it automatically as
+ *     05/04/2026. On the cash basis with tax-year reporting it's 5 April for these returns
+ *     (31 March to 5 April are treated the same), so no need to ask the subcontractor." WITH ONE
+ *     EXCEPTION, his: when 6Q is answered Yes, box 7 carries the box 6 final date of trading
+ *     instead. Derived by `accountingDateFor` in lib/filing/sa103s-return.ts — never asked, and
+ *     never a constant, because a ceased business making its accounts up to 5 April would be a
+ *     wrong date that renders perfectly.
+ *   - TR1 "HM Revenue and Customs office address" — "your wording is fine, keep it." No code
+ *     change was needed; see HMRC_OFFICE_ADDRESS in config/hmrc-pdf-layout.ts for why his own
+ *     copy was blank.
+ * He also confirmed the same day that boxes 28/31 are "both correct at £31,776" and that 5Q/6Q
+ * are "working correctly, ticks are in the right boxes".
+ *
+ * SES 1 box 2 (postcode of the business address) was added in the same change, at his request.
  */
 export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
   {
@@ -180,6 +283,93 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     key: "cisDeducted",
     label: "Deductions on payments from contractors — CIS subcontractors only",
     hint: "The CIS tax already taken off your payments",
+  },
+] as const;
+
+/**
+ * Stable identity for each NON-FIGURE box the online handover shows.
+ *
+ * Distinct from `Sa103sBoxKey`, which names the six boxes carrying money. These six carry
+ * a description, a postcode, two Yes/No answers, a date and one box that must stay empty —
+ * so they have no `Sa103sBoxValue` and are never fed to `computeSa103sBoxes`.
+ */
+export type Sa103sDetailBoxKey =
+  | "businessDescription" // box 1
+  | "businessPostcode" // box 2
+  | "startedInYear" // box 5Q (and box 5's date on a Yes)
+  | "ceasedInYear" // box 6Q (and box 6's date on a Yes)
+  | "accountingDate" // box 7
+  | "accountingBasis"; // box 8 — stays EMPTY on the cash basis
+
+/** One non-figure SA103S box, as printed on the form. */
+export interface Sa103sDetailBox {
+  /** SA103S box number, e.g. "5Q". */
+  box: string;
+  key: Sa103sDetailBoxKey;
+  /** Human label as printed on the SA103S form. */
+  label: string;
+  /** Short plain-English help shown under the box. */
+  hint: string;
+}
+
+/**
+ * The six non-figure boxes the online journey asks for, in the short form's reading order.
+ *
+ * WHY THESE NEED NO FRESH SIGN-OFF. Every one was reviewed by Aaron on the GENERATED PDF on
+ * 5 Aug 2026 — 5Q/6Q "working correctly, ticks are in the right boxes"; box 7 "fill it
+ * automatically as 05/04/2026" on his own instruction; box 2 added at his request ("please add
+ * that as a question too"); and box 8 left unticked as the form-level consequence of his
+ * cash-basis ruling of 7 Aug 2026. `SA103S_PDF_LAYOUT_SIGNED_OFF` is true, so these numbers are
+ * already asserted on a return a subbie signs and posts — showing the same number on screen
+ * asserts strictly less than printing it did.
+ *
+ * Labels are quoted from the form's printed wording — a checkable source rather than a remembered one.
+ * Five of the six (boxes 1, 2, 5Q, 6Q, 7) are reproduced verbatim in config/hmrc-pdf-layout.ts's
+ * field docs. Box 8's label comes from the SA103S_CASH_BASIS_EMPTY_BOXES doc block above in this file.
+ *
+ * Box 8's POLARITY is the trap: the 2025-26 form prints the label below, so a tick declares
+ * ACCRUALS and blank declares cash. On the pre-April-2024 form it meant the opposite. The hint
+ * must therefore tell the subbie to LEAVE IT ALONE, never to tick it. See SA103S_CASH_BASIS_EMPTY_BOXES.
+ */
+export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
+  {
+    box: "1",
+    key: "businessDescription",
+    label: "Description of business",
+    hint: "What you do — the trade you told us, in a few words.",
+  },
+  {
+    box: "2",
+    key: "businessPostcode",
+    label: "Postcode of your business address",
+    hint: "If you work from home, this is your home postcode.",
+  },
+  {
+    box: "5Q",
+    key: "startedInYear",
+    label:
+      "Did this business start after 5 April 2025? — you must put 'X' in one box",
+    hint: "You must answer this one — leaving it blank makes the return incomplete.",
+  },
+  {
+    box: "6Q",
+    key: "ceasedInYear",
+    label:
+      "Did this business cease before 6 April 2026? — you must put 'X' in one box",
+    hint: "You must answer this one too, even though most people answer No.",
+  },
+  {
+    box: "7",
+    key: "accountingDate",
+    label: "Date your books or accounts are made up to",
+    hint: "5 April, the end of the tax year — unless you stopped trading, when it's your last day.",
+  },
+  {
+    box: "8",
+    key: "accountingBasis",
+    label:
+      "If you've used traditional accounting rather than cash basis to calculate your income and expenses, put 'X' in the box",
+    hint: "Leave this one empty. Empty means the cash basis, which is what your figures use — ticking it would say the opposite.",
   },
 ] as const;
 
@@ -230,6 +420,45 @@ export interface Sa103sBoxFigures {
 }
 
 /**
+ * HMRC'S ROUNDING RULE, always in the taxpayer's favour — the instruction printed
+ * on the form itself, and confirmed by Aaron on 2026-08-10 ("A is correct",
+ * against a recommendation to follow the form's own rule).
+ *
+ * Income rounds DOWN, costs and tax already paid round UP. Every one of those
+ * moves the return in the same direction: a smaller declared profit, or a larger
+ * credit for tax withheld.
+ *
+ * WHY THIS REPLACED Math.round, which was wrong in both directions roughly half
+ * the time. The materiality is about £1 per box — trivially small, and that is
+ * exactly why it is worth pinning: the form STATES the rule, so a return of ours
+ * that rounds the other way is visibly not following the instruction printed on
+ * the page it is filed on. Nothing downstream would ever flag it, because the
+ * figure reconciles perfectly either way.
+ *
+ * Two boundaries worth stating, because both are load-bearing:
+ *  - These are used ONLY for whole-pound boxes. SA110 carries pence and is
+ *    unaffected — do not apply them there (`moneyCombChars` handles that form).
+ *  - Derived boxes are NOT rounded again. box21 = box9 − box20 is computed from
+ *    two already-rounded integers, so it inherits the favourable direction for
+ *    free (income floored, costs ceiled ⇒ profit at its smallest). Rounding it
+ *    a second time could only push it back the other way.
+ */
+export function roundIncomeDown(value: number): number {
+  return Math.floor(value);
+}
+
+/**
+ * Costs and tax already paid round UP — see `roundIncomeDown` for the rule and
+ * why it is not `Math.round`. Separate named function rather than one helper
+ * taking a direction flag, so a call site reads as the tax rule it is
+ * implementing and cannot pass the wrong direction by getting an argument order
+ * wrong.
+ */
+export function roundCostUp(value: number): number {
+  return Math.ceil(value);
+}
+
+/**
  * THE single definition of the SA103S box arithmetic, over RAW figures (no RefundEstimate).
  * Both the estimate-based guide (`deriveSa103sValues`) and the paper-return generator
  * (`lib/filing/sa103s-return.ts`) call this, so the box→field mapping and the net-profit
@@ -248,9 +477,12 @@ export interface Sa103sBoxFigures {
  * user-supplied figures. This helper just does the arithmetic on what it's given.
  */
 export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
-  const box9 = Math.round(figures.turnover);
-  const box20 = Math.round(figures.totalAllowableExpenses);
-  const box38 = Math.round(figures.cisDeducted);
+  // HMRC's OWN rounding rule, printed on the form and signed off by Aaron on
+  // 2026-08-10 ("A is correct"): round in the taxpayer's favour every time.
+  // Income DOWN, expenses and tax paid UP. See roundIncomeDown / roundCostUp.
+  const box9 = roundIncomeDown(figures.turnover);
+  const box20 = roundCostUp(figures.totalAllowableExpenses);
+  const box38 = roundCostUp(figures.cisDeducted);
   // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
   // not read from any pre-computed profit. Both integers already, so this reconciles.
   const box21 = box9 - box20;

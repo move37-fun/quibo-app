@@ -1,0 +1,1547 @@
+"use client";
+
+/**
+ * Ask the outstanding live questions, one screen at a time.
+ *
+ * `buildQuestions()` hands this an ordered, OUTSTANDING-only set (already
+ * answered questions are gone) — this component's only job is to render each
+ * one and turn a customer's input into the matching `Answer`, then hand it to
+ * `onAnswer` and move on. It holds no persistence of its own: the caller
+ * (`LiveQuestionsFlow` at the foot of this file) owns POSTing to the API and
+ * re-deriving `questions` for the next render, and reports back whether the
+ * answer was saved so this component knows whether it may advance.
+ *
+ * TWO layout modes, not nine — mirrors Aaron's own confidence split
+ * (lib/expense-categorise/types.ts's `ConfidenceBand` doc): every
+ * `confirm_batch` question (his HIGH-confidence matches) is collapsed into
+ * ONE checklist screen so confirming a dozen obvious merchants isn't a dozen
+ * taps, while every other kind — including the LOWER-confidence
+ * `confirm_group` — still gets its own full screen, because that is exactly
+ * the uncertainty a list view would let a customer skim past.
+ *
+ * Two rules carried from the brief, both load-bearing:
+ * 1. "Fewer than 25 hours" for use-of-home is a VALID answer, not a
+ *    validation error — see UseOfHomeHoursQuestion below. The explanatory
+ *    line is static and always shown, never a red/alert state.
+ * 2. The phone (and any future) apportionment input starts EMPTY. Aaron's
+ *    "~10% is typical" guidance is text, never a `defaultValue` — prefilling
+ *    it would make the apportionment ours, which is what "we are software,
+ *    not agents" forbids.
+ */
+
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import {
+  SegmentedRadio,
+  SegmentedRadioItem,
+} from "@/components/ui/segmented-radio";
+import {
+  EXPENSE_CATEGORIES,
+  type ExpenseCategoryId,
+  expenseCategoryById,
+  USE_OF_HOME_MIN_HOURS_PER_MONTH,
+} from "@/config/expense-categories";
+import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  DEFAULT_VEHICLE_KIND,
+  type VehicleKind,
+} from "@/lib/live-questions/method-lock";
+import type { AnswerDraft, Question } from "@/lib/live-questions/types";
+import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
+import { cn } from "@/lib/utils";
+import { GroupLines } from "./GroupLines";
+
+export interface QuestionRunnerProps {
+  /** The OUTSTANDING set — already-answered questions must not appear here. */
+  questions: readonly Question[];
+  /**
+   * Called once per answer produced. Never batched into a single call for a
+   * screen.
+   *
+   * Resolves TRUE when the answer was actually saved. The runner advances only
+   * on true: an answer that failed to save has not been recorded anywhere, so
+   * skipping past it shows the customer a flow that moved on from a question
+   * they will simply be asked again — and, when the failure is deterministic,
+   * a loop they cannot get out of.
+   */
+  onAnswer: (answer: AnswerDraft) => Promise<boolean>;
+}
+
+/** A native `<select>` styled to match `Input` — see the module doc for why a
+ * native element rather than the Base UI `Select` is used here: Base UI's
+ * popup positions itself through Floating UI, which needs real layout
+ * measurements jsdom does not provide, making it the flakiest thing to test
+ * in this whole runner. A native `<select>` is fully keyboard/touch
+ * accessible on its own and needs no such measurement. */
+const nativeSelectClass = cn(
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
+);
+
+/** Sentinel option value meaning "not for the business" — distinct from "" (nothing chosen yet). */
+const NOT_BUSINESS = "not_business" as const;
+
+type Step =
+  | { kind: "sweep"; questions: readonly Question[] }
+  | { kind: "single"; question: Question };
+
+/**
+ * Split into the ONE checklist step (every `confirm_batch` question, if any)
+ * plus one step per remaining question. The sweep is placed first: it is the
+ * fastest set to clear, and clearing it first shortens the visible queue for
+ * everything that still needs individual attention.
+ */
+function buildSteps(questions: readonly Question[]): Step[] {
+  const sweep = questions.filter((q) => q.kind === "confirm_batch");
+  const singles = questions.filter((q) => q.kind !== "confirm_batch");
+  const steps: Step[] = singles.map((question) => ({
+    kind: "single",
+    question,
+  }));
+  if (sweep.length > 0) steps.unshift({ kind: "sweep", questions: sweep });
+  return steps;
+}
+
+export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
+  const steps = useMemo(() => buildSteps(questions), [questions]);
+  const [index, setIndex] = useState(0);
+  const advance = () => setIndex((i) => i + 1);
+
+  // A re-derived question set is a NEW list with the answered questions already
+  // removed — and possibly with questions that did not exist a moment ago, since
+  // `apportionment` only comes into being once its confirm answer lands. Keeping
+  // the old index against that list would skip straight past them. Reset to the
+  // top instead: the caller only ever hands us the OUTSTANDING set, so its first
+  // entry is by construction the next thing to ask.
+  //
+  // Done during render rather than in an effect (React's "adjust state when a
+  // prop changes" pattern) so no intermediate frame renders the wrong step.
+  const [renderedFor, setRenderedFor] = useState(questions);
+  if (renderedFor !== questions) {
+    setRenderedFor(questions);
+    setIndex(0);
+  }
+
+  // Advance only on a SAVED answer — see `onAnswer`'s doc.
+  async function submit(answer: AnswerDraft) {
+    if (await onAnswer(answer)) advance();
+  }
+
+  const step = steps[index];
+  if (!step) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Nothing left to answer right now</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p>We&apos;ll ask if anything else comes up.</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (step.kind === "sweep") {
+    return (
+      <BatchSweep
+        questions={step.questions}
+        onAnswer={onAnswer}
+        onDone={advance}
+      />
+    );
+  }
+
+  return (
+    <SingleQuestion
+      question={step.question}
+      // The per-kind components stay synchronous and know nothing about
+      // persistence; `submit` owns the await and the advance decision.
+      onAnswer={(answer) => {
+        void submit(answer);
+      }}
+    />
+  );
+}
+
+function SingleQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  switch (question.kind) {
+    case "vehicle_roster":
+      return <VehicleRosterQuestion question={question} onAnswer={onAnswer} />;
+    case "motor_method":
+      return <MotorMethodQuestion question={question} onAnswer={onAnswer} />;
+    case "vehicle_attribution":
+      return (
+        <VehicleAttributionQuestion question={question} onAnswer={onAnswer} />
+      );
+    case "use_of_home_hours":
+      return (
+        <UseOfHomeHoursQuestion questionId={question.id} onAnswer={onAnswer} />
+      );
+    case "use_of_home_months":
+      return (
+        <UseOfHomeMonthsQuestion questionId={question.id} onAnswer={onAnswer} />
+      );
+    case "missing_vehicle_costs":
+      return (
+        <MissingVehicleCostsQuestion question={question} onAnswer={onAnswer} />
+      );
+    case "turnover_declared":
+      return (
+        <TurnoverDeclaredQuestion
+          questionId={question.id}
+          onAnswer={onAnswer}
+        />
+      );
+    case "disposal_proceeds":
+      return (
+        <DisposalProceedsQuestion
+          questionId={question.id}
+          onAnswer={onAnswer}
+        />
+      );
+    // The casts below are a STRUCTURAL TS LIMITATION, not a runtime gap:
+    // confirm_batch/confirm_group share ONE member shape in the `Question` union
+    // (same fields, just a wider `kind`), and so do
+    // place_unknown/cash_withdrawal. Switch narrowing excludes OTHER union
+    // members entirely, but cannot narrow a SHARED member's own `kind`
+    // property away from a sibling literal value it still structurally
+    // allows. The case labels above already guarantee which value `kind`
+    // actually holds at runtime.
+    case "confirm_batch":
+    case "confirm_group":
+      return (
+        <ConfirmQuestion
+          question={
+            question as Question & { kind: "confirm_batch" | "confirm_group" }
+          }
+          onAnswer={onAnswer}
+        />
+      );
+    case "place_unknown":
+      return (
+        <PlaceUnknownQuestion
+          question={question as Question & { kind: "place_unknown" }}
+          onAnswer={onAnswer}
+        />
+      );
+    case "cash_withdrawal":
+      return (
+        <CashWithdrawalQuestion
+          question={question as Question & { kind: "cash_withdrawal" }}
+          onAnswer={onAnswer}
+        />
+      );
+    case "apportionment":
+      return <ApportionmentQuestion question={question} onAnswer={onAnswer} />;
+    default: {
+      // Exhaustiveness check: a new QuestionKind added to types.ts without a
+      // case here is a compile error, not a silently-blank screen.
+      const _exhaustive: never = question;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * Which vehicles they used for work this year.
+ *
+ * Asked before any other motor question, because HMRC's method rule is per
+ * vehicle and there is nothing to ask about until the vehicles are named. A
+ * returning subbie ticks the ones they already told us about — that tick IS the
+ * "same vehicle as last year?" answer, and it is what carries the method lock
+ * forward to the right van.
+ *
+ * Labels are the customer's own words and never a registration number: see the
+ * `Vehicle` type. Ids are minted by the API, so a vehicle named here posts
+ * `id: null` and comes back with a real one.
+ */
+function VehicleRosterQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_roster" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  const [added, setAdded] = useState<
+    readonly { label: string; kind: VehicleKind }[]
+  >([]);
+  const [draft, setDraft] = useState("");
+  // The kind for the vehicle currently being typed. Defaulted to car/van
+  // because that is what nearly every subbie drives, and getting it wrong in
+  // THIS direction is safe: a car/van declared for a motorcycle is caught by
+  // the rider reading the segment, whereas the reverse would silently apply a
+  // rate we hold. The server still refuses an entry with no kind at all.
+  const [draftKind, setDraftKind] = useState<VehicleKind>(DEFAULT_VEHICLE_KIND);
+
+  const trimmedDraft = draft.trim();
+  const entries = [
+    ...question.known
+      .filter((v) => picked.includes(v.id))
+      // The stored kind rides along, but the SERVER re-reads it from its own
+      // row for an existing vehicle — this value is never what decides the rate.
+      .map((v) => ({
+        id: v.id as string | null,
+        label: v.label,
+        kind: v.kind,
+      })),
+    ...added.map(({ label, kind }) => ({
+      id: null as string | null,
+      label,
+      kind,
+    })),
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which vehicles did you use for work?</CardTitle>
+        <CardDescription>
+          List each one separately. You can claim mileage on one vehicle and
+          actual costs on another — HMRC treats each vehicle on its own.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {question.known.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              Vehicles you&apos;ve told us about before:
+            </p>
+            {question.known.map((vehicle) => (
+              // `htmlFor`/`id` rather than wrapping the control: Base UI's
+              // Checkbox renders a <button>, not an <input>, so a wrapping
+              // <label> associates with nothing and the label text is not a
+              // click target or an accessible name.
+              <div key={vehicle.id} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id={`vehicle-${vehicle.id}`}
+                  checked={picked.includes(vehicle.id)}
+                  onCheckedChange={(checked) =>
+                    setPicked((current) =>
+                      checked
+                        ? [...current, vehicle.id]
+                        : current.filter((id) => id !== vehicle.id),
+                    )
+                  }
+                />
+                <label htmlFor={`vehicle-${vehicle.id}`}>{vehicle.label}</label>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {added.map(({ label, kind }) => (
+          <p key={label} className="text-sm">
+            {label}
+            {kind === "motorcycle" ? " — motorcycle" : ""}
+          </p>
+        ))}
+
+        <div className="flex gap-2">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="e.g. White Transit"
+            maxLength={60}
+          />
+          <Button
+            variant="outline"
+            disabled={
+              trimmedDraft.length === 0 ||
+              added.some((v) => v.label === trimmedDraft) ||
+              entries.length >= 10
+            }
+            onClick={() => {
+              setAdded((current) => [
+                ...current,
+                { label: trimmedDraft, kind: draftKind },
+              ]);
+              setDraft("");
+              setDraftKind(DEFAULT_VEHICLE_KIND);
+            }}
+          >
+            Add
+          </Button>
+        </div>
+
+        {/* Asked because HMRC pays a DIFFERENT rate for motorcycles (24p) than
+            for cars and vans (45p/25p), and we compute only the latter. A rider
+            who is never asked would silently be paid at nearly double the
+            approved rate on a return they sign. */}
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground" id="vehicle-kind-label">
+            Is it a car or van, or a motorcycle?
+          </p>
+          <SegmentedRadio
+            aria-labelledby="vehicle-kind-label"
+            value={draftKind}
+            onValueChange={(value) => setDraftKind(value as VehicleKind)}
+          >
+            <SegmentedRadioItem value="car_van">Car or van</SegmentedRadioItem>
+            <SegmentedRadioItem value="motorcycle">
+              Motorcycle
+            </SegmentedRadioItem>
+          </SegmentedRadio>
+        </div>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={entries.length === 0}
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: "vehicle_roster",
+              vehicles: entries,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Which vehicle a motor cost belongs to.
+ *
+ * Only ever rendered when the case's vehicles are split across both methods —
+ * `buildQuestions` does not emit this otherwise. Each option states what picking
+ * it MEANS for this spend, because that consequence is the whole reason the
+ * question is being asked and is not something a subbie should have to infer
+ * from a choice they made three screens ago.
+ */
+function VehicleAttributionQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_attribution" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which vehicle was this for?</CardTitle>
+        <CardDescription>
+          {question.group.exampleDescription} ·{" "}
+          {formatPence(question.group.totalPence)} across{" "}
+          {question.group.lines.length} payment
+          {question.group.lines.length === 1 ? "" : "s"}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {question.choices.map((choice) => (
+          <Button
+            key={choice.vehicle.id}
+            variant="outline"
+            className="h-auto justify-start py-2 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "vehicle_attribution",
+                vehicleId: choice.vehicle.id,
+              })
+            }
+          >
+            {choice.vehicle.label} —{" "}
+            {choice.method === "mileage"
+              ? "on mileage, so this isn't claimed separately"
+              : "on actual costs, so this is claimed"}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MotorMethodQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "motor_method" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const questionId = question.id;
+  const vehicleId = question.vehicle.id;
+  // A locked vehicle has no choice left to make — only miles to give. Starting
+  // the screen already on the locked method skips a question whose answer HMRC
+  // has already settled, and the route rejects any other value anyway.
+  const [method, setMethod] = useState<"mileage" | "actuals" | null>(
+    question.locked,
+  );
+  // Never prefilled — same instinct as the phone apportionment below, just for
+  // a figure rather than a percentage.
+  const [miles, setMiles] = useState("");
+
+  // An actuals-locked vehicle has nothing at all left to ask: no choice, and no
+  // miles. Record the carried-forward method so this year's case has its own
+  // answer, and move on.
+  if (question.locked === "actuals") {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{question.vehicle.label}</CardTitle>
+          <CardDescription>
+            You claimed actual running costs for this vehicle before, so it
+            stays on actual costs — HMRC doesn&apos;t allow switching methods
+            for a vehicle you&apos;re still using.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter className="justify-end">
+          <Button
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "motor_method",
+                vehicleId,
+                method: "actuals",
+                businessMiles: null,
+              })
+            }
+          >
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (method === "mileage") {
+    const parsed = miles.trim() === "" ? null : Number(miles);
+    const valid = parsed !== null && Number.isFinite(parsed) && parsed >= 0;
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>How many business miles?</CardTitle>
+          {/*
+           * TRUE AS WRITTEN, and it has to stay that way. This used to say
+           * "we'll use HMRC's mileage rate to work out your claim", which is
+           * two promises we cannot keep: no step computes the amount, and
+           * choosing mileage drops every actual motor cost. The customer was
+           * told a claim would be computed, lost their motor claim and got
+           * nothing back. The design spec's own risk section requires the
+           * opposite — they "must be told that plainly on screen rather than
+           * left to discover a missing box".
+           *
+           * RECOMPUTE HAS NOW LANDED, so the previous note's own condition is
+           * met and this copy has been rewritten. `mileageClaimPence` returns a
+           * confirmed 2025/26 figure and `lib/recompute/` consumes it, so the
+           * mileage amount DOES appear — on the summary at the end of this
+           * flow. What must survive every rewrite is the first half: choosing
+           * mileage drops every actual motor cost, and the customer has to be
+           * told that plainly here rather than discover a missing box later.
+           */}
+          <CardDescription>
+            We&apos;ll record your miles now. Choosing mileage means your fuel
+            and other vehicle costs aren&apos;t claimed separately — we work out
+            one mileage figure instead, and you&apos;ll see it in your total
+            once you&apos;ve answered everything.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            value={miles}
+            onChange={(e) => setMiles(e.target.value)}
+            placeholder="e.g. 8,200"
+          />
+        </CardContent>
+        <CardFooter className="justify-between">
+          <Button variant="ghost" onClick={() => setMethod(null)}>
+            Back
+          </Button>
+          <Button
+            disabled={!valid}
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "motor_method",
+                vehicleId,
+                method: "mileage",
+                businessMiles: parsed,
+              })
+            }
+          >
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          How do you want to claim for the {question.vehicle.label}?
+        </CardTitle>
+        {/*
+         * PER VEHICLE, and the copy has to say so. Aaron ruled on 2026-08-10
+         * that HMRC's published rule governs: "Once you use the flat rates for
+         * a vehicle, you must continue to do so as long as you use that vehicle
+         * for your business", and "You do not have to use flat rates for all
+         * your vehicles." The previous wording ("this can't be switched later")
+         * stated the broader per-person rule and would now be wrong twice over
+         * — it hides that a NEW vehicle is a fresh choice, and it implies the
+         * choice binds their other van too.
+         */}
+        <CardDescription>
+          This choice sticks to this vehicle for as long as you use it for work
+          — HMRC doesn&apos;t allow switching between mileage and actual costs
+          for the same vehicle. You can still choose differently for a different
+          vehicle.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <Button
+          variant="outline"
+          className="h-auto justify-start py-2 text-left"
+          onClick={() => setMethod("mileage")}
+        >
+          Mileage — a flat rate per business mile
+        </Button>
+        <Button
+          variant="outline"
+          className="h-auto justify-start py-2 text-left"
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "motor_method",
+              vehicleId,
+              method: "actuals",
+              businessMiles: null,
+            })
+          }
+        >
+          Actual costs — fuel, repairs, tax, insurance etc, apportioned for
+          business use
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function UseOfHomeHoursQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [hours, setHours] = useState("");
+  const parsed = hours.trim() === "" ? null : Number(hours);
+  const valid = parsed !== null && Number.isFinite(parsed) && parsed >= 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How many hours a month do you work from home?</CardTitle>
+        <CardDescription>
+          Admin, quoting, ordering materials — anything for the business done at
+          home.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+          placeholder="e.g. 12"
+        />
+        {/*
+         * STATIC, always shown, never conditional on the typed value and
+         * never styled as an error. "Fewer than 25 hours" is a valid answer
+         * — HMRC's simplified-expenses flat rate starts at 25 hours/month, so
+         * below that there is simply no flat-rate claim, which the customer
+         * needs to know BEFORE typing a number, not as a red flag after.
+         */}
+        <p className="text-sm text-muted-foreground">
+          Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
+          flat-rate claim applies for use of home — that&apos;s fine, just tell
+          us the real number.
+        </p>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "use_of_home_hours",
+              hoursPerMonth: parsed as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * How many months of the year they worked from home.
+ *
+ * Only ever reached once the hours answer cleared the 25-hour floor
+ * (`questions.ts` gates it), so the copy can assume a claim exists and ask only
+ * about duration. HMRC's flat rate is charged per month, and assuming twelve
+ * would over-claim for anyone who started trading part-way through the year —
+ * which is why this is asked rather than defaulted.
+ */
+function UseOfHomeMonthsQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [months, setMonths] = useState("");
+  const parsed = months.trim() === "" ? null : Number(months);
+  // Bounded at 12 to match the server rule: a tax year has twelve months, and a
+  // larger figure would inflate the flat-rate claim with nothing downstream
+  // noticing. Fractional is allowed — starting mid-month is ordinary.
+  const valid =
+    parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 12;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          How many months of the year did you work from home like that?
+        </CardTitle>
+        <CardDescription>
+          Count only the months you were trading and working those hours at
+          home. If that was the whole year, say 12.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={12}
+          value={months}
+          onChange={(e) => setMonths(e.target.value)}
+          placeholder="e.g. 12"
+        />
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "use_of_home_months",
+              monthsWorkedFromHome: parsed as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * The customer's declaration of turnover and CIS deducted.
+ *
+ * Both figures are asked together because they come off the same statements and
+ * a turnover with no CIS figure would compute a refund of the entire tax due.
+ * Nothing here is derived: `leads` stores neither, the calculator's figures live
+ * only in an analytics payload, and an imported cohort lead never saw a
+ * calculator — see the `Answer` union's doc.
+ */
+function TurnoverDeclaredQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [turnover, setTurnover] = useState("");
+  const [cis, setCis] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE — it parses bank
+  // statements, where a debit is printed both ways. The API rejects negatives,
+  // so the button must be disabled rather than the request 400ing on a figure
+  // the screen appeared to accept. Same reasoning as MissingVehicleCosts above.
+  const turnoverPence =
+    turnover.trim() === "" ? null : parseAmountToPence(turnover);
+  const cisPence = cis.trim() === "" ? null : parseAmountToPence(cis);
+  const valid =
+    turnoverPence !== null &&
+    turnoverPence > 0 &&
+    cisPence !== null &&
+    cisPence >= 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>What were you paid, and how much tax was taken?</CardTitle>
+        <CardDescription>
+          The totals for the whole tax year, across every contractor — your CIS
+          statements are the place to check. Enter what you were paid BEFORE any
+          deductions.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">Total paid before deductions</span>
+          <Input
+            inputMode="decimal"
+            value={turnover}
+            onChange={(e) => setTurnover(e.target.value)}
+            placeholder="e.g. 32000"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">CIS tax deducted</span>
+          <Input
+            inputMode="decimal"
+            value={cis}
+            onChange={(e) => setCis(e.target.value)}
+            placeholder="e.g. 6400"
+          />
+        </div>
+        {/* Static, never conditional and never an error state: zero is a real
+            answer (gross-payment status), and a subbie who reads this as a
+            validation failure will invent a figure instead. */}
+        <p className="text-sm text-muted-foreground">
+          If no CIS tax was taken off, enter 0.
+        </p>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "turnover_declared",
+              turnoverPence: turnoverPence as number,
+              cisDeductedPence: cisPence as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Did they sell any previously-expensed kit this year?
+ *
+ * The INCOME half of the cash basis, and the only way it can ever be detected —
+ * a sale is money IN, so `groupMoneyOut` never sees it, and turnover comes from
+ * CIS statements. See config/disposal.ts.
+ *
+ * Two-step (No / Yes → amount) rather than a bare amount box, mirroring
+ * MissingVehicleCostsQuestion: "no" must be an explicit answer, because an
+ * empty box is indistinguishable from an unanswered question and would let the
+ * case reach a final figure with the disposal silently missing.
+ */
+function DisposalProceedsQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [sold, setSold] = useState<boolean | null>(null);
+  const [amount, setAmount] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE, and proceeds
+  // cannot be negative — disable rather than let the API 400 a figure the
+  // screen appeared to accept.
+  const proceedsPence =
+    amount.trim() === "" ? null : parseAmountToPence(amount);
+  const valid =
+    sold === false ||
+    (sold === true && proceedsPence !== null && proceedsPence > 0);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          Did you sell any tools, plant or equipment this year?
+        </CardTitle>
+        <CardDescription>
+          If you claimed the cost of something when you bought it and have since
+          sold it, what you sold it for counts as income. Only kit you used for
+          work — not anything personal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <SegmentedRadio
+          aria-label="Did you sell any tools, plant or equipment this year?"
+          value={sold === null ? null : sold ? "yes" : "no"}
+          onValueChange={(value) => setSold(value === "yes")}
+        >
+          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
+          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
+        </SegmentedRadio>
+        {sold === true && (
+          <div className="flex flex-col gap-1">
+            <span className="text-sm">What did you sell it for, in total?</span>
+            <Input
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="e.g. 450"
+            />
+          </div>
+        )}
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "disposal_proceeds",
+              // A "no" is stored as zero — a real answer, not an absence.
+              proceedsPence: sold === true ? (proceedsPence as number) : 0,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function MissingVehicleCostsQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "missing_vehicle_costs" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const questionId = question.id;
+  const vehicleId = question.vehicle.id;
+  const [hasCosts, setHasCosts] = useState<boolean | null>(null);
+  const [amount, setAmount] = useState("");
+  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE — it exists to
+  // parse bank statements, where a debit is printed both ways. The API rejects
+  // a negative amount outright, so the button must be disabled rather than the
+  // request 400ing on a figure the screen appeared to accept.
+  const parsedPence = amount.trim() === "" ? null : parseAmountToPence(amount);
+  const validAmount = parsedPence !== null && parsedPence >= 0;
+
+  if (hasCosts === null) {
+    return (
+      <Card>
+        <CardHeader>
+          {/* Named, because a two-vehicle subbie sees this screen once per
+              vehicle and an unlabelled "your vehicle" would make the second one
+              look like a repeat of the first. */}
+          <CardTitle>
+            Anything missing for the {question.vehicle.label}?
+          </CardTitle>
+          {/*
+           * "tell us and we'll add them" was once a promise this branch could
+           * not keep — `additionalPence` was recorded and never became money,
+           * because recompute was not built. It IS now: `computeExpenseComponents`
+           * adds this figure on the ACTUALS branch, which is the only branch
+           * that reaches this question, so the promise is now kept and the copy
+           * says so again.
+           */}
+          <CardDescription>
+            For a vehicle you use all year, tax, MOT and insurance should
+            usually show up somewhere. If they&apos;re not in what we&apos;ve
+            found, tell us the amount and we&apos;ll add it to your claim.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <Button
+            variant="outline"
+            className="h-auto justify-start py-2 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId,
+                kind: "missing_vehicle_costs",
+                vehicleId,
+                additionalPence: null,
+              })
+            }
+          >
+            No, nothing missing
+          </Button>
+          <Button
+            variant="outline"
+            className="h-auto justify-start py-2 text-left"
+            onClick={() => setHasCosts(true)}
+          >
+            Yes, there&apos;s something missing
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How much, in total?</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Input
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="£"
+        />
+      </CardContent>
+      <CardFooter className="justify-between">
+        <Button variant="ghost" onClick={() => setHasCosts(null)}>
+          Back
+        </Button>
+        <Button
+          disabled={!validAmount}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "missing_vehicle_costs",
+              vehicleId,
+              additionalPence: parsedPence,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function ConfirmQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "confirm_batch" | "confirm_group" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const category = expenseCategoryById(question.category);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{question.group.exampleDescription}</CardTitle>
+        <CardDescription>
+          {formatPence(question.group.totalPence)} — {category?.label}.{" "}
+          {question.reason}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {/* Above the answer buttons: Aaron's condition is that the subbie can
+            inspect the individual payments BEFORE answering, not after. */}
+        <GroupLines group={question.group} category={question.category} />
+        <Button
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: question.kind,
+              accepted: true,
+              // THE CATEGORY THE CUSTOMER ACTUALLY SAW, never null. `null` means
+              // "no override" and `effectiveCategory` then falls back to whatever
+              // the STORED proposal says today — but `questionId` is merchant-keyed,
+              // so an answer survives a re-parse and `buildQuestions` never re-asks
+              // an answered question. A force re-categorise that moves this merchant
+              // to another category would therefore file the claim under something
+              // the customer never saw, silently. Sending it explicitly also makes
+              // the append-only live_question_answers row self-describing, which is
+              // what the HMRC-enquiry backup pack needs of it: a row reading
+              // `{accepted: true, category: null}` cannot say WHICH proposal was
+              // accepted. A future "pick a different one" control simply sends a
+              // different id here — the shape already carries it.
+              category: question.category,
+            })
+          }
+        >
+          Yes, that&apos;s right
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: question.kind,
+              accepted: false,
+              // Recorded on the decline too, for the evidence half of the reason
+              // above: the row must say which proposal was rejected. It changes no
+              // claim — `accepted: false` excludes the group either way.
+              category: question.category,
+            })
+          }
+        >
+          No, that&apos;s not a business cost
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * The categories a customer may route a TRANSACTION into — the nine, minus the
+ * hours-derived ones.
+ *
+ * `use_of_home` is excluded and must stay excluded. Its claim is HMRC's
+ * hours-banded flat rate applied to the hours the customer declares
+ * (`use_of_home_hours`), never a share of a transaction's value: picking it
+ * here claimed a household bill in full, bypassing the bands entirely and
+ * stacking on top of the flat-rate claim. Apportioning household bills is the
+ * one thing Aaron explicitly refused to have us do — "We don't want to get
+ * involved in calculating this" — so it is not merely a wrong figure but a
+ * method he declined. Driven off `needsCustomerHours` rather than a hard-coded
+ * id so a tenth hours-based category inherits this by construction.
+ */
+const TRANSACTION_CATEGORIES = EXPENSE_CATEGORIES.filter(
+  (c) => !c.needsCustomerHours,
+);
+
+/**
+ * Category `<option>`s shared by `PlaceUnknownQuestion` and
+ * `CashWithdrawalQuestion`, plus the "not for the business" escape hatch —
+ * `notBusinessLabel` is a prop, not a second hard-coded string, precisely so
+ * the two call sites can word it differently ("Not for the business" vs
+ * "None of it was for the business") without the option LIST itself
+ * duplicating and drifting between the two components.
+ */
+function CategoryOptions({ notBusinessLabel }: { notBusinessLabel: string }) {
+  return (
+    <>
+      <option value="" disabled>
+        Choose one
+      </option>
+      {TRANSACTION_CATEGORIES.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.label}
+        </option>
+      ))}
+      <option value={NOT_BUSINESS}>{notBusinessLabel}</option>
+    </>
+  );
+}
+
+function PlaceUnknownQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "place_unknown" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [category, setCategory] = useState<
+    ExpenseCategoryId | typeof NOT_BUSINESS | ""
+  >("");
+
+  // A guard function rather than an inline ternary: the button is disabled
+  // while category==="", but TS can't see that from the JSX prop alone, so
+  // an early return here is what lets it narrow `category` down to
+  // `ExpenseCategoryId | typeof NOT_BUSINESS` for the ternary below.
+  function submit() {
+    if (category === "") return;
+    onAnswer({
+      questionId: question.id,
+      kind: "place_unknown",
+      category: category === NOT_BUSINESS ? null : category,
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          What does {question.group.exampleDescription} sell?
+        </CardTitle>
+        <CardDescription>
+          {formatPence(question.group.totalPence)} total. We couldn&apos;t work
+          this one out from the statement alone.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {/* Above the picker: the subbie must be able to inspect the payments
+            behind this merchant before naming what it sells. */}
+        {/* null: naming the category IS this question, so there is nothing to
+            show yet — see GroupLines' doc on why the prop is still required. */}
+        <GroupLines group={question.group} category={null} />
+        <select
+          className={nativeSelectClass}
+          value={category}
+          onChange={(e) =>
+            setCategory(
+              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+            )
+          }
+        >
+          <CategoryOptions notBusinessLabel="Not for the business" />
+        </select>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button disabled={category === ""} onClick={submit}>
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function CashWithdrawalQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "cash_withdrawal" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [category, setCategory] = useState<
+    ExpenseCategoryId | typeof NOT_BUSINESS | ""
+  >("");
+  const [amount, setAmount] = useState("");
+  const isBusiness = category !== "" && category !== NOT_BUSINESS;
+  // Negative-aware for the same reason as MissingVehicleCostsQuestion above:
+  // parseAmountToPence accepts "-50" and "(50)", the API does not.
+  const parsedPence = amount.trim() === "" ? null : parseAmountToPence(amount);
+  const validAmount = parsedPence !== null && parsedPence >= 0;
+  const valid = category === NOT_BUSINESS || (isBusiness && validAmount);
+
+  function submit() {
+    if (category === NOT_BUSINESS) {
+      // No document backs a cash withdrawal, and the customer has just said
+      // none of it was business — spentPence 0, not the withdrawal total.
+      onAnswer({
+        questionId: question.id,
+        kind: "cash_withdrawal",
+        category: null,
+        spentPence: 0,
+      });
+      return;
+    }
+    if (isBusiness && parsedPence !== null && parsedPence >= 0) {
+      onAnswer({
+        questionId: question.id,
+        kind: "cash_withdrawal",
+        category,
+        spentPence: parsedPence,
+      });
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          What was the {formatPence(question.group.totalPence)} cash withdrawal
+          for?
+        </CardTitle>
+        <CardDescription>
+          A statement only shows cash leaving the account, never what it was
+          spent on.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {/* Above the picker: the subbie can inspect the withdrawals behind
+            this total before saying what they were for. */}
+        {/* null: a cash withdrawal has no category until they say what it was
+            spent on, which is precisely what this question asks. */}
+        <GroupLines group={question.group} category={null} />
+        <select
+          className={nativeSelectClass}
+          value={category}
+          onChange={(e) =>
+            setCategory(
+              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+            )
+          }
+        >
+          <CategoryOptions notBusinessLabel="None of it was for the business" />
+        </select>
+        {isBusiness && (
+          <Input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="How much of it, in £?"
+          />
+        )}
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button disabled={!valid} onClick={submit}>
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function ApportionmentQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "apportionment" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  // NEVER prefilled — see the module doc and PHONE_PRIVATE_USE_GUIDANCE's own
+  // comment. A default value here is the exact thing "software, not agents"
+  // forbids: it turns Aaron's guidance into an apportionment we chose.
+  const [percent, setPercent] = useState("");
+  const category = expenseCategoryById(question.category);
+  const parsed = percent.trim() === "" ? null : Number(percent);
+  const valid =
+    parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          How much of {question.group.exampleDescription} is personal use?
+        </CardTitle>
+        <CardDescription>
+          {category?.label} — {formatPence(question.group.totalPence)} total.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {/* Above the percentage input: the subbie must be able to inspect the
+            payments before naming a private-use split for them. */}
+        <GroupLines group={question.group} category={question.category} />
+        {question.category === "phone_and_internet" && (
+          <p className="text-sm text-muted-foreground">
+            {PHONE_PRIVATE_USE_GUIDANCE}
+          </p>
+        )}
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={100}
+          value={percent}
+          onChange={(e) => setPercent(e.target.value)}
+          placeholder="%"
+        />
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: "apportionment",
+              privateUsePercent: parsed as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+export interface LiveQuestionsFlowProps {
+  /** The case this visit's answers belong to — already verified server-side (see page.tsx). */
+  leadId: string;
+  /**
+   * The outstanding set as derived server-side for the current render. Named
+   * "initial" for the first paint only — every saved answer triggers a
+   * `router.refresh()` and this prop arrives re-derived.
+   */
+  initialQuestions: readonly Question[];
+}
+
+/**
+ * Client bridge between the pure `QuestionRunner` above and
+ * `POST /api/dashboard/answers`.
+ *
+ * TWO jobs, and the second one is load-bearing: fire the POST, then RE-DERIVE.
+ * `buildQuestions` is a pure function of (proposals, answers, lock) and the set
+ * genuinely changes as answers land — `apportionment` does not exist until its
+ * confirm answer has been given. Without the `router.refresh()` below, that
+ * question could never appear in the session that created it: the customer
+ * accepted a phone bill, saw "Nothing left to answer right now", and if they
+ * never came back the claim was applied at 100%. The page is `force-dynamic`,
+ * so the refresh re-runs `buildQuestions` server-side and hands the runner a
+ * new `initialQuestions` (which resets its step index — see QuestionRunner).
+ *
+ * A failed save does NOT advance. `buildQuestions` is resumable, so an unsaved
+ * answer is asked again next visit — but skipping ahead on the strength of an
+ * answer that was never recorded shows the customer progress they did not make.
+ *
+ * `leadId` is this component's own CLAIM, exactly like the request body the
+ * API route receives — the route is what actually re-derives and checks
+ * session ownership before writing anything; this component is display only.
+ */
+export function LiveQuestionsFlow({
+  leadId,
+  initialQuestions,
+}: LiveQuestionsFlowProps) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleAnswer(answer: AnswerDraft): Promise<boolean> {
+    setError(null);
+    try {
+      const res = await fetch("/api/dashboard/answers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId, answer }),
+      });
+      if (!res.ok) {
+        setError(
+          "We couldn't save that answer — please try again, or come back later and we'll ask again.",
+        );
+        return false;
+      }
+    } catch {
+      setError(
+        "Network error — please try again, or come back later and we'll ask again.",
+      );
+      return false;
+    }
+    router.refresh();
+    return true;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {error && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {error}
+        </p>
+      )}
+      <QuestionRunner questions={initialQuestions} onAnswer={handleAnswer} />
+    </div>
+  );
+}
+
+function BatchSweep({
+  questions,
+  onAnswer,
+  onDone,
+}: {
+  questions: readonly Question[];
+  onAnswer: (answer: AnswerDraft) => Promise<boolean>;
+  onDone: () => void;
+}) {
+  // Default to accepted: these are the categoriser's HIGH-confidence matches
+  // (lib/expense-categorise/types.ts's ConfidenceBand), and batching them at
+  // all is the whole point — a customer unchecks the rare one they disagree
+  // with rather than re-affirming every single one individually. Clicking
+  // "Confirm and continue" below is still the explicit act of agreement, so
+  // this default is not the same kind of thing PHONE_PRIVATE_USE_GUIDANCE's
+  // no-prefill rule forbids: that rule is about inventing a REGULATED FIGURE
+  // on the customer's behalf, not about a checklist's starting state for a
+  // yes/no the customer must still actively submit.
+  const [checked, setChecked] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(questions.map((q) => [q.id, true])),
+  );
+
+  async function submit() {
+    // ONE row per merchant group, never one row for the whole screen — losing
+    // this would make question_id non-derivable per merchant (see
+    // lib/live-questions/types.ts's questionId) and leave the backup pack
+    // unable to say which merchant was actually confirmed.
+    const saved = await Promise.all(
+      questions
+        // A type-predicate filter, not a bare boolean one: the answer now carries
+        // the question's own `category`, which only exists on the confirm kinds.
+        .filter(
+          (q): q is Question & { kind: "confirm_batch" } =>
+            q.kind === "confirm_batch",
+        )
+        .map((q) =>
+          onAnswer({
+            questionId: q.id,
+            kind: "confirm_batch",
+            accepted: checked[q.id] ?? false,
+            // The proposed category, never null — see ConfirmQuestion above for
+            // why. This screen is where the confirm_batch answers a real customer
+            // gives are actually produced, so it is the one that most needs the
+            // row to record which proposal they were shown.
+            category: q.category,
+          }),
+        ),
+    );
+    // Leave the sweep on screen if ANY row failed to save — the ones that did
+    // save drop out of the re-derived set anyway, so the customer is re-asked
+    // only about what genuinely was not recorded.
+    if (saved.every(Boolean)) onDone();
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          {questions.length} quick one{questions.length === 1 ? "" : "s"} to
+          confirm
+        </CardTitle>
+        <CardDescription>
+          We&apos;re confident about these — check they look right, and uncheck
+          any that aren&apos;t.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {questions.map((q) => {
+          if (q.kind !== "confirm_batch") return null;
+          const category = expenseCategoryById(q.category);
+          return (
+            // A plain `<div>`, not a `<label>`: Base UI's Checkbox is a
+            // button with role="checkbox", not a native `<input>`, so there
+            // is no form control a `<label for>` could actually bind to —
+            // the checkbox's own accessible name/role already carries this
+            // row's semantics.
+            <div key={q.id} className="flex items-start gap-3 text-sm">
+              <Checkbox
+                checked={checked[q.id] ?? false}
+                onCheckedChange={(v) =>
+                  setChecked((prev) => ({ ...prev, [q.id]: v === true }))
+                }
+                className="mt-0.5"
+              />
+              {/* A `<div>`, not a `<span>`: GroupLines renders a `<div>`
+                  containing a `<ul>`, which is invalid inside phrasing
+                  content. `min-w-0` is what lets this row's text (and
+                  GroupLines' own long narratives) wrap instead of forcing the
+                  row wider than the viewport. */}
+              <div className="min-w-0 flex-1">
+                <span className="font-medium">
+                  {q.group.exampleDescription}
+                </span>{" "}
+                — {formatPence(q.group.totalPence)}, {category?.label}
+                {/* Per row: one click on "Confirm and continue" accepts every
+                    row, so each one needs its own way to be inspected. */}
+                <GroupLines group={q.group} category={q.category} />
+              </div>
+            </div>
+          );
+        })}
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          onClick={() => {
+            void submit();
+          }}
+        >
+          Confirm and continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}

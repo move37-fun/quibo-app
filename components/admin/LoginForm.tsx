@@ -1,11 +1,27 @@
 "use client";
 
 /**
- * Magic-link login form. No passwords — the user enters an email and Supabase
- * emails a one-time link back to /auth/callback. `shouldCreateUser: false` means
- * only users who already exist (admins invited via the service-role admin API, or
- * future seeded users) can sign in; a random email gets no link. url + anonKey are
- * passed as props from the server (the app reads env at runtime, not build time).
+ * Magic-link SIGN-IN form. No passwords — the user enters an email and Supabase
+ * emails a one-time link back to /auth/callback. url + anonKey are passed as
+ * props from the server (the app reads env at runtime, not build time).
+ *
+ * Serves BOTH audiences since the sign-in surface was decoupled from the admin
+ * flag (config/auth-surface.ts), so its copy is audience-neutral — no "work
+ * email", no "internal tool". It still lives under components/admin/ purely for
+ * history; nothing about it is admin-specific.
+ *
+ * `shouldCreateUser: false` IS LOAD-BEARING AND MUST STAY. This is the door
+ * staff use, so it authenticates people who already exist (admins invited via
+ * the service-role admin API, or seeded users) and gives a stranger's address no
+ * link at all. Account CREATION lives on its own surface — components/auth/
+ * SignupForm.tsx at /signup, which sets the same option to true and is gated on
+ * CUSTOMER_DASHBOARD_ENABLED alone.
+ *
+ * Do NOT merge the two behind a boolean prop. The option is the entire
+ * difference between "authenticate someone we know" and "let anyone create an
+ * account", and as a prop it becomes a call-site detail one refactor away from
+ * being flipped here by accident. components/auth/SignupForm.test.tsx pins both
+ * directions, with this form as the control.
  */
 
 import { useState } from "react";
@@ -32,7 +48,8 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
       options: {
         // Land on the callback route, which exchanges the code and role-routes.
         emailRedirectTo: `${window.location.origin}/auth/callback`,
-        // Internal tool: don't auto-provision accounts for unknown emails.
+        // Accounts are provisioned deliberately (staff invite, seed script), never
+        // by someone typing an address here — so an unknown email gets no link.
         shouldCreateUser: false,
       },
     });
@@ -60,13 +77,13 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="email">Work email</Label>
+        <Label htmlFor="email">Email</Label>
         <Input
           id="email"
           type="email"
           autoComplete="email"
           required
-          placeholder="you@company.com"
+          placeholder="you@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           disabled={status === "sending"}

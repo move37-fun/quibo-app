@@ -28,6 +28,15 @@ export interface Lead {
    * (same reasoning as `consentMethod`).
    */
   campaign?: string;
+  /**
+   * Billing cohort — the value `isBillingEligible` gates on, so it decides whether
+   * this person can ever be charged. Server-determined and NEVER read from a
+   * request body, for the same reason as `campaign` and `consentMethod` above, only
+   * with money at stake: a caller able to name its own cohort could put a First-20
+   * lead we promised a free check onto the charge path. Absent means not chargeable,
+   * which is the default for every lead — only the paid flow sets it deliberately.
+   */
+  cohort?: string;
   name: string;
   mobile: string;
   email: string;
@@ -77,12 +86,36 @@ export interface Lead {
    */
   selfDescribedTrade?: string;
   /**
-   * Tax year the subbie said they're claiming for ("2024/25", "2023/24", …),
-   * chosen on the calculator's tax-year selector. Follow-up metadata ONLY — never
-   * read by the calculation engine and never feeds the estimate (the on-screen
-   * figure is always computed on the signed-off 2025/26 rates). Absent if not set.
+   * Tax year the subbie is claiming for ("2024/25", "2023/24", …), chosen on the
+   * calculator's tax-year selector.
+   *
+   * REQUIRED, and `leads.tax_year` is NOT NULL to match. Still never read by the
+   * calculation engine and still never feeds the estimate (the on-screen figure is
+   * always computed on the signed-off 2025/26 rates) — but it stopped being merely
+   * follow-up metadata: the admin categorise route refuses a lead without one (409
+   * lead_missing_tax_year) because every proposal it writes is stamped with the year
+   * whose rules it was made under, and lib/recompute refuses a year it holds no
+   * signed-off figures for. A lead with no year can't be worked, so it can't be
+   * captured. Required here rather than defaulted so a new call site that has no
+   * year to offer is a compile error, not a silent assumption about which year's
+   * rules the subbie's claim runs under.
+   *
+   * Validated against TAX_YEAR_OPTIONS at the API boundary (`isTaxYearOption`), not
+   * typed as that union: the calculator's state is a plain `useState<string>`.
    */
-  taxYear?: string;
+  taxYear: string;
+  /**
+   * Income tax regime the estimate was computed against ("rest_of_uk" |
+   * "scotland"), chosen on the calculator.
+   *
+   * NOT follow-up metadata, unlike `taxYear` above: this one SELECTED THE BAND
+   * TABLE behind the figure the subbie was shown (Scotland's income tax is
+   * devolved), so it is what makes that figure reproducible. Absent for leads
+   * captured before the question existed — which all used rest-of-UK bands, but
+   * are left absent rather than assumed, so "never asked" stays distinguishable
+   * from "answered rest-of-UK".
+   */
+  taxRegion?: string;
   /**
    * Capital items entered in the calculator's advanced block (£): assets bought
    * and assets sold this year. CAPTURE ONLY — never read by the calculation
@@ -108,6 +141,25 @@ export interface SaveLeadResult {
 
 export interface LeadStore {
   save(lead: Lead): Promise<SaveLeadResult>;
+  /**
+   * The lead's billing cohort, or null when it has none / the lead is unknown.
+   *
+   * Deliberately narrow: billing needs exactly this one field, so this returns the
+   * cohort rather than the lead. A general `get(id)` would hand every caller the
+   * name, mobile, email and consent record too, and the point of the billing path
+   * is that it never touches PII.
+   */
+  cohortFor(leadId: string): Promise<string | null>;
+  /**
+   * Set the billing cohort ONLY if the lead has none yet, and return the cohort that
+   * is actually stored afterwards — which may be a value another request wrote first.
+   *
+   * Write-once on purpose: a cohort decides a customer's price, so re-deciding it
+   * later (as the served-client count grows) would re-price someone who has already
+   * signed up. The condition lives in the WHERE clause rather than in a read-then-
+   * write, so two concurrent requests cannot land two different cohorts.
+   */
+  assignCohortIfUnset(leadId: string, cohort: string): Promise<string | null>;
 }
 
 /**
@@ -128,6 +180,20 @@ class MemoryLeadStore implements LeadStore {
     // eslint-disable-next-line no-console
     console.info("[leads] saved (stub, not persisted)", { id, ...lead });
     return { ok: true, id };
+  }
+
+  async cohortFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.cohort ?? null;
+  }
+
+  async assignCohortIfUnset(
+    leadId: string,
+    cohort: string,
+  ): Promise<string | null> {
+    const lead = this.leads.find((l) => l.id === leadId);
+    if (!lead) return null;
+    lead.cohort ??= cohort;
+    return lead.cohort;
   }
 
   /** Test/dev helper — not part of the LeadStore interface. */
@@ -173,11 +239,17 @@ export class SupabaseLeadStore implements LeadStore {
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
         self_described_trade: lead.selfDescribedTrade ?? null,
-        tax_year: lead.taxYear ?? null,
+        // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
+        // there is no lead without a year to fall back for.
+        tax_year: lead.taxYear,
+        tax_region: lead.taxRegion ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.
         asset_purchases: lead.assetPurchases ?? null,
         asset_disposals: lead.assetDisposals ?? null,
+        // Billing cohort. Null unless a caller deliberately set it, so a lead is not
+        // chargeable by default — /api/leads never populates it from the body.
+        cohort: lead.cohort ?? null,
       })
       .select("id")
       .single();
@@ -191,6 +263,52 @@ export class SupabaseLeadStore implements LeadStore {
     }
 
     return { ok: true, id: String(data.id) };
+  }
+
+  /**
+   * Read just the cohort. Selects that single column so a billing lookup cannot
+   * accidentally pull a lead's PII into the charge path; a missing row returns null
+   * rather than raising, because "unknown lead" and "no cohort" both mean the same
+   * thing to the gate: not chargeable.
+   */
+  async cohortFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("cohort")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] cohort lookup failed", error.message);
+      return null;
+    }
+    return (data?.cohort as string | null) ?? null;
+  }
+
+  async assignCohortIfUnset(
+    leadId: string,
+    cohort: string,
+  ): Promise<string | null> {
+    // `.is("cohort", null)` is the whole safety of this: the condition is evaluated
+    // by Postgres, so a second concurrent request matches no rows and cannot
+    // overwrite the first answer. A no-op update returns no row, so fall through to
+    // reading whatever is actually stored.
+    const { data, error } = await this.client
+      .from("leads")
+      .update({ cohort })
+      .eq("id", leadId)
+      .is("cohort", null)
+      .select("cohort")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] cohort assignment failed", error.message);
+      return null;
+    }
+    if (data?.cohort) return data.cohort as string;
+
+    // Nothing updated: either the lead already had a cohort, or it does not exist.
+    return await this.cohortFor(leadId);
   }
 }
 

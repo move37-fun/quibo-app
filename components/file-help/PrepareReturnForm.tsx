@@ -1,43 +1,57 @@
 "use client";
 
 /**
- * "Prepare my return to print & post" form (client island) — the PII-collection step reached
- * from FileHelpIntro, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
+ * "Prepare my return" form (client island) — the PII-collection step reached from
+ * FileHelpIntro, behind the PAPER_POST_FLOW_ENABLED gate. It collects the SA100 personal
  * details the generator needs (name / UTR / NI / address), then POSTs them together with the
- * figures already in calculator state to /api/prepared-return, which returns a print-ready
- * HTML the subbie opens, checks, signs and posts themselves. Software-not-agent: we prepare
- * the figures, they file.
+ * figures already in calculator state to /api/prepared-return.
  *
- * PII HANDLING: the personal details live only in this form's state and the one request — they
- * are never sent to analytics and never persisted (the route is stateless). The tax year and
- * figures are passed in from the parent; they were chosen/derived upstream, so this step does
- * not re-ask for them.
+ * THREE SCREENS, ONE STEP. The form submits ONCE, to `?format=boxes`, which validates
+ * everything and hands back the prepared box rows. Only then does the subbie choose how to
+ * file: the paper route (FilingRouteChoice re-POSTs `?format=pdf` for the official SA100 +
+ * SA103S to print, sign and post — the earlier, 31 October deadline), or the online route
+ * (OnlineHandoverView lists the self-employment figures and their boxes to type into their own
+ * HMRC account — the following 31 January). Both deadlines are printed WITH THEIR YEAR from
+ * config/hmrc-boxes.ts, never as literals in a component.
+ * Either way the customer files: software-not-agent, we prepare the figures.
+ *
+ * Both new screens are states WITHIN this step, not step tokens — nothing here is reachable by
+ * URL, because `clampStep` deliberately never restores `prepare_return` (see the declaration
+ * comment in `requestBody`).
+ *
+ * PII HANDLING: the personal details live only in this form's state and the requests — they are
+ * never sent to analytics, never logged and never persisted (the route is stateless). That
+ * statelessness is also why the PDF request re-sends the same body: there is no server-side
+ * handle to pass instead. The tax year and figures are passed in from the parent; they were
+ * chosen/derived upstream, so this step does not re-ask for them.
  *
  * Mirrors CaptureForm's react-hook-form + zod conventions and the FileHelpIntro / HmrcBoxGuide
  * success-panel layout so it stays in the existing design language.
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
-import { type Control, useForm } from "react-hook-form";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { FilingRouteChoice } from "@/components/file-help/FilingRouteChoice";
+import {
+  CHOICE_UNANSWERED,
+  ChoiceRow,
+} from "@/components/file-help/fields/ChoiceRow";
+import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
+import { OnlineHandoverView } from "@/components/file-help/OnlineHandover";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
+import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -46,8 +60,16 @@ import {
   SA103S_TAX_YEAR_END,
   SA103S_TAX_YEAR_START,
 } from "@/config/hmrc-boxes";
-import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
+import {
+  SA_PDF_TEMPLATE_VERSION,
+  SA100_TR2_QUESTIONS,
+  type Sa100Tr2QuestionKey,
+} from "@/config/hmrc-pdf-layout";
+import type { TaxRegion } from "@/config/tax-rates";
+import { tr2HintFor } from "@/config/tr2-hints";
+import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
+import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 
 /** The optional repayment block (SA100 boxes 4–7) — all four, or none. */
@@ -77,14 +99,6 @@ const isTradingDate = (v: string | undefined): boolean =>
       v <= SA103S_TAX_YEAR_END,
   );
 
-/** An unanswered Yes/No question. Never a default — see the trading questions below. */
-const UNANSWERED = "";
-
-// Shared CTA / link styling — matches Calculator.tsx and the sibling file-help steps.
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
-const linkClass =
-  "mt-3 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
-
 // SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
 // (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
 // optional; everything else is required for a postable return.
@@ -111,6 +125,13 @@ const prepareSchema = z
     addressLine2: z.string().trim().max(120).optional(),
     town: z.string().trim().min(1, "Please enter your town or city."),
     postcode: z.string().trim().min(1, "Please enter your postcode."),
+    // SA103S box 2 — its own question, not a copy of `postcode`. Prefilled from the
+    // correspondence postcode in the UI so it is one keystroke for a subbie working from home,
+    // but still an answer they gave: their business address need not be their home.
+    businessPostcode: z
+      .string()
+      .trim()
+      .min(1, "Please enter the postcode of your business address."),
     businessDescription: z
       .string()
       .trim()
@@ -127,6 +148,21 @@ const prepareSchema = z
     ceasedInYear: z.string(),
     startDate: z.string().trim().optional(),
     ceaseDate: z.string().trim().optional(),
+    // The nine TR2 questions — "yes" | "no", all REQUIRED, none pre-selected. Declared
+    // explicitly (rather than generated from SA100_TR2_QUESTIONS) so the inferred value type
+    // names each field: adding a question to that list without adding it here is then a
+    // compile error at the render loop, not a question silently left unasked. Same `z.string()`
+    // + superRefine shape as 5Q/6Q above, and for the same reason — a `.refine` would narrow
+    // the type to "yes" | "no", which the deliberately unanswered default cannot satisfy.
+    employment: z.string(),
+    selfEmployment: z.string(),
+    partnership: z.string(),
+    ukProperty: z.string(),
+    foreign: z.string(),
+    trusts: z.string(),
+    capitalGains: z.string(),
+    residence: z.string(),
+    additionalInformation: z.string(),
     // Repayment block — optional, but all-or-nothing (see the superRefine below).
     bankName: z.string().trim().max(80).optional(),
     accountHolder: z.string().trim().max(80).optional(),
@@ -134,6 +170,19 @@ const prepareSchema = z
     accountNumber: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
+    // All nine TR2 questions must be answered. HMRC requires an X in Yes or No against every
+    // one of them, and — the reason this form asks at all — a default here is a statement the
+    // subbie never made on a return they sign. What a "Yes" MEANS is not decided here: the
+    // return is refused by app/api/prepared-return, which owns that judgement and its wording.
+    for (const { key } of SA100_TR2_QUESTIONS) {
+      if (v[key] !== "yes" && v[key] !== "no") {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "Please answer Yes or No.",
+        });
+      }
+    }
     // SA103S 5Q/6Q must each be answered — the form prints "you must put 'X' in one box" — and
     // a Yes must carry its date (box 5 / box 6), inside the tax year the question is about.
     for (const [answer, date, dateLabel] of [
@@ -203,106 +252,101 @@ const prepareSchema = z
 type PrepareValues = z.infer<typeof prepareSchema>;
 
 /**
- * One of the form's Yes/No questions (SA103S 5Q, 6Q). Renders the question in HMRC's own words
- * with a Select whose placeholder shows until the subbie picks — so "not answered yet" is
- * visibly distinct from "No", and validation can insist on a real choice.
+ * Shown when a Back would leave this step with answers typed into it.
+ *
+ * Says what is lost and why, because the honest reason is unusual and the subbie
+ * would otherwise read it as the app being broken — the exact impression Rich
+ * warned about. Deliberately NOT a journey-wide warning: every other step of the
+ * calculator resumes from the URL and sessionStorage (PR #199), so the same
+ * sentence anywhere else would be false, and false in the alarming direction on a
+ * cold funnel where lead volume is the scarce input.
+ *
+ * Lives here, next to the form it describes, and is exported for Calculator.tsx,
+ * which owns the history and therefore owns the veto.
  */
-function YesNoField({
-  control,
-  name,
-  question,
-}: {
-  control: Control<PrepareValues>;
-  name: "startedInYear" | "ceasedInYear";
-  question: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {question}
-          </FormLabel>
-          <FormControl>
-            <Select
-              value={field.value || null}
-              // Base UI clears to null; the schema works in strings, so map it back.
-              onValueChange={(value) => field.onChange(value ?? UNANSWERED)}
-            >
-              <SelectTrigger className="h-11 w-full" aria-label={question}>
-                <SelectValue placeholder="Choose Yes or No" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="no">No</SelectItem>
-                <SelectItem value="yes">Yes</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
-
-/**
- * SA103S box 5 / box 6 date, shown only when its question was answered Yes. `min`/`max` bound
- * the picker to the tax year the question is about, so the common mistake (a date from a
- * different year) is hard to make before validation has to catch it.
- */
-function TradingDateField({
-  control,
-  name,
-  label,
-}: {
-  control: Control<PrepareValues>;
-  name: "startDate" | "ceaseDate";
-  label: string;
-}) {
-  return (
-    <FormField
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel className="text-muted-foreground text-sm">
-            {label}
-          </FormLabel>
-          <FormControl>
-            <Input
-              type="date"
-              min={SA103S_TAX_YEAR_START}
-              max={SA103S_TAX_YEAR_END}
-              className="h-11"
-              aria-label={label}
-              {...field}
-            />
-          </FormControl>
-          <FormMessage />
-        </FormItem>
-      )}
-    />
-  );
-}
+export const LEAVE_PREPARE_RETURN_WARNING =
+  "Leaving this page will clear the details you've typed. " +
+  "We don't save them anywhere — that's deliberate, because they include your " +
+  "UTR and National Insurance number. Leave anyway?";
 
 export function PrepareReturnForm({
   figures,
+  authorisedCase,
+  leadId,
   taxYear,
+  region,
   businessDescription,
   onBack,
+  pane,
+  onPane,
+  onDirtyChange,
+  onRouteChosen,
 }: {
-  /** The filing figures derived from the estimate in the parent (real expenses only). */
+  /**
+   * The filing figures to SHOW. From the calculator's estimate on the calculator
+   * route, and from the authorised snapshot on the dashboard route.
+   *
+   * Display only when `authorisedCase` is set: the route re-reads the money
+   * server-side in that mode and ignores whatever this posts, so these two can
+   * never disagree on the printed return even though both travel in the body.
+   */
   figures: FilingFigures;
+  /**
+   * Prepare the return from the figures this customer already AUTHORISED,
+   * rather than from the posted ones.
+   *
+   * Set only by the dashboard route, where a real, evidence-backed box 20
+   * exists. Absent in the calculator, whose estimate is the subbie's own
+   * assertion and has no authorisation behind it.
+   */
+  authorisedCase?: { leadId: string };
+  /**
+   * The calculator's captured lead, when there is one.
+   *
+   * Used for ONE thing: attributing a TR2 refusal, so a return we could not
+   * prepare becomes a lead somebody can follow up rather than a dead end. Not
+   * needed on the dashboard route, where `authorisedCase` already carries a
+   * verified lead. Undefined is ordinary — this step is reachable without
+   * capture.
+   */
+  leadId?: string;
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
+  /**
+   * Income tax regime, chosen upstream on the input step — like taxYear it is
+   * carried, not re-asked. The route rejects a missing or unrecognised value
+   * rather than defaulting, so this must be threaded through.
+   */
+  region: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
   onBack: () => void;
+  /**
+   * Which of this step's three screens to show, owned by the parent so each has
+   * its own history entry — see PREPARE_PANES. Null is the form itself.
+   */
+  pane: PreparePane | null;
+  /** Move between panes. The parent pushes history; this component never does. */
+  onPane: (next: PreparePane | null) => void;
+  /**
+   * Reports whether the form holds typed, unsaved answers, so the parent can
+   * cancel a Back that would destroy them. This form persists NOTHING by design
+   * (resume.ts's no-PII allow-list), so there is nothing to restore afterwards.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Told which route the subbie picked, so the PARENT can fire the analytics event with
+   * trade/town — this component never builds an event payload, exactly as FileHelpIntro
+   * doesn't (see Calculator.tsx's "Fire from here" comment). Optional: the form works
+   * without a listener.
+   */
+  onRouteChosen?: (route: "online" | "post") => void;
 }) {
   const form = useForm<PrepareValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(prepareSchema),
     defaultValues: {
       fullName: "",
@@ -313,12 +357,19 @@ export function PrepareReturnForm({
       addressLine2: "",
       town: "",
       postcode: "",
+      businessPostcode: "",
       businessDescription,
-      // Deliberately UNANSWERED: pre-selecting "no" would answer a tax question for them.
-      startedInYear: UNANSWERED,
-      ceasedInYear: UNANSWERED,
+      // Deliberately CHOICE_UNANSWERED: pre-selecting "no" would answer a tax question for them.
+      startedInYear: CHOICE_UNANSWERED,
+      ceasedInYear: CHOICE_UNANSWERED,
       startDate: "",
       ceaseDate: "",
+      // Same for all nine TR2 questions, and this is the change PR #213 was overruled to make:
+      // we used to answer eight of them "No" for every subbie without asking. Built from the
+      // canonical list so a new question defaults to unanswered rather than to `undefined`.
+      ...(Object.fromEntries(
+        SA100_TR2_QUESTIONS.map(({ key }) => [key, CHOICE_UNANSWERED]),
+      ) as Record<Sa100Tr2QuestionKey, string>),
       bankName: "",
       accountHolder: "",
       sortCode: "",
@@ -327,104 +378,231 @@ export function PrepareReturnForm({
   });
   // Server/network failures aren't field-level — surfaced above the button (mirrors CaptureForm).
   const [serverError, setServerError] = useState<string | null>(null);
+  // The prepared box rows, once the server has validated and prepared the return. Non-null is
+  // what advances this component from the form to the route choice — so a route can never be
+  // offered for a return the route refused.
+  const [handover, setHandover] = useState<OnlineHandover | null>(null);
+  // The paper route's own in-flight + error state, separate from the form's submit state.
+  const [downloading, setDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const { isDirty } = form.formState;
+
+  // Tell the parent when there is typed work to protect, so it can cancel a Back
+  // that would leave the step. Reported rather than acted on here: the parent
+  // owns the history, and one decision point beats two racing listeners.
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    // On unmount there is nothing left to protect — a stale `true` would block a
+    // later Back on a step that no longer holds anything.
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+
+  // The other half of the same guard, for the exits history cannot see: a reload,
+  // a closed tab, a typed URL. `beforeunload` does NOT fire for this flow's own
+  // navigation (it moves by pushState), which is why the popstate veto above
+  // exists separately rather than as a fallback.
+  useEffect(() => {
+    if (!isDirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Still required by some browsers to trigger the prompt; the string itself
+      // has been ignored for years, so no copy is worth writing here.
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  // Returning to the form — by the in-page Back or the browser's — invalidates the
+  // prepared figures, because the subbie can now edit a field. Re-showing box rows
+  // built from the OLD values is exactly the mismatch this flow cannot have, and
+  // the next submit re-prepares them from the server anyway.
+  useEffect(() => {
+    if (pane === null) setHandover(null);
+  }, [pane]);
+
+  // Presentational only — the zod schema remains the authority on completeness. Watching
+  // the canonical key list rather than a hard-coded nine keeps this from drifting if a
+  // question is added to SA100_TR2_QUESTIONS.
+  const tr2Answered = form
+    .watch(SA100_TR2_QUESTIONS.map(({ key }) => key))
+    .filter((answer) => answer !== CHOICE_UNANSWERED).length;
+
+  /**
+   * The request body, built ONCE for both formats.
+   *
+   * Extracted when the paper route became a second request: two literals would drift, and a
+   * PDF prepared from a different body than the boxes the subbie just read is the exact
+   * failure this flow cannot have.
+   */
+  function requestBody(values: PrepareValues) {
+    return {
+      personal: {
+        fullName: values.fullName,
+        utr: values.utr,
+        nino: values.nino,
+        dateOfBirth: values.dateOfBirth,
+        address: {
+          line1: values.addressLine1,
+          // Omit line2 from the payload when blank so the generator skips the line.
+          line2: values.addressLine2?.trim() ? values.addressLine2 : undefined,
+          town: values.town,
+          postcode: values.postcode,
+        },
+        businessPostcode: values.businessPostcode,
+        businessDescription: values.businessDescription,
+        taxYear,
+        region,
+        // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
+        // carries a valid in-year date; a date typed then switched back to "no" is dropped
+        // rather than sent, so it can never reach box 5 / box 6.
+        trading: {
+          startedInYear: values.startedInYear === "yes",
+          ceasedInYear: values.ceasedInYear === "yes",
+          ...(values.startedInYear === "yes"
+            ? { startDate: values.startDate }
+            : {}),
+          ...(values.ceasedInYear === "yes"
+            ? { ceaseDate: values.ceaseDate }
+            : {}),
+        },
+        // The nine TR2 answers, as booleans. Built from the canonical list so a question
+        // cannot be asked on screen and then dropped from the payload — which would reach
+        // the route as unanswered and be refused, rather than silently defaulting.
+        // `=== "yes"` is safe only because the schema has already rejected anything that
+        // is not "yes" or "no"; an unanswered question never gets this far.
+        supplementaryPages: Object.fromEntries(
+          SA100_TR2_QUESTIONS.map(({ key }) => [key, values[key] === "yes"]),
+        ),
+        // Omit the whole block unless they filled it in — the schema already guarantees
+        // it's either all present or all blank, so testing one field is enough.
+        ...(values.sortCode?.trim()
+          ? {
+              bankDetails: {
+                bankName: values.bankName,
+                accountHolder: values.accountHolder,
+                sortCode: digitsOnly(values.sortCode),
+                accountNumber: digitsOnly(values.accountNumber ?? ""),
+              },
+            }
+          : {}),
+      },
+      figures,
+      // Sent ALONGSIDE the figures, not instead of them, and the route prefers
+      // neither — it ignores the body's figures entirely whenever this is
+      // present. Keeping both in one shape means the request is identical on
+      // both routes apart from this key.
+      ...(authorisedCase ? { authorisedCase } : {}),
+      // Only so a refusal can be attributed to a lead — the route reads it
+      // nowhere else, and prefers the verified authorised case when both exist.
+      ...(leadId ? { leadId } : {}),
+      // The declaration was already confirmed on the preceding step (the calculator
+      // only reaches this form via DeclarationGate's onConfirmed, which requires all
+      // four ticked), so every statement is true here. The prepared-return route is the
+      // authoritative gate and re-validates these against the current version.
+      declaration: {
+        confirmations: Object.fromEntries(
+          DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
+        ),
+        declarationVersion: DECLARATION_VERSION,
+      },
+    };
+  }
 
   async function onSubmit(values: PrepareValues) {
     setServerError(null);
+    // Clear the PAPER route's state too. A subbie can come Back from the choice screen, fix a
+    // field and resubmit: without this, the previous PDF failure is still in state and
+    // reappears under a Download button nobody has pressed this time.
+    setPdfError(null);
 
-    // Request the filled OFFICIAL HMRC SA100 + SA103S as a print-ready PDF (`?format=pdf`).
-    // On success the response is a PDF blob; on failure the route returns JSON { error }.
+    // `?format=boxes` — the server validates EVERYTHING and prepares the return, then hands
+    // back the box rows. Asking for these first (rather than the PDF) is what lets the choice
+    // screen appear only after a return the server accepted: every refusal — wrong tax year,
+    // turnover at or above the short-form limit, a net loss, a blocking TR2 answer, an
+    // unconfirmed declaration — surfaces here, before either route is offered.
     let res: Response;
     try {
-      res = await fetch("/api/prepared-return?format=pdf", {
+      res = await fetch("/api/prepared-return?format=boxes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          personal: {
-            fullName: values.fullName,
-            utr: values.utr,
-            nino: values.nino,
-            dateOfBirth: values.dateOfBirth,
-            address: {
-              line1: values.addressLine1,
-              // Omit line2 from the payload when blank so the generator skips the line.
-              line2: values.addressLine2?.trim()
-                ? values.addressLine2
-                : undefined,
-              town: values.town,
-              postcode: values.postcode,
-            },
-            businessDescription: values.businessDescription,
-            taxYear,
-            // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
-            // carries a valid in-year date; a date typed then switched back to "no" is dropped
-            // rather than sent, so it can never reach box 5 / box 6.
-            trading: {
-              startedInYear: values.startedInYear === "yes",
-              ceasedInYear: values.ceasedInYear === "yes",
-              ...(values.startedInYear === "yes"
-                ? { startDate: values.startDate }
-                : {}),
-              ...(values.ceasedInYear === "yes"
-                ? { ceaseDate: values.ceaseDate }
-                : {}),
-            },
-            // Omit the whole block unless they filled it in — the schema already guarantees
-            // it's either all present or all blank, so testing one field is enough.
-            ...(values.sortCode?.trim()
-              ? {
-                  bankDetails: {
-                    bankName: values.bankName,
-                    accountHolder: values.accountHolder,
-                    sortCode: digitsOnly(values.sortCode),
-                    accountNumber: digitsOnly(values.accountNumber ?? ""),
-                  },
-                }
-              : {}),
-          },
-          figures,
-          // The declaration was already confirmed on the preceding step (the calculator
-          // only reaches this form via DeclarationGate's onConfirmed, which requires all
-          // four ticked), so every statement is true here. The prepared-return route is the
-          // authoritative gate and re-validates these against the current version.
-          declaration: {
-            confirmations: Object.fromEntries(
-              DECLARATION_STATEMENT_IDS.map((id) => [id, true]),
-            ),
-            declarationVersion: DECLARATION_VERSION,
-          },
-        }),
+        body: JSON.stringify(requestBody(values)),
       });
     } catch {
       setServerError("Network error. Please try again.");
       return;
     }
 
-    if (
-      !res.ok ||
-      !res.headers.get("content-type")?.includes("application/pdf")
-    ) {
-      // Error responses are JSON { ok:false, error }; fall back to a generic message.
-      const msg = await res
-        .json()
-        .then((b: { error?: string }) => b.error)
-        .catch(() => undefined);
-      setServerError(msg ?? "Something went wrong. Please try again.");
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      handover?: OnlineHandover;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !body?.ok || !body.handover) {
+      setServerError(body?.error ?? "Something went wrong. Please try again.");
       return;
     }
 
-    // Download the PDF via a temporary blob URL + programmatic anchor click, so the subbie
-    // gets a real file to print, sign and post (no pop-up to be blocked).
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    // Hyphenated: taxYear is "2025/26" and a "/" in a download filename is a path separator.
-    a.download = `prepared-tax-return-${taxYear.replace(/\//g, "-")}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    // Revoke shortly after so the download has started (immediate revoke can race it).
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setHandover(body.handover);
+    // Its own history entry, so Back from the choice screen returns HERE — to the
+    // form, with every typed value intact — instead of unmounting the step.
+    onPane("choice");
+  }
+
+  /**
+   * The paper route: re-POST for the PDF and download it.
+   *
+   * A second request carrying the same PII is acceptable because the flow is stateless by
+   * design — nothing is stored between the two, so there is no server-side handle to pass
+   * instead. It sends `requestBody` so the PDF cannot be built from a different body than the
+   * boxes already on screen.
+   *
+   * `form.getValues()` is the RAW field values, where `onSubmit` was handed zod's PARSED ones —
+   * the schema's only transforms are `.trim()`, and the route trims every string it reads
+   * (`asRequired`), so the two bodies mean the same thing. Add a transform with real semantics
+   * to the schema and that stops being true: capture the submitted values instead.
+   */
+  async function downloadPdf() {
+    setPdfError(null);
+    setDownloading(true);
+    try {
+      const res = await fetch("/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody(form.getValues())),
+      });
+      if (
+        !res.ok ||
+        !res.headers.get("content-type")?.includes("application/pdf")
+      ) {
+        // Error responses are JSON { ok:false, error }; fall back to a generic message.
+        const msg = await res
+          .json()
+          .then((b: { error?: string }) => b.error)
+          .catch(() => undefined);
+        setPdfError(msg ?? "Something went wrong. Please try again.");
+        return;
+      }
+      // Download via a temporary blob URL + programmatic anchor click, so the subbie gets a
+      // real file to print, sign and post (no pop-up to be blocked).
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      // Hyphenated: taxYear is "2025/26" and a "/" in a download filename is a path separator.
+      a.download = `prepared-tax-return-${taxYear.replace(/\//g, "-")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Revoke shortly after so the download has started (immediate revoke can race it).
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setPdfError("Network error. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
   }
 
   // We hold one year of official templates and one signed-off box map, so any other year can't
@@ -445,9 +623,10 @@ export function PrepareReturnForm({
         </p>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
@@ -455,350 +634,342 @@ export function PrepareReturnForm({
     );
   }
 
+  // Which screen shows is decided by the PANE, so each one has its own history entry
+  // and Back walks boxes → choice → form. Both still require `handover`: a pane
+  // restored or forward-navigated without prepared figures falls through to the form
+  // rather than rendering a route choice for a return the server never produced.
+  //
+  // The box list. Reached only from the choice screen, which is reached only from a prepared
+  // return — so there is no path to a figure the server didn't produce.
+  if (pane === "boxes" && handover) {
+    return (
+      <OnlineHandoverView handover={handover} onBack={() => onPane("choice")} />
+    );
+  }
+
+  if (pane === "choice" && handover) {
+    return (
+      <FilingRouteChoice
+        taxYear={taxYear}
+        onFileOnline={() => {
+          onRouteChosen?.("online");
+          onPane("boxes");
+        }}
+        onDownloadPdf={() => {
+          onRouteChosen?.("post");
+          void downloadPdf();
+        }}
+        downloading={downloading}
+        error={pdfError}
+        // Return to the form. Returning the PANE to its ground state re-renders the
+        // form JSX — but the SAME `form` (react-hook-form) instance keeps every typed
+        // value, because it lives in this component's state and was never torn down;
+        // only the returned JSX changed between renders. That is now true of the
+        // BROWSER's Back too, which lands on the same pane through the same path.
+        onBack={() => onPane(null)}
+      />
+    );
+  }
+
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
-        <h2 className="text-2xl font-bold">Prepare your return to post</h2>
+        <FormErrorSummary className="mb-4" />
+
+        {/* Route-neutral: the subbie hasn't chosen how to file yet — that happens on the
+            choice screen once the return is prepared (FilingRouteChoice) — so this
+            screen names neither medium and carries no deadline. The one line that must
+            survive verbatim is "we don't file on your behalf": that's the product's
+            legal posture (software, not an agent), not decoration. */}
+        <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. You print it, check every box, sign it and post it
-          to HMRC yourself — we don&apos;t file on your behalf.
+          from your figures. Once they&apos;re ready, you choose how to file —
+          we don&apos;t file on your behalf.
         </p>
 
-        <div className="mt-4 grid gap-3">
-          <FormField
-            control={form.control}
-            name="fullName"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Full name"
-                    autoComplete="name"
-                    className="h-11"
-                    aria-label="Full name"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="utr"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Unique Taxpayer Reference (UTR) — 10 digits"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    className="h-11"
-                    aria-label="Unique Taxpayer Reference"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="nino"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="National Insurance number (e.g. AB123456C)"
-                    autoComplete="off"
-                    className="h-11"
-                    aria-label="National Insurance number"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
-              already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
-          <FormField
-            control={form.control}
-            name="dateOfBirth"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-muted-foreground text-sm">
-                  Date of birth
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    type="date"
-                    autoComplete="bday"
-                    className="h-11"
-                    aria-label="Date of birth"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="addressLine1"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Address line 1"
-                    autoComplete="address-line1"
-                    className="h-11"
-                    aria-label="Address line 1"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="addressLine2"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Address line 2 (optional)"
-                    autoComplete="address-line2"
-                    className="h-11"
-                    aria-label="Address line 2"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="town"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Town or city"
-                    autoComplete="address-level2"
-                    className="h-11"
-                    aria-label="Town or city"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="postcode"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Input
-                    placeholder="Postcode"
-                    autoComplete="postal-code"
-                    className="h-11"
-                    aria-label="Postcode"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {/* SA103S box 1. Pre-filled from the trade they picked, but editable — the generic
-              "other" trade would otherwise describe everyone as "Subcontractor". */}
-          <FormField
-            control={form.control}
-            name="businessDescription"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-muted-foreground text-sm">
-                  What work do you do?
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="e.g. Plumber"
-                    autoComplete="off"
-                    className="h-11"
-                    aria-label="What work do you do"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+        <FieldSet className="mt-6">
+          <FieldLegend>Your details</FieldLegend>
+          <FieldDescription>
+            These go on the front page of your SA100, so they need to match what
+            HMRC already holds for you.
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
+              control={form.control}
+              name="fullName"
+              label="Full name"
+              autoComplete="name"
+            />
+            <TextField
+              control={form.control}
+              name="utr"
+              label="Unique Taxpayer Reference (UTR)"
+              placeholder="10 digits"
+              inputMode="numeric"
+              autoComplete="off"
+              description="On your HMRC letters and your CIS statements."
+            />
+            <TextField
+              control={form.control}
+              name="nino"
+              label="National Insurance number"
+              placeholder="e.g. AB123456C"
+              autoComplete="off"
+            />
+            {/* HMRC asks for date of birth on SA100 box 1 — a date input so the value is
+                already ISO and there's no DD/MM vs MM/DD ambiguity to get wrong. */}
+            <TextField
+              control={form.control}
+              name="dateOfBirth"
+              label="Date of birth"
+              type="date"
+              autoComplete="bday"
+            />
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSet className="mt-6">
+          <FieldLegend>Your address</FieldLegend>
+          <FieldDescription>
+            Where HMRC should write to you about this return.
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
+              control={form.control}
+              name="addressLine1"
+              label="Address line 1"
+              autoComplete="address-line1"
+            />
+            <TextField
+              control={form.control}
+              name="addressLine2"
+              label="Address line 2 (optional)"
+              autoComplete="address-line2"
+            />
+            <TextField
+              control={form.control}
+              name="town"
+              label="Town or city"
+              autoComplete="address-level2"
+            />
+            <TextField
+              control={form.control}
+              name="postcode"
+              label="Postcode"
+              autoComplete="postal-code"
+            />
+          </FieldGroup>
+        </FieldSet>
+
+        <FieldSet className="mt-6">
+          <FieldLegend>About your business</FieldLegend>
+          <FieldGroup>
+            {/* SA103S box 2. Its OWN question, at Aaron's request ("please add that as a
+                question too"), not a silent copy of the postcode above — a subbie's
+                business address need not be their home. Prefilled from the correspondence
+                postcode on first focus so the common "I work from home" case is one
+                keystroke, while still being an answer they gave rather than one we
+                assumed. */}
+            <TextField
+              control={form.control}
+              name="businessPostcode"
+              label="Postcode of your business address"
+              autoComplete="off"
+              description="If you work from home, this is your home postcode."
+              onFocus={() => {
+                // Only ever fills an EMPTY field, so it can never overwrite something
+                // they typed. Leaves the value dirty and editable either way.
+                if (!form.getValues("businessPostcode").trim()) {
+                  const home = form.getValues("postcode").trim();
+                  if (home) form.setValue("businessPostcode", home);
+                }
+              }}
+            />
+            {/* SA103S box 1. Pre-filled from the trade they picked, but editable — the
+                generic "other" trade would otherwise describe everyone as
+                "Subcontractor". */}
+            <TextField
+              control={form.control}
+              name="businessDescription"
+              label="What work do you do?"
+              placeholder="e.g. Plumber"
+              autoComplete="off"
+            />
+          </FieldGroup>
+        </FieldSet>
 
         {/* SA103S 5Q/6Q and their dates (boxes 5/6). The form's own wording is used verbatim,
             because these are tax questions and paraphrasing risks changing what they ask. Both
             are required with nothing pre-selected: the form says "you must put 'X' in one box",
             and answering for the subbie would put a statement they never made on a return they
             sign. Most traded all year and answer No to both, which leaves boxes 5/6 blank. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">When did you trade?</h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        <FieldSet className="mt-6">
+          <FieldLegend>When did you trade?</FieldLegend>
+          <FieldDescription>
             The form asks these two questions about the {taxYear} tax year (6
             April 2025 to 5 April 2026). If you were working as a subcontractor
             for the whole year, the answer is No to both.
-          </p>
-          <div className="mt-3 grid gap-3">
-            <YesNoField
+          </FieldDescription>
+          <div>
+            <ChoiceRow
               control={form.control}
               name="startedInYear"
               question="Did this business start after 5 April 2025?"
             />
             {form.watch("startedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="startDate"
-                label="Date your business started"
-              />
+              // ChoiceRow supplies its own py-4/border-b rhythm; TradingDateField is a
+              // bare FormItem with no margin of its own, so without this wrapper its
+              // label sits flush against the hairlines above and below it.
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="startDate"
+                  label="Date your business started"
+                />
+              </div>
             )}
-            <YesNoField
+            <ChoiceRow
               control={form.control}
               name="ceasedInYear"
               question="Did this business cease before 6 April 2026?"
             />
             {form.watch("ceasedInYear") === "yes" && (
-              <TradingDateField
-                control={form.control}
-                name="ceaseDate"
-                label="Your final date of trading"
-              />
+              <div className="py-4">
+                <TradingDateField
+                  control={form.control}
+                  name="ceaseDate"
+                  label="Your final date of trading"
+                />
+              </div>
             )}
           </div>
-        </div>
+        </FieldSet>
 
-        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank still
-            produces a valid, postable return, so we say so rather than implying they're
-            required. Nothing here is stored; it goes straight onto the PDF. */}
-        <div className="mt-6">
-          <h3 className="text-base font-bold">
-            Where should HMRC send your refund?
-          </h3>
-          <p className="text-muted-foreground mt-1 text-sm">
+        {/* The nine TR2 questions. ASKED, not answered for them — Aaron, 6 Aug 2026: "We need
+            to ask the client and anything other than a no at this stage we cannot proceed."
+            Before that, the generator ticked "No" against eight of these for every subbie, so
+            anyone with a PAYE job signed a return denying their employment income.
+
+            Rendered from SA100_TR2_QUESTIONS so the screen cannot drift from the list the
+            layout and the API both key off, and each carries the form's own heading verbatim —
+            these are tax questions, and paraphrasing risks changing what is being asked. The
+            copy says plainly what a Yes means, because a subbie who reads "we can't prepare
+            this" AFTER answering has every incentive to go back and change the answer. */}
+        <FieldSet className="mt-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <FieldLegend>What makes up your return?</FieldLegend>
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {tr2Answered} of {SA100_TR2_QUESTIONS.length} answered
+            </span>
+          </div>
+          {/* FieldDescription normally tightens up under a FieldLegend via an adjacent-sibling
+              selector ([[data-variant=legend]+&]:-mt-1.5 in components/ui/field.tsx), but here
+              the legend and the counter share a wrapping div, so FieldDescription's previous
+              sibling is that div, not the legend — the selector never matches. Apply the same
+              -mt-1.5 by hand so this section keeps the same heading-to-description spacing as
+              "When did you trade?", which gets it for free. */}
+          <FieldDescription className="-mt-1.5">
+            Page TR 2 of the return asks these nine questions, and HMRC needs an
+            answer to every one. Answer them honestly — if any answer other than
+            Self-employment is Yes, your return needs extra pages we can&apos;t
+            prepare yet, and we&apos;ll tell you who to speak to. Most
+            subcontractors answer Yes to Self-employment and No to the rest.
+          </FieldDescription>
+          <div>
+            {SA100_TR2_QUESTIONS.map(({ key, number, label }) => (
+              <ChoiceRow
+                key={key}
+                control={form.control}
+                name={key}
+                question={`${number}. ${label}`}
+                // HMRC's heading stays the question; the hint is secondary text
+                // beneath it, and is null until Aaron has reviewed the wording
+                // (TR2_HINTS_SIGNED_OFF) — so today this renders exactly as before.
+                hint={tr2HintFor(key)}
+              />
+            ))}
+          </div>
+        </FieldSet>
+
+        {/* Repayment details — SA100 boxes 4–7. Genuinely optional: leaving them blank
+            still produces a valid, postable return, so we say so rather than implying
+            they're required. Nothing here is stored; it goes straight onto the PDF. */}
+        <FieldSet className="mt-6">
+          <FieldLegend>Where should HMRC send your refund?</FieldLegend>
+          <FieldDescription>
             Optional. Fill this in and we&apos;ll complete the bank boxes on
             your return. Leave it blank and HMRC will arrange your refund
             another way — you can also write it on by hand later.
-          </p>
-          <div className="mt-3 grid gap-3">
-            <FormField
+          </FieldDescription>
+          <FieldGroup>
+            <TextField
               control={form.control}
               name="bankName"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of bank or building society"
-                      autoComplete="off"
-                      className="h-11"
-                      aria-label="Name of bank or building society"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of bank or building society"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountHolder"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Name of account holder"
-                      autoComplete="off"
-                      className="h-11"
-                      aria-label="Name of account holder"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Name of account holder"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="sortCode"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Sort code (6 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      className="h-11"
-                      aria-label="Branch sort code"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Sort code"
+              placeholder="6 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-            <FormField
+            <TextField
               control={form.control}
               name="accountNumber"
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      placeholder="Account number (8 digits)"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      className="h-11"
-                      aria-label="Account number"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Account number"
+              placeholder="8 digits"
+              inputMode="numeric"
+              autoComplete="off"
             />
-          </div>
-        </div>
+          </FieldGroup>
+        </FieldSet>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
+        {/* Spinner carries role="status" aria-label="Loading", so while submitting the
+            button's accessible name becomes "Loading Preparing…" — announcing the
+            pending state on the control they just activated, which is the point. */}
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
-          className={ctaClass}
+          size="cta"
+          className="mt-5"
         >
-          {form.formState.isSubmitting
-            ? "Preparing…"
-            : "Prepare my return to print"}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Preparing…
+            </>
+          ) : (
+            "Prepare my return"
+          )}
         </Button>
         <Button
           type="button"
-          variant="link"
+          variant="subtle-link"
+          size="block"
           onClick={onBack}
-          className={linkClass}
+          className="mt-3"
         >
           Back
         </Button>
 
         <p className="text-muted-foreground mt-3 text-center text-xs">
           These figures are a preparation aid, not a filed return. Check every
-          box against your own records before you sign and post it. You can also
-          file free at gov.uk.
+          box against your own records before you file. You can also file free
+          at gov.uk.
         </p>
       </form>
     </Form>

@@ -1,0 +1,591 @@
+import { describe, expect, it } from "vitest";
+import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import type { Vehicle } from "./method-lock";
+import { buildQuestions } from "./questions";
+import type { Answer } from "./types";
+
+function proposal(merchantKey: string, outcome: Proposal["outcome"]): Proposal {
+  return asProposal({
+    group: {
+      merchantKey,
+      exampleDescription: merchantKey.toUpperCase(),
+      lines: [],
+      totalPence: 1_000,
+    },
+    outcome,
+  });
+}
+
+const motor = proposal("shell", {
+  kind: "proposed",
+  category: "motor_and_fuel",
+  confidence: "high",
+  reason: "A fuel retailer.",
+});
+
+/**
+ * The single-vehicle case, which almost every test below is about.
+ *
+ * The method now lives on the case's own `motor_method` ANSWER (per vehicle),
+ * not on a lock handed in beside it — see `methodsFromAnswers`. `ask` injects
+ * the roster and method answers so each test stays about the question set.
+ * Passing `null` means nothing has been chosen yet.
+ */
+const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "car_van" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "car_van" };
+
+function rosterAnswer(...vehicles: Vehicle[]): Answer {
+  return { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles };
+}
+
+function methodAnswer(vehicle: Vehicle, method: "mileage" | "actuals"): Answer {
+  return {
+    questionId: `motor_method:${vehicle.id}`,
+    kind: "motor_method",
+    vehicleId: vehicle.id,
+    method,
+    businessMiles: method === "mileage" ? 8_000 : null,
+  };
+}
+
+function ask(
+  proposals: readonly Proposal[],
+  answers: readonly Answer[],
+  method: "mileage" | "actuals" | null,
+) {
+  return method === null
+    ? buildQuestions(proposals, answers)
+    : buildQuestions(proposals, [
+        rosterAnswer(VAN),
+        methodAnswer(VAN, method),
+        ...answers,
+      ]);
+}
+
+const actuals = "actuals" as const;
+
+describe("buildQuestions", () => {
+  it("asks WHICH VEHICLES first, before anything else, when motor spend is present", () => {
+    // The roster gates the method question, which in turn gates every other
+    // motor question — HMRC's rule is per vehicle, so "which method?" has
+    // nothing to attach to until the vehicles are named. Nothing may be asked
+    // ahead of it, and nothing else may be asked alongside it.
+    const questions = ask([motor], [], null);
+    expect(questions.map((q) => q.kind)).toEqual(["vehicle_roster"]);
+  });
+
+  it("asks a method for each rostered vehicle once the roster is known", () => {
+    const questions = buildQuestions([motor], [rosterAnswer(VAN, CAR)], []);
+    expect(questions.map((q) => q.kind)).toEqual([
+      "motor_method",
+      "motor_method",
+    ]);
+  });
+
+  it("offers no choice for a vehicle already locked, but still asks", () => {
+    // The METHOD is settled ("once you use the flat rates for a vehicle, you
+    // must continue to do so"), but this year's MILEAGE is not, and nothing
+    // carries it forward. Suppressing the question entirely — which the
+    // per-person lock did — would silently zero a returning subbie's claim.
+    const questions = buildQuestions(
+      [motor],
+      [rosterAnswer(VAN)],
+      [
+        {
+          vehicleId: VAN.id,
+          method: "mileage",
+          chosenAt: "2025-06-01T00:00:00.000Z",
+          firstTaxYear: "2025/26",
+        },
+      ],
+    );
+    const method = questions.find((q) => q.kind === "motor_method");
+    expect(method).toMatchObject({ locked: "mileage", vehicle: VAN });
+  });
+
+  it("does not re-ask the method question once THIS YEAR's answer exists", () => {
+    const questions = ask([motor], [], "actuals");
+    expect(questions.some((q) => q.kind === "motor_method")).toBe(false);
+  });
+
+  it("drops every motor question when mileage was chosen", () => {
+    // The double-claim guard, at the question layer.
+    const questions = ask([motor], [], "mileage");
+    expect(
+      questions.some((q) => "group" in q && q.group.merchantKey === "shell"),
+    ).toBe(false);
+  });
+
+  it("asks a cash withdrawal as cash, not as an unsure merchant", () => {
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask([cash], [], null);
+    expect(questions.map((q) => q.kind)).toContain("cash_withdrawal");
+    expect(questions.map((q) => q.kind)).not.toContain("place_unknown");
+  });
+
+  it("never asks about a never-allowable group", () => {
+    // Aaron's deny list is regulated; the customer does not overrule it.
+    // Asserted per-merchant, NOT as a total count: `use_of_home_hours` is
+    // case-level and always present (see below), so a length assertion here
+    // would be testing the wrong thing.
+    const fine = proposal("parking fine", {
+      kind: "never_allowable",
+      matched: "parking fine",
+    });
+    const questions = ask([fine], [], null);
+    expect(
+      questions.some(
+        (q) => "group" in q && q.group.merchantKey === "parking fine",
+      ),
+    ).toBe(false);
+    expect(questions.some((q) => q.kind === "use_of_home_hours")).toBe(true);
+  });
+
+  it("drops a question once it has been answered", () => {
+    const unknown = proposal("acme ltd", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const answered = ask(
+      [unknown],
+      [
+        {
+          questionId: "place_unknown:acme ltd",
+          kind: "place_unknown",
+          category: "materials",
+        },
+      ],
+      actuals,
+    );
+    expect(
+      answered.some((q) => "group" in q && q.group.merchantKey === "acme ltd"),
+    ).toBe(false);
+  });
+
+  it("always asks use-of-home, because no bank line can ever reveal it", () => {
+    // config/expense-categories.ts on needsCustomerHours: "no bank line reveals
+    // how many hours someone worked at their kitchen table". Gating this on a
+    // proposal existing would mean NEVER asking it — a silent under-claim.
+    expect(ask([], [], null).some((q) => q.kind === "use_of_home_hours")).toBe(
+      true,
+    );
+  });
+
+  it("always asks turnover, because nothing stored carries it", () => {
+    // `leads` holds no turnover, the calculator's figures live only in an
+    // analytics payload, and an imported cohort lead never saw a calculator —
+    // so recompute has no figure at all unless this is asked. Gating it on a
+    // proposal existing would make a clean-statement subbie unrecomputable.
+    expect(ask([], [], null).some((q) => q.kind === "turnover_declared")).toBe(
+      true,
+    );
+  });
+
+  it("asks for use-of-home MONTHS once the hours answer clears the floor", () => {
+    // HMRC's flat rate is per month, so the duration is a separate question —
+    // assuming twelve would over-claim for a part-year trader.
+    const questions = ask(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 60,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(true);
+  });
+
+  it("does NOT ask for months when the hours answer earns no claim", () => {
+    // Below 25 hours useOfHomeMonthlyRate returns null, so there is no
+    // flat-rate claim for a month count to scale — asking would be friction on
+    // a question they have already effectively answered "no" to.
+    const questions = ask(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 10,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "use_of_home_months")).toBe(false);
+  });
+
+  it("does NOT ask for months before the hours question is answered at all", () => {
+    // Unanswered is not the same as "answered below the floor": asking for a
+    // duration before knowing whether there is a claim puts the questions in a
+    // nonsensical order.
+    expect(ask([], [], null).some((q) => q.kind === "use_of_home_months")).toBe(
+      false,
+    );
+  });
+
+  it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {
+    // Confidence only changes HOW something is asked, never WHETHER — a
+    // low-confidence guess must not be silently discarded.
+    const high = proposal("toolstation", {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Tool retailer.",
+    });
+    const medium = proposal("wickes", {
+      kind: "proposed",
+      category: "materials",
+      confidence: "medium",
+      reason: "Builders merchant.",
+    });
+    const low = proposal("unknown supplier", {
+      kind: "proposed",
+      category: "materials",
+      confidence: "low",
+      reason: "Possible materials supplier.",
+    });
+    const questions = ask([high, medium, low], [], null);
+    const kindFor = (merchantKey: string) =>
+      questions.find((q) => "group" in q && q.group.merchantKey === merchantKey)
+        ?.kind;
+
+    expect(kindFor("toolstation")).toBe("confirm_batch");
+    expect(kindFor("wickes")).toBe("confirm_group");
+    // Low confidence still produces a question — it is asked individually,
+    // not dropped.
+    expect(kindFor("unknown supplier")).toBe("confirm_group");
+  });
+
+  it("adds an apportionment question only once the category has been accepted", () => {
+    // The derived-not-static property the whole design rests on: apportionment
+    // must not exist ahead of the acceptance that justifies it.
+    const phone = proposal("vodafone", {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Phone and broadband provider.",
+    });
+
+    const beforeAccept = ask([phone], [], "actuals");
+    expect(beforeAccept.some((q) => q.kind === "apportionment")).toBe(false);
+
+    const afterAccept = ask(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+      ],
+      actuals,
+    );
+    expect(
+      afterAccept.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          "group" in q &&
+          q.group.merchantKey === "vodafone",
+      ),
+    ).toBe(true);
+  });
+
+  it("opens the vehicle questions for motor spend the CUSTOMER asserted, not only motor the model proposed", () => {
+    // A subbie whose fuel is bought with cash never had a proposed
+    // motor_and_fuel group, so no method lock was ever written — and the next
+    // year they were asked fresh and could pick mileage, the silent
+    // year-to-year switch the lock exists to prevent. The roster is now the
+    // first of those questions, and the method follows it.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      null,
+    );
+    expect(questions[0]?.kind).toBe("vehicle_roster");
+  });
+
+  it("does not invent a method question for an asserted NON-motor category", () => {
+    // The direction guard: over-correcting the above would ask every subbie who
+    // ever spent cash to choose a vehicle method they have no vehicle for.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "materials",
+          spentPence: 4_000,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "motor_method")).toBe(false);
+  });
+
+  it("prompts for the vehicle costs a cash-bought-fuel answer reveals", () => {
+    // Same predicate as the method question, so the absence-is-a-question rule
+    // has to follow it: an actuals subbie whose only motor evidence is a cash
+    // withdrawal still needs asking about tax, MOT and insurance.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "missing_vehicle_costs")).toBe(
+      true,
+    );
+  });
+
+  it("asks for apportionment on a cash withdrawal answered as an apportionable category", () => {
+    // Otherwise identical spend is treated two different ways: a proposed motor
+    // group gets asked, while the same money arriving as cash is claimed at
+    // 100%. Over-claim, and invisible.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      actuals,
+    );
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          "group" in q &&
+          q.group.merchantKey === "cash withdrawal barclays",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks for apportionment on an unplaceable merchant answered as phone & internet", () => {
+    const unknown = proposal("acme comms", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [unknown],
+      [
+        {
+          questionId: "place_unknown:acme comms",
+          kind: "place_unknown",
+          category: "phone_and_internet",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(true);
+  });
+
+  it("asks for apportionment when a confirm answer OVERRIDES into an apportionable category", () => {
+    // The question set must follow the answered category, not the proposed one.
+    const tools = proposal("toolstation", {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Tool retailer.",
+    });
+    const questions = ask(
+      [tools],
+      [
+        {
+          questionId: "confirm_batch:toolstation",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(true);
+  });
+
+  it("stops asking for apportionment when a confirm answer OVERRIDES out of one", () => {
+    const phone = proposal("vodafone", {
+      kind: "proposed",
+      category: "phone_and_internet",
+      confidence: "high",
+      reason: "Phone and broadband provider.",
+    });
+    const questions = ask(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      actuals,
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
+  it("never asks apportionment for spend a mileage lock already excludes", () => {
+    // It would be a question about a claim that cannot exist.
+    const cash = proposal("cash withdrawal barclays", {
+      kind: "unplaceable",
+      reason: "unknown",
+    });
+    const questions = ask(
+      [cash],
+      [
+        {
+          questionId: "cash_withdrawal:cash withdrawal barclays",
+          kind: "cash_withdrawal",
+          category: "motor_and_fuel",
+          spentPence: 4_000,
+        },
+      ],
+      "mileage",
+    );
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
+  it("STILL asks about a group proposed as use of home, even though it can never be claimed as one", () => {
+    // apply.ts refuses to claim under use_of_home (the hours-banded flat rate
+    // already covers that spend), but the question is the customer's ONLY route
+    // to correct a mis-proposed category — a household-looking merchant that was
+    // actually materials is perfectly claimable. Dropping the question to save a
+    // tap would silently lose it, which is the invisible under-claim direction.
+    const energy = proposal("british gas", {
+      kind: "proposed",
+      category: "use_of_home",
+      confidence: "medium",
+      reason: "Household energy.",
+    });
+    const questions = ask([energy], [], actuals);
+    expect(
+      questions.some(
+        (q) =>
+          q.kind === "confirm_group" &&
+          "group" in q &&
+          q.group.merchantKey === "british gas",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks which vehicle a motor group was for ONLY when the methods disagree", () => {
+    // No bank line says which van a Shell transaction was for, so on a
+    // mixed-method case the customer is the only one who can say. When the
+    // methods agree the answer cannot change the outcome, so asking would be
+    // pure friction — and a screen a one-van subbie must never see.
+    const mixed = buildQuestions(
+      [motor],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "mileage"),
+        methodAnswer(CAR, "actuals"),
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+      ],
+      [],
+    );
+    const attribution = mixed.find((q) => q.kind === "vehicle_attribution");
+    expect(attribution).toBeDefined();
+    // Both vehicles offered, each stating the method that decides the outcome.
+    expect(attribution).toMatchObject({
+      choices: [
+        { vehicle: VAN, method: "mileage" },
+        { vehicle: CAR, method: "actuals" },
+      ],
+    });
+
+    const agreed = buildQuestions(
+      [motor],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "actuals"),
+        methodAnswer(CAR, "actuals"),
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+      ],
+      [],
+    );
+    expect(agreed.some((q) => q.kind === "vehicle_attribution")).toBe(false);
+  });
+
+  it("asks missing_vehicle_costs once per ACTUALS vehicle, skipping the mileage one", () => {
+    // Two vans on actual costs have two sets of tax/MOT/insurance; the mileage
+    // van has none to be missing, because the flat rate covers them.
+    const questions = buildQuestions(
+      [motor],
+      [
+        rosterAnswer(VAN, CAR),
+        methodAnswer(VAN, "mileage"),
+        methodAnswer(CAR, "actuals"),
+      ],
+      [],
+    );
+    const missing = questions.filter((q) => q.kind === "missing_vehicle_costs");
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatchObject({ vehicle: CAR });
+  });
+
+  it("gates missing_vehicle_costs on actuals AND motor spend", () => {
+    // On mileage there are no motor costs to be missing; with no vehicle at
+    // all we must not ask a subbie without one about their MOT.
+    expect(
+      ask([motor], [], "actuals").some(
+        (q) => q.kind === "missing_vehicle_costs",
+      ),
+    ).toBe(true);
+    expect(
+      ask([motor], [], "mileage").some(
+        (q) => q.kind === "missing_vehicle_costs",
+      ),
+    ).toBe(false);
+    expect(
+      ask([], [], "actuals").some((q) => q.kind === "missing_vehicle_costs"),
+    ).toBe(false);
+  });
+});

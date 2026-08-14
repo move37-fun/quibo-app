@@ -1,0 +1,254 @@
+// @vitest-environment jsdom
+/**
+ * `AuthorisationFlow` is where the money outcome becomes visible or is lost.
+ *
+ * Authorising is the moment the filing fee is taken (the charge lives at the end
+ * of POST /api/dashboard/authorise), and `return_authorisations` is append-only —
+ * the customer never repeats this request. So whatever this component does with
+ * the response is the ONLY account of the payment they ever get. Before these
+ * tests the route reported `charge` and the client discarded it, which meant a
+ * successful charge showed no receipt and a DECLINED card showed the plain
+ * success screen.
+ *
+ * The free-cohort case is the regression guard, and it matters more than the
+ * paid ones: First-20 must keep seeing exactly the screen it saw, with no
+ * mention of a card.
+ */
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { ConfirmedClaim } from "@/lib/live-questions/types";
+import type { RecomputeResult } from "@/lib/recompute/types";
+import { AuthorisationFlow } from "./AuthorisationFlow";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function claim(claimablePence: number): ConfirmedClaim {
+  return {
+    proposal: {
+      group: {
+        merchantKey: "screwfix",
+        exampleDescription: "SCREWFIX DIRECT",
+        totalPence: claimablePence,
+        lines: [],
+      },
+    } as unknown as ConfirmedClaim["proposal"],
+    category: "materials",
+    claimablePence,
+    evidence: "document",
+  };
+}
+
+const RESULT: RecomputeResult = {
+  status: "final",
+  outstandingCount: 0,
+  expenses: {
+    confirmedClaimsPence: 500_000,
+    missingVehiclePence: 0,
+    mileagePence: null,
+    useOfHomePence: null,
+    totalPence: 500_000,
+    withheld: [],
+  },
+  boxes: {
+    box9: 30_000,
+    box20: 5_000,
+    box21: 25_000,
+    box28: 25_000,
+    box31: 25_000,
+    box38: 6_000,
+  },
+  taxDuePence: 323_180,
+  overpaidPence: 276_820,
+  withheldDisposalPence: null,
+};
+
+const APPLIED: AppliedAnswers = {
+  confirmed: [claim(500_000)],
+  excluded: [],
+  outstanding: [],
+};
+
+/** Stub the authorise route with the body it would return. */
+function stubAuthorise(body: unknown, ok = true): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(body === undefined ? "not json" : JSON.stringify(body), {
+        status: ok ? 201 : 409,
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function renderFlow(
+  props: Partial<React.ComponentProps<typeof AuthorisationFlow>> = {},
+) {
+  return render(
+    <AuthorisationFlow
+      leadId="lead-1"
+      result={RESULT}
+      applied={APPLIED}
+      flags={[]}
+      {...props}
+    />,
+  );
+}
+
+async function authorise() {
+  fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+  await waitFor(() =>
+    expect(screen.getByText(/we've recorded that you're happy/i)).toBeTruthy(),
+  );
+}
+
+describe("AuthorisationFlow", () => {
+  beforeEach(() => {
+    stubAuthorise({ ok: true, charge: "none", feePence: null });
+  });
+
+  it("sends ONLY the lead id — never a figure", async () => {
+    const fetchMock = stubAuthorise({
+      ok: true,
+      charge: "none",
+      feePence: null,
+    });
+    renderFlow();
+    await authorise();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("/api/dashboard/authorise");
+    // A client-supplied box 20 would let anyone authorise any number, and it
+    // would render perfectly on every screen afterwards.
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      leadId: "lead-1",
+    });
+  });
+
+  it("gives a receipt naming the amount actually charged", async () => {
+    stubAuthorise({ ok: true, charge: "succeeded", feePence: 1000 });
+    const { container } = renderFlow();
+    await authorise();
+
+    const receipt = container.querySelector('[data-slot="charge-receipt"]');
+    expect(receipt?.textContent).toContain("£10.00");
+    // The statement descriptor is repeated here on purpose: this is when the
+    // customer next looks at their statement, and "MOVE37" is not a name they
+    // recognise. It comes from config so the card form and this line cannot
+    // drift apart.
+    expect(receipt?.textContent).toContain("MOVE37");
+  });
+
+  it("says the bank is still confirming a processing charge", async () => {
+    stubAuthorise({ ok: true, charge: "processing", feePence: 1000 });
+    const { container } = renderFlow();
+    await authorise();
+
+    expect(
+      container.querySelector('[data-slot="charge-receipt"]')?.textContent,
+    ).toMatch(/still confirming/i);
+  });
+
+  it("TELLS the customer their card was declined, and that the authorisation stands", async () => {
+    stubAuthorise({ ok: true, charge: "failed", feePence: 1000 });
+    const { container } = renderFlow();
+    await authorise();
+
+    const failed = container.querySelector('[data-slot="charge-failed"]');
+    // "Nothing has been charged" is the load-bearing half: without it a customer
+    // who was never charged has no way to know, and will assume they paid.
+    expect(failed?.textContent).toMatch(/nothing has been charged/i);
+    // The route saves the authorisation BEFORE charging and never makes it
+    // conditional on the card, so this must not read as "do it again".
+    expect(failed?.textContent).toMatch(/authorised either way/i);
+    expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
+  });
+
+  it("says NOTHING about a card for the free cohort", async () => {
+    // charge: "none" is the everyday case — no mandate to charge. This is the
+    // regression guard: First-20 is promised a free check, so any mention of a
+    // fee here would be a false claim on the majority of real journeys.
+    stubAuthorise({ ok: true, charge: "none", feePence: null });
+    const { container } = renderFlow();
+    await authorise();
+
+    expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
+    expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
+    expect(screen.queryByText(/card/i)).toBeNull();
+  });
+
+  it("says nothing about a card when the gate skipped the charge", async () => {
+    stubAuthorise({ ok: true, charge: "skipped", feePence: 1000 });
+    const { container } = renderFlow();
+    await authorise();
+
+    expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
+    expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
+  });
+
+  it("still confirms the authorisation when the response body is unreadable", async () => {
+    // The route had already committed the authorisation by the time it answered,
+    // so a body we cannot parse must not present as a failure — it must only
+    // cost us the fee wording.
+    stubAuthorise(undefined);
+    const { container } = renderFlow();
+    await authorise();
+
+    expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
+    expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
+    expect(container.querySelector('[data-slot="authorise-error"]')).toBeNull();
+  });
+
+  it("reports a refused authorisation as an error, not as done", async () => {
+    stubAuthorise({ error: "questions_outstanding" }, false);
+    const { container } = renderFlow();
+    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
+
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-slot="authorise-error"]'),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText(/we've recorded that you're happy/i)).toBeNull();
+  });
+
+  // The link that carries the AUTHORISED figure into the SA100. It must appear
+  // only AFTER authorising, because the prepared-return page is built from the
+  // snapshot and refuses without one — offering it earlier would send the
+  // customer to a dead end.
+  it("offers the prepared return only once the figure is authorised", async () => {
+    const { container } = renderFlow({
+      preparedReturnHref: "/dashboard/return?case=lead-1",
+    });
+
+    expect(
+      container.querySelector('[data-slot="prepare-return-cta"]'),
+    ).toBeNull();
+
+    await authorise();
+
+    const cta = container.querySelector('[data-slot="prepare-return-cta"]');
+    expect(cta?.getAttribute("href")).toBe("/dashboard/return?case=lead-1");
+  });
+
+  // Null is what a dark PAPER_POST_FLOW_ENABLED produces, and it must leave the
+  // post-authorise screen exactly as it was.
+  it("shows no prepared-return link when that flow is dark", async () => {
+    const { container } = renderFlow({ preparedReturnHref: null });
+    await authorise();
+
+    expect(
+      container.querySelector('[data-slot="prepare-return-cta"]'),
+    ).toBeNull();
+  });
+});

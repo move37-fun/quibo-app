@@ -10,10 +10,21 @@
 
 import "server-only";
 import { listProfiles } from "@/lib/admin/admins";
+import {
+  type BankBatchParse,
+  toBankParseFiles,
+} from "@/lib/admin/bank-parse-view";
 import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
+import {
+  assessBatchForGrouping,
+  summariseParsedFiles,
+} from "@/lib/bank-statements/parsed-status";
+import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
+import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
@@ -50,6 +61,8 @@ export interface LeadDetail {
   lead: Record<string, unknown>;
   cisDocuments: CisDocSummary[];
   bankStatements: Record<string, unknown>[];
+  /** Per-file parse state for each bank-statement batch, index-aligned with its files. */
+  bankParse: BankBatchParse[];
   payments: Record<string, unknown>[];
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
@@ -67,6 +80,177 @@ export interface LeadDetail {
    * itself (consent_method, consent_at, consent_statement_version).
    */
   importBatch: Record<string, unknown> | null;
+}
+
+/**
+ * Compute one batch's parse-state summary, degrading to the read-failure shape if
+ * summarisation throws.
+ *
+ * WHY the try/catch: `summariseParsedFiles` (via `reconcileBankStatement`) does
+ * unguarded property access assuming the stored `parsed_statements.parsed` jsonb is
+ * exactly `ParsedBankStatement` — there is no runtime validation of what comes back
+ * out of that column. That was already true where this call originally lived (the
+ * batch-chain API route), but there the blast radius is one request: a throw just
+ * 500s that call. `getLeadDetail` is a Server Component's data loader, so an
+ * unguarded throw here takes down the ENTIRE admin lead page — audit trail,
+ * WhatsApp thread, workflow card, everything — over one malformed or legacy row.
+ * Degrading to `readFailed: true` mirrors the `rows === null` branch below and
+ * correctly withholds the Parse button: a batch whose state can't be determined
+ * must not offer a control that could re-transmit.
+ *
+ * Extracted from `getLeadDetail` so this guard is unit-testable without mocking the
+ * whole aggregation (Supabase reads, profiles, WhatsApp thread, ...).
+ *
+ * Also computes `alreadyCategorised`, via the SAME `summariseProposals` the
+ * categorise route's own re-send guard uses (lib/bank-statements/proposal-status.ts
+ * names this function — the admin lead detail — as one of its three intended
+ * callers). `attempted` is derived purely from the row count, so the `groups` arg
+ * doesn't affect it here and an empty array is deliberately passed rather than
+ * re-deriving `groupMoneyOut` from the reconciled statements just for this boolean —
+ * that would cost a second read/computation for a value the function already gives
+ * for free. A `getProposalsForBatch` read failure degrades to `false` (unknown, not
+ * "definitely not attempted"): the CategoriseButton is one caller among several
+ * (curl, another tab), so an over-eager confirm is a false negative here, never a
+ * suppressed refusal — the route's own guard still fires either way.
+ *
+ * Also computes `chain` from the SAME `assessBatchForGrouping` the categorise
+ * route and `loadCaseProposals` use, so all three agree about whether a batch's
+ * money-out lines may be grouped at all. Only the LABEL crosses to the client —
+ * the verdict's `statements` carry the whole transcription (see bank-parse-view.ts's
+ * privacy note). Both read-failure branches report `"unknown"`: a batch whose state
+ * cannot be determined must not offer a control that could transmit.
+ *
+ * `isNewest` is passed in rather than derived: only the caller knows this batch's
+ * position in the lead's newest-first list, and re-reading `listBatchIdsForLead`
+ * here would cost a query per batch to learn something the caller already has.
+ */
+export async function summariseBatchParse(
+  batchId: string,
+  files: BankFile[],
+  isNewest: boolean,
+): Promise<BankBatchParse> {
+  const [rows, proposalRows] = await Promise.all([
+    getParsedStatementsForBatch(batchId),
+    getProposalsForBatch(batchId),
+  ]);
+  const alreadyCategorised =
+    proposalRows !== null && summariseProposals([], proposalRows).attempted;
+  if (rows === null) {
+    return {
+      batchId,
+      files: [],
+      readFailed: true,
+      alreadyCategorised,
+      chain: "unknown",
+      isNewest,
+    };
+  }
+  try {
+    const statuses = summariseParsedFiles(
+      files.map((f) => f.path ?? null),
+      rows,
+    );
+    const verdict = assessBatchForGrouping(statuses);
+    return {
+      batchId,
+      files: toBankParseFiles(files, statuses),
+      readFailed: false,
+      alreadyCategorised,
+      // `incomplete` maps to "broken" only in the sense that the button stays
+      // disabled; the files check above it in categoriseDisabledReason reports that
+      // case in its own words, so this label is never the one shown for it.
+      chain:
+        verdict.kind === "ready"
+          ? "held"
+          : verdict.kind === "incomplete"
+            ? "broken"
+            : verdict.reason,
+      isNewest,
+    };
+  } catch (err) {
+    // Message only — never the caught value, which may carry a transcribed row
+    // (see lib/bank-statements/parsed-store.ts's logging convention).
+    console.error(
+      "[admin] bank-parse summarisation failed for batch",
+      err instanceof Error ? err.message : String(err),
+    );
+    return {
+      batchId,
+      files: [],
+      readFailed: true,
+      alreadyCategorised,
+      chain: "unknown",
+      isNewest,
+    };
+  }
+}
+
+/**
+ * Why CategoriseButton should be disabled for one batch, and the human-readable
+ * reason to show — or `null` when the route will actually accept the request.
+ *
+ * Models every ALWAYS-REFUSE path the categorise route checks before it needs
+ * anything this function doesn't already have (see the route's own step
+ * ordering): batch not found in this page's view, the batch has been superseded
+ * by a newer upload (409 `batch_superseded`), the lead has no tax year (409
+ * `lead_missing_tax_year`), the parse state couldn't be read, not every file has
+ * reconciled (409 `batch_incomplete`), and the batch doesn't chain — either
+ * because a lone statement's period dates could not be read (409
+ * `batch_period_unreadable`) or because the run genuinely has a hole, an overlap
+ * or a balance break (409 `batch_unchained`). Order matches the route's own —
+ * superseded, then tax year, then the reconciled-files check, then the chain — so
+ * when several conditions fail, the reason shown is the one the route would
+ * actually hit first.
+ *
+ * DELIBERATELY NOT MODELLED: the route's 409 `no_money_out` (empty
+ * `groupMoneyOut` result). Whether a fully-reconciled batch's money-out lines
+ * group to zero depends on the actual transaction data, which this function —
+ * fed only server-rendered summary props, no DB call — does not have. Giving it
+ * that data just to light up a button would mean shipping line-item detail to
+ * the client for no other reason, which is a worse trade than leaving this one
+ * case to the route: `CategoriseButton`'s `messageFor` already renders
+ * `no_money_out` as a clear, count-free message rather than a broken-looking
+ * failure, so nothing here needs to pre-empt it.
+ *
+ * Extracted (beside `summariseBatchParse`) so each condition is independently
+ * testable without rendering the page.
+ */
+export function categoriseDisabledReason(
+  parse: BankBatchParse | undefined,
+  taxYear: string | null | undefined,
+): string | null {
+  if (!parse) {
+    return "This batch's state hasn't loaded — retry.";
+  }
+  if (!parse.isNewest) {
+    return "A newer upload supersedes this batch — categorise that one instead.";
+  }
+  if (!taxYear) {
+    return "This lead has no tax year on file, so it cannot be categorised yet.";
+  }
+  if (parse.readFailed) {
+    return "Couldn't check this batch's reconciled state — retry.";
+  }
+  if (
+    parse.files.length === 0 ||
+    parse.files.some((f) => f.status !== "reconciled")
+  ) {
+    return "Every file in this batch must be reconciled first.";
+  }
+  if (parse.chain === "period_unreadable") {
+    // A batch of one whose period line could not be read. Says so plainly rather
+    // than sending an operator to hunt the missing month the message below
+    // describes — with a single statement there is no pair to join, so that
+    // wording was never true here.
+    return "Couldn't read this statement's period dates — re-parse the file.";
+  }
+  if (parse.chain !== "held") {
+    // Every file reconciled and the batch still doesn't join up — a missing
+    // month, an overlap, or a balance break. Names no file, date or balance:
+    // the batch-chain route is where an operator reads which pair is at fault.
+    return "These statements don't join up — check the batch chain first.";
+  }
+  return null;
 }
 
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
@@ -125,6 +309,26 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     listProfiles(),
   ]);
 
+  // Parse state per batch. One read per batch rather than a single lead-wide query: it
+  // reuses getParsedStatementsForBatch's null-vs-empty contract, which is what lets a
+  // read FAILURE stay distinguishable from "nothing parsed yet". A lead has one or two
+  // batches in practice, so the extra round trips are not worth losing that distinction.
+  //
+  // `index === 0` IS "newest": fetchWhere defaults to `ascending: false`, so this list is
+  // newest-first by `uploaded_at` — the same ordering `listBatchIdsForLead` uses, which is
+  // what the route's own `batch_superseded` check compares against. Flip either ordering
+  // and the button would be offered on the superseded batch and withheld on the current
+  // one, so the two must stay in step.
+  const bankParse: BankBatchParse[] = await Promise.all(
+    bankStatements.map((b, index) =>
+      summariseBatchParse(
+        String(b.id),
+        (Array.isArray(b.files) ? b.files : []) as BankFile[],
+        index === 0,
+      ),
+    ),
+  );
+
   // Prefer the live profile label (matching how owners and note authors render), then the
   // email denormalised on the row — which is what keeps the trail readable once a profile
   // is gone. Two queries rather than a PostgREST embed, per the convention in
@@ -160,6 +364,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     lead,
     cisDocuments,
     bankStatements,
+    bankParse,
     payments,
     declarations,
     events,

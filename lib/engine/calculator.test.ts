@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_EXPENSE_RATE,
   INCOME_TAX_BANDS,
+  incomeTaxBandsFor,
+  isSupportedTaxRegion,
   MAX_DEFAULT_EXPENSE_RATE,
+  SCOTTISH_INCOME_TAX_BANDS,
+  SCOTTISH_RATES_SIGNED_OFF,
+  type TaxBand,
   TRADE_EXPENSE_RATES,
 } from "@/config/tax-rates";
 import {
@@ -267,7 +272,7 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(8_000); // full 20% × total
   });
 
-  it("applies the defaulted trade % to the labour base and deducts materials from profit (Aaron 2025/26)", () => {
+  it("applies the defaulted trade % to the labour base, and does NOT deduct materials from profit (Aaron 2026-08-13)", () => {
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
@@ -280,16 +285,18 @@ describe("calculateRefund", () => {
     expect(r.cisWasDefaulted).toBe(true);
     // Trade % is labour-only: 30,000 × 25% = 7,500 (NOT 40,000 × 25%).
     expect(r.breakdown.expenses).toBe(7_500);
-    // Materials are a separate allowable expense → deducted from profit exactly
-    // once: 40,000 − 7,500 − 10,000 = 22,500.
-    expect(r.breakdown.profit).toBe(22_500);
-    // incomeTax (22,500 − 12,570) @ 20% = 1,986 ; class4 9,930 @ 6% = 595.8
-    expect(r.breakdown.incomeTax).toBe(1_986);
-    expect(r.breakdown.class4Nic).toBe(596);
-    expect(r.breakdown.taxDue).toBe(Math.round(1_986 + 595.8)); // 2,582
-    // refund = 6,000 − 2,581.8 = 3,418.2
-    expect(r.breakdown.refund).toBe(3_418);
-    expect(r.central).toBe(3_418);
+    // Materials are NOT an allowable expense — a CIS voucher's materials line is
+    // not evidence the money was spent. profit = 40,000 − 7,500 = 32,500.
+    // Under the old (pre-2026-08-13) treatment this was 22,500.
+    expect(r.breakdown.profit).toBe(32_500);
+    // incomeTax (32,500 − 12,570) @ 20% = 3,986 ; class4 19,930 @ 6% = 1,195.8
+    expect(r.breakdown.incomeTax).toBe(3_986);
+    expect(r.breakdown.class4Nic).toBe(1_196);
+    expect(r.breakdown.taxDue).toBe(Math.round(3_986 + 1_195.8)); // 5,182
+    // refund = 6,000 − 5,181.8 = 818.2. Materially smaller than the 3,418 the old
+    // treatment produced — this is the headline number getting more defensible.
+    expect(r.breakdown.refund).toBe(818);
+    expect(r.central).toBe(818);
   });
 
   it("ignores materials when CIS is entered explicitly (statement already excludes them)", () => {
@@ -353,68 +360,70 @@ describe("calculateRefund", () => {
       totalPaidBeforeDeductions: 40_000,
       trade: "plumber",
     });
-    // labourBase === total, so the trade % is on the full total and
-    // separatelyDeductibleMaterials is 0 → behaviour identical to pre-change.
+    // labourBase === total, so the trade % is on the full total.
     expect(withZero).toEqual(withoutMaterials);
     expect(withZero.breakdown.materials).toBe(0);
     expect(withZero.breakdown.expenses).toBe(10_000); // 40,000 × 25%
-    expect(withZero.breakdown.profit).toBe(30_000); // total − expenses (no materials)
+    expect(withZero.breakdown.profit).toBe(30_000); // total − expenses
   });
 
-  it("deducts user-entered materials on top of user-entered expenses when materialsAlreadyClaimed is false", () => {
+  // --- Materials are NOT a cost (Aaron, 2026-08-13). ---
+  // A materials line on a CIS statement is not evidence that money was spent, so
+  // it must never reduce profit. These three tests pin that from both directions:
+  // it is excluded from profit, it still sets the labour base, and it stays in
+  // turnover. Between them they make the old treatment un-restorable silently.
+
+  it("does NOT deduct materials from profit, even alongside user-entered expenses", () => {
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
       annualExpenses: 5_000,
-      materialsAlreadyClaimed: false,
       trade: "plumber",
     });
     expect(r.expensesWereDefaulted).toBe(false);
-    expect(r.breakdown.expenses).toBe(5_000); // user figure, not folded with materials
-    // Materials deducted separately on top: 40,000 − 5,000 − 10,000 = 25,000.
-    expect(r.breakdown.profit).toBe(25_000);
+    expect(r.breakdown.expenses).toBe(5_000); // the user's figure, used as-is
+    // profit = total − expenses ONLY. The 10,000 of materials is not subtracted:
+    // 40,000 − 5,000 = 35,000. Under the old treatment this was 25,000.
+    expect(r.breakdown.profit).toBe(35_000);
   });
 
-  it("does NOT deduct materials again when materialsAlreadyClaimed is true (user folded them into annualExpenses)", () => {
-    const claimed = calculateRefund({
+  it("makes a materials figure LOWER the refund, never raise it (the conservative direction)", () => {
+    const withMaterials = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
       annualExpenses: 5_000,
-      materialsAlreadyClaimed: true,
       trade: "plumber",
     });
-    // Flag set + user-entered expenses → materials are already inside the 5,000,
-    // so they are NOT deducted a second time: profit = total − annualExpenses.
-    expect(claimed.breakdown.profit).toBe(35_000); // 40,000 − 5,000
-    // Versus the materialsAlreadyClaimed=false case, the flag raises profit by the
-    // materials amount (no double-count) — proving it is meaningful, not a no-op.
-    const notClaimed = calculateRefund({
+    const withoutMaterials = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
-      materials: 10_000,
       annualExpenses: 5_000,
-      materialsAlreadyClaimed: false,
       trade: "plumber",
     });
-    expect(claimed.breakdown.profit - notClaimed.breakdown.profit).toBe(10_000);
+    // Same profit either way — materials touch neither side of the profit line
+    // once they stop being a cost.
+    expect(withMaterials.breakdown.profit).toBe(
+      withoutMaterials.breakdown.profit,
+    );
+    // But materials DO shrink the labour base, so the defaulted CIS withheld is
+    // smaller — which lowers the refund. The refund must never come out higher
+    // for declaring materials; that is the direction Aaron's ruling protects.
+    expect(withMaterials.central).toBeLessThan(withoutMaterials.central);
   });
 
-  it("ignores materialsAlreadyClaimed when expenses are defaulted (trade % is labour-only, never includes materials)", () => {
-    const base = calculateRefund({
+  it("still uses materials to set the labour base for the defaulted trade expense rate", () => {
+    const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 10_000,
       trade: "plumber",
     });
-    const claimed = calculateRefund({
-      totalPaidBeforeDeductions: 40_000,
-      materials: 10_000,
-      materialsAlreadyClaimed: true,
-      trade: "plumber",
-    });
-    // The flag only short-circuits user-entered expenses. Defaulted trade %
-    // expenses exclude materials by definition, so materials are still deducted
-    // separately and the flag changes nothing here.
-    expect(claimed).toEqual(base);
-    expect(claimed.breakdown.profit).toBe(22_500);
+    // labourBase = 40,000 − 10,000 = 30,000; trade % is labour-only → 25% of
+    // 30,000 = 7,500. This is the surviving use of the materials figure.
+    expect(r.expensesWereDefaulted).toBe(true);
+    expect(r.breakdown.expenses).toBe(7_500);
+    // profit = 40,000 − 7,500 = 32,500. Materials stay in turnover (Aaron,
+    // question 5), so `total` is unreduced.
+    expect(r.breakdown.profit).toBe(32_500);
+    expect(r.breakdown.totalPaidBeforeDeductions).toBe(40_000);
   });
 
   it("takes the defaulted CIS off the labour element only (DEFAULT_CIS_RATE × (total − materials))", () => {
@@ -428,19 +437,32 @@ describe("calculateRefund", () => {
     expect(r.breakdown.cisDeducted).toBe(6_000);
   });
 
-  it("caps labour-side expenses at the labour base and floors profit at zero", () => {
+  it("caps labour-side expenses at the labour base", () => {
     const r = calculateRefund({
       totalPaidBeforeDeductions: 40_000,
       materials: 15_000, // labourBase = 25,000
       annualExpenses: 50_000, // absurd — capped to labourBase (25,000)
-      materialsAlreadyClaimed: false,
       trade: "plumber",
     });
     expect(r.breakdown.expenses).toBe(25_000); // capped at labourBase, not total
-    // profit = 40,000 − 25,000 − 15,000 = 0 (floored, not negative).
-    expect(r.breakdown.profit).toBe(0);
+    // profit = 40,000 − 25,000 = 15,000. Note this no longer floors at zero once
+    // materials stop being deducted: the cap holds expenses to the labour
+    // element, so profit can never fall below the materials figure. That is the
+    // conservative direction — an absurd expenses claim can't wipe out the tax
+    // due on the materials element of turnover.
+    expect(r.breakdown.profit).toBe(15_000);
+  });
+
+  it("still floors profit at zero when an absurd expenses figure meets no materials", () => {
+    const r = calculateRefund({
+      totalPaidBeforeDeductions: 40_000,
+      annualExpenses: 50_000, // absurd — capped to labourBase, which is total here
+      trade: "plumber",
+    });
+    expect(r.breakdown.expenses).toBe(40_000);
+    expect(r.breakdown.profit).toBe(0); // floored, not negative
     expect(r.breakdown.taxDue).toBe(0);
-    expect(r.noRefundDue).toBe(false); // CIS still withheld on labour, tax due 0
+    expect(r.noRefundDue).toBe(false); // CIS still withheld, tax due 0
   });
 
   it("ignores capital-item figures — assets are capture-only and never enter the calculation", () => {
@@ -590,5 +612,217 @@ describe("shouldShowLowFigureNudge — config-driven", () => {
   it("returns false when disabled, regardless of figure", async () => {
     const fn = await withNudgeConfig({ enabled: false });
     expect(fn(0, 0)).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Scottish income tax (devolved)                                      */
+/* ------------------------------------------------------------------ */
+
+describe("income tax band tables", () => {
+  // Six bands are far easier to fat-finger than three, and a gap or overlap
+  // wouldn't throw — `applyBands` would just silently under- or double-charge a
+  // slice. So the SHAPE is asserted directly rather than inferred from sampled
+  // figures.
+  const tables: [string, readonly TaxBand[]][] = [
+    ["rest of UK", INCOME_TAX_BANDS],
+    ["Scotland", SCOTTISH_INCOME_TAX_BANDS],
+  ];
+
+  for (const [name, bands] of tables) {
+    it(`${name}: starts at 0, is contiguous, and ends uncapped`, () => {
+      expect(bands[0]?.from).toBe(0);
+      expect(bands.at(-1)?.to).toBeNull();
+      for (let i = 1; i < bands.length; i++) {
+        // Every band must start exactly where the previous one stopped — a gap
+        // leaves a slice untaxed, an overlap taxes it twice.
+        expect(bands[i]?.from, `${name} band ${i} is not contiguous`).toBe(
+          bands[i - 1]?.to,
+        );
+      }
+    });
+
+    it(`${name}: charges a strictly higher rate in each successive band`, () => {
+      for (let i = 1; i < bands.length; i++) {
+        expect(
+          bands[i]?.rate,
+          `${name} band ${i} does not increase`,
+        ).toBeGreaterThan(bands[i - 1]?.rate as number);
+      }
+    });
+  }
+});
+
+describe("the Scottish table's arithmetic", () => {
+  // Asserted against the TABLE through `applyBands`, not through `incomeTaxOn`, so
+  // these hand-computed figures stay under test while the sign-off gate is closed and
+  // `incomeTaxOn` serves rUK bands to everyone. A fat-fingered band still fails here,
+  // which is what makes reopening the gate a safe one-line flip.
+  it("applies the starter/basic/intermediate bands below the higher threshold", () => {
+    // £30,000 profit → taxable 30,000 − 12,570 = 17,430
+    //   starter        2,827 @ 19% =   537.13
+    //   basic         12,094 @ 20% = 2,418.80  (14,921 − 2,827)
+    //   intermediate   2,509 @ 21% =   526.89  (17,430 − 14,921)
+    expect(applyBands(17_430, SCOTTISH_INCOME_TAX_BANDS)).toBeCloseTo(3_482.82);
+  });
+
+  it("reaches the 42% higher band above £43,662 gross", () => {
+    // £45,000 profit → taxable 32,430
+    //   537.13 + 2,418.80
+    //   intermediate 16,171 @ 21% = 3,395.91  (31,092 − 14,921)
+    //   higher        1,338 @ 42% =   561.96  (32,430 − 31,092)
+    expect(applyBands(32_430, SCOTTISH_INCOME_TAX_BANDS)).toBeCloseTo(6_913.8);
+  });
+});
+
+describe("incomeTaxOn — region routing", () => {
+  it("serves Scotland whichever table the gate currently allows", () => {
+    // TRACKS the flag rather than branching on it, for the reason spelled out on the
+    // gate test below: an `if (SIGNED_OFF)` body silently stops asserting when it flips.
+    expect(incomeTaxOn(32_430, "scotland")).toBeCloseTo(
+      SCOTTISH_RATES_SIGNED_OFF ? 6_913.8 : 6_486,
+    );
+  });
+
+  it("defaults to rest-of-UK bands when no region is given", () => {
+    // The optional trailing parameter is what keeps every pre-existing caller
+    // (config/sa110-boxes.ts among them) on its previous behaviour.
+    expect(incomeTaxOn(32_430)).toBe(incomeTaxOn(32_430, "rest_of_uk"));
+    expect(incomeTaxOn(32_430)).toBeCloseTo(6_486); // 32,430 @ 20%
+  });
+});
+
+describe("Scotland vs rest of UK — the crossover", () => {
+  // Scottish tax is LOWER on modest profits and HIGHER above the crossover, so
+  // "Scotland pays more" is only true past this point. The exact figure matters:
+  // it is where the Scottish estimate stops flattering and starts over-promising.
+  //   rUK:      0.20 × T
+  //   Scotland: 0.21 × T − 177.48   (for T inside the intermediate band)
+  //   equal when 0.01 × T = 177.48  ⇒  T = 17,748 taxable = £30,318 profit
+  //
+  // Compared table-to-table through `applyBands` so the crossover stays asserted while
+  // the gate is closed: it is the figure that quantifies what closing the gate COSTS a
+  // Scottish subbie, so it must not stop being checked at the moment it starts biting.
+  const CROSSOVER_TAXABLE = 17_748;
+  const scottish = (taxable: number) =>
+    applyBands(taxable, SCOTTISH_INCOME_TAX_BANDS);
+  const restOfUk = (taxable: number) => applyBands(taxable, INCOME_TAX_BANDS);
+
+  it("charges exactly the same at the crossover", () => {
+    expect(scottish(CROSSOVER_TAXABLE)).toBeCloseTo(
+      restOfUk(CROSSOVER_TAXABLE),
+    );
+    expect(scottish(CROSSOVER_TAXABLE)).toBeCloseTo(3_549.6);
+  });
+
+  it("charges LESS below the crossover and MORE above it", () => {
+    expect(scottish(CROSSOVER_TAXABLE - 1_000)).toBeLessThan(
+      restOfUk(CROSSOVER_TAXABLE - 1_000),
+    );
+    expect(scottish(CROSSOVER_TAXABLE + 1_000)).toBeGreaterThan(
+      restOfUk(CROSSOVER_TAXABLE + 1_000),
+    );
+  });
+});
+
+describe("calculateRefund — region", () => {
+  const base = {
+    totalPaidBeforeDeductions: 45_000,
+    annualExpenses: 0,
+    cisDeducted: 12_000,
+    trade: "plumber",
+  } satisfies RefundInput;
+
+  it("charges the same Class 4 NIC in both regions — NIC is reserved", () => {
+    // National Insurance is NOT devolved, and `class4NicOn` deliberately takes no
+    // region. This asserts the consequence end-to-end, so wiring a region into
+    // NIC later fails here rather than quietly inventing a Scottish NIC rate.
+    // (45,000 − 12,570) @ 6% = 1,945.80 → 1,946, whichever region.
+    const scotland = calculateRefund({ ...base, region: "scotland" });
+    const restOfUk = calculateRefund({ ...base, region: "rest_of_uk" });
+    expect(scotland.breakdown.class4Nic).toBe(1_946);
+    expect(restOfUk.breakdown.class4Nic).toBe(scotland.breakdown.class4Nic);
+  });
+
+  it("returns a SMALLER refund in Scotland only while the gate is open", () => {
+    // profit 45,000; taxable 32,430; class 4 = 1,945.80 in both regions.
+    //   rUK      6,486.00 + 1,945.80 = 8,431.80 → refund 12,000 − that = 3,568.20
+    //   Scotland 6,913.80 + 1,945.80 = 8,859.60 → refund               = 3,140.40
+    //
+    // The gap tracks the gate: £428 open, £0 closed. £428 is therefore both what the
+    // Scottish bands fixed AND what we go back to over-promising while they are gated
+    // off — the accepted cost recorded on SCOTTISH_RATES_SIGNED_OFF. Asserting it in
+    // both states is what keeps that cost visible instead of quietly becoming normal.
+    const scotland = calculateRefund({ ...base, region: "scotland" });
+    const restOfUk = calculateRefund({ ...base, region: "rest_of_uk" });
+
+    expect(restOfUk.breakdown.incomeTax).toBe(6_486);
+    expect(restOfUk.central).toBe(3_568);
+    expect(scotland.breakdown.incomeTax).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 6_914 : 6_486,
+    );
+    expect(scotland.central).toBe(SCOTTISH_RATES_SIGNED_OFF ? 3_140 : 3_568);
+    expect(restOfUk.central - scotland.central).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? 428 : 0,
+    );
+  });
+
+  it("is unchanged when no region is given", () => {
+    // The regression guard. Every call site that predates the region question
+    // must produce exactly what it did before, or this change isn't additive.
+    expect(calculateRefund(base)).toEqual(
+      calculateRefund({ ...base, region: "rest_of_uk" }),
+    );
+  });
+
+  it("echoes the region it used back on the breakdown", () => {
+    // Otherwise a stored or logged estimate can't say which table produced it.
+    expect(calculateRefund(base).breakdown.region).toBe("rest_of_uk");
+    expect(
+      calculateRefund({ ...base, region: "scotland" }).breakdown.region,
+    ).toBe("scotland");
+  });
+});
+
+describe("incomeTaxBandsFor — the sign-off gate", () => {
+  it("hands out the Scottish table only while the gate is open", () => {
+    // ONE unconditional assertion that TRACKS the flag, rather than an
+    // `if (SIGNED_OFF)` body that would silently stop asserting when it flips.
+    expect(incomeTaxBandsFor("scotland")).toBe(
+      SCOTTISH_RATES_SIGNED_OFF ? SCOTTISH_INCOME_TAX_BANDS : INCOME_TAX_BANDS,
+    );
+  });
+
+  it("always hands rest-of-UK the rest-of-UK table", () => {
+    // Not gated — closing the gate must never disturb the majority path.
+    expect(incomeTaxBandsFor("rest_of_uk")).toBe(INCOME_TAX_BANDS);
+  });
+});
+
+describe("isSupportedTaxRegion — the customer-facing refusal", () => {
+  it("supports Scotland exactly when the gate is open, and never otherwise", () => {
+    // DERIVED from the same flag as incomeTaxBandsFor, not a second constant. Two
+    // independent switches could disagree, and the dangerous disagreement is silent:
+    // refusing to estimate for a Scottish subbie while still preparing them a return
+    // computed on rUK bands. This assertion is what holds them together.
+    expect(isSupportedTaxRegion("scotland")).toBe(SCOTTISH_RATES_SIGNED_OFF);
+  });
+
+  it("always supports rest-of-UK", () => {
+    // England, Wales and NI share the rUK table, which is signed off, so this must
+    // never depend on the Scottish gate.
+    expect(isSupportedTaxRegion("rest_of_uk")).toBe(true);
+  });
+
+  it("is the OPPOSITE of incomeTaxBandsFor's fallback, on purpose", () => {
+    // incomeTaxBandsFor degrades a closed gate to rUK bands so internal callers always
+    // get an answer; isSupportedTaxRegion exists so customer-facing surfaces can refuse
+    // to answer instead. If someone "simplifies" the predicate to read the band table
+    // (`incomeTaxBandsFor(r) === SCOTTISH_INCOME_TAX_BANDS` would look equivalent) this
+    // still passes — but if they invert the fallback so a closed gate throws or returns
+    // Scottish bands, this pins the intended asymmetry.
+    if (SCOTTISH_RATES_SIGNED_OFF) return;
+    expect(incomeTaxBandsFor("scotland")).toBe(INCOME_TAX_BANDS);
+    expect(isSupportedTaxRegion("scotland")).toBe(false);
   });
 });

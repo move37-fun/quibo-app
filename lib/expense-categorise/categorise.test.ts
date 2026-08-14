@@ -255,10 +255,31 @@ describe("categoriseGroups", () => {
 });
 
 describe("the deny list", () => {
-  it("has no effect while it is empty", () => {
-    // Documents today's reality rather than pretending: Aaron has not supplied
-    // a list, so nothing is caught yet.
-    expect(matchNeverAllowable(group("parking fine"))).toBeNull();
+  it("catches the spend Aaron confirmed is never allowable", () => {
+    // Live against the REAL list, not a stub — Aaron confirmed it on 5 Aug 2026.
+    expect(matchNeverAllowable(group("PARKING FINE ISLINGTON"))).toBe(
+      "parking fine",
+    );
+    expect(matchNeverAllowable(group("Penalty Charge Notice TfL"))).toBe(
+      "penalty charge notice",
+    );
+  });
+
+  it("leaves an ordinary merchant alone whose name merely contains a denied word", () => {
+    // THE PRECISION CASE, and the reason the entries are multi-word. `includes`
+    // is blunt: a bare "fine" entry would deny the sandwich shop, and a bare
+    // "drawings" entry would deny the draughtsman supplier a subbie genuinely
+    // pays. Both would silently UNDER-claim on a real return.
+    expect(matchNeverAllowable(group("FINE FOODS DELI"))).toBeNull();
+    expect(matchNeverAllowable(group("TECHNICAL DRAWINGS LTD"))).toBeNull();
+  });
+
+  it("denies a congestion charge PENALTY but not the charge itself", () => {
+    // The charge is allowable travel; only the penalty is not.
+    expect(matchNeverAllowable(group("CONGESTION CHARGE PENALTY"))).toBe(
+      "congestion charge penalty",
+    );
+    expect(matchNeverAllowable(group("TFL CONGESTION CHARGE"))).toBeNull();
   });
 
   /**

@@ -7,10 +7,15 @@
  *
  * `analyticsGranted` is what the pixel keys off. `decided` distinguishes a fresh
  * visitor (no cookie → show banner, load nothing) from someone who has chosen.
+ * The provider is additionally route-aware: on internal staff routes (see
+ * lib/consent/routes.ts) it reports analytics as not granted and keeps the
+ * banner closed, without altering the stored cookie.
  */
 
+import { usePathname } from "next/navigation";
 import * as React from "react";
 import { readConsent, writeConsent } from "@/lib/consent/cookie";
+import { isInternalRoute } from "@/lib/consent/routes";
 
 interface ConsentContextValue {
   /** True once a choice exists (cookie present). Fresh visit = false. */
@@ -19,6 +24,14 @@ interface ConsentContextValue {
   analyticsGranted: boolean;
   /** Whether the banner is currently on screen. */
   bannerOpen: boolean;
+  /**
+   * True on internal staff routes, where the consent layer does not apply.
+   * When set, `analyticsGranted` and `bannerOpen` are both forced false
+   * regardless of the stored cookie: this answers "may analytics load *here*",
+   * not "what did the user choose". Consumers that render consent UI should
+   * return null on it.
+   */
+  suppressed: boolean;
   acceptAll: () => void;
   rejectAll: () => void;
   savePreferences: (analyticsAds: boolean) => void;
@@ -40,6 +53,13 @@ export function CookieConsentProvider({
   // for genuinely undecided visitors.
   const [bannerOpen, setBannerOpen] = React.useState(false);
 
+  // Derived every render from the live pathname and never persisted. The stored
+  // choice must survive a visit to /admin, and the gate must re-evaluate on
+  // client navigation — doing this inside the mount effect would fire once and
+  // then miss every later navigation.
+  const pathname = usePathname();
+  const suppressed = isInternalRoute(pathname);
+
   React.useEffect(() => {
     const stored = readConsent();
     if (stored) {
@@ -60,15 +80,18 @@ export function CookieConsentProvider({
   const value = React.useMemo<ConsentContextValue>(
     () => ({
       decided,
-      analyticsGranted,
-      bannerOpen,
+      // Both forced off on internal routes. `analyticsGranted` is the gate every
+      // consumer already reads, which is why MetaPixel needs no route check.
+      analyticsGranted: analyticsGranted && !suppressed,
+      bannerOpen: bannerOpen && !suppressed,
+      suppressed,
       acceptAll: () => commit(true),
       rejectAll: () => commit(false),
       savePreferences: (analyticsAds: boolean) => commit(analyticsAds),
       openSettings: () => setBannerOpen(true),
       closeBanner: () => setBannerOpen(false),
     }),
-    [decided, analyticsGranted, bannerOpen, commit],
+    [decided, analyticsGranted, bannerOpen, suppressed, commit],
   );
 
   return (

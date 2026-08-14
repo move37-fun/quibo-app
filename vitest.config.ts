@@ -26,5 +26,10 @@ export default defineConfig({
     // Spreading configDefaults.exclude is REQUIRED: setting `exclude` REPLACES Vitest's
     // defaults, so a bare pattern here would silently re-enable **/node_modules/**.
     exclude: [...configDefaults.exclude, "**/.claude/worktrees/**"],
+    // MetaPixel captures NEXT_PUBLIC_META_PIXEL_ID at module scope, so it must be
+    // present before import or the component returns null on every route and its
+    // route-gating test would pass without testing anything. A dummy ID keeps the
+    // gate exercisable; no test performs a real network call.
+    env: { NEXT_PUBLIC_META_PIXEL_ID: "0000000000000000" },
   },
 });

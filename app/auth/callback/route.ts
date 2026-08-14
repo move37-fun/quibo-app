@@ -24,9 +24,10 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ADMIN_DASHBOARD_ENABLED, roleHomePath } from "@/config/admin";
+import { AUTH_SURFACE_ENABLED } from "@/config/auth-surface";
 import { logAdminAction } from "@/lib/admin/audit";
 import { getCurrentProfile } from "@/lib/admin/session";
+import { signedInHomePath } from "@/lib/auth/home-path";
 import { createAuthServerClient } from "@/lib/supabase/auth-server";
 
 /**
@@ -45,7 +46,11 @@ function isRedeemableType(value: string | null): value is RedeemableType {
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
 
-  if (!ADMIN_DASHBOARD_ENABLED) {
+  // Either dashboard being lit keeps this door open — see config/auth-surface.ts.
+  // Gating on ADMIN_DASHBOARD_ENABLED alone made a customer-only environment
+  // unable to redeem a magic link at all, so /dashboard was reachable only by
+  // someone already holding a session cookie.
+  if (!AUTH_SURFACE_ENABLED) {
     return new NextResponse("Not found", { status: 404 });
   }
 
@@ -86,12 +91,15 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Role-route: admins to /admin, everyone else to /dashboard.
+  // Role-route: admins to /admin, everyone else to /dashboard — degraded to whichever
+  // of the two is actually lit here (see lib/auth/home-path.ts).
   const profile = await getCurrentProfile();
 
-  // Log every role, not just admins. LoginForm sets shouldCreateUser: false, so the only
-  // accounts that exist are invited staff and people whose admin access was revoked —
-  // which makes a non-admin sign-in the more interesting of the two events, not the less.
+  // Log every role, not just admins. LoginForm sets shouldCreateUser: false, so no account
+  // is created by signing in: the accounts that exist are invited staff, people whose admin
+  // access was revoked, and customers provisioned for /dashboard. A non-admin sign-in is
+  // therefore an ordinary customer OR a revoked admin, and the audit trail can't tell them
+  // apart from the role alone — which is exactly why it records every one.
   if (profile) {
     await logAdminAction({
       action: "signed_in",
@@ -102,6 +110,9 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const dest = profile ? roleHomePath(profile.role) : "/dashboard";
+  // signedInHomePath, not roleHomePath: the role's own home may be dark in this
+  // environment, and a successful sign-in that lands on a 404 reads as a broken
+  // link. The profileless fallback goes through it too, for the same reason.
+  const dest = signedInHomePath(profile?.role ?? "user");
   return NextResponse.redirect(`${origin}${dest}`);
 }

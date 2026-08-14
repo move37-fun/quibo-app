@@ -68,6 +68,26 @@ export interface MerchantGroup {
  * makes "ask, don't guess" followable rather than aspirational. Aaron confirmed
  * that default explicitly: when the AI cannot tell, do not claim it, ask the
  * customer. "Agreed."
+ *
+ * THERE IS NO CAPITAL OUTCOME, and its absence is a decision rather than a gap.
+ * Aaron chose the CASH BASIS for everyone on 7 Aug 2026: "payments for tools,
+ * plant and equipment are simply claimed as ordinary expenses in the year they're
+ * paid, so they go into the box 20 total like any other cost — the £3,000 digger
+ * is treated the same as the £30 drill, and you don't need a pound threshold to
+ * separate capital from revenue at all." So capital spend is not a separate kind
+ * of conclusion here; `tools_and_equipment` already classifies it and box 20
+ * already receives it, exactly like every other running cost.
+ *
+ * That also removes the reason the classifier's amount-blindness used to matter.
+ * `renderGroupsForPrompt` still sends only the merchant key, one example narrative
+ * and a count — never an amount — and under the cash basis no outcome turns on the
+ * amount, so there is nothing it needs an amount to decide.
+ *
+ * The ONE survivor of capital treatment is a car claimed on actual costs, whose
+ * allowances go in SA103S box 25. That is not a categorise-step concern: it is
+ * owned by the Tax-correctness task "Build capital allowances for the
+ * car-on-actuals case only". Until that lands, box 25 must stay empty — the
+ * `box 28 = box 21` shortcut in config/hmrc-boxes.ts holds only while it is.
  */
 export type ProposalOutcome =
   | {

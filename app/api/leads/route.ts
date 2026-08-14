@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -61,6 +62,21 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  // The tax year is MANDATORY, and validated against the list the calculator offers
+  // rather than trimmed-and-trusted. Both halves matter: `leads.tax_year` is NOT NULL,
+  // so a missing year would fail the insert as a 500 ("Could not save your details")
+  // and lose the lead — a 400 here is the honest answer instead. And a year off
+  // TAX_YEAR_OPTIONS is not harmless display metadata: the categorise route stamps it
+  // onto every proposal as the year whose rules the claim runs under, and recompute
+  // refuses a year it holds no signed-off figures for. The calculator always sends a
+  // valid one (its selector is seeded with TAX_YEAR), so this rejects only a
+  // hand-rolled request — the same reasoning as `taxRegion` below.
+  if (!isTaxYearOption(body.taxYear)) {
+    return NextResponse.json(
+      { ok: false, error: "Please choose which tax year you're claiming for." },
+      { status: 400 },
+    );
+  }
 
   const lead: Lead = {
     product: body.product.trim(),
@@ -92,9 +108,16 @@ export async function POST(request: Request) {
     selfDescribedTrade: isNonEmpty(body.selfDescribedTrade)
       ? body.selfDescribedTrade.trim()
       : undefined,
-    // Tax year the subbie is claiming for; capture-only metadata, never affects the
-    // estimate (always computed on 2025/26 rates). Optional.
-    taxYear: isNonEmpty(body.taxYear) ? body.taxYear.trim() : undefined,
+    // Tax year the subbie is claiming for. Already validated (and thereby narrowed)
+    // above, so it needs no trim-or-undefined dance: an unrecognised value never
+    // reaches here. Still never affects the estimate, which is always computed on the
+    // signed-off 2025/26 rates.
+    taxYear: body.taxYear,
+    // Which income tax regime the estimate used. Validated against the offered
+    // regions rather than trimmed-and-trusted like taxYear: an unrecognised value
+    // here would be a claim about which band table produced the figure, so anything
+    // off the list becomes undefined (→ null on save, i.e. "never asked").
+    taxRegion: isTaxRegion(body.taxRegion) ? body.taxRegion : undefined,
     // Capture-only capital items — stored for the accountant, never used in the
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),

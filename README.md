@@ -220,12 +220,16 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
   keep-back cover sheet, TR1–TR8 with HMRC's guidance sheet removed, then SES1–2). The signature
   and its date are deliberately never filled — the subbie signs, so the cover sheet reminds them.
 - **Billing** — [`config/billing.ts`](config/billing.ts) defines a **flat one-off Stripe fee**
-  taken via a one-shot PaymentIntent confirmed in-session — **not** a saved-card mandate, **not** a
-  % of the refund, **not** a subscription — for the paid **`test-2`** cohort. It is **built but
-  double-gated and not mounted** in the live flow: `BILLING_ENABLED = false`, and
-  `isBillingEligible` refuses every cohort except `PAID_COHORT = "test-2"`, so the free First-20
-  can **never** be charged. `QUIBO_FEE_AMOUNT = 9900` (£99) is **placeholder pricing, not final**,
-  and the refund-guarantee / money-back mechanic is deliberately **not built**.
+  taken via a **saved-card mandate** (SetupIntent up front → off-session PaymentIntent at
+  handover) — **not** a % of the refund, **not** a subscription — for the paid **`test-2`**
+  cohort. It is **mounted** in the live flow (dashboard authorisation step) and
+  **`BILLING_ENABLED` is `true`** as of 13 Aug 2026, so the remaining protection is the cohort
+  gate: `isBillingEligible` refuses every cohort except `PAID_COHORT = "test-2"`, and every lead
+  resolves to the free First-20 cohort until 20 clients have been served, so the free cohort can
+  **never** be charged. Pricing is **banded**, not a single constant: £49 below a £999 claim, £99
+  at or above, with a £10 introductory price overriding both while
+  `INTRODUCTORY_PRICING_ACTIVE` holds. The refund-guarantee / money-back mechanic is deliberately
+  **not built** (refunds are manual in the Stripe dashboard).
 - **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
   themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
 
@@ -263,7 +267,8 @@ domains, secrets, schema migrations, deploy steps — is in
 ## Roadmap
 
 - [x] Aaron signs off the engine figures in `config/tax-rates.ts` (done for 2025/26); `RATES_SIGNED_OFF` in `config/trade-rates.ts` and `HMRC_BOXES_SIGNED_OFF` in `config/hmrc-boxes.ts` are both flipped `true`
-- [ ] Flip `BILLING_ENABLED` in [`config/billing.ts`](config/billing.ts) with real Stripe keys wired, and mount the payment kit (`CardPaymentForm`) into a cohort-aware flow
+- [x] Flip `BILLING_ENABLED` in [`config/billing.ts`](config/billing.ts) with real Stripe keys wired, and mount the payment kit (`CardMandateForm`) into a cohort-aware flow — done 13 Aug 2026
+- [ ] Set `CUSTOMER_DASHBOARD_ENABLED` in production — the second half of billing go-live, since the mandate form cannot render without it (and it is what makes Stripe a live sub-processor: see the note in [`config/subprocessors.ts`](config/subprocessors.ts))
 - [ ] Real `Tracker` implementation wired in
 - [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
 - [x] Bank-feed aggregator chosen — **Plaid**, as a data recipient, after TrueLayer declined (see [docs/bank-feed-aggregator.md](docs/bank-feed-aggregator.md)). TrueLayer's implementation is kept as a working fallback

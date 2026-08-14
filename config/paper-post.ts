@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- *  PAPER-POST FLOW ("prepare my SA100 + SA103S to print & post") — GO-LIVE GATE
+ *  PAPER-POST FLOW ("prepare my return, then choose how to file it") — GO-LIVE GATE
  * ============================================================================
  *
  *  Single source of truth for whether the CUSTOMER-FACING "prepare my return"
@@ -11,9 +11,13 @@
  *
  *  The flow collects the SA100 personal details (name / UTR / NI / address /
  *  tax year), feeds them plus the figures already in state to the pure
- *  generator (lib/filing/sa103s-return.ts), and returns a print-ready HTML the
- *  subbie checks, signs and posts themselves. Software-not-agent: Quibo prepares
- *  the figures, the subbie files. The flow is STATELESS — no PII is persisted.
+ *  generator (lib/filing/sa103s-return.ts), then lets the subbie choose how to
+ *  file: the official SA100 + SA103S as a print-ready PDF to check, sign and
+ *  post themselves (deadline 31 October), or a box-by-box handover
+ *  (lib/filing/online-handover.ts) to type into their own HMRC account
+ *  (deadline 31 January). Both routes are reshaped from the same generator
+ *  call. Software-not-agent: Quibo prepares the figures, the subbie files
+ *  either way. The flow is STATELESS — no PII is persisted.
  *
  *  ----------------------------------------------------------------------------
  *  DEFAULT-CLOSED: real tax-identity PII flows through this step, so it is off

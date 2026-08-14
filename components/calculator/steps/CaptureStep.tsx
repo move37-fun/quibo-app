@@ -1,0 +1,296 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
+import { TextField } from "@/components/forms/TextField";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FieldContent, FieldError, FieldGroup } from "@/components/ui/field";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
+import { CONSENT } from "@/config/consent";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import type { TaxRegion } from "@/config/tax-rates";
+import type { Trade } from "@/config/trades";
+import { track } from "@/lib/analytics/track";
+import { useConsent } from "@/lib/consent/context";
+
+/**
+ * Screen 3 — lead capture.
+ *
+ * Owns its own schema: unlike the input step's, nothing outside this file references it.
+ * The `lead_captured` event and the Meta Pixel `Lead` event both fire from here, AFTER
+ * the lead is persisted and only in the success branch — that ordering is the point, so
+ * do not hoist either into the container or ahead of the fetch.
+ */
+
+const captureSchema = z.object({
+  name: z.string().trim().min(1, "Please enter your name."),
+  mobile: z
+    .string()
+    .trim()
+    .min(1, "Please enter your mobile number.")
+    // Allow digits + the usual separators, but require at least 7 actual digits.
+    .refine(
+      (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
+      { message: "Please enter a valid mobile number — digits only." },
+    ),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Please enter your email.")
+    .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+      message: "Please enter a valid email address.",
+    }),
+  consent: z.boolean().refine((v) => v === true, {
+    message: "Please tick the box so we can get back to you.",
+  }),
+  // Optional free-text trade, shown only on the Other calculator. Follow-up
+  // metadata only — never blocks submit and never feeds the calculation.
+  selfDescribedTrade: z.string().trim().max(80).optional(),
+});
+
+type CaptureValues = z.infer<typeof captureSchema>;
+
+function CaptureStep({
+  trade,
+  town,
+  refValue,
+  sessionId,
+  taxYear,
+  region,
+  assetPurchases,
+  assetDisposals,
+  onBack,
+  onCaptured,
+}: {
+  trade: Trade;
+  town?: string;
+  refValue?: string;
+  sessionId: string;
+  /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
+  taxYear: string;
+  /**
+   * Income tax regime the estimate was computed against, persisted on the lead.
+   * Unlike taxYear this one DID affect the figures, so the accountant needs it to
+   * reproduce what the subbie was shown.
+   */
+  region: TaxRegion;
+  /** Capture-only capital items from the input step; sent with the lead if set. */
+  assetPurchases?: number;
+  assetDisposals?: number;
+  onBack: () => void;
+  /** Called with the new lead id so the caller can bind the follow-on upload step. */
+  onCaptured: (leadId: string) => void;
+}) {
+  const form = useForm<CaptureValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
+    resolver: zodResolver(captureSchema),
+    defaultValues: {
+      name: "",
+      mobile: "",
+      email: "",
+      consent: false,
+      selfDescribedTrade: "",
+    },
+  });
+  // Server/network failures aren't field-level — surfaced above the button.
+  const [serverError, setServerError] = useState<string | null>(null);
+  // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
+  // Distinct from the form's marketing-consent checkbox (`values.consent`).
+  const { analyticsGranted } = useConsent();
+  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
+  // and the consent action must be deliberate). zod also re-validates consent on
+  // submit, so bypassing the disabled state still can't post without consent.
+  const consentGiven = form.watch("consent");
+
+  async function onSubmit(values: CaptureValues) {
+    setServerError(null);
+
+    let result: { ok: boolean; id?: string; error?: string };
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product: trade.id,
+          source: trade.slug,
+          name: values.name,
+          mobile: values.mobile,
+          email: values.email,
+          consent: values.consent,
+          ref: refValue,
+          // Stamped onto the lead so anonymous calc_done events join back to it.
+          sessionId,
+          // Only ever set on the Other calculator (field hidden elsewhere); optional.
+          selfDescribedTrade: values.selfDescribedTrade,
+          // Capture-only: which tax year the subbie is claiming for. Never affects
+          // the estimate (always computed on the signed-off 2025/26 rates).
+          taxYear,
+          // Which income tax regime the estimate used. NOT capture-only — this one
+          // moved the figures, so it is stored to reproduce them later.
+          taxRegion: region,
+          // Capture-only capital items; omitted from JSON when undefined. Never
+          // used in the estimate — stored for the accountant's case-by-case call.
+          assetPurchases,
+          assetDisposals,
+        }),
+      });
+      result = await res.json();
+    } catch {
+      result = { ok: false, error: "Network error. Please try again." };
+    }
+
+    if (!result.ok) {
+      setServerError(result.error ?? "Something went wrong. Please try again.");
+      return;
+    }
+
+    track(
+      "lead_captured",
+      {
+        product: trade.id,
+        source: trade.slug,
+        town,
+        ref: refValue,
+        // Present only for Other leads who typed a trade; omitted otherwise.
+        selfDescribedTrade: values.selfDescribedTrade || undefined,
+        // Which tax year the subbie is claiming for (capture-only metadata).
+        taxYear,
+        // Which income tax regime the estimate used, so Scottish and rUK cohorts
+        // are separable in analytics.
+        region,
+      },
+      // Now we know the lead — link the event to it and the same session.
+      { sessionId, leadId: result.id },
+    );
+
+    // Meta Pixel Lead — fires ONLY with analytics/ads consent and ONLY after the
+    // lead is persisted (this success branch). Bare event: never send refund,
+    // income, CIS or any monetary/tax figure. No consent ⇒ don't fire, don't
+    // queue. `window.fbq` exists only once MetaPixel has loaded (same gate).
+    if (analyticsGranted) {
+      window.fbq?.("track", CONSENT.LEAD_EVENT);
+    }
+
+    // Hand the new lead id up so the caller can bind the bank-statement upload step.
+    onCaptured(result.id ?? "");
+  }
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)}>
+        <FormErrorSummary className="mb-4" />
+
+        <h2 className="text-2xl font-bold">Want the exact figure?</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Leave your details and we&apos;ll confirm exactly what you&apos;re
+          owed — fixed fee from £49, free to check.
+        </p>
+
+        <FieldGroup className="mt-4">
+          <TextField
+            control={form.control}
+            name="name"
+            label="Full name"
+            autoComplete="name"
+          />
+          <TextField
+            control={form.control}
+            name="mobile"
+            label="Mobile number"
+            inputMode="tel"
+            autoComplete="tel"
+          />
+          <TextField
+            control={form.control}
+            name="email"
+            label="Email"
+            inputMode="email"
+            autoComplete="email"
+          />
+          {/* Other calculator only: capture what the subbie actually does so we
+              know their real trade for follow-up. Optional; never affects the
+              calculation. Named trades already know the trade, so it's hidden. */}
+          {trade.id === "other" && (
+            <TextField
+              control={form.control}
+              name="selfDescribedTrade"
+              label="What's your trade? (optional)"
+              autoComplete="off"
+              maxLength={80}
+            />
+          )}
+        </FieldGroup>
+
+        <FormField
+          control={form.control}
+          name="consent"
+          render={({ field }) => (
+            <FormItem orientation="horizontal" className="mt-4">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(v) => field.onChange(v === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
+                  {/* Rendered from config so the exact wording is versioned: the lead row
+                      records WEB_CONSENT_STATEMENT.version, so a future rewrite (the copy
+                      is still awaiting legal sign-off) can't retroactively change what
+                      past consents meant. */}
+                  {WEB_CONSENT_STATEMENT.text}
+                </FormLabel>
+                <FormMessage />
+              </FieldContent>
+            </FormItem>
+          )}
+        />
+
+        {serverError && (
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
+        )}
+
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting || !consentGiven}
+          size="cta"
+          className="mt-5"
+        >
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Sending…
+            </>
+          ) : (
+            "Send me my exact figure"
+          )}
+        </Button>
+        <Button
+          type="button"
+          variant="subtle-link"
+          size="block"
+          onClick={onBack}
+          className="mt-3"
+        >
+          Back to my estimate
+        </Button>
+      </form>
+    </Form>
+  );
+}
+
+export { CaptureStep };

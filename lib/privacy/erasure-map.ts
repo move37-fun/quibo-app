@@ -1,0 +1,210 @@
+/**
+ * Everywhere a lead's data lives, and what must happen to it on an erasure
+ * request. PURE — a declaration, not a deletion. Nothing here deletes anything.
+ *
+ * WHY A MAP RATHER THAN A DELETE STATEMENT. app/privacy/page.tsx promises data
+ * deletion; no mechanism exists. The obvious implementation — delete the `leads`
+ * row and let the cascades run — REPORTS SUCCESS WHILE LEAVING DATA BEHIND,
+ * verified against the live schema on 2026-08-13:
+ *
+ *   - five tables cascade and are genuinely removed;
+ *   - three are ON DELETE SET NULL, so the rows SURVIVE, orphaned but intact —
+ *     including `whatsapp_messages`, which holds free-text message bodies;
+ *   - five more carry `lead_id` with NO foreign key at all, so nothing touches
+ *     them — including `parsed_statements`, the full parsed transaction set and
+ *     the most sensitive derived data we hold;
+ *   - Storage objects are referenced BY PATH ONLY, so no row delete ever
+ *     removes an uploaded bank statement or CIS document. The files remain.
+ *
+ * And the opposite error is just as real: `admin_audit_log` and `payments` MUST
+ * survive. An audit trail that deletes itself proves nothing, and payments are
+ * our own statutory accounting records. A job that "tidies up" those has
+ * destroyed evidence rather than honoured a right — Art. 17(3)(b)/(e) is the
+ * exemption that reconciles erasure with the six-year retention position in
+ * docs/pii-retention-recommendation.md.
+ *
+ * So this file is the reviewable statement of what SHOULD happen, kept separate
+ * from any code that acts on it. Getting the policy wrong deletes either too
+ * much or too little, and both are irreversible.
+ */
+
+/** What has to happen to one store of lead data when erasure is requested. */
+export type ErasureDisposition =
+  /**
+   * Removed automatically by `delete from leads` — the FK is ON DELETE CASCADE.
+   * Listed anyway: "it cascades" is a fact about today's schema, and a future
+   * migration that drops the FK would silently move it to `orphaned`.
+   */
+  | "cascade"
+  /**
+   * The FK is ON DELETE SET NULL, so the row SURVIVES with `lead_id` nulled.
+   * Must be deleted explicitly, or deliberately kept — see `retain`.
+   */
+  | "orphaned"
+  /** No foreign key at all. Nothing removes it. Must be deleted explicitly. */
+  | "explicit"
+  /**
+   * MUST NOT be deleted. Kept under Art. 17(3)(b)/(e) — a legal obligation or
+   * the establishment/defence of legal claims. Every entry states its reason.
+   */
+  | "retain";
+
+export interface ErasureTarget {
+  /** Table name, or the Storage bucket for `kind: "storage"`. */
+  name: string;
+  kind: "table" | "storage";
+  /** The column carrying the lead reference, or how the objects are found. */
+  linkedBy: string;
+  disposition: ErasureDisposition;
+  /** Why this disposition — the load-bearing half of the entry. */
+  why: string;
+}
+
+/**
+ * The complete map. Verified against the live schema 2026-08-13; a table added
+ * without an entry here is invisible to erasure, which is the failure mode this
+ * list exists to prevent — `erasure-map.test.ts` asserts the set is complete
+ * against a checked-in inventory rather than trusting anyone to remember.
+ */
+export const ERASURE_TARGETS: readonly ErasureTarget[] = [
+  // ---- Removed by the cascade -------------------------------------------
+  {
+    name: "cis_documents",
+    kind: "table",
+    linkedBy: "lead_id",
+    disposition: "cascade",
+    why: "UTR/NI (encrypted) and statement metadata. The FILES are separate — see the cis-statements bucket below.",
+  },
+  {
+    name: "bank_statement_uploads",
+    kind: "table",
+    linkedBy: "lead_id",
+    disposition: "cascade",
+    why: "Account/period metadata. The FILES are separate — see the bank-statements bucket below.",
+  },
+  {
+    name: "return_declarations",
+    kind: "table",
+    linkedBy: "lead_id",
+    disposition: "cascade",
+    why: "Evidence the subbie confirmed the four statements. Cascades today; note it is also evidence, so a retention review may move it to `retain`.",
+  },
+  {
+    name: "lead_notes",
+    kind: "table",
+    linkedBy: "lead_id",
+    disposition: "cascade",
+    why: "Free-text staff notes about a named person.",
+  },
+  {
+    name: "bank_feed_connections",
+    kind: "table",
+    linkedBy: "lead_id",
+    disposition: "cascade",
+    why: "Open Banking session metadata. Holds no token by design.",
+  },
+
+  // ---- Survive the cascade, orphaned ------------------------------------
+  {
+    name: "whatsapp_messages",
+    kind: "table",
+    linkedBy: "lead_id (SET NULL)",
+    disposition: "orphaned",
+    why: "FREE-TEXT MESSAGE BODIES survive intact with lead_id nulled. Deleting the lead alone leaves a readable conversation with a real person behind. Must be deleted explicitly, matched on the customer's E.164 number.",
+  },
+  {
+    name: "events",
+    kind: "table",
+    linkedBy: "lead_id (SET NULL)",
+    disposition: "orphaned",
+    why: "Analytics rows survive with lead_id nulled. Payloads carry trade/town and calculator figures, never identity — nulling arguably anonymises them, but that is a judgement to record rather than assume.",
+  },
+
+  // ---- No foreign key: nothing touches these -----------------------------
+  {
+    name: "parsed_statements",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "THE FULL PARSED TRANSACTION SET — the most sensitive derived data we hold, and completely untouched by a lead delete.",
+  },
+  {
+    name: "categorise_proposals",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Merchant narratives and proposed categories, derived from their statements.",
+  },
+  {
+    name: "live_question_answers",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "What the customer told us about their own spending and circumstances.",
+  },
+  {
+    name: "return_authorisations",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Snapshotted return figures. Append-only, so erasure needs the trigger bypassed or the policy revisited — this is a design decision, not a detail.",
+  },
+  {
+    name: "tr2_refusals",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Carries no PII beyond the lead reference, so nulling the reference is sufficient — the build-priority count must survive erasure.",
+  },
+
+  // ---- Files: referenced by path, never removed by any row delete --------
+  {
+    name: "cis-statements",
+    kind: "storage",
+    linkedBy: "object path prefix {lead_id}/",
+    disposition: "explicit",
+    why: "THE UPLOADED DOCUMENTS THEMSELVES. No row delete removes them; the images remain until a Storage call removes them.",
+  },
+  {
+    name: "bank-statements",
+    kind: "storage",
+    linkedBy: "object path prefix {lead_id}/",
+    disposition: "explicit",
+    why: "As above — the subbie's actual bank statements.",
+  },
+
+  // ---- Must be retained --------------------------------------------------
+  {
+    name: "admin_audit_log",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "retain",
+    why: "RETAIN. An audit trail that deletes itself proves nothing, and this one records staff access to a customer's data — precisely what a complaint would ask about. Holds no PII beyond a lead reference.",
+  },
+  {
+    name: "payments",
+    kind: "table",
+    linkedBy: "lead_id (SET NULL)",
+    disposition: "retain",
+    why: "RETAIN. Our own statutory accounting records, and Stripe id references rather than card data. Art. 17(3)(b): a legal obligation.",
+  },
+  {
+    name: "leads",
+    kind: "table",
+    linkedBy: "id",
+    disposition: "explicit",
+    why: "The row itself — name, email, phone, consent evidence. Deleted LAST, because every cascade above hangs off it and the explicit deletes need its id.",
+  },
+] as const;
+
+/** Targets a real erasure has to act on itself — nothing removes these for us. */
+export function targetsNeedingExplicitDeletion(): readonly ErasureTarget[] {
+  return ERASURE_TARGETS.filter(
+    (t) => t.disposition === "explicit" || t.disposition === "orphaned",
+  );
+}
+
+/** Targets that must survive an erasure, with the reason each is exempt. */
+export function retainedTargets(): readonly ErasureTarget[] {
+  return ERASURE_TARGETS.filter((t) => t.disposition === "retain");
+}

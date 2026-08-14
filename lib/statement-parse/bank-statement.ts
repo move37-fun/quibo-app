@@ -83,7 +83,13 @@ export function buildBankStatementPrompt(): string {
 
 /* ─────────────────────────────── response parse ─────────────────────────────── */
 
-const bankResponseSchema = z.object({
+/**
+ * Exported so lib/statement-parse/response-schema.ts can derive the structured-output
+ * JSON schema from it rather than hand-mirroring it. Deriving is what makes "amounts
+ * are strings" structural: this schema already says `z.string()`, so no separate
+ * document can disagree with it.
+ */
+export const bankResponseSchema = z.object({
   accountLabel: z.string().nullish(),
   accountNumberLast4: z.string().nullish(),
   periodStart: z.string().nullish(),

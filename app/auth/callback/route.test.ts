@@ -17,13 +17,24 @@ const state = vi.hoisted(() => ({
     email: string | null;
     role: string;
   } | null,
+  // Stands in for the real resolver, which is unit-tested against every flag
+  // combination in lib/auth/home-path.test.ts. Overridden per-test where the
+  // point is that the route consults it rather than mapping the role itself.
+  home: ((role: string) => (role === "admin" ? "/admin" : "/dashboard")) as (
+    role: string,
+  ) => string,
 }));
 
-vi.mock("@/config/admin", () => ({
-  get ADMIN_DASHBOARD_ENABLED() {
+// The route gates on the DERIVED flag, not the admin one: either dashboard being
+// lit keeps sign-in redeemable. See config/auth-surface.ts.
+vi.mock("@/config/auth-surface", () => ({
+  get AUTH_SURFACE_ENABLED() {
     return state.enabled;
   },
-  roleHomePath: (role: string) => (role === "admin" ? "/admin" : "/dashboard"),
+}));
+
+vi.mock("@/lib/auth/home-path", () => ({
+  signedInHomePath: (role: string) => state.home(role),
 }));
 
 const exchangeCodeForSession = vi.fn(async (_code: string) => ({
@@ -68,6 +79,7 @@ beforeEach(() => {
   state.exchangeError = null;
   state.verifyError = null;
   state.profile = { id: "u-1", email: "aaron@example.com", role: "admin" };
+  state.home = (role: string) => (role === "admin" ? "/admin" : "/dashboard");
   exchangeCodeForSession.mockClear();
   verifyOtp.mockClear();
   logAdminAction.mockClear();
@@ -157,7 +169,7 @@ describe("GET /auth/callback — no credential", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
-  it("404s when the dashboard flag is off", async () => {
+  it("404s only when BOTH dashboards are dark", async () => {
     state.enabled = false;
     const res = await GET(get("?token_hash=abc123&type=magiclink"));
 
@@ -170,5 +182,30 @@ describe("GET /auth/callback — no credential", () => {
     const res = await GET(get("?token_hash=abc123&type=magiclink"));
 
     expect(location(res)).toBe("/login?error=unconfigured");
+  });
+});
+
+describe("GET /auth/callback — destination", () => {
+  // The route must ASK the resolver rather than map the role itself: in a
+  // customer-only environment /admin is dark, so a successful sign-in that went
+  // straight to roleHomePath would land a real admin on a 404.
+  it("takes the destination from signedInHomePath, not the role mapping", async () => {
+    state.home = () => "/dashboard";
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(state.profile?.role).toBe("admin");
+    expect(location(res)).toBe("/dashboard");
+  });
+
+  // getCurrentProfile returns null when the service-role client is unconfigured.
+  // The session is still established, so this resolves a destination the same
+  // way rather than hardcoding /dashboard — which could itself be dark.
+  it("resolves a profileless session as a user, through the same resolver", async () => {
+    state.profile = null;
+    state.home = (role: string) => `/resolved-${role}`;
+    const res = await GET(get("?token_hash=abc123&type=magiclink"));
+
+    expect(location(res)).toBe("/resolved-user");
+    expect(logAdminAction).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,11 @@ export const SA_PDF_TEMPLATE_VERSION = "2025-26";
  */
 export const SA100_TEMPLATE_PATH = "/hmrc/SA100-2026.pdf";
 export const SA103S_TEMPLATE_PATH = "/hmrc/SA103S-2026.pdf";
+/**
+ * SA110 "Tax calculation summary" (TC 1–2). OPTIONAL supplementary pages — appended only when
+ * SA110_BOXES_SIGNED_OFF is true (config/sa110-boxes.ts), which it is not yet.
+ */
+export const SA110_TEMPLATE_PATH = "/hmrc/SA110-2026.pdf";
 
 /**
  * SA100 AcroForm text-field names → the personal-detail values we fill. These are HMRC's
@@ -227,8 +232,13 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
  * HMRC_CELL_BASELINE_DY (see the proof above). Page indices are ORIGINAL template indices
  * (TR1 = 2, TR2 = 3, TR6 = 7, TR8 = 9) — see SA100_RETURN_FIRST_PAGE.
  *
- * TODO(aaron): confirm each value lands in the right box, then flip
- * SA103S_PDF_LAYOUT_SIGNED_OFF.
+ * CONFIRMED. Aaron checked the generated return field by field against his own on 3 and 5 Aug
+ * 2026 and SA103S_PDF_LAYOUT_SIGNED_OFF is already true, so there is nothing outstanding here.
+ * Note what his review could NOT see, in case it is raised again: the SA100 identity values are
+ * filled through HMRC's AcroForm fields and then flattened, which puts them in a Form XObject
+ * appearance stream that text extraction does not recurse into, and every comb is drawn one
+ * character per cell. Read the rendered page, not extracted text, before concluding a box is
+ * blank.
  */
 
 /** Box 1 — date of birth, TR1. Eight cells as DD MM YYYY (note the group gaps in the x-grid,
@@ -258,11 +268,16 @@ export const SA100_HMRC_OFFICE_ADDRESS_FIELD: HmrcTextField = {
  * Where a paper Self Assessment return is posted. Printed into the "HM Revenue and Customs
  * office address" block above so the subbie can see where it goes.
  *
- * TODO(aaron): CONFIRM OR REMOVE — this value is the one thing in this file that Aaron's own
- * test return ("Test pdf of tax return", 31 Jul 2026) does NOT corroborate: his TaxCalc output
- * leaves that block empty. His checklist asked for it to be filled, so it is filled here with
- * the standard Self Assessment postal address, but the wording is OUR choice, not his. Every
- * other placement in this file matches his return field for field.
+ * CONFIRMED BY AARON, 5 Aug 2026 — this was the one value in this file his own test return did
+ * not corroborate, because his TaxCalc output leaves the block empty. Asked directly, he kept
+ * ours: "your wording is fine, keep it. Self Assessment, HM Revenue and Customs, BX9 1AS,
+ * United Kingdom is the correct postal address for SA returns, and printing it is more useful
+ * than leaving it blank because it tells the subcontractor where to post the return."
+ *
+ * Why his was blank, in his words: "My own copy only left it blank because that block is
+ * pre-printed on HMRC-issued forms." We generate from the gov.uk download, which has no such
+ * pre-print — so filling it is not a departure from his return, it is the same outcome by a
+ * different route. Do not "tidy" this back to empty by comparing against his PDF again.
  */
 export const HMRC_OFFICE_ADDRESS: readonly string[] = [
   "Self Assessment",
@@ -290,6 +305,136 @@ export const SA100_SELF_EMPLOYMENT_COUNT_CELL: HmrcCombField = {
   page: 3,
   baselineY: 466.3,
   cellXs: [210.7],
+};
+
+/**
+ * The nine TR2 questions ("What makes up your tax return"), in the order the form prints them.
+ * Each asks whether a kind of income or gain applies, and a "Yes" means HMRC expects the
+ * matching SUPPLEMENTARY PAGES with the return.
+ *
+ * This list is the SINGLE SOURCE OF TRUTH for the question set: `SA100_TR2_NO_TICKS` is keyed
+ * by these keys (so a question with no measured cell is a compile error), `FilingSupplementaryPages`
+ * in lib/filing/sa103s-return.ts is `Record<Sa100Tr2QuestionKey, boolean>` (so an unanswered
+ * question is a compile error), and PrepareReturnForm renders one control per entry (so a new
+ * question cannot be added to the form and silently left unasked).
+ *
+ * `label` is the form's own short heading for the question, not a paraphrase — it is what the
+ * subbie sees in the form and what the refusal message names back to them, so it has to match
+ * the paper they are looking at.
+ */
+export type Sa100Tr2QuestionKey =
+  | "employment"
+  | "selfEmployment"
+  | "partnership"
+  | "ukProperty"
+  | "foreign"
+  | "trusts"
+  | "capitalGains"
+  | "residence"
+  | "additionalInformation";
+
+export interface Sa100Tr2Question {
+  key: Sa100Tr2QuestionKey;
+  /** The question's number as printed on TR2, "1" through "9". */
+  number: string;
+  /** The question's heading as printed on TR2. */
+  label: string;
+}
+
+export const SA100_TR2_QUESTIONS: readonly Sa100Tr2Question[] = [
+  { key: "employment", number: "1", label: "Employment" },
+  { key: "selfEmployment", number: "2", label: "Self-employment" },
+  { key: "partnership", number: "3", label: "Partnership" },
+  { key: "ukProperty", number: "4", label: "UK property" },
+  { key: "foreign", number: "5", label: "Foreign" },
+  { key: "trusts", number: "6", label: "Trusts etc" },
+  { key: "capitalGains", number: "7", label: "Capital Gains Tax summary" },
+  {
+    key: "residence",
+    number: "8",
+    // The form's full printed heading. Verified against the rendered TR 2 page rather than
+    // taken from shorthand — a shortened "Residence and foreign income (FIG)" reads as a
+    // different, narrower question than the one HMRC actually asks.
+    label: "Residence and foreign income and gains (FIG) regime etc",
+  },
+  {
+    key: "additionalInformation",
+    number: "9",
+    label: "Additional information",
+  },
+];
+
+/**
+ * The eight questions whose answer we DRAW — Q1 and Q3–Q9. Q2 is excluded because its answer is
+ * structural rather than drawn from this map: see `SA100_SELF_EMPLOYMENT_YES_TICK`.
+ */
+export type Sa100Tr2DrawnQuestionKey = Exclude<
+  Sa100Tr2QuestionKey,
+  "selfEmployment"
+>;
+
+/**
+ * TR2 questions 1 and 3–9 — the "No" cell of each, keyed by question.
+ *
+ * ⚠️ THE GEOMETRY HERE IS MEASURED AND CORRECT; WHAT CHANGED IS WHERE THE ANSWER COMES FROM.
+ * This used to be a flat array that lib/filing/sa103s-pdf.ts iterated, drawing an X in every
+ * cell unconditionally — a blanket "No" given on the subbie's behalf, per Aaron's 5 Aug 2026
+ * instruction ("the form requires an X in Yes or No for every one of them … tick 'No' on each
+ * question that doesn't apply"). That shipped in PR #213 with its own hazard recorded: a subbie
+ * with a PAYE job alongside CIS work truthfully answers YES to Q1 and needs SA102 Employment
+ * pages this flow does not produce, so we printed a false declaration on a return they sign,
+ * and it rendered perfectly.
+ *
+ * Aaron overruled it on 6 Aug 2026, answering the question put to him directly: "We need to ask
+ * the client and anything other than a no at this stage we cannot proceed. (We can add these
+ * later)." So the questions are now ASKED (PrepareReturnForm), a "Yes" to anything but Q2 is
+ * REFUSED at app/api/prepared-return, and this map only says WHERE a "No" goes. The filler
+ * draws a cell only for a question answered No — never by iterating this map — so a Yes that
+ * somehow reached the filler leaves the row BLANK rather than contradicting the subbie.
+ *
+ * There are deliberately no "Yes" cells here. A Yes never reaches the page: it stops the return
+ * upstream, and a return we cannot produce needs no coordinate.
+ *
+ * GEOMETRY. Every question on TR2 answers on a shared per-column grid, so only the row's y
+ * differs. Left column (Q1, Q3–Q6): Yes 89.4 / No 140.4 / Number 210.7. Right column (Q7–Q9):
+ * Yes 348.4 / No 399.3. Q9's row measures 0.1pt left of its neighbours (348.3 / 399.2) — that is
+ * the template's own value, not a rounding slip, so it is recorded as measured.
+ *
+ * Q2's own row (bottom 461.9) is absent by construction: it is answered YES by
+ * SA100_SELF_EMPLOYMENT_YES_TICK, and a test asserts no entry here shares its baseline, so the
+ * two can never both be drawn.
+ */
+export const SA100_TR2_NO_TICKS: Readonly<
+  Record<Sa100Tr2DrawnQuestionKey, HmrcCombField>
+> = {
+  employment: { page: 3, baselineY: 622.4, cellXs: [140.4] }, // Q1
+  partnership: { page: 3, baselineY: 390.4, cellXs: [140.4] }, // Q3
+  ukProperty: { page: 3, baselineY: 290.8, cellXs: [140.4] }, // Q4
+  foreign: { page: 3, baselineY: 140.0, cellXs: [140.4] }, // Q5
+  trusts: { page: 3, baselineY: 43.5, cellXs: [140.4] }, // Q6
+  capitalGains: { page: 3, baselineY: 627.8, cellXs: [399.3] }, // Q7
+  residence: { page: 3, baselineY: 369.6, cellXs: [399.3] }, // Q8
+  additionalInformation: { page: 3, baselineY: 255.3, cellXs: [399.2] }, // Q9
+};
+
+/**
+ * The further question BELOW Q9 — "Do you need to get and fill in separate supplementary
+ * pages?" — answered YES. Measured cell bottom 139.3, baseline 143.7; the Yes cell sits at
+ * x 348.4, sharing the right column's grid with Q7–Q9.
+ *
+ * PR #213 deliberately left this BLANK: Aaron's instruction named "Q1 and Q3 to 9" and never
+ * mentioned it, and answering it either way is a statement about the COMPLETENESS of the
+ * return, so it waited for him rather than being pattern-matched from its neighbours. He
+ * answered on 6 Aug 2026: "If we include the sa103 yes needs to be ticked."
+ *
+ * UNCONDITIONAL, like the Q2 tick and for the same reason: `PreparedSa100.sa103sEnclosed` is
+ * typed `true`, so this route always encloses the SA103S. It is a fact about the pack we build,
+ * not an answer we are giving on the subbie's behalf.
+ */
+export const SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK: HmrcCombField = {
+  page: 3,
+  baselineY: 143.7,
+  cellXs: [348.4],
 };
 
 /**
@@ -417,6 +562,120 @@ export const SA103S_BUSINESS_CEASED_DATE_COMB: HmrcCombField = {
   page: 0,
   baselineY: 516.7,
   cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+
+/**
+ * SES 1 box 7 — "Date your books or accounts are made up to". Measured cell bottom 454.2, and
+ * it shares the right column's 8-cell DD MM YYYY grid with boxes 5 and 6 exactly.
+ *
+ * ANSWERED BY AARON, 5 Aug 2026, and it is derived rather than asked: "fill it automatically as
+ * 05/04/2026. On the cash basis with tax-year reporting it's 5 April for these returns (31 March
+ * to 5 April are treated the same), so no need to ask the subcontractor." The value itself comes
+ * from `accountingDateFor` in lib/filing/sa103s-return.ts, which also handles his exception — a
+ * business that ceased in the year makes its accounts up to the box 6 date, not to 5 April.
+ */
+export const SA103S_ACCOUNTING_DATE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 458.6,
+  cellXs: [324.8, 340.4, 363.1, 378.7, 401.4, 416.9, 432.5, 448.1],
+};
+
+/**
+ * SES 1 box 2 — "Postcode of your business address". Measured cell bottom 565.1.
+ *
+ * EIGHT cells in TWO GROUPS OF FOUR: the x-pitch is 15.6pt within a group and there is a 22.7pt
+ * gap between cell 4 (112.7) and cell 5 (135.4). That grouping is why the value is not simply
+ * right-aligned like every other comb here — a UK postcode is an outcode of 2–4 characters plus
+ * an incode of exactly 3, and right-aligning "NE11AA" across all eight cells would straddle the
+ * gap and print the outcode's last character inside the incode group. `postcodeCombChars` in
+ * lib/filing/sa103s-pdf.ts pads each group instead, so the outcode sits left-aligned in cells
+ * 1–4 and the incode in cells 5–7, exactly as the form's own grouping implies.
+ *
+ * Added at Aaron's request, 5 Aug 2026: "SA103S box 2 (postcode of the business address) is
+ * blank — please add that as a question too."
+ */
+export const SA103S_BUSINESS_POSTCODE_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 569.5,
+  cellXs: [65.9, 81.5, 97.1, 112.7, 135.4, 151.0, 166.6, 182.2],
+};
+
+/* ---------------------------------------------------------------------------------------- */
+/* SA110 "Tax calculation summary" (TC 1) — optional, gated on SA110_BOXES_SIGNED_OFF        */
+/* ---------------------------------------------------------------------------------------- */
+
+/**
+ * One SA110 money box. UNLIKE the SA103S combs, these boxes carry EDITABLE PENCE CELLS — HMRC
+ * pre-prints `0 0` on SA103S but leaves SA110's pence blank — so pounds and pence are two combs
+ * on a shared baseline rather than one whole-pound grid.
+ *
+ * Each row measures 11 cells: the leading `£` cell, EIGHT pound cells, then two pence cells
+ * after the decimal-point gap. Only the eight pound cells are listed in `pounds`, for exactly the
+ * reason recorded on Sa103sBoxComb — the first 13.7pt cell holds the pre-printed `£`, and
+ * including it would let a large figure print a digit on top of that glyph instead of throwing.
+ */
+export interface Sa110MoneyComb {
+  pounds: HmrcCombField;
+  pence: HmrcCombField;
+}
+
+/**
+ * TC 1 identity header. Name and UTR share a baseline (the name box bottoms out at 703.8, the
+ * same row as the UTR comb), matching the SA103S header's shape. Without these the supplementary
+ * pages reach HMRC unattributed.
+ */
+export const SA110_NAME_FIELD: HmrcTextField = {
+  page: 0,
+  x: 63.1,
+  baselineY: 708.2,
+  maxWidth: 216.4,
+};
+export const SA110_UTR_COMB: HmrcCombField = {
+  page: 0,
+  baselineY: 708.2,
+  cellXs: [
+    330.5, 346.1, 361.7, 377.3, 392.8, 415.5, 431.1, 446.7, 462.3, 477.9,
+  ],
+};
+
+/**
+ * TC 1 box 1 — "Total tax … due before any payments on account". Measured cell bottom 550.5.
+ * Left column: `£` cell 63.1 excluded, eight pound cells, pence after the 22.7pt point gap.
+ *
+ * Filled ONLY when the tax due exceeds the CIS already deducted. See the form's own rule quoted
+ * on SA110_BOX_MAP: a positive result goes in box 1, a negative one in box 2 — never both.
+ */
+export const SA110_TOTAL_TAX_DUE_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 554.9,
+    cellXs: [78.7, 94.3, 109.9, 125.5, 141.1, 156.7, 172.2, 187.8],
+  },
+  pence: { page: 0, baselineY: 554.9, cellXs: [210.5, 226.1] },
+};
+
+/** TC 1 box 2 — "Total tax … overpaid". Measured cell bottom 488.0, same left-column grid. */
+export const SA110_TOTAL_TAX_OVERPAID_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 492.4,
+    cellXs: [78.7, 94.3, 109.9, 125.5, 141.1, 156.7, 172.2, 187.8],
+  },
+  pence: { page: 0, baselineY: 492.4, cellXs: [210.5, 226.1] },
+};
+
+/**
+ * TC 1 box 4 — "Class 4 NICs due". Measured cell bottom 575.5, in the RIGHT column, whose grid
+ * is its own (`£` cell 330.5 excluded). Note this row sits ABOVE box 1's: box 1's label runs to
+ * three lines and box 4's to one, so the right column's first money row is higher up the page.
+ */
+export const SA110_CLASS4_NIC_COMB: Sa110MoneyComb = {
+  pounds: {
+    page: 0,
+    baselineY: 579.9,
+    cellXs: [346.1, 361.7, 377.3, 392.8, 408.4, 424.0, 439.6, 455.2],
+  },
+  pence: { page: 0, baselineY: 579.9, cellXs: [477.9, 493.5] },
 };
 
 /**

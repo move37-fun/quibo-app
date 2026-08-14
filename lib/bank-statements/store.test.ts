@@ -172,3 +172,357 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
     expect(res.error).toMatch(/couldn't upload/i);
   });
 });
+
+/**
+ * Fake client for the TOKEN door: a `cis_documents` lookup instead of a `leads` one,
+ * plus capture of the inserted row so the tests can assert what was actually written.
+ */
+function tokenFakeClient(opts: {
+  cis: {
+    lead_id: string | null;
+    token_expires_at: string;
+    submitted_at?: string | null;
+  } | null;
+  captured?: { row?: Record<string, unknown> };
+}): SupabaseClient {
+  return {
+    from(table: string) {
+      if (table === "cis_documents") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: opts.cis, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: row.id }, error: null }),
+            }),
+          };
+        },
+      };
+    },
+    storage: {
+      from: () => ({ upload: async () => ({ error: null }) }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+const FUTURE = "2099-01-01T00:00:00.000Z";
+const PAST = "2020-01-01T00:00:00.000Z";
+
+const tokenInput = (over: Record<string, unknown> = {}) => ({
+  token: "tok-123",
+  consent: true,
+  consentAt: "2026-08-12T00:00:00.000Z",
+  files: [pdf()],
+  ...over,
+});
+
+describe("SupabaseBankStatementStore.submitStatementsByToken", () => {
+  it("resolves the lead from the token and never from the caller", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: { lead_id: "lead-from-token", token_expires_at: FUTURE },
+        captured,
+      }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(true);
+    // The lead came from the cis_documents row, not from anything the caller passed.
+    expect(captured.row?.lead_id).toBe("lead-from-token");
+  });
+
+  it("records session_id as NULL, marking which door the batch came through", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: { lead_id: "lead-1", token_expires_at: FUTURE },
+        captured,
+      }),
+    );
+    await store.submitStatementsByToken(tokenInput());
+    expect(captured.row?.session_id).toBeNull();
+  });
+
+  it("ACCEPTS a token whose CIS half has already been submitted", async () => {
+    // The property this door exists to hold. Single-use belongs to the CIS
+    // submission, not to the link: burning the token on the CIS half would shut a
+    // repeatable door the subbie was told they could come back through, and they
+    // would have no way to know a fresh link was needed.
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({
+        cis: {
+          lead_id: "lead-1",
+          token_expires_at: FUTURE,
+          submitted_at: "2026-08-01T00:00:00.000Z",
+        },
+      }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(true);
+  });
+
+  it("refuses an expired token", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: { lead_id: "lead-1", token_expires_at: PAST } }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/expired/i);
+  });
+
+  it("refuses an unknown token, with the same message as an expired one", async () => {
+    // Identical copy on purpose: a prober must not be able to tell a real token from
+    // a bogus one by reading the error.
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: null }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput());
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/expired/i);
+  });
+
+  it("still enforces consent and the file limits on this door", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: { lead_id: "lead-1", token_expires_at: FUTURE } }),
+    );
+    const noConsent = await store.submitStatementsByToken(
+      tokenInput({ consent: false }),
+    );
+    expect(noConsent.ok).toBe(false);
+    expect(noConsent.error).toMatch(/tick the box/i);
+
+    const tooMany = await store.submitStatementsByToken(
+      tokenInput({
+        files: Array.from({ length: MAX_BANK_STATEMENT_FILES + 1 }, () =>
+          pdf(),
+        ),
+      }),
+    );
+    expect(tooMany.ok).toBe(false);
+  });
+
+  it("rejects an empty token before touching the database", async () => {
+    const store = new SupabaseBankStatementStore(
+      tokenFakeClient({ cis: null }),
+    );
+    const res = await store.submitStatementsByToken(tokenInput({ token: "" }));
+    expect(res.ok).toBe(false);
+  });
+});
+
+// Fake client covering exactly the `createSignedUrls` read (files select + storage
+// mint) — separate from `fakeClient` above, which shapes the submit-path queries.
+function signedUrlsFakeClient(opts: {
+  paths: string[];
+  /** Paths whose mint should fail (data: null, error set) rather than succeed. */
+  failPaths?: string[];
+}): SupabaseClient {
+  const failPaths = new Set(opts.failPaths ?? []);
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { files: opts.paths.map((path) => ({ path })) },
+            error: null,
+          }),
+        }),
+      }),
+    }),
+    storage: {
+      from: () => ({
+        createSignedUrl: async (path: string) =>
+          failPaths.has(path)
+            ? { data: null, error: { message: "object not found" } }
+            : { data: { signedUrl: `https://signed.example/${path}` } },
+      }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore.createSignedUrls (index alignment)", () => {
+  it("keeps a failed mint's slot null instead of compacting the array", async () => {
+    // The bug this pins: `.filter(u => u !== null)` used to drop a failed mint,
+    // shifting every later URL down by one so file i got file i+1's URL — the
+    // parse route would then transmit the wrong document under the right file's
+    // audit trail and storage path. The result must stay index-aligned with the
+    // batch's `files`, with a null exactly where the mint failed.
+    const paths = [
+      "lead-1/batch-1/a.pdf",
+      "lead-1/batch-1/b.pdf",
+      "lead-1/batch-1/c.pdf",
+    ];
+    const store = new SupabaseBankStatementStore(
+      signedUrlsFakeClient({ paths, failPaths: [paths[1]] }),
+    );
+
+    const urls = await store.createSignedUrls("batch-1");
+
+    expect(urls).toEqual([
+      `https://signed.example/${paths[0]}`,
+      null,
+      `https://signed.example/${paths[2]}`,
+    ]);
+  });
+
+  it("returns every URL when every mint succeeds", async () => {
+    const paths = ["lead-1/batch-1/a.pdf", "lead-1/batch-1/b.pdf"];
+    const store = new SupabaseBankStatementStore(
+      signedUrlsFakeClient({ paths }),
+    );
+
+    const urls = await store.createSignedUrls("batch-1");
+
+    expect(urls).toEqual(paths.map((path) => `https://signed.example/${path}`));
+  });
+});
+
+describe("createSignedUrl (per index)", () => {
+  /** Minimal fake of the two Supabase surfaces the store touches. */
+  function fakeClient(files: { path: string }[]) {
+    return {
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { files } }) }),
+        }),
+      }),
+      storage: {
+        from: () => ({
+          createSignedUrl: async (path: string) => ({
+            data: { signedUrl: `signed:${path}` },
+          }),
+        }),
+      },
+    } as unknown as ConstructorParameters<typeof SupabaseBankStatementStore>[0];
+  }
+
+  const FILES = [{ path: "l1/jan.pdf" }, { path: "l1/feb.pdf" }];
+
+  it("resolves the same URL the batch variant puts at that index", async () => {
+    const store = new SupabaseBankStatementStore(fakeClient(FILES));
+    const all = await store.createSignedUrls("b1");
+    expect(await store.createSignedUrl("b1", 1)).toBe(all[1]);
+    expect(await store.createSignedUrl("b1", 1)).toBe("signed:l1/feb.pdf");
+  });
+
+  it("returns null for an out-of-range index rather than throwing", async () => {
+    const store = new SupabaseBankStatementStore(fakeClient(FILES));
+    expect(await store.createSignedUrl("b1", 5)).toBeNull();
+  });
+
+  it("returns null when the indexed file carries no path", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient([{ path: "l1/jan.pdf" }, {} as { path: string }]),
+    );
+    expect(await store.createSignedUrl("b1", 1)).toBeNull();
+  });
+});
+
+// Fake client for `listBatchIdsForLead` — covers exactly the `.select().eq().order()`
+// shape the method issues, either returning rows in whatever order the fake was given
+// (asserting the CALLER passed `ascending: false` rather than trusting Supabase to sort
+// for us) or an error, to exercise the null-on-failure path.
+function listBatchIdsFakeClient(opts: {
+  rows: { id: string }[] | null;
+  error?: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          order: (_column: string, orderOpts: { ascending: boolean }) => {
+            if (opts.error) return { data: null, error: opts.error };
+            // Sort ourselves so the test proves the METHOD requested descending
+            // order, rather than merely echoing back whatever the fake already
+            // held in newest-first order.
+            const sorted = [...(opts.rows ?? [])];
+            if (!orderOpts.ascending) sorted.reverse();
+            return { data: sorted, error: null };
+          },
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore.listBatchIdsForLead", () => {
+  it("lists a lead's batch ids, newest first", async () => {
+    // Newest first because a re-upload supersedes an earlier attempt, and the
+    // questions page shows the current picture, not the first one.
+    // The fake holds rows OLDEST first (insertion order); the method must reverse
+    // that itself via `ascending: false`, not rely on storage order.
+    const store = new SupabaseBankStatementStore(
+      listBatchIdsFakeClient({
+        rows: [{ id: "batch-1" }, { id: "batch-2" }, { id: "batch-3" }],
+      }),
+    );
+
+    const ids = await store.listBatchIdsForLead("lead-123");
+
+    expect(ids).toEqual(["batch-3", "batch-2", "batch-1"]);
+  });
+
+  it("returns null when the read fails, never an empty array", async () => {
+    // An empty array means "this lead has uploaded nothing", which is a state the
+    // questions page renders differently from "we could not look".
+    const store = new SupabaseBankStatementStore(
+      listBatchIdsFakeClient({ rows: null, error: { message: "boom" } }),
+    );
+
+    const ids = await store.listBatchIdsForLead("lead-123");
+
+    expect(ids).toBeNull();
+  });
+});
+
+describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
+  it("returns null, rather than letting a client-level rejection propagate, when the query throws", async () => {
+    // Unlike an `{ data, error }`-shaped Supabase failure, a REJECTED PROMISE
+    // (a network-level throw, not a query error) has no `try/catch` to land
+    // in without one being added here. Before this fix, getBatch had none —
+    // unlike its three siblings — so this would have propagated straight
+    // through loadCaseProposals (lib/live-questions/case-proposals.ts), which
+    // is now a CUSTOMER-facing caller, past its `unavailable` contract and
+    // onto Next's generic error boundary instead of a retry state.
+    const throwingClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("network unreachable");
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(throwingClient);
+
+    await expect(store.getBatch("batch-1")).resolves.toBeNull();
+  });
+
+  it("returns null (never a row) when the query errors normally", async () => {
+    const erroringClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: null,
+              error: { message: "boom" },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(erroringClient);
+
+    expect(await store.getBatch("batch-1")).toBeNull();
+  });
+});

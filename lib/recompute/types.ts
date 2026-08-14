@@ -1,0 +1,140 @@
+/**
+ * Domain types for the recompute step — the corrected figures a customer
+ * authorises, derived from what they actually confirmed.
+ *
+ * Recompute REFUSES rather than approximates. A tax year we hold no signed-off
+ * figures for, or a missing turnover, produces a refusal — never a figure. Both
+ * would otherwise render perfectly and reconcile against everything else on the
+ * page, which is the failure mode every gate in this repo exists to prevent.
+ */
+import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
+import type { TaxRegion } from "@/config/tax-rates";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { Answer } from "@/lib/live-questions/types";
+import type { Pence } from "@/lib/statement-parse/money";
+
+/**
+ * A component we deliberately did not include, and why.
+ *
+ * Distinct from "the claim is nil": a withheld component means we hold no
+ * signed-off figure, so the total is knowingly incomplete and must say so.
+ */
+export type WithheldReason =
+  | "mileage_rates_not_signed_off"
+  /**
+   * A motorcycle's business miles, which we hold no rate for.
+   *
+   * HMRC pays 24p a mile for motorcycles against 45p/25p for cars and vans, and
+   * `MILEAGE_RATE_TIERS` is the car-and-van table only. Aaron ruled out building
+   * the motorcycle rate (2026-08-10) as too rare to be worth it, so those miles
+   * are recorded, EXCLUDED from the total, and named here for a human to price.
+   *
+   * The alternative — running motorcycle miles through the car rate — would
+   * claim nearly double the approved amount on a figure the subbie signs, and
+   * would reconcile perfectly against every other box. Rarity is an argument
+   * about build cost, never about which direction to be wrong in.
+   */
+  | "mileage_motorcycle_not_supported"
+  | "use_of_home_below_minimum"
+  /**
+   * The hours qualify but the month count has not been given yet.
+   *
+   * A distinct reason from the below-minimum one, because the two mean opposite
+   * things to the customer: one says the method does not apply to them, the
+   * other says we are still waiting on them. Collapsing them — or defaulting the
+   * count to zero — would render a £0 use-of-home line that looks like a
+   * decided nil claim.
+   */
+  | "use_of_home_months_not_answered";
+
+/** Why recompute produced no figure at all. */
+export type RecomputeRefusal =
+  | "unsupported_tax_year"
+  | "missing_turnover"
+  /**
+   * A region we hold no signed-off band table for — Scotland today.
+   *
+   * Derived from `isSupportedTaxRegion`, the SAME predicate behind the
+   * calculator's region gate and the prepared-return 400, so re-opening
+   * Scotland re-opens every surface at once. Without this, recompute would
+   * quietly fall back to rest-of-UK bands via `incomeTaxBandsFor` and hand a
+   * Scottish subbie a figure that reconciles against every other box on the
+   * form — while the calculator was refusing to estimate for them.
+   */
+  | "unsupported_tax_region";
+
+export interface RecomputeInput {
+  /** e.g. "2025/26". Canonicalised internally; no default — see `recompute`. */
+  taxYear: string;
+  region: TaxRegion;
+  /**
+   * Box 9. From the RECONCILED CIS statements, never from the calculator's
+   * estimate — `ConfirmedClaim[]` is money OUT only and can never supply this.
+   */
+  turnoverPence: Pence;
+  /** Box 38. Same source as `turnoverPence`. */
+  cisDeductedPence: Pence;
+  applied: AppliedAnswers;
+  /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */
+  answers: readonly Answer[];
+  /**
+   * Months the customer worked from home, or `null` when they have not said.
+   *
+   * REQUIRED to pass and never defaulted to 12: HMRC's flat rate is per month,
+   * so a subbie who started trading in January would otherwise claim a full
+   * year. Same instinct as `mileageClaimPence` requiring the tax year rather
+   * than assuming the current one.
+   *
+   * `null` is not zero. Zero would assert they worked no months from home;
+   * null withholds the component and says so — see
+   * `use_of_home_months_not_answered`.
+   */
+  monthsWorkedFromHome: number | null;
+}
+
+export interface ExpenseComponents {
+  /** Σ claimablePence over every ConfirmedClaim. */
+  confirmedClaimsPence: Pence;
+  /** Vehicle costs the statement never saw. Only claimable on ACTUALS. */
+  missingVehiclePence: Pence;
+  /** null = withheld (rates not signed off for this year), never a nil claim. */
+  mileagePence: Pence | null;
+  /** null = withheld (below the 25-hour floor), never a nil claim. */
+  useOfHomePence: Pence | null;
+  /** The figure that becomes box 20. Withheld components contribute nothing. */
+  totalPence: Pence;
+  withheld: readonly WithheldReason[];
+}
+
+export interface RecomputeResult {
+  /**
+   * "provisional" while ANY question is outstanding. A box 20 computed mid-flow
+   * is a silent under-claim that reconciles against everything on the page, so
+   * the authorisation view must REFUSE to offer authorisation on a provisional
+   * result rather than merely labelling it.
+   */
+  status: "provisional" | "final";
+  outstandingCount: number;
+  expenses: ExpenseComponents;
+  boxes: Sa103sBoxFigures;
+  taxDuePence: Pence;
+  /** cisDeducted − taxDue. Negative means more tax is owed, not a refund. */
+  overpaidPence: Pence;
+  /**
+   * Sale proceeds of previously-expensed kit that the customer DECLARED but
+   * that reach no box, because `DISPOSAL_BOX_SIGNED_OFF` is closed. Null when
+   * they declared none, or once the box is settled and the proceeds are in the
+   * figures.
+   *
+   * Deliberately NOT a `WithheldReason`: that list lives on `ExpenseComponents`
+   * and every entry there reduces box 20. A disposal is INCOME, so filing it
+   * alongside the expense withholdings would read as an expense we left out —
+   * the opposite direction, and a reader would draw the wrong conclusion about
+   * which way the total is incomplete.
+   */
+  withheldDisposalPence: Pence | null;
+}
+
+export type RecomputeOutcome =
+  | { ok: true; result: RecomputeResult }
+  | { ok: false; refusal: RecomputeRefusal };

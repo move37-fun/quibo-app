@@ -13,7 +13,11 @@
 
 import { readFileSync } from "node:fs";
 import { PDF } from "@libpdf/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
+} from "@/config/hmrc-boxes";
 import {
   HMRC_CELL_BASELINE_DY,
   HMRC_CELL_DIGIT_DX,
@@ -30,25 +34,41 @@ import {
   SA100_SELF_EMPLOYMENT_YES_TICK,
   SA100_SORT_CODE_COMB,
   SA100_SUPPLEMENTARY_PAGES_TICK,
+  SA100_TR2_NO_TICKS,
+  SA100_TR2_QUESTIONS,
+  SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK,
+  SA103S_ACCOUNTING_DATE_COMB,
   SA103S_BOX_COMBS,
   SA103S_BUSINESS_CEASED_DATE_COMB,
   SA103S_BUSINESS_CEASED_TICKS,
+  SA103S_BUSINESS_POSTCODE_COMB,
   SA103S_BUSINESS_STARTED_DATE_COMB,
   SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
   SA103S_NAME_FIELD,
   SA103S_PDF_LAYOUT_SIGNED_OFF,
   SA103S_UTR_COMB,
+  SA110_CLASS4_NIC_COMB,
+  SA110_TOTAL_TAX_DUE_COMB,
+  SA110_TOTAL_TAX_OVERPAID_COMB,
+  SA110_UTR_COMB,
 } from "@/config/hmrc-pdf-layout";
 import {
+  checklistItemGap,
   dateCombDigits,
   type FilingTemplates,
   fillPreparedReturnPdf,
   issueAddressValue,
+  moneyCombChars,
   placeCombChars,
   placeCombDigits,
+  postcodeCombChars,
+  wrappedLineCount,
 } from "@/lib/filing/sa103s-pdf";
 import {
+  type FilingSupplementaryPages,
+  HANDWRITTEN_POST_CHECKLIST,
+  POST_BY_DEADLINE_ITEM,
   POST_CHECKLIST,
   prepareSa103sReturn,
 } from "@/lib/filing/sa103s-return";
@@ -217,6 +237,46 @@ describe("fillPreparedReturnPdf", () => {
     }
   });
 
+  it("prints BOTH filing deadlines on the cover sheet, not just on screen", async () => {
+    // The route-choice screen already warns about the paper deadline, but that warning
+    // dies with the tab while the pack survives in the subbie's hands. This is the
+    // assertion that the artefact itself carries the date — the scenario being guarded
+    // is download in December, post in January, £100 penalty.
+    const out = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+    });
+    const cover = await pageText(out, 0);
+    expect(cover).toContain(SA_PAPER_FILING_DEADLINE);
+    // The online date matters as much: someone who has already missed the paper
+    // deadline needs to know what to do instead, not merely that they are late.
+    expect(cover).toContain(SA_ONLINE_FILING_DEADLINE);
+  });
+
+  it("takes both deadline dates from config, so bumping the form year moves them", () => {
+    // Pinning the STRINGS rather than a literal date is what stops the cover sheet
+    // printing a stale year after SA103S_TAX_YEAR_END is bumped — config/hmrc-boxes.test.ts
+    // separately asserts those constants track the form year.
+    expect(POST_BY_DEADLINE_ITEM).toContain(SA_PAPER_FILING_DEADLINE);
+    expect(POST_BY_DEADLINE_ITEM).toContain(SA_ONLINE_FILING_DEADLINE);
+    // Every year in the sentence must have come from one of those two constants.
+    // Remove them and NO four-digit year may survive — that is what catches a
+    // hardcoded date typed in beside the interpolated ones, which would then go
+    // stale silently when the form year is bumped.
+    const withoutConfigDates = POST_BY_DEADLINE_ITEM.replace(
+      SA_PAPER_FILING_DEADLINE,
+      "",
+    ).replace(SA_ONLINE_FILING_DEADLINE, "");
+    expect(withoutConfigDates).not.toMatch(/\b\d{4}\b/);
+  });
+
+  it("puts the deadline on the handwritten route too, where the gap is longer", () => {
+    // The handwritten pack asks the subbie to fill a page in by hand before posting, so
+    // the interval between download and post is longer by construction — the route that
+    // most needs the date is the one it would be easiest to forget.
+    expect(HANDWRITTEN_POST_CHECKLIST[0]).toBe(POST_BY_DEADLINE_ITEM);
+    expect(POST_CHECKLIST[0]).toBe(POST_BY_DEADLINE_ITEM);
+  });
+
   it("fills and FLATTENS the SA100 fields (no interactive fields remain)", async () => {
     const out = await fillPreparedReturnPdf(prepared, templates, {
       overlayCoordinates: false,
@@ -343,6 +403,14 @@ describe("comb placements match the template's own cell grid (drift-proof)", () 
     { label: "SA103S 6Q Yes", comb: SA103S_BUSINESS_CEASED_TICKS.yes },
     { label: "SA103S 6Q No", comb: SA103S_BUSINESS_CEASED_TICKS.no },
     {
+      label: "SA103S box 2 business postcode",
+      comb: SA103S_BUSINESS_POSTCODE_COMB,
+    },
+    {
+      label: "SA103S box 7 accounting date",
+      comb: SA103S_ACCOUNTING_DATE_COMB,
+    },
+    {
       label: "SA103S box 5 date started",
       comb: SA103S_BUSINESS_STARTED_DATE_COMB,
     },
@@ -448,6 +516,38 @@ describe("comb placements match the template's own cell grid (drift-proof)", () 
         }
       }
     }
+  });
+
+  it("box 8 still means TRADITIONAL ACCOUNTING, re-derived from the template", async () => {
+    // THE POLARITY GUARD for the cash-basis invariant, and the reason it is checked
+    // against the form rather than asserted as a constant.
+    //
+    // The 2025-26 SA103S prints box 8 as "If you've used traditional accounting rather
+    // than cash basis to calculate your income and expenses, put 'X' in the box" — so
+    // blank declares the cash basis and a tick declares accruals. That is why
+    // SA103S_CASH_BASIS_EMPTY_BOXES requires box 8 to stay EMPTY.
+    //
+    // On the PRE-APRIL-2024 form the same box number meant the exact opposite: the cash
+    // basis was the opt-in, so a tick declared cash. HMRC inverted it when the cash
+    // basis became the default for sole traders from 6 April 2024. A session working
+    // from the older form — or a new form year that inverted it back — would read the
+    // invariant as backwards and "fix" it by ticking box 8, declaring traditional
+    // accounting on a cash-basis return. That is a false statement on a signed return
+    // which renders perfectly and reconciles against every figure on the page, so
+    // nothing else in the suite would catch it. Hence a test on the printed words.
+    const doc = await PDF.load(templates.sa103s);
+    const page0 = doc
+      .extractText()[0]
+      .lines.map((l) =>
+        l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
+      )
+      .join(" ")
+      // The extractor interleaves adjacent columns and splits words across spans, so
+      // the label arrives with stray whitespace inside words ("I f you've used").
+      .replace(/\s+/g, "");
+
+    expect(page0).toContain("usedtraditionalaccountingratherthan");
+    expect(page0).toContain("cashbasis");
   });
 });
 
@@ -616,6 +716,48 @@ describe("dateCombDigits", () => {
     expect(() => dateCombDigits("1985-3-7")).toThrow(/ISO/i);
     expect(() => dateCombDigits("")).toThrow(/ISO/i);
   });
+
+  it("fits box 7's comb, which shares the same 8-cell grid", () => {
+    expect(dateCombDigits("2026-04-05")).toHaveLength(
+      SA103S_ACCOUNTING_DATE_COMB.cellXs.length,
+    );
+  });
+});
+
+describe("postcodeCombChars — SES 1 box 2's grouped comb", () => {
+  it("keeps the outcode and incode in their own cell groups", () => {
+    // THE POINT OF THE FUNCTION. Box 2's eight cells are two groups of four with a
+    // visible gap. Plain right-alignment would push the outcode's last character
+    // across the gap into the incode group, printing what reads as a different
+    // postcode — and it would look perfectly deliberate on the page.
+    expect(postcodeCombChars("NE1 1AA")).toBe("NE1 1AA ");
+    expect(postcodeCombChars("SW1A 1AA")).toBe("SW1A1AA ");
+    expect(postcodeCombChars("M1 1AE")).toBe("M1  1AE ");
+  });
+
+  it("normalises spacing and case, since a subbie types either", () => {
+    expect(postcodeCombChars("ne1  1aa")).toBe("NE1 1AA ");
+    expect(postcodeCombChars(" NE11AA ")).toBe("NE1 1AA ");
+  });
+
+  it("always produces exactly the cell count, so the grid fills edge to edge", () => {
+    for (const pc of ["M1 1AE", "NE1 1AA", "SW1A 1AA", "EC1A 1BB"]) {
+      expect(postcodeCombChars(pc)).toHaveLength(
+        SA103S_BUSINESS_POSTCODE_COMB.cellXs.length,
+      );
+    }
+  });
+
+  it("overflows loudly rather than silently, given an impossible outcode", () => {
+    // Not a real postcode, so this is bad input. placeCombChars throws on more
+    // characters than cells — a visible failure beats a defaced box 2.
+    expect(() =>
+      placeCombChars(
+        postcodeCombChars("ABCDE1AA"),
+        SA103S_BUSINESS_POSTCODE_COMB,
+      ),
+    ).toThrow();
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -670,6 +812,22 @@ function combChars(
     .sort((a, b) => a.x - b.x)
     .map((c) => c.char)
     .join("");
+}
+
+/** Prepare the sample return with a different set of TR2 answers. */
+function preparedWithSupplementaryPages(
+  overrides: Partial<FilingSupplementaryPages>,
+) {
+  return prepareSa103sReturn({
+    ...SAMPLE_RETURN_INPUT,
+    personal: {
+      ...SAMPLE_RETURN_INPUT.personal,
+      supplementaryPages: {
+        ...SAMPLE_RETURN_INPUT.personal.supplementaryPages,
+        ...overrides,
+      },
+    },
+  });
 }
 
 /** Prepare the sample return with a different set of 5Q/6Q answers. */
@@ -773,6 +931,488 @@ describe("SA103S boxes 28 and 31 — Aaron's totals", () => {
     expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("0");
     expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("");
     expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe("");
+  });
+});
+
+describe("TR2 — every question answered", () => {
+  /** TR2 is output page 2: cover (0) + TR1 (1), then TR2. */
+  const TR2_OUTPUT_PAGE = 2;
+
+  it("answers all nine questions, not just Self-employment", async () => {
+    // Aaron, 5 Aug 2026: "the form requires an X in Yes or No for every one of
+    // them. A paper return with these blank risks being rejected or queried."
+    // The sample answers No to the other eight, which is the common case.
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, TR2_OUTPUT_PAGE);
+
+    // Q2's Yes, plus one No per remaining question.
+    expect(combChars(chars, SA100_SELF_EMPLOYMENT_YES_TICK)).toBe("X");
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
+      expect(combChars(chars, tick)).toBe("X");
+    }
+  });
+
+  it("leaves a question BLANK when the subbie answered Yes to it", async () => {
+    // THE REGRESSION THIS WHOLE REWORK EXISTS TO PREVENT. Until PR #213 was
+    // overruled, the filler iterated the tick map and drew "No" unconditionally,
+    // so a subbie with a PAYE job signed a return stating they had no employment
+    // income — rendered perfectly, passing every test.
+    //
+    // The route refuses this return upstream (Aaron: "we cannot proceed"), so
+    // this combination should never reach the filler at all. It is asserted here
+    // anyway because the failure is silent: if a Yes ever did reach it, drawing
+    // nothing is a visibly incomplete form, while drawing "No" is a false
+    // declaration that looks finished.
+    const chars = await drawnChars(
+      await fillPreparedReturnPdf(
+        preparedWithSupplementaryPages({ employment: true }),
+        templates,
+        { overlayCoordinates: true, draftStamp: false },
+      ),
+      TR2_OUTPUT_PAGE,
+    );
+
+    expect(combChars(chars, SA100_TR2_NO_TICKS.employment)).toBe("");
+    // Every OTHER question is untouched by that one Yes — the filler reads each
+    // answer on its own, so one Yes cannot suppress its neighbours.
+    expect(combChars(chars, SA100_TR2_NO_TICKS.partnership)).toBe("X");
+    expect(combChars(chars, SA100_TR2_NO_TICKS.additionalInformation)).toBe(
+      "X",
+    );
+  });
+
+  it("places every No tick in a cell the template actually has", async () => {
+    // DRIFT GUARD, and this is the page most exposed to getting it wrong: a
+    // single-cell tick's x is shared by every question in the column, so a
+    // "nearest matching row" check would snap to a neighbour and pass no matter
+    // what the coordinate said. Each is matched at the EXPECTED bottom edge
+    // derived from its own config entry instead.
+    const doc = await PDF.load(templates.sa100);
+    const rects = pageRects(doc, 3);
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
+      expect(combMatchesTemplate(rects, tick)).toBe(true);
+    }
+  });
+
+  it("never ticks both Yes and No on the Self-employment question", () => {
+    // Q2 is answered Yes; no No tick may share its row, or the return would
+    // contradict itself on the one question that governs this whole flow.
+    for (const tick of Object.values(SA100_TR2_NO_TICKS)) {
+      expect(tick.baselineY).not.toBe(SA100_SELF_EMPLOYMENT_YES_TICK.baselineY);
+    }
+  });
+
+  it("has a measured No cell for each of the eight drawn questions", () => {
+    // Q2 is excluded by construction — its answer is structural, not drawn from
+    // this map — so the map covers the other eight and nothing else. A count
+    // assertion so a future edit cannot quietly add a ninth cell.
+    expect(Object.keys(SA100_TR2_NO_TICKS).sort()).toEqual(
+      SA100_TR2_QUESTIONS.filter((q) => q.key !== "selfEmployment")
+        .map((q) => q.key)
+        .sort(),
+    );
+  });
+
+  it("tells the subbie on the cover sheet to check their own TR2 answers", async () => {
+    // The cover sheet is the ONLY place TR2 is explained on paper: on-screen copy
+    // is gone when the tab closes and HMRC's own guidance sheet is dropped from
+    // the PDF. It used to say we had answered "No" for them; now the answers are
+    // theirs, so it asks them to check their own.
+    expect(POST_CHECKLIST.some((item) => item.includes("TR 2"))).toBe(true);
+
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    // Cover sheet is output page 0.
+    const cover = await pageText(bytes, 0);
+    expect(cover).toContain("TR 2");
+  });
+
+  it("no longer claims on the cover sheet that WE answered the questions", () => {
+    // The PR #213 line read "On page TR 2 we have answered 'No' to every question
+    // except Self-employment — check that is right for you." Once the questions
+    // are asked that sentence is simply false, and it is false in the direction
+    // that matters: it invites the subbie to check OUR guess rather than their
+    // own answer, on the page that decides which supplementary pages HMRC
+    // expects.
+    expect(POST_CHECKLIST.some((item) => /we have answered/i.test(item))).toBe(
+      false,
+    );
+  });
+
+  it("ticks Yes on the 'separate supplementary pages' question", async () => {
+    // Left blank by PR #213 because Aaron's instruction named only "Q1 and Q3 to
+    // 9", and answering it either way is a statement about the completeness of
+    // the return. He answered on 6 Aug 2026: "If we include the sa103 yes needs
+    // to be ticked." This route always encloses the SA103S, so it is always Yes.
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, TR2_OUTPUT_PAGE);
+
+    expect(combChars(chars, SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK)).toBe("X");
+    // And its No cell stays empty — one X per question, never both.
+    expect(
+      combChars(chars, { page: 3, baselineY: 143.7, cellXs: [399.3] }),
+    ).toBe("");
+  });
+
+  it("puts that Yes in a cell the template actually has", async () => {
+    // Same drift guard as the eight No ticks, and it matters more here: this row
+    // shares its x-grid with Q7-Q9, so a wrong baseline would land the X on a
+    // different question's Yes and still look like a correctly ticked form.
+    const doc = await PDF.load(templates.sa100);
+    const rects = pageRects(doc, 3);
+    expect(
+      combMatchesTemplate(rects, SA100_TR2_SUPPLEMENTARY_PAGES_YES_TICK),
+    ).toBe(true);
+  });
+});
+
+describe("SES 1 boxes 2 and 7 — Aaron's 5 Aug additions", () => {
+  it("prints the accounting date in box 7 as the tax year end", async () => {
+    // Aaron: "fill it automatically as 05/04/2026 … no need to ask the subcontractor."
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    expect(combChars(chars, SA103S_ACCOUNTING_DATE_COMB)).toBe("05042026");
+  });
+
+  it("prints the FINAL DATE OF TRADING in box 7 when the business ceased", async () => {
+    // His wrinkle, asserted end to end on the page rather than only in the pure
+    // helper: "if 6Q is ever answered 'Yes', box 7 should show the final date of
+    // trading (the box 6 date) instead of 5 April." A business that stopped in
+    // November making its accounts up to 5 April is a wrong date that renders
+    // perfectly, so this is the assertion that would catch it.
+    const bytes = await fillPreparedReturnPdf(
+      preparedWithTrading({
+        startedInYear: false,
+        ceasedInYear: true,
+        ceaseDate: "2025-11-14",
+      }),
+      templates,
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    expect(combChars(chars, SA103S_ACCOUNTING_DATE_COMB)).toBe("14112025");
+    // And it must match box 6 exactly — the same date, not merely a plausible one.
+    expect(combChars(chars, SA103S_BUSINESS_CEASED_DATE_COMB)).toBe("14112025");
+  });
+
+  it("prints the business postcode in box 2, grouped across the gap", async () => {
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    // Whitespace is dropped by combChars, so the padding is invisible here — what
+    // matters is that all seven characters land inside box 2's own cells.
+    expect(combChars(chars, SA103S_BUSINESS_POSTCODE_COMB)).toBe("NE11AA");
+  });
+
+  it("puts the outcode and incode either side of the comb's gap", async () => {
+    // The grouping assertion, by POSITION rather than by string: the incode must
+    // start at the first cell after the 22.7pt gap (cell index 4), never before it.
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+    const chars = await drawnChars(bytes, SES1_OUTPUT_PAGE);
+    const incodeStart = SA103S_BUSINESS_POSTCODE_COMB.cellXs[4];
+    const inIncodeGroup = chars
+      .filter(
+        (c) =>
+          !/\s/.test(c.char) &&
+          Math.abs(c.baseline - SA103S_BUSINESS_POSTCODE_COMB.baselineY) <
+            0.5 &&
+          c.x >= incodeStart,
+      )
+      .sort((a, b) => a.x - b.x)
+      .map((c) => c.char)
+      .join("");
+
+    expect(inIncodeGroup).toBe("1AA");
+  });
+});
+
+describe("SA110 tax calculation summary — built, gated OFF", () => {
+  const sa110Template = new Uint8Array(
+    readFileSync(new URL("../../public/hmrc/SA110-2026.pdf", import.meta.url)),
+  );
+
+  /**
+   * Reload the filler against a stubbed `SA110_BOXES_SIGNED_OFF`, so the signed-off path can be
+   * exercised without shipping the flag as true. Same technique the deny-list tests use.
+   *
+   * Cleanup is registered IMMEDIATELY after the mock and before the dynamic import, so it runs
+   * whether the test passes, fails or returns early — rather than leaking the stub into every
+   * later test in the file.
+   */
+  async function loadWithSa110SignedOff() {
+    vi.resetModules();
+    vi.doMock("@/config/sa110-boxes", async () => {
+      const actual = await vi.importActual<
+        typeof import("@/config/sa110-boxes")
+      >("@/config/sa110-boxes");
+      return { ...actual, SA110_BOXES_SIGNED_OFF: true };
+    });
+    onTestFinished(() => {
+      vi.doUnmock("@/config/sa110-boxes");
+      vi.resetModules();
+    });
+
+    const { fillPreparedReturnPdf: fill } = await import("./sa103s-pdf");
+    return fill;
+  }
+
+  it("appends nothing while the gate is closed, even given the template", async () => {
+    // THE LOAD-BEARING ASSERTION. Which SA110 boxes to populate is a tax judgement Aaron has not
+    // confirmed, so supplying the bytes must not be enough to print an unsigned liability onto a
+    // return the subbie signs. Output stays the 11 pages it always was.
+    const bytes = await fillPreparedReturnPdf(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const doc = await PDF.load(bytes);
+    expect(doc.getPages()).toHaveLength(11);
+  });
+
+  it("appends TC 1–2 as pages 12–13 once signed off", async () => {
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const doc = await PDF.load(bytes);
+    // Appended LAST, so every existing page index is unchanged by enabling it.
+    expect(doc.getPages()).toHaveLength(13);
+  });
+
+  it("prints the overpayment in box 2 and Class 4 NICs in box 4, to the penny", async () => {
+    // The figures Aaron re-ran and agreed "to the penny". The sample's own figures differ from
+    // Andrew's, so this asserts what the sample produces rather than restating his numbers.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11); // TC 1
+    const expected = prepared.sa110;
+
+    expect(combChars(chars, SA110_TOTAL_TAX_OVERPAID_COMB.pounds)).toBe(
+      moneyCombChars(expected.overpaid).pounds,
+    );
+    expect(combChars(chars, SA110_TOTAL_TAX_OVERPAID_COMB.pence)).toBe(
+      moneyCombChars(expected.overpaid).pence,
+    );
+    expect(combChars(chars, SA110_CLASS4_NIC_COMB.pounds)).toBe(
+      moneyCombChars(expected.class4Nic).pounds,
+    );
+  });
+
+  it("leaves box 1 empty when the subbie is owed a refund", async () => {
+    // Boxes 1 and 2 are the same figure with opposite signs. Both filled would be a
+    // self-contradicting return, and a printed "0.00" would be a figure they never asserted.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11);
+
+    expect(prepared.sa110.overpaid).toBeGreaterThan(0);
+    expect(combChars(chars, SA110_TOTAL_TAX_DUE_COMB.pounds)).toBe("");
+    expect(combChars(chars, SA110_TOTAL_TAX_DUE_COMB.pence)).toBe("");
+  });
+
+  it("attributes the page with the name and UTR", async () => {
+    // Without these the supplementary pages reach HMRC unattached to a taxpayer.
+    const fill = await loadWithSa110SignedOff();
+    const bytes = await fill(
+      prepared,
+      { ...templates, sa110: sa110Template },
+      { overlayCoordinates: true, draftStamp: false },
+    );
+    const chars = await drawnChars(bytes, 11);
+    expect(combChars(chars, SA110_UTR_COMB)).toBe("1234567890");
+  });
+
+  it("places every SA110 coordinate in a cell the template actually has", async () => {
+    const doc = await PDF.load(sa110Template);
+    const rects = pageRects(doc, 0);
+    for (const comb of [
+      SA110_UTR_COMB,
+      SA110_TOTAL_TAX_DUE_COMB.pounds,
+      SA110_TOTAL_TAX_DUE_COMB.pence,
+      SA110_TOTAL_TAX_OVERPAID_COMB.pounds,
+      SA110_TOTAL_TAX_OVERPAID_COMB.pence,
+      SA110_CLASS4_NIC_COMB.pounds,
+      SA110_CLASS4_NIC_COMB.pence,
+    ]) {
+      expect(combMatchesTemplate(rects, comb)).toBe(true);
+    }
+  });
+
+  it("no pound cell overlaps HMRC's pre-printed £", async () => {
+    // Same trap as the SA103S combs: the row's leading 13.7pt cell holds the printed "£", and
+    // including it would let a large figure print a digit on top of that glyph instead of
+    // throwing. Re-derived from the template rather than trusted to the comment.
+    const doc = await PDF.load(sa110Template);
+    const printed = (await drawnChars(await doc.save(), 0)).filter(
+      (c) => c.char === "£",
+    );
+    const poundCells = [
+      SA110_TOTAL_TAX_DUE_COMB,
+      SA110_TOTAL_TAX_OVERPAID_COMB,
+      SA110_CLASS4_NIC_COMB,
+    ].flatMap((comb) =>
+      comb.pounds.cellXs.map((x) => ({ x, baselineY: comb.pounds.baselineY })),
+    );
+
+    expect(printed.length).toBeGreaterThan(0);
+    for (const glyph of printed) {
+      for (const cell of poundCells) {
+        const sameRow = Math.abs(glyph.baseline - cell.baselineY) < 0.5;
+        const insideCell = glyph.x >= cell.x && glyph.x < cell.x + CELL_WIDTH;
+        expect(sameRow && insideCell).toBe(false);
+      }
+    }
+  });
+});
+
+describe("cover sheet layout", () => {
+  it("estimates wrapped lines from the column width", () => {
+    // ~0.5em per character is the usual approximation for Helvetica across mixed-case prose.
+    // At 11pt in a 483pt column that is ~87 characters a line.
+    expect(wrappedLineCount("short", 11, 483)).toBe(1);
+    expect(wrappedLineCount("x".repeat(87), 11, 483)).toBe(1);
+    expect(wrappedLineCount("x".repeat(88), 11, 483)).toBe(2);
+    expect(wrappedLineCount("", 11, 483)).toBe(1);
+  });
+
+  it("fits the handwritten checklist on the single cover page", () => {
+    // THE ASSERTION THAT CATCHES OVERPRINTING, which no text-extraction check can: a wrapped
+    // item drawn into a gap smaller than its own height renders ON TOP of the next one, and
+    // `extractText` still reports both strings quite happily. The handwritten checklist is much
+    // longer than the printed one — its TR 2 stop-condition is a paragraph — so the advance has
+    // to be derived from each item's wrapped height rather than assumed.
+    const used = HANDWRITTEN_POST_CHECKLIST.reduce(
+      (height: number, item: string) => height + checklistItemGap(item),
+      0,
+    );
+    // Drawing starts at y=780 and the "What we filled in for you" block below needs ~150pt.
+    expect(used).toBeLessThan(780 - 120 - 150);
+  });
+});
+
+describe("handwritten identifiers — what reaches the page", () => {
+  // The unit tests in sa103s-return.test.ts prove the PREPARED OBJECT carries no identifier.
+  // These prove the same of the rendered PDF, which is the artefact a subbie actually signs.
+  const preparedHandwritten = prepareSa103sReturn({
+    figures: SAMPLE_RETURN_INPUT.figures,
+    personal: {
+      identifiers: "handwritten",
+      region: SAMPLE_RETURN_INPUT.personal.region,
+      fullName: SAMPLE_RETURN_INPUT.personal.fullName,
+      businessDescription: SAMPLE_RETURN_INPUT.personal.businessDescription,
+      taxYear: SAMPLE_RETURN_INPUT.personal.taxYear,
+    },
+  });
+
+  async function render(prep: typeof prepared): Promise<Uint8Array> {
+    return fillPreparedReturnPdf(prep, templates, {
+      overlayCoordinates: true,
+      draftStamp: false,
+    });
+  }
+
+  it("prints no UTR on the SA103S header", async () => {
+    // SES 1 is page 9 of the 11-page output. The sample's UTR is drawn one digit per comb cell,
+    // so whitespace is stripped before looking for it.
+    const text = (await pageText(await render(preparedHandwritten), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(text).not.toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    // Control: the same page on the printed route DOES carry it, so a failure above means the
+    // suppression worked rather than that the assertion is looking in the wrong place.
+    const printedText = (await pageText(await render(prepared), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(printedText).toContain(SAMPLE_RETURN_INPUT.personal.utr);
+  });
+
+  it("leaves the business postcode box empty", async () => {
+    const text = (await pageText(await render(preparedHandwritten), 9)).replace(
+      /\s/g,
+      "",
+    );
+    expect(text).not.toContain("NE11AA");
+  });
+
+  it("still prints the figures and the name", async () => {
+    // The mode withholds identifiers, not the work. A pack with no figures on it would be a
+    // blank HMRC form, which the subbie could have downloaded themselves.
+    // Both SES pages: the header and box 9 are on SES 1, the totals on SES 2.
+    const bytes = await render(preparedHandwritten);
+    const ses = (
+      (await pageText(bytes, 9)) + (await pageText(bytes, 10))
+    ).replace(/\s/g, "");
+    // The sample's own figures: turnover 48,000 less expenses 12,000 = net profit 36,000.
+    expect(ses).toContain("48000");
+    expect(ses).toContain("36000");
+    expect(ses).toContain(SAMPLE_RETURN_INPUT.personal.businessDescription);
+  });
+
+  it("draws far fewer TR2 ticks than the printed route", async () => {
+    // Aaron, 6 Aug 2026, overruling the blanket "No": "We need to ask the client and anything
+    // other than a no at this stage we cannot proceed." On this route the subbie answers TR2
+    // themselves, so only question 2 — structurally true, one SA103S enclosed — is ticked.
+    // Counted RELATIVELY against the printed route rather than as an absolute, because the
+    // page's own pre-printed text contains Xs we do not control.
+    // The difference is exactly the eight answered questions: the sample answers No to all of
+    // them, and the supplementary-pages Yes below Q9 is drawn on BOTH routes (it states that
+    // the pack encloses an SA103S, which is true either way), so it cancels out.
+    const countX = (t: string) => (t.match(/X/g) ?? []).length;
+    const handwrittenX = countX(
+      await pageText(await render(preparedHandwritten), 2),
+    );
+    const printedX = countX(await pageText(await render(prepared), 2));
+    expect(printedX - handwrittenX).toBe(
+      Object.keys(SA100_TR2_NO_TICKS).length,
+    );
+  });
+
+  it("puts the fill-in-by-hand instructions on the cover sheet", async () => {
+    // Aaron's condition for the route existing: "the cover page needs to say so explicitly."
+    const cover = await pageText(await render(preparedHandwritten), 0);
+    expect(cover).toContain("black ink");
+    expect(cover).toContain("TR 2");
+  });
+
+  it("is still 11 pages", async () => {
+    // SA110 stays out (Aaron, 6 Aug: "let's leave it out for now"), and the cover sheet is
+    // still one page — the longer checklist must not have pushed the pack to 12.
+    const doc = await PDF.load(await render(preparedHandwritten));
+    expect(doc.getPages().length).toBe(11);
+  });
+
+  it("is deterministic — same input, same bytes", async () => {
+    const a = await render(preparedHandwritten);
+    const b = await render(preparedHandwritten);
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
 });
 

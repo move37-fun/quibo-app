@@ -90,7 +90,17 @@
 
   --border: #e8dccb;
   --input: #e8dccb;
-  --ring: #f7b135;
+  /* Focus ring — DELIBERATELY NOT --primary, unlike the rest of the palette.
+     The brand amber #f7b135 is 1.86:1 against a white card and 1.77:1 against the
+     cream canvas; WCAG 2.2 SC 1.4.11 (AA) requires 3:1 for a focus indicator, so a
+     keyboard user had nothing visible on any of the 18 files that consume this token.
+     This is the SAME hue (38.4°) and saturation (92%) as the brand amber, darkened
+     from 59% to 36% lightness: 3.94:1 on white, 3.75:1 on cream. Held by
+     test/focus-ring-contrast.test.ts, which asserts the ratio rather than this hex so
+     it keeps meaning the same thing if the surfaces move. The .dark block keeps
+     #f7b135 — on the dark canvas that is already 9.69:1, and darkening it there would
+     make it worse. */
+  --ring: #b17307;
 
   /* Charts — amber-led, neutral support. */
   --chart-1: #f7b135;

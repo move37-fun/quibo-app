@@ -14,13 +14,36 @@ export type TrackEvent =
   | "page_view"
   // Fired when the £90k VAT gate blocks a calculation (out-of-scope, high-value lead).
   | "calc_vat_gate"
+  // Fired when the REGION gate blocks a calculation: the subbie's main home is in a
+  // region we hold no signed-off band table for (Scotland today). Carries `region`,
+  // so refused demand is countable per region — this is the only signal that a market
+  // we have declined is being asked for, since a gated subbie never reaches calc_done
+  // and no lead row is written.
+  | "calc_region_gate"
   // Fired when a subbie opts into the post-estimate "help me file my return" step.
   | "file_help_opened"
   // Fired when a subbie opens the box-by-box SA103S assist from the file-help intro.
   | "hmrc_box_guide_opened"
-  // Fired when a subbie opens the "prepare my return to print & post" step from the
-  // file-help intro. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
-  | "prepared_return_opened";
+  // Fired when a subbie opens the "prepare my return" step from the file-help intro —
+  // the step that ends in a choice of how to file (see filing_route_chosen below), not
+  // print-and-post alone. Bare event — trade/town only, NEVER a monetary/tax/personal figure.
+  | "prepared_return_opened"
+  // Fired when the subbie picks how to file a prepared return: "online" (box by box, into
+  // their own HMRC account, deadline 31 January) or "post" (the printed SA100 + SA103S,
+  // deadline 31 October). Bare event — trade/town + the route only, NEVER a monetary, tax or
+  // personal figure, exactly like prepared_return_opened. `route` is the point of it: it is
+  // the only signal of whether the online path — and so the November-to-January season — is
+  // actually being used.
+  //
+  // Two facts anyone reading this metric needs. First, "post" fires on CLICK, before the PDF
+  // request resolves, so this measures the subbie's INTENT to file that way, not a delivered
+  // file. Second, it is de-duplicated per CALCULATOR SESSION, not per attempt: Calculator.tsx
+  // guards it against firing twice for the same route, and that guard deliberately survives a
+  // full exit back to the file-help intro and a fresh re-entry through the declaration gate —
+  // a subbie who leaves and comes back to choose the same route again is still one subbie
+  // making one choice, and counting them again would inflate the metric. So this is a count
+  // of subbies choosing a route, not of button presses.
+  | "filing_route_chosen";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

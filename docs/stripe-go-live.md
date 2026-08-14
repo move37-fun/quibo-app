@@ -1,0 +1,434 @@
+# Stripe go-live — Allen Living
+
+The manual, non-code steps that turn the shared **Allen Living** Stripe account into one
+that can take a real payment from a subbie. Each step has a named owner. Claude Code does
+not do any of the entity, bank or card work here — see [Boundaries](#boundaries).
+
+The code side is built and, as of 13 Aug 2026, **armed**: `BILLING_ENABLED` in
+[config/billing.ts](../config/billing.ts) is now `true`. `isBillingEligible(cohort)` still
+refuses every cohort but `test-2`, so the free First-20 can never be charged — and since
+every lead currently resolves to the free cohort, nothing can be charged at all yet. See
+[§8](#8-go-live-gate--gabriel--flipped-13-aug-2026) for the three separate things that still
+stand between this flag and a real card.
+
+Design behind this document:
+[docs/superpowers/specs/2026-08-11-stripe-account-go-live-design.md](superpowers/specs/2026-08-11-stripe-account-go-live-design.md).
+
+## Status
+
+**Live-mode activation: FULLY ACTIVATED.** Verified against the live Stripe API on
+2026-08-11 with a read-only restricted key. Account `acct_1T6DGUAnoseFtqQt`.
+
+| Field | Value |
+| --- | --- |
+| `charges_enabled` | `true` |
+| `payouts_enabled` | `true` |
+| `details_submitted` | `true` |
+| `requirements.currently_due` / `past_due` | `[]` / `[]` (`disabled_reason: null`) |
+| `card_payments` capability | `active` |
+| `company.name` | **Allen Living Limited** (`private_corporation`, tax id provided) |
+| `country` / `default_currency` | `GB` / `gbp` |
+
+**So §2 and §3 are already done, and nothing here is blocked on Rich.** The business profile
+is complete, a payout bank account is attached, and the account can take live charges today.
+
+**Two things this check disproved**, both of which had been treated as settled:
+
+1. **The account is not dormant.** It has taken **5 live charges** (3 succeeded, £99.97
+   gross, 2026-03-02 to 2026-08-11 — the most recent on the day of the check), with £19.49
+   pending. It also has **5 live webhook endpoints**, four enabled, belonging to
+   `gpsrmate.com` (×3) and `getflorri.com` (disabled), plus a Supabase edge function. Our
+   payments will sit beside another product's live revenue, paying out to the same bank
+   account. See [§6](#6-shared-account-hygiene--gabriel-and-rich) — that risk is real, not
+   theoretical.
+2. **The account presents as MOVE37, not Quibo or Allen Living.** `business_profile.name`
+   and `settings.dashboard.display_name` are both `move37.fun`, the account email is
+   `f3importers@gmail.com`, MCC is 5817, and the statement descriptor is **`MOVE37`**. The
+   legal entity underneath is still Allen Living Limited. See
+   [§2](#2-business-profile--done-nothing-for-rich).
+
+The earlier reading — that everything on the account was in sandbox, so no real payment had
+ever been taken and live mode might not be activated — came from switching the dashboard to
+sandbox to find the other products, then treating what sandbox showed as evidence about live
+mode. Worth not repeating.
+
+**Rich's decision** (11 Aug, in reply to the email raising this): use the Allen Living
+account, run the old and new accounts in parallel through any migration, and treat the
+recurring-card churn as answering the saved-card constraint in [§7](#7-the-move-to-a-fresh-ltd--a-constraint-not-a-task).
+
+## 0. Verify live-mode activation (do this first)
+
+**Owner: Gabriel.** Read-only; no Stripe object is created or changed.
+
+> **Already run once — 2026-08-11, verdict in [Status](#status).** Kept here because it is
+> the procedure for re-checking after any account change, and because it must be re-run in
+> full against a new account if billing ever moves (§7). One finding from that run: a
+> **restricted key can read `GET /v1/account`** — all four reads returned 200 — so the
+> dashboard fallback below was not needed.
+
+Access is a **restricted read-only live key** (`rk_live_…`) — Read on account information,
+webhook endpoints, products, prices, payment intents and balance; Write on nothing. Register
+it as the `stripe` MCP server in the git-ignored `.mcp.json`, at project scope alongside the
+Supabase servers:
+
+```json
+"stripe": {
+  "command": "npx",
+  "args": ["-y", "@stripe/mcp", "--tools=all", "--api-key=rk_live_…"]
+}
+```
+
+`--tools=all` exposes write tools; the restricted key rejects them at Stripe's end. The key
+is the guard, not the tool list.
+
+Three live-mode reads, recorded verbatim rather than summarised:
+
+| Read | What it settles |
+| --- | --- |
+| The account object | `charges_enabled`, `payouts_enabled`, `details_submitted`, `requirements.currently_due` / `past_due` / `disabled_reason`, `default_currency`, and the profile's legal name — re-confirming Allen Living from the API rather than from a dashboard reading |
+| Webhook endpoints (live) | Whether anything of David's or Paul's is already registered, and that nothing of ours is |
+| Charges, `limit=1` (live) | Turns "no real payment has ever been taken on this account" from an inference into a fact |
+
+If the MCP has no account-read tool, or the restricted key returns 403 on the account
+object, fall back to `curl` — with the key in an environment variable, never inline:
+
+```sh
+# STRIPE_READONLY_KEY sourced from .dev.vars; never pasted into the command
+curl -s https://api.stripe.com/v1/account \
+  -H "Authorization: Bearer $STRIPE_READONLY_KEY"
+curl -s "https://api.stripe.com/v1/webhook_endpoints?limit=10" \
+  -H "Authorization: Bearer $STRIPE_READONLY_KEY"
+curl -s "https://api.stripe.com/v1/charges?limit=1" \
+  -H "Authorization: Bearer $STRIPE_READONLY_KEY"
+```
+
+If both routes fail, read the activation state from the dashboard — that one field only.
+
+The verdict is one of three, and is reported to Gabriel and Rich **whichever way it comes
+out**:
+
+- **Fully activated** — `charges_enabled` and `payouts_enabled` both true, nothing due. §2
+  and §3 are already done; the remaining work is ours.
+- **Activated with outstanding requirements** — `requirements.currently_due` names exactly
+  what Stripe wants. Those items are **Rich's**, as director and UBO.
+- **Not activated** — this is the real blocker behind the September plan, and it is a Rich
+  task, not a build task.
+
+## 1. Entity confirmation — DONE
+
+Verified by Gabriel on 11 Aug 2026: the account is registered to **Allen Living**.
+
+**Allen Living Limited**, registered in England & Wales, Companies House number
+**14787139**, ICO registration **ZC177345**.
+
+Not Move37, not Rich personally, and not the existing TaxBrain account. Entity cleanliness
+is a hard constraint: subbie card payments sit under Allen Living. Confirmed from the API on
+11 Aug 2026 (`company.name`), not just from a dashboard reading.
+
+> ⚠️ **Address discrepancy, unresolved.** The Stripe account's registered company address
+> reads **Balm Road, Peterborough PE1 5DD**, while §2 below and the Things task say **C/O
+> ABLM Associates Ltd, Regus Stuart House, St Johns Street, Peterborough PE1 5DD**. Same
+> postcode, different street — so one of them is wrong. Companies House is authoritative;
+> settle it before the registered address is quoted anywhere customer-facing.
+
+## 2. Business profile — DONE (nothing for Rich)
+
+`details_submitted` is `true` and there are no outstanding requirements, so Stripe has
+everything it needs to accept live charges. Recorded for reference:
+
+- Legal business name: **Allen Living Limited** (`company.name` on the account)
+- Registered address: **see the discrepancy warning in §1**
+- Companies House number: **14787139**
+- ICO registration: **ZC177345**
+- Business profile display name: **`move37.fun`** — the account is branded for Move37, not
+  Quibo or Allen Living
+
+### The statement descriptor is NOT a step here
+
+An earlier version of this runbook said to set the descriptor to `QUIBO` and tagged it to
+Rich. **That was wrong, and doing it would have been harmful.** `statement_descriptor` is an
+**account-wide** setting, currently `MOVE37`; changing it would change what GPSRmate's and
+Florri's customers see on their statements. It is not ours to change.
+
+The descriptor still matters — it is the one piece of our configuration a customer actually
+sees, and an unrecognised name on a card line is a chargeback rather than a support call. So
+it is handled **in code, not in the dashboard**, in two halves that only work together:
+
+- `statement_descriptor_suffix` on the PaymentIntent puts `QUIBO` on the line
+  ([lib/billing/charge.ts](../lib/billing/charge.ts), value in
+  [config/billing.ts](../config/billing.ts)).
+- The card-capture form **tells the customer what they will see**
+  ([components/billing/CardMandateForm.tsx](../components/billing/CardMandateForm.tsx)).
+
+Both are needed because `settings.card_payments.statement_descriptor_prefix` is unset on the
+account, so Stripe derives the card prefix from `MOVE37` — the line reads `MOVE37 QUIBO`,
+never `QUIBO` alone. The suffix makes the charge recognisable; the disclosure is what removes
+the chargeback risk. Don't remove one and keep the other.
+
+## 3. Payout bank account — DONE (nothing for Rich)
+
+`payouts_enabled` is `true` and the account carries `external_accounts`, so a payout
+destination is attached and verified. Nothing to action.
+
+Note it is **the shared account's** payout destination: Quibo's fees will land in the same
+bank account as the other products' revenue (see §6). If that is not acceptable for
+bookkeeping, that is an argument for the dedicated account in §7 — not something to fix by
+editing this account's payout settings, which are not ours. Claude Code never touches payout
+settings either way.
+
+## 4. Live API keys — Gabriel
+
+Production only. Staging keeps **test** keys.
+
+### The exact sequence
+
+Everything below runs from the repo root, in a **real terminal** (not an agent shell, not
+`!`-prefixed) for the reason in the warning further down. Nothing in §4 itself enables
+charging — it wires keys. `BILLING_ENABLED` was flipped separately in §8.
+
+**4.1 — Mint a RESTRICTED live key.** Stripe dashboard in **live** mode → Developers → API
+keys → *Create restricted key*. Name it `quibo-production-charge`, and grant **Write** on
+exactly three resources, leaving every other permission at *None*:
+
+| Resource | Permission | Why it is needed |
+| --- | --- | --- |
+| Customers | Write | `createCustomerAndSetupIntent` creates the Customer |
+| SetupIntents | Write | creates it, and reads the saved method back off it |
+| PaymentIntents | Write | the off-session charge itself |
+
+This is **not** the `rk_live_` read-only key used for the activation check — that one cannot
+write and the charge would fail. It is also deliberately **not** a full-access `sk_live_`:
+the account holds two other businesses' live revenue, so the narrow scope is the mechanism.
+Refunds are done by hand in the dashboard, so they need no API permission.
+
+**4.2 — Upload it.** The prompt does not echo; paste and press return once.
+
+```sh
+npx wrangler secret put STRIPE_SECRET_KEY --env production
+```
+
+**4.3 — Confirm the name landed** (this proves the name exists, **not** that the value is
+non-empty — §5's probe is what proves that):
+
+```sh
+npx wrangler secret list --env production | grep STRIPE
+```
+
+**4.4 — The publishable key is a `var`, not a secret**, so it goes in `wrangler.jsonc`'s
+production `vars` block and needs a **PR** — it is a tracked file. It also only takes effect
+on the next production **deploy**, so it goes live with the release, not immediately.
+
+`STRIPE_PUBLISHABLE_KEY` is **not** a secret and lives in `wrangler.jsonc` as a production
+`var`. **DONE, 13 Aug 2026** — `pk_live_51T6DGUAnoseFtqQt…` is in the production `vars`
+block; the `51T6DGUAnoseFtqQt` fragment is the account id, so a key from the wrong account
+shows up on inspection. It reaches the browser through the setup-intent route's response
+rather than a `NEXT_PUBLIC_` build-time var, because this app reads env at runtime on the
+Worker.
+
+**Staging carries the sandbox publishable key too, as of 13 Aug 2026** —
+`pk_test_51U3Y6nAjf7bFK8Y0…`, the **Quibo sandbox** (`acct_1U3Y6nAjf7bFK8Y0`), which is a
+different account from live and is the same one `npm run probe:stripe` exercises. The two
+environments point at two accounts on purpose; the `51U3Y6n…` / `51T6DGU…` fragments are how
+you tell at a glance which is which.
+
+Staging's rail is **half-wired**: `createMandate` needs the secret key as well, and
+`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` are still unset on `--env preview`, so a
+mandate there still refuses with "Billing is not configured". The test keys are in
+`.dev.vars` (that is how the probe runs); to finish staging, set both **from a real
+terminal** — see the TTY warning below, which is exactly the trap this step walks into:
+
+```bash
+npx wrangler secret put STRIPE_SECRET_KEY     --env preview   # sk_test_… from .dev.vars
+npx wrangler secret put STRIPE_WEBHOOK_SECRET --env preview   # whsec_… for the staging endpoint
+```
+
+The webhook secret is **per endpoint**, so it is not the production one: it comes from a
+*test-mode* endpoint pointed at `https://staging.quibo.co.uk/api/stripe/webhook` (create it
+in the sandbox dashboard with the same two `payment_intent` events). Until then the webhook
+route 503s on staging, which is harmless while nothing charges.
+
+None of this makes staging able to charge: `BILLING_ENABLED` is `false` there too, so
+finishing the rail only buys the ability to exercise the mandate flow end-to-end in a
+browser before it matters.
+
+> ⚠️ **Run `wrangler secret put` in a real terminal.** With no TTY it reads the value from
+> **stdin**, uploads an **empty string**, and still prints `✨ Success! Uploaded secret`.
+> The name then appears in `wrangler secret list` and the binding in `wrangler versions
+> view`, so everything looks configured while the value is `""`. Afterwards, an **empty**
+> key yields the unconfigured response (503 — `readEnv` requires `length > 0`) and a
+> **wrong** key yields the auth failure, which is how you tell them apart. Alternatively
+> pipe the value: `npx wrangler secret put NAME --env production < value.txt`.
+
+> Each `secret put` publishes a new Worker version and takes ~60–90s to propagate across
+> colos, so probes flap between versions. `wrangler deployments list` showing one version
+> at 100% does not mean the edge has caught up. Wait, then require a *consistent* result.
+
+## 5. Webhook endpoint — Gabriel
+
+- URL: **`https://quibo.co.uk/api/stripe/webhook`**, registered in **live** mode.
+- Name it **`quibo-production`**. Namespacing is not optional: as of 11 Aug 2026 the account
+  already carries **five live endpoints**, four enabled, for `gpsrmate.com` (×3),
+  `getflorri.com` (disabled) and a Supabase edge function. Ours has to be identifiable at a
+  glance among theirs, and theirs must never be edited by us.
+- Events: **`payment_intent.succeeded`** and **`payment_intent.payment_failed`** only.
+
+That event list is read off the handler's `switch` in
+[app/api/stripe/webhook/route.ts](../app/api/stripe/webhook/route.ts), which acknowledges
+(200) and ignores everything else. It is not minimalism for its own sake:
+[lib/billing/charge.ts](../lib/billing/charge.ts) retrieves the payment method from the
+SetupIntent directly and says so in a comment — "so we don't need a setup_intent webhook to
+learn the payment method". Registering `setup_intent.*` would deliver events we silently
+drop.
+
+### The exact sequence
+
+**5.1 — Create the endpoint.** Stripe dashboard in **live** mode → Developers → Webhooks →
+*Add endpoint*. URL `https://quibo.co.uk/api/stripe/webhook`, description `quibo-production`,
+and add **only** the two events above.
+
+**5.2 — Reveal that endpoint's signing secret** (*Reveal* under Signing secret) and upload it.
+It must be **that endpoint's** `whsec_`, not the one `stripe listen` printed during local
+testing — those are different secrets and the CLI's will fail every real event:
+
+```sh
+npx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
+```
+
+**5.3 — Verify BOTH secrets with one probe.** Each `secret put` publishes a new Worker
+version and takes ~60–90s to propagate, so wait first, then require a *consistent* answer
+across several requests:
+
+```sh
+sleep 90
+for i in 1 2 3 4 5; do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST https://quibo.co.uk/api/stripe/webhook
+done
+```
+
+Read the result from [the handler](../app/api/stripe/webhook/route.ts) — it checks its
+configuration *before* it checks the signature, which is what makes an unsigned POST a
+complete test of both secrets:
+
+| Five identical results | Meaning |
+| --- | --- |
+| **`400`** | ✅ **Both secrets are set and non-empty.** The route got past its config check and rejected the missing signature, which is exactly right. |
+| `503` | ❌ `STRIPE_SECRET_KEY` **or** `STRIPE_WEBHOOK_SECRET` is missing or an **empty string** — almost always an empty upload from a non-TTY shell. Re-run the `secret put` in a real terminal. |
+| mixed `400`/`503` | Propagation is still in flight across colos. Wait and repeat; do not conclude anything from a flapping result. |
+
+This probe is safe to run repeatedly: it creates nothing, charges nothing, and an unsigned
+request can never be mistaken for a Stripe event.
+
+Staging's equivalent endpoint is `https://staging.quibo.co.uk/api/stripe/webhook` and stays
+on **test** mode.
+
+### After both steps
+
+The secrets are live immediately (each `put` publishes a version), but the **publishable
+key** from §4.4 is a `var` and only ships on the next production deploy. So the last action
+is a release. `BILLING_ENABLED` is now `true` (§8), so the keys wired here are live keys on
+an armed rail — what still stops a charge is the cohort gate and the unreachable customer
+dashboard, not this flag.
+
+## 6. Shared-account hygiene — Gabriel and Rich
+
+The account holds David's and Paul's products as well as ours, **live and taking money
+today** — 5 live charges to 11 Aug 2026, and four enabled live webhook endpoints for
+`gpsrmate.com` and a Supabase edge function. This is not a dormant account we are the first
+to use.
+
+- Everything we create is Quibo-namespaced: `quibo-production` for the endpoint,
+  Quibo-prefixed product and price names, `QUIBO` as the per-payment descriptor suffix.
+- We never modify or delete their objects, in either mode. That specifically includes the
+  **account-wide statement descriptor** (§2) and the **payout settings** (§3) — both look
+  like ours to configure and are not.
+- Sandbox is theirs. Our test-mode work belongs on staging keys.
+- Read access is a **restricted, read-only key**. That is a mechanism rather than a promise,
+  and on an account carrying someone else's live revenue it is the whole point — the same
+  reasoning as `--read-only` on the `supabase-live` MCP server.
+- Consequences of sharing, worth being clear-eyed about: our fees pay out to the same bank
+  account as their revenue, disputes and refunds sit in one dashboard, and a chargeback
+  pattern on any product affects the standing of the account all of us depend on.
+
+## 7. The move to a fresh Ltd — a constraint, not a task
+
+Rich's stated plan is that once there are customers, everything moves to a fresh Ltd. This
+account is the proving ground, not the final home. When that move happens, these must be
+re-created on the new account:
+
+- Live API keys
+- The webhook endpoint **and a new `whsec_` signing secret**
+- The product and price catalogue
+
+**Saved cards do not come with it.** The built flow saves a card mandate (`SetupIntent` with
+`usage: "off_session"`, then an off-session PaymentIntent at filing), and Stripe payment
+methods are scoped to the account that collected them. Moving them to another Stripe account
+needs a Stripe-assisted migration; the alternative is asking a real customer to re-enter
+their card.
+
+This has no build implication today and must not delay September. It is written down because
+the moment before the first live mandate is taken is the only moment it is cheap to know.
+
+**Rich has decided, 11 Aug 2026** — use the Allen Living account now, and *"we can keep these
+customers on allen living and run them both together while we migrate, people will want
+accounts every 3 months so need change cards anyhow"*. So: no migration of saved cards is
+planned; the two accounts run in parallel, and the recurring-membership card churn is
+expected to re-collect cards anyway. For a membership product that largely does answer the
+constraint. It does **not** answer it for a subbie who pays a one-off filing fee and is then
+sold the other three years — that upsell is exactly the case where we would want a card we no
+longer hold, so keep the parallel-running promise in mind when that flow is built.
+
+Note the descriptor problem in §2 was found **after** he decided, and was deliberately not
+re-opened with him: it is solved in code rather than by choosing a different account.
+
+## 8. Go-live gate — Gabriel — FLIPPED 13 Aug 2026
+
+`BILLING_ENABLED` in [config/billing.ts](../config/billing.ts) is **`true`** as of 13 Aug
+2026, on Gabriel's explicit instruction. §2–§5 are green and the pricing shape that used to
+block this is settled: two bands by claim size, £49 under a **£999** claim and £99 at or
+above (Rich, 12 Aug — he moved the boundary down from £2,000 on the acquisition economics).
+`QUIBO_FEE_AMOUNT` is no longer a placeholder, and `INTRODUCTORY_PRICING_ACTIVE` means every
+eligible charge is £10 until that flag is turned off.
+
+### The flag is necessary and nowhere near sufficient
+
+Flipping it did not start charging anyone, and it is worth being exact about why — three
+independent things would each still have to change first:
+
+| # | What still blocks a charge | Where |
+| --- | --- | --- |
+| 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404. The mandate form and the authorise route — where the charge fires — are unreachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
+| 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug, read-only). `servedClientCount()` therefore errors, `resolveCohortForLead` returns `null`, and `isBillingEligible` refuses. Fails closed by design. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
+| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. That counter is **0**. | [config/billing.ts](../config/billing.ts) |
+
+`payments` on quibo-live is still **0 rows** (verified 13 Aug), so no card has ever been
+saved and no charge has ever been attempted.
+
+### What to watch once the release lands
+
+The develop→main release carries the missing migrations *and* this flag together. After it,
+(2) resolves and the only remaining brake is the free-20 allowance in (3) plus the
+unreachable dashboard in (1). **The first real charge becomes possible the moment
+`CUSTOMER_DASHBOARD_ENABLED` is set in production AND twenty clients have authorised
+returns** — so treat setting that var as the second half of this go-live, not as a routine
+flag flip.
+
+Also outstanding, tracked in [docs/terms-fee-wording-draft.md](terms-fee-wording-draft.md):
+Aaron has not seen the reworded fee paragraph, and whether to add a floor (no charge on a
+small estimate) is Rich's open call.
+
+## Boundaries
+
+What Claude Code does not do here, and why this is a human task:
+
+- Never enters entity, bank or card details, and never creates the account.
+- Never flips `BILLING_ENABLED` **on its own initiative**. Amended 13 Aug 2026: Gabriel
+  instructed the flip directly and Claude Code made the edit, so the original absolute
+  wording no longer describes what happened. The boundary that actually matters is intact —
+  the decision to charge money was the human's, and the flag is not something to flip as a
+  side effect of other work, to "unblock" a test, or because it looks like leftover
+  scaffolding. If you are reading this while considering flipping it back, that is also a
+  Gabriel/Rich decision, not a tidy-up.
+- Never writes to the Stripe account — the restricted read-only key makes this a mechanism
+  rather than a promise.
+- Never places live keys in the repository or in the staging environment.
+- Never modifies David's or Paul's Stripe objects, in either mode.
