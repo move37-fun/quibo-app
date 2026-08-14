@@ -76,7 +76,7 @@ export const SA100_RETURN_FIRST_PAGE = 2;
  * and two cells holding the pre-printed pence `0 0`. We only fill the whole-pound cells
  * (right-aligned), one digit per cell — never the £ or pence cells. `cellXs` is the left-edge
  * x of each POUND cell, left→right, so different boxes can have different cell counts
- * (measured per box — box 9 has 5, boxes 20/21/28/31/38 have 6).
+ * (measured per box — box 9 has 5, boxes 20/21/25/28/31/38 have 6).
  *
  * THE LEADING `£` CELL IS NOT A POUND CELL and must never appear in `cellXs`. HMRC draws its
  * `£` inside the row's first 13.7pt cell, inset ~3.7pt from that cell's left edge — the same
@@ -251,6 +251,16 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
  * filler. That refusal is the point: silently omitting box 25 while box 28 still subtracts it
  * produces a form that does not reconcile against itself, which is worse than either printing
  * it or refusing.
+ *
+ * KNOW THE BLAST RADIUS BEFORE PULLING THE LEVER. The refusal lives in `prepareSa103sReturn`,
+ * which BOTH output formats share, so removing a key here does not only stop the PDF being
+ * drawn — it also 400s the ONLINE handover (`POST /api/prepared-return?format=boxes`), which
+ * needs no coordinates at all. That over-refusal is the safe direction and is deliberate: a
+ * handover missing box 25 while its box 28 still subtracts one is the same non-reconciling
+ * return, just typed in rather than posted. It is stated here because "the PDF coordinates
+ * aren't signed off" does not, on its face, sound like it should close a surface that draws
+ * nothing — and a session that discovers that only from a failing route may "fix" it by
+ * exempting the handover.
  *
  * Box 25 IS in the list: its comb above was measured from the template in the same way as the
  * other six, and lib/filing/sa103s-pdf.test.ts re-derives it from the template's own cells.

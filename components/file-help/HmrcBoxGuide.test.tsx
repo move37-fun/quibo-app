@@ -113,6 +113,35 @@ describe("HmrcBoxGuide", () => {
     expect(row?.querySelector("button")).toBeNull();
   });
 
+  it("never invites the subbie to put their OWN figure in box 25", () => {
+    // THE ASSERTION THAT ACTUALLY GUARDS THE HAZARD, and the one the "Leave blank" test
+    // above would not have caught: the footer can say "leave blank" while the HINT
+    // beside it still says "…if you have no vehicle claim", which reads to a subbie who
+    // HAS one as permission to write their own number in. They would then copy our box
+    // 28 — derived with `capitalAllowances: 0` — and post a return whose box 28 does not
+    // reconcile against the box 25 above it. Asserted on the WHOLE row (label + hint +
+    // footer), because it does not matter which part of it does the inviting.
+    renderGuide();
+    const row = screen
+      .getAllByRole("listitem")
+      .find((li) => /Box 25(?![\d.])/.test(li.textContent ?? ""));
+    const text = row?.textContent ?? "";
+    // THE ASSERTION THAT CATCHES THE ACTUAL REGRESSION. The rejected hint —
+    // "leave it blank IF YOU have no vehicle claim" — contains no "enter" and no
+    // "your own figures", so a test looking only for those words would have passed
+    // it. What made it dangerous was making the blank CONDITIONAL on the subbie's
+    // own circumstances, which silently states the complement: if you do have one,
+    // put it in. Nothing on this row may be contingent on their situation, because
+    // this surface never asked about it. (Boxes 28/31 legitimately say "if box 21
+    // isn't a profit" — hence scoping this to the box-25 row.)
+    expect(text).not.toMatch(/if you/i);
+    expect(text).not.toMatch(/\benter\b/i);
+    expect(text).not.toMatch(/your own (records|figures|working)/i);
+    // And no way to type one in either: box 20's inline money input is the only one on
+    // this screen, so a stray input here would be a route to the same wrong return.
+    expect(row?.querySelector("input")).toBeNull();
+  });
+
   it("shows the engine's own disclaimer rather than a retyped one", () => {
     renderGuide();
     expect(screen.getByText(estimate.disclaimer)).toBeTruthy();

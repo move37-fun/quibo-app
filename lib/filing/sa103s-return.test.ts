@@ -768,11 +768,21 @@ describe("prepareSa103sReturn — the layout invariant", () => {
   });
 
   it("does not refuse for a box that carries no value", () => {
-    // Box 25 is absent from a no-car return, so an unsigned box 25 is harmless there:
-    // nothing is omitted and nothing subtracts it. The refusal is about VALUES that
-    // cannot be placed, not about boxes that exist.
+    // Box 25 is absent from a no-car return, so pulling it from the signed-off list is
+    // harmless there: nothing is omitted and nothing subtracts it. The refusal is about
+    // VALUES that cannot be placed, not about boxes that exist.
+    //
+    // THE ROLLBACK SHAPE, deliberately, and not `signedOffBoxes: []`. An empty list
+    // leaves boxes 9/20/21/28/31/38 unsigned as well, so it throws for a reason that has
+    // nothing to do with box 25 — which would make this test assert the OPPOSITE of its
+    // own name while staying green.
     expect(() =>
-      prepareSa103sReturn({ ...fixture(), signedOffBoxes: [] }),
-    ).toThrow(/layout invariant violated/i);
+      prepareSa103sReturn({
+        ...fixture(), // no capital allowance, so box 25 never reaches the return
+        signedOffBoxes: SA103S_LAYOUT_SIGNED_OFF_BOXES.filter(
+          (key) => key !== "capitalAllowances",
+        ),
+      }),
+    ).not.toThrow();
   });
 });

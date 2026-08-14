@@ -987,6 +987,14 @@ describe("SA103S box 25 — the car's capital allowance, drawn on the page", () 
     // The leftmost glyph on the row is HMRC's £, sitting left of the first pound cell.
     expect(onBaseline[0].char).toBe("£");
     expect(onBaseline[0].x).toBeLessThan(comb.cellXs[0]);
+
+    // …and clear at the OTHER end too, which is the half the name promises and an
+    // assertion on the £ alone would not deliver. Everything at or right of the first
+    // pence cell (182.2) must be HMRC's own pre-printed "0 0" — exactly two glyphs. A
+    // digit of ours spilling past the last pound cell would add a third and fail here,
+    // rather than printing "£1,200.00" as "£120 000" on a posted return.
+    const pence = onBaseline.filter((c) => c.x >= 182.2);
+    expect(pence.map((c) => c.char).join("")).toBe("00");
   });
 });
 

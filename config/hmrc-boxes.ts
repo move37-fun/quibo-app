@@ -279,7 +279,17 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // The form's own printed heading, read off the 2025-26 template rather than
     // remembered: SES 2 prints "25 Other capital allowances".
     label: "Other capital allowances",
-    hint: "Tax relief for your vehicle. A car can't go in your expenses, so its relief comes here instead — leave it blank if you have no vehicle claim.",
+    // THE HINT MUST NEVER INVITE THE SUBBIE TO SUPPLY THEIR OWN FIGURE, and this row is
+    // the one place in the map where that is a live hazard. The hint is shared by every
+    // surface: the online handover (where we DO supply a figure) and the estimate-based
+    // HmrcBoxGuide (where box 25 is always `notApplicable`, because the calculator has no
+    // vehicle question). An earlier wording ended "leave it blank if you have no vehicle
+    // claim" — which reads, to a subbie who HAS one, as an invitation to write their own
+    // number in. They would then copy OUR box 28, computed with `capitalAllowances: 0`,
+    // and post a return whose box 28 does not reconcile against the box 25 above it.
+    // So: state what the box is, say the figure is ours, and instruct only in the safe
+    // direction (no amount shown ⇒ empty).
+    hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. We work this figure out from what you told us — where no amount is shown, the box stays empty.",
   },
   {
     box: "28",
