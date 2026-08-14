@@ -8,19 +8,29 @@
  * access, and this page gated on ADMIN_DASHBOARD_ENABLED alone.
  */
 
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +78,30 @@ export default async function DashboardPage({
               or spoken to us, get in touch and we&apos;ll link things up — this
               is not an error, just nothing to show yet.
             </p>
+            <p>
+              If you haven&apos;t started a claim yet, check what you&apos;re
+              owed and we&apos;ll take it from there. Use this same email
+              address and it will show up here.
+            </p>
           </CardContent>
+          {/*
+           * The dead end this fixes: signup creates an account but no lead, and
+           * findAdoptableCases matches on `leads` — so a genuine self-serve
+           * customer landed on a card with no link, no form and no mailto.
+           *
+           * DELIBERATELY NOT "create a lead at signup". `leads` requires
+           * `consent` with a server-determined `consent_method`, and a
+           * NOT NULL `tax_year` with no default. A signup carries neither, so
+           * minting a row here would forge a consent record nobody gave —
+           * exactly what .claude/rules/admin-dashboard.md refuses for the same
+           * reason on the admin side. The calculator is the surface that
+           * legitimately collects both, so we send them there.
+           */}
+          <CardFooter>
+            <Button render={<Link href="/#trades" />}>
+              Check what you&apos;re owed
+            </Button>
+          </CardFooter>
         </Card>
       </main>
     );
@@ -110,15 +143,20 @@ export default async function DashboardPage({
   // use-of-home question reachable at all. At First-20 volumes (≤12 statements)
   // the arithmetic is trivial.
   const store = getLiveQuestionStore();
-  const [loaded, answers, locks, knownVehicles] = await Promise.all([
-    loadCaseProposals(selectedCase.leadId),
-    store.listAnswers(selectedCase.leadId),
-    // Per PERSON, not per case — HMRC's method rule follows the vehicle across
-    // tax years. Must match the questions page exactly or the two screens
-    // disagree about how many questions are waiting.
-    store.listMethodLocks(profile.id),
-    store.listVehicles(profile.id),
-  ]);
+  const [loaded, answers, locks, knownVehicles, authorisation] =
+    await Promise.all([
+      loadCaseProposals(selectedCase.leadId),
+      store.listAnswers(selectedCase.leadId),
+      // Per PERSON, not per case — HMRC's method rule follows the vehicle across
+      // tax years. Must match the questions page exactly or the two screens
+      // disagree about how many questions are waiting.
+      store.listMethodLocks(profile.id),
+      store.listVehicles(profile.id),
+      // The ARTEFACT that says this case has been authorised. Batched into the
+      // same round-trip as the four above, so the overview costs no extra
+      // latency for knowing where the customer actually is.
+      getAuthorisationStore().latestForLead(selectedCase.leadId),
+    ]);
 
   if (loaded.kind === "unavailable") {
     return (
@@ -153,6 +191,16 @@ export default async function DashboardPage({
         leadId={selectedCase.leadId}
         proposalCount={proposals.length}
         outstanding={outstanding}
+        // From the artefact, never from client state — this is what makes the
+        // prepared return survive a reload. See lib/case-status/next-step.ts.
+        authorised={authorisation !== null}
+        // The flag is read HERE, server-side, exactly as the questions page
+        // does it; CaseOverview never reads one.
+        preparedReturnHref={
+          PAPER_POST_FLOW_ENABLED
+            ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+            : null
+        }
       />
     </main>
   );

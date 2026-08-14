@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
@@ -6,6 +7,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { CaseProgress } from "@/components/upload/CaseProgress";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -141,6 +143,27 @@ export default async function UploadPage({
           <div className="border-border mt-10 border-t pt-10">
             <StatementUploadForm ownership={{ kind: "token", token }} />
           </div>
+        )}
+
+        {/*
+          The way OUT of this page. It was a cul-de-sac: a subbie who uploaded
+          through a staff-minted link had no route into an account, so the only
+          place they could ever check their case was by keeping this URL.
+
+          Shown only when accounts are lit, and only for a lead we resolved —
+          a link to sign in is useless on an expired token where we cannot even
+          say whose case it is. Deliberately points at /login rather than
+          /signup: this subbie already exists as a lead, and the sign-in page
+          links onward to sign-up for anyone who needs it.
+        */}
+        {CUSTOMER_DASHBOARD_ENABLED && progressLeadId && (
+          <p className="text-muted-foreground mt-8 text-center text-sm">
+            Want to follow your claim without this link?{" "}
+            <Link href="/login" className="text-foreground underline">
+              Sign in
+            </Link>{" "}
+            with the email address you gave us.
+          </p>
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
