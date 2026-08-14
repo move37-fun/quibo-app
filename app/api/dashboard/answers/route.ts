@@ -175,6 +175,35 @@ function isValidAnswer(value: unknown): value is Answer {
         v.privateUsePercent >= 0 &&
         v.privateUsePercent <= 100
       );
+    // Same percentage bounds as `apportionment` above, but per vehicle and
+    // required on every ACTUALS vehicle (car or van) rather than per merchant
+    // group — see the type's doc.
+    case "vehicle_private_use":
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        typeof v.privateUsePercent === "number" &&
+        Number.isFinite(v.privateUsePercent) &&
+        v.privateUsePercent >= 0 &&
+        v.privateUsePercent <= 100
+      );
+    case "vehicle_acquisition":
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        typeof v.acquiredInTaxYear === "boolean" &&
+        // The cost is present EXACTLY when the car was bought this year. A cost
+        // on a car bought earlier would be read as a pool balance it is not;
+        // a missing cost on one bought this year has nothing to compute from.
+        (v.acquiredInTaxYear
+          ? isNonNegativeInteger(v.costPence)
+          : v.costPence === null)
+      );
+    case "vehicle_co2":
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        typeof v.co2GramsPerKm === "number" &&
+        Number.isFinite(v.co2GramsPerKm) &&
+        v.co2GramsPerKm >= 0
+      );
     // No `capital_item` case: the outcome was deleted with Aaron's cash-basis
     // ruling (7 Aug 2026), so plant is claimed as an ordinary expense through
     // the confirm_* kinds. A stale client still posting that kind falls to
@@ -381,7 +410,10 @@ export async function POST(request: Request) {
     if (
       (answer.kind === "motor_method" ||
         answer.kind === "vehicle_attribution" ||
-        answer.kind === "missing_vehicle_costs") &&
+        answer.kind === "missing_vehicle_costs" ||
+        answer.kind === "vehicle_private_use" ||
+        answer.kind === "vehicle_acquisition" ||
+        answer.kind === "vehicle_co2") &&
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });

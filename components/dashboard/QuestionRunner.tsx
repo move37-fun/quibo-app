@@ -253,6 +253,16 @@ function SingleQuestion({
       );
     case "apportionment":
       return <ApportionmentQuestion question={question} onAnswer={onAnswer} />;
+    // MINIMAL PLACEHOLDER, deliberately not a real screen: task 3 only has to
+    // keep this exhaustive switch compiling once buildQuestions() can emit
+    // these three kinds. Task 9 owns the real UI (a private-use share input, an
+    // acquisition yes/no + cost, and a CO2 figure) — until then these render
+    // nothing rather than crashing, and the flow simply cannot progress past
+    // one, which is acceptable because no shipped path reaches them yet.
+    case "vehicle_private_use":
+    case "vehicle_acquisition":
+    case "vehicle_co2":
+      return null;
     default: {
       // Exhaustiveness check: a new QuestionKind added to types.ts without a
       // case here is a compile error, not a silently-blank screen.

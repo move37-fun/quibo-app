@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import type { Vehicle } from "./method-lock";
 import { buildQuestions } from "./questions";
-import type { Answer } from "./types";
+import { type Answer, questionId } from "./types";
 
 function proposal(merchantKey: string, outcome: Proposal["outcome"]): Proposal {
   return asProposal({
@@ -48,6 +48,31 @@ function methodAnswer(vehicle: Vehicle, method: "mileage" | "actuals"): Answer {
     vehicleId: vehicle.id,
     method,
     businessMiles: method === "mileage" ? 8_000 : null,
+  };
+}
+
+/** One vehicle's private-use share, answered. */
+function privateUseAnswer(vehicle: Vehicle, privateUsePercent: number): Answer {
+  return {
+    questionId: questionId("vehicle_private_use", vehicle.id),
+    kind: "vehicle_private_use",
+    vehicleId: vehicle.id,
+    privateUsePercent,
+  };
+}
+
+/** Whether (and for how much) a car was bought this tax year. */
+function acquisitionAnswer(
+  vehicle: Vehicle,
+  acquiredInTaxYear: boolean,
+  costPence: number | null,
+): Answer {
+  return {
+    questionId: questionId("vehicle_acquisition", vehicle.id),
+    kind: "vehicle_acquisition",
+    vehicleId: vehicle.id,
+    acquiredInTaxYear,
+    costPence,
   };
 }
 
@@ -621,5 +646,82 @@ describe("buildQuestions", () => {
     expect(
       ask([], [], "actuals").some((q) => q.kind === "missing_vehicle_costs"),
     ).toBe(false);
+  });
+});
+
+describe("capital-allowance questions — actuals only, cars only", () => {
+  const astra: Vehicle = { id: "v1", label: "Astra", kind: "car" };
+  const corsa: Vehicle = { id: "v2", label: "Corsa", kind: "car" };
+  const transit: Vehicle = { id: "v1", label: "Transit", kind: "van" };
+
+  it("asks private use for every ACTUALS vehicle", () => {
+    const questions = buildQuestions(
+      [motor],
+      [rosterAnswer(astra), methodAnswer(astra, "actuals")],
+    );
+    expect(questions.map((q) => q.id)).toContain(
+      questionId("vehicle_private_use", "v1"),
+    );
+  });
+
+  // Aaron: "If mileage claimed then no capital allowances anyway." Enforced by
+  // the question set, not by a later filter.
+  it("asks NOTHING capital-allowance-shaped for a mileage vehicle", () => {
+    const questions = buildQuestions(
+      [motor],
+      [rosterAnswer(astra), methodAnswer(astra, "mileage")],
+    );
+    const ids = questions.map((q) => q.id);
+    expect(ids).not.toContain(questionId("vehicle_private_use", "v1"));
+    expect(ids).not.toContain(questionId("vehicle_acquisition", "v1"));
+  });
+
+  // A van's purchase is an ordinary expense under the cash basis, so it has no
+  // allowance to compute — but it DOES still get the private-use question,
+  // because that apportions its missing_vehicle_costs.
+  it("asks a van for private use but never for acquisition", () => {
+    const questions = buildQuestions(
+      [motor],
+      [rosterAnswer(transit), methodAnswer(transit, "actuals")],
+    );
+    const ids = questions.map((q) => q.id);
+    expect(ids).toContain(questionId("vehicle_private_use", "v1"));
+    expect(ids).not.toContain(questionId("vehicle_acquisition", "v1"));
+  });
+
+  it("asks CO2 only once acquisition says the car was bought this year", () => {
+    const base = [
+      rosterAnswer(astra),
+      methodAnswer(astra, "actuals"),
+      privateUseAnswer(astra, 20),
+    ];
+
+    const notBought = buildQuestions(
+      [motor],
+      [...base, acquisitionAnswer(astra, false, null)],
+    );
+    expect(notBought.map((q) => q.id)).not.toContain(
+      questionId("vehicle_co2", "v1"),
+    );
+
+    const bought = buildQuestions(
+      [motor],
+      [...base, acquisitionAnswer(astra, true, 2_000_000)],
+    );
+    expect(bought.map((q) => q.id)).toContain(questionId("vehicle_co2", "v1"));
+  });
+
+  it("asks each of two actuals cars separately", () => {
+    const questions = buildQuestions(
+      [motor],
+      [
+        rosterAnswer(astra, corsa),
+        methodAnswer(astra, "actuals"),
+        methodAnswer(corsa, "actuals"),
+      ],
+    );
+    const ids = questions.map((q) => q.id);
+    expect(ids).toContain(questionId("vehicle_acquisition", "v1"));
+    expect(ids).toContain(questionId("vehicle_acquisition", "v2"));
   });
 });

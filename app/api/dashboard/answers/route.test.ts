@@ -530,6 +530,115 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("rejects a private-use share above 100", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `vehicle_private_use:${OWNED_VEHICLE.id}`,
+          kind: "vehicle_private_use",
+          vehicleId: OWNED_VEHICLE.id,
+          privateUsePercent: 101,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects an acquisition cost on a car NOT bought this year", async () => {
+    // A cost on a car bought earlier would be read as a pool balance it isn't.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `vehicle_acquisition:${OWNED_VEHICLE.id}`,
+          kind: "vehicle_acquisition",
+          vehicleId: OWNED_VEHICLE.id,
+          acquiredInTaxYear: false,
+          costPence: 2_000_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing cost on a car bought this year", async () => {
+    // A car bought this year with no cost has nothing to compute an allowance
+    // from.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `vehicle_acquisition:${OWNED_VEHICLE.id}`,
+          kind: "vehicle_acquisition",
+          vehicleId: OWNED_VEHICLE.id,
+          acquiredInTaxYear: true,
+          costPence: null,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("accepts an acquisition answer that carries both the boolean and the cost consistently", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `vehicle_acquisition:${OWNED_VEHICLE.id}`,
+          kind: "vehicle_acquisition",
+          vehicleId: OWNED_VEHICLE.id,
+          acquiredInTaxYear: true,
+          costPence: 2_000_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a vehicleId that is not on the caller's roster", async () => {
+    // Same ownership re-check already enforced for motor_method,
+    // vehicle_attribution and missing_vehicle_costs — a stranger's vehicle id
+    // must 404 here too, not merely fail shape validation. This is a DIFFERENT
+    // status from the brief's own illustrative snippet (which wrote 400): the
+    // route's existing ownership check ("REFUSES a vehicle id the session's
+    // profile does not own", above) already established 404 as the answer for
+    // exactly this class of rejection, so this test follows that precedent
+    // rather than the brief's shorthand.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_co2:someone-elses-car",
+          kind: "vehicle_co2",
+          vehicleId: "someone-elses-car",
+          co2GramsPerKm: 120,
+        },
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid CO2 answer for an owned car", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: `vehicle_co2:${OWNED_VEHICLE.id}`,
+          kind: "vehicle_co2",
+          vehicleId: OWNED_VEHICLE.id,
+          co2GramsPerKm: 120,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+
   it("accepts a turnover declaration with both figures", async () => {
     const res = await POST(
       post({
