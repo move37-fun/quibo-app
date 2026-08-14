@@ -553,10 +553,14 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
   // SA103S_BOX_MAP's contents — a value can only reach the form if it reaches this array.
   //
   // Fail-closed and LOUD, because the failure it guards against is silent: adding box 8 or a
-  // capital-allowance box to the map would tick "traditional accounting" or populate boxes
-  // Aaron requires empty, on a return the subbie signs, while every figure still reconciles
-  // and every existing test stays green. It also protects the box 28 = box 21 shortcut, which
-  // is only correct while boxes 22–25.2, 26, 27, 29 and 30 are empty. See
+  // still-forbidden capital-allowance box to the map would tick "traditional accounting" or
+  // populate a box Aaron requires empty, on a return the subbie signs, while every figure
+  // still reconciles and every existing test stays green. It also protects the REAL box 28/31
+  // formula in `computeSa103sBoxes` (box 28 = box 21 + box 26 + box 27 − boxes 22 to 25.2, box
+  // 31 = box 28 + box 30 − box 29), which needs boxes 22–24, 25.1, 25.2, 26, 27, 29 and 30 to
+  // stay at zero. Box 25 is the one deliberate exception: a car claimed on actual costs cannot
+  // be expensed under the cash basis, so its relief is a capital allowance there instead, and
+  // `computeSa103sBoxes` subtracts it as a real term rather than assuming it's empty. See
   // SA103S_CASH_BASIS_EMPTY_BOXES for Aaron's wording and box 8's inverted polarity.
   //
   // A throw is right rather than a filter: silently dropping the box would keep the return
