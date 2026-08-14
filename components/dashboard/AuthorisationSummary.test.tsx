@@ -57,6 +57,8 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     overpaidPence: 276_820,
     withheldDisposalPence: null,
     declaredCisMaterialsPence: null,
+    capitalAllowancePence: 0,
+    capitalAllowances: [],
     ...over,
   };
 }

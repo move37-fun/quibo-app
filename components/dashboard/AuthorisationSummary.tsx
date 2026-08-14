@@ -35,6 +35,8 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
     "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
   use_of_home_months_not_answered:
     "Tell us how many months you worked from home and we'll add your use-of-home allowance to this total.",
+  vehicle_private_use_not_answered:
+    "Tell us how much you use your vehicle privately and we'll add its running costs to this total.",
 };
 
 /**

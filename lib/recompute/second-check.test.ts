@@ -66,6 +66,8 @@ function result(
     overpaidPence: 0,
     withheldDisposalPence: null,
     declaredCisMaterialsPence,
+    capitalAllowancePence: 0,
+    capitalAllowances: [],
   };
 }
 

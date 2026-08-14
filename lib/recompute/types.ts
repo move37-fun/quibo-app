@@ -46,7 +46,16 @@ export type WithheldReason =
    * count to zero — would render a £0 use-of-home line that looks like a
    * decided nil claim.
    */
-  | "use_of_home_months_not_answered";
+  | "use_of_home_months_not_answered"
+  /**
+   * Vehicle costs given, but the private-use share for that vehicle is not.
+   *
+   * These costs used to be claimed WHOLE, which over-claimed for anyone with
+   * any private use. Withholding rather than claiming at 100% is the same
+   * "absent is not zero" rule as use_of_home_months_not_answered — and here it
+   * errs toward under-claiming, which is the safe direction.
+   */
+  | "vehicle_private_use_not_answered";
 
 /** Why recompute produced no figure at all. */
 export type RecomputeRefusal =
@@ -151,6 +160,25 @@ export interface RecomputeResult {
    * is the opposite — a cost we were never entitled to count.
    */
   declaredCisMaterialsPence: Pence | null;
+  /**
+   * The total capital allowance reaching box 25 — pence, before the
+   * pence→pounds rounding `computeSa103sBoxes` does on its own.
+   *
+   * Deliberately NOT part of `ExpenseComponents`: that struct's total becomes
+   * box 20, and every entry in its `withheld` list documents something that
+   * would otherwise have reduced box 20. A capital allowance reduces box 28
+   * instead, so filing it alongside the expense withholdings would tell a
+   * reader the opposite of the truth — the same argument `withheldDisposalPence`
+   * and `declaredCisMaterialsPence` already make for their own reasons.
+   */
+  capitalAllowancePence: Pence;
+  /**
+   * Per-vehicle detail behind `capitalAllowancePence`, including withheld cars
+   * — carried here rather than folded into `expenses.withheld` for the same
+   * reason as the field above: a car withheld from box 25 is not an expense
+   * withheld from box 20, and the two lists must not be confused.
+   */
+  capitalAllowances: readonly VehicleCapitalAllowance[];
 }
 
 export type RecomputeOutcome =

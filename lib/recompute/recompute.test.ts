@@ -35,6 +35,76 @@ function input(over: Partial<RecomputeInput> = {}): RecomputeInput {
   };
 }
 
+/** A single car, on actuals, bought this tax year — the only allowed case. */
+function inputWithFirstYearCar(opts: {
+  costPence: number;
+  co2: number;
+  privateUsePercent: number;
+}): RecomputeInput {
+  return input({
+    answers: [
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [{ id: "v1", label: "Astra", kind: "car" }],
+      },
+      {
+        questionId: "motor_method:v1",
+        kind: "motor_method",
+        vehicleId: "v1",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "vehicle_private_use:v1",
+        kind: "vehicle_private_use",
+        vehicleId: "v1",
+        privateUsePercent: opts.privateUsePercent,
+      },
+      {
+        questionId: "vehicle_acquisition:v1",
+        kind: "vehicle_acquisition",
+        vehicleId: "v1",
+        acquiredInTaxYear: true,
+        costPence: opts.costPence,
+      },
+      {
+        questionId: "vehicle_co2:v1",
+        kind: "vehicle_co2",
+        vehicleId: "v1",
+        co2GramsPerKm: opts.co2,
+      },
+    ],
+  });
+}
+
+/** A single car, on actuals, bought in an earlier year — pool balance unknown. */
+function inputWithOlderCar(): RecomputeInput {
+  return input({
+    answers: [
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [{ id: "v1", label: "Astra", kind: "car" }],
+      },
+      {
+        questionId: "motor_method:v1",
+        kind: "motor_method",
+        vehicleId: "v1",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "vehicle_acquisition:v1",
+        kind: "vehicle_acquisition",
+        vehicleId: "v1",
+        acquiredInTaxYear: false,
+        costPence: null,
+      },
+    ],
+  });
+}
+
 describe("recomputeSupportsTaxYear", () => {
   it("accepts the signed-off year in both notations", () => {
     expect(recomputeSupportsTaxYear("2025/26")).toBe(true);
@@ -150,6 +220,35 @@ describe("recompute", () => {
     const out = recompute(input({ answers }));
     if (!out.ok) throw new Error("expected ok");
     expect(out.result.expenses.withheld).toContain("use_of_home_below_minimum");
+  });
+
+  it("puts the capital allowance in box 25 and reduces box 28 by it", () => {
+    const out = recompute(
+      inputWithFirstYearCar({
+        costPence: 2_000_000,
+        co2: 120,
+        privateUsePercent: 0,
+      }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.result.capitalAllowancePence).toBe(120_000); // £20,000 x 6%
+    expect(out.result.boxes.box25).toBe(1_200);
+    expect(out.result.boxes.box28).toBe(out.result.boxes.box21 - 1_200);
+  });
+
+  it("keeps a withheld car visible without putting a figure in box 25", () => {
+    const out = recompute(inputWithOlderCar());
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.result.boxes.box25).toBeNull();
+    expect(out.result.capitalAllowances).toEqual([
+      {
+        vehicleId: "v1",
+        kind: "withheld",
+        reason: "capital_allowance_not_first_year",
+      },
+    ]);
   });
 });
 

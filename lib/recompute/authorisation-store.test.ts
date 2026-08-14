@@ -43,6 +43,8 @@ function result(box20: number): RecomputeResult {
     // required on RecomputeResult since the cash-basis disposal question landed.
     withheldDisposalPence: null,
     declaredCisMaterialsPence: null,
+    capitalAllowancePence: 0,
+    capitalAllowances: [],
   };
 }
 

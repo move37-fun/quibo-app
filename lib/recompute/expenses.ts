@@ -128,20 +128,48 @@ export function computeExpenseComponents(
   }
 
   // Vehicle costs the bank statement never saw (cash fuel, a cash repair).
-  // ACTUALS ONLY, now decided PER VEHICLE: under mileage the flat rate already
-  // covers that vehicle's running costs, so adding these on top is exactly the
-  // double-claim the method lock prevents — but a mixed-method subbie's OTHER
-  // van is on actuals and its missing costs are a real claim. Summed, because
-  // two vans on actuals have two sets of tax/MOT/insurance.
-  const missingVehiclePence: Pence = sumPence(
-    caseAnswers(answers, "missing_vehicle_costs").flatMap((a) =>
-      a.kind === "missing_vehicle_costs" &&
-      a.additionalPence !== null &&
-      !mileageVehicles.has(a.vehicleId)
-        ? [a.additionalPence]
+  // ACTUALS ONLY and PER VEHICLE, as before — under mileage the flat rate
+  // already covers that vehicle's running costs.
+  //
+  // NOW APPORTIONED FOR PRIVATE USE. Aaron, 2026-08-10: "any personal usage
+  // adjustments needs to apply to motor expenses and the capital allowance
+  // claim." These were previously summed WHOLE, so a van used 20% privately
+  // claimed 100% of its tax, MOT and insurance — an over-claim that reconciled
+  // against everything on the page. Bank-statement motor spend was already
+  // apportioned per merchant group, so this was the only unapportioned motor
+  // cost left.
+  //
+  // An UNANSWERED share withholds rather than claiming whole: absent is not
+  // zero, the same rule as use_of_home_months_not_answered.
+  const privateUseByVehicle = new Map(
+    caseAnswers(answers, "vehicle_private_use").flatMap((a) =>
+      a.kind === "vehicle_private_use"
+        ? [[a.vehicleId, a.privateUsePercent] as const]
         : [],
     ),
   );
+
+  let missingVehicleWithheld = false;
+  const missingVehiclePence: Pence = sumPence(
+    caseAnswers(answers, "missing_vehicle_costs").flatMap((a) => {
+      if (
+        a.kind !== "missing_vehicle_costs" ||
+        a.additionalPence === null ||
+        mileageVehicles.has(a.vehicleId)
+      ) {
+        return [];
+      }
+      const privateUsePercent = privateUseByVehicle.get(a.vehicleId);
+      if (privateUsePercent === undefined) {
+        missingVehicleWithheld = true;
+        return [];
+      }
+      return [
+        Math.round((a.additionalPence * (100 - privateUsePercent)) / 100),
+      ];
+    }),
+  );
+  if (missingVehicleWithheld) withheld.push("vehicle_private_use_not_answered");
 
   // Use of home, from HMRC's hours-banded flat rate. The rate is PER MONTH, so
   // the month count is a required argument — see `RecomputeInput`'s comment on
