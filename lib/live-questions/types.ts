@@ -45,6 +45,17 @@ export type QuestionKind =
   | "missing_vehicle_costs"
   | "turnover_declared"
   /**
+   * How much of what they were paid was shown as materials on their CIS
+   * statements.
+   *
+   * CAPTURED SO WE CAN SAY WE DO NOT USE IT (Aaron, 2026-08-13). The materials
+   * figure on a CIS voucher is not evidence a cost was incurred — a contractor
+   * may show materials purely so tax is not stopped at source on that slice —
+   * so it must never reduce profit. The subbie's real spend reaches us through
+   * their categorised merchant transactions instead.
+   */
+  | "cis_materials_declared"
+  /**
    * Did they sell any tools, plant or equipment this year, and for how much?
    *
    * ASKED, never derived — see config/disposal.ts. The categoriser groups money
@@ -99,6 +110,7 @@ export type Question =
   | { id: string; kind: "use_of_home_months" }
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
+  | { id: string; kind: "cis_materials_declared" }
   | { id: string; kind: "disposal_proceeds" }
   /**
    * Which vehicle this motor spend was for.
@@ -188,6 +200,30 @@ export type Answer =
       kind: "turnover_declared";
       turnoverPence: Pence;
       cisDeductedPence: Pence;
+    }
+  /**
+   * The materials element shown on their CIS statements for the year.
+   *
+   * CAPTURED, AND DELIBERATELY NOT USED AS A COST. Aaron, 2026-08-13: "we
+   * shouldn't pull the expense of the materials from the CIS statements… some
+   * subbies say there is materials on the cis so tax isn't stopped at source,
+   * it doesn't always mean there was materials. Also the client should have
+   * proof of any expense claim, the cis voucher isn't proof, the builders
+   * merchant invoices/payments are."
+   *
+   * So this figure NEVER reduces profit and NEVER reaches box 20. It earns its
+   * place for two other reasons: it lets the screen tell the customer plainly
+   * that we do not treat it as a cost (so they know to give us the real spend),
+   * and it is the declared side of the second check that compares it against
+   * what they actually claimed at merchants.
+   *
+   * ZERO IS A REAL ANSWER — "my statements show no materials" — for the same
+   * reason as `disposal_proceeds`: an absent answer means still outstanding.
+   */
+  | {
+      questionId: string;
+      kind: "cis_materials_declared";
+      materialsPence: Pence;
     }
   /**
    * What they sold previously-expensed kit for this year.

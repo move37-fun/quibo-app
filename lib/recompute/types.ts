@@ -133,6 +133,23 @@ export interface RecomputeResult {
    * which way the total is incomplete.
    */
   withheldDisposalPence: Pence | null;
+  /**
+   * The materials figure the customer read off their CIS statements, carried
+   * here EXPLICITLY SO IT IS VISIBLE THAT IT REACHES NO BOX. Null when they
+   * declared none or have not been asked yet.
+   *
+   * Aaron, 2026-08-13: a materials figure on a CIS voucher is not proof a cost
+   * was incurred, so it must never reduce profit — the merchant invoices are
+   * the proof, and those arrive as ordinary categorised claims. It is NOT
+   * subtracted anywhere; carrying it lets the second check compare what they
+   * said was on their statements against what they actually claimed.
+   *
+   * Like `withheldDisposalPence` and for the same reason, this is deliberately
+   * not a `WithheldReason`: that list is expenses-only and every entry there
+   * reduces box 20, so a reader would take this as a cost we left out when it
+   * is the opposite — a cost we were never entitled to count.
+   */
+  declaredCisMaterialsPence: Pence | null;
 }
 
 export type RecomputeOutcome =

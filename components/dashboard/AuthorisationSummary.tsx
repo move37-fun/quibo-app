@@ -115,6 +115,30 @@ export function AuthorisationSummary({
           </p>
         )}
 
+        {/* Aaron, 2026-08-13: "We should also make it clear we do not use that
+            figure as the cost, so they need to tell us the cost separately."
+            Said HERE as well as on the question, because this is the screen
+            where a customer checks their figures against their paperwork and
+            wonders why a number they gave us is not in the total.
+
+            Only when they declared something — telling someone whose statements
+            showed no materials that we have not counted their materials is
+            noise about a figure that never existed. */}
+        {result.declaredCisMaterialsPence !== null &&
+          result.declaredCisMaterialsPence > 0 && (
+            <p
+              data-slot="declared-cis-materials"
+              className="text-sm text-muted-foreground"
+            >
+              Your CIS statements show{" "}
+              {formatPence(result.declaredCisMaterialsPence)} of materials. That
+              is part of what you were paid, so it is in your turnover — but we
+              don&apos;t treat it as a cost, because the statement isn&apos;t
+              proof you paid for anything. Materials you actually bought are
+              claimed from your own receipts and payments instead.
+            </p>
+          )}
+
         {flags.length > 0 && (
           <ul
             data-slot="second-check-flags"

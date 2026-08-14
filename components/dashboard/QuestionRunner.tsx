@@ -208,6 +208,13 @@ function SingleQuestion({
           onAnswer={onAnswer}
         />
       );
+    case "cis_materials_declared":
+      return (
+        <CisMaterialsDeclaredQuestion
+          questionId={question.id}
+          onAnswer={onAnswer}
+        />
+      );
     case "disposal_proceeds":
       return (
         <DisposalProceedsQuestion
@@ -839,6 +846,86 @@ function TurnoverDeclaredQuestion({
               kind: "turnover_declared",
               turnoverPence: turnoverPence as number,
               cisDeductedPence: cisPence as number,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * How much of what they were paid was shown as materials on their CIS statements?
+ *
+ * THE SCREEN'S REAL JOB IS THE SENTENCE THAT SAYS WE DO NOT USE IT. Aaron ruled
+ * on 2026-08-13 that a materials figure on a CIS voucher is not proof a cost was
+ * incurred — a contractor may print one purely so tax is not stopped at source —
+ * so it must never reduce profit, and the subbie has to be told their real spend
+ * belongs somewhere else. Asking for the figure and then visibly setting it
+ * aside communicates that far better than a sentence in the small print.
+ *
+ * Placed immediately after the turnover question because it is read off the SAME
+ * statements; splitting them would make the subbie find the paperwork twice.
+ */
+function CisMaterialsDeclaredQuestion({
+  questionId,
+  onAnswer,
+}: {
+  questionId: string;
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [materials, setMaterials] = useState("");
+  // Same negative-parsing caveat as TurnoverDeclaredQuestion: `parseAmountToPence`
+  // reads "-50" and "(50)" as negative, and the API rejects those, so the button
+  // stays disabled rather than the request 400ing on a figure the screen took.
+  const materialsPence =
+    materials.trim() === "" ? null : parseAmountToPence(materials);
+  const valid = materialsPence !== null && materialsPence >= 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          How much of that was for materials, on your CIS statements?
+        </CardTitle>
+        <CardDescription>
+          Your CIS statements may show a materials figure — the part your CIS
+          tax was not charged on. Enter the total for the whole tax year.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">
+            Materials shown on your CIS statements
+          </span>
+          <Input
+            inputMode="decimal"
+            value={materials}
+            onChange={(e) => setMaterials(e.target.value)}
+            placeholder="e.g. 4000"
+          />
+        </div>
+        {/* THE POINT OF THE SCREEN. Static and never an error state — zero is a
+            real answer, and a subbie who reads this as a validation failure
+            will invent a figure. The second sentence is what stops someone
+            assuming this figure already claimed their materials for them. */}
+        <p className="text-sm text-muted-foreground">
+          If your statements do not show any materials, enter 0. We do not treat
+          this as a cost — it is not proof you paid for anything. What you
+          actually spent at merchants is claimed from your own receipts and bank
+          transactions instead.
+        </p>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            onAnswer({
+              questionId,
+              kind: "cis_materials_declared",
+              materialsPence: materialsPence as number,
             })
           }
         >

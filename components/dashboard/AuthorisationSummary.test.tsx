@@ -55,6 +55,7 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     taxDuePence: 323_180,
     overpaidPence: 276_820,
     withheldDisposalPence: null,
+    declaredCisMaterialsPence: null,
     ...over,
   };
 }
@@ -177,6 +178,47 @@ describe("AuthorisationSummary", () => {
       />,
     );
     expect(screen.getByText(/mileage/i)).toBeTruthy();
+  });
+
+  // Aaron, 2026-08-13: "We should also make it clear we do not use that figure
+  // as the cost, so they need to tell us the cost separately."
+  it("says the declared CIS materials figure is NOT counted as a cost", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result({ declaredCisMaterialsPence: 800_000 })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    const panel = container.querySelector(
+      '[data-slot="declared-cis-materials"]',
+    );
+    expect(panel).toBeTruthy();
+    expect(panel?.textContent).toContain("£8,000");
+    // The load-bearing half: without this the paragraph merely restates a
+    // figure, and a customer could still read it as materials we have claimed.
+    expect(panel?.textContent).toMatch(/don.t treat it as a cost/i);
+  });
+
+  it("says NOTHING about materials when none were declared", () => {
+    // Both the unasked case (null) and the honest zero. Telling someone whose
+    // statements showed no materials that we have not counted their materials
+    // is noise about a figure that never existed.
+    for (const declaredCisMaterialsPence of [null, 0]) {
+      const { container, unmount } = render(
+        <AuthorisationSummary
+          result={result({ declaredCisMaterialsPence })}
+          applied={applied}
+          flags={[]}
+          onAuthorise={vi.fn()}
+        />,
+      );
+      expect(
+        container.querySelector('[data-slot="declared-cis-materials"]'),
+      ).toBeNull();
+      unmount();
+    }
   });
 
   it("shows a second-check flag when one is passed", () => {

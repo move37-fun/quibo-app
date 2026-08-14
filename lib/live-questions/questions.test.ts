@@ -184,6 +184,37 @@ describe("buildQuestions", () => {
     );
   });
 
+  it("always asks the CIS materials figure, even though it reaches no box", () => {
+    // Asked precisely BECAUSE we do not use it. Aaron ruled on 2026-08-13 that
+    // the materials figure on a CIS voucher is not proof of a cost, and asked
+    // that we "make it clear we do not use that figure as the cost, so they
+    // need to tell us the cost separately" — a question we ask and visibly set
+    // aside says that far better than a line of small print.
+    expect(
+      ask([], [], null).some((q) => q.kind === "cis_materials_declared"),
+    ).toBe(true);
+  });
+
+  it("stops asking for materials once answered, including a ZERO", () => {
+    // Zero is "my statements show no materials", a real answer. Re-asking it
+    // would be indistinguishable from never having been answered, and the case
+    // could never reach a final figure.
+    const questions = ask(
+      [],
+      [
+        {
+          questionId: "cis_materials_declared",
+          kind: "cis_materials_declared",
+          materialsPence: 0,
+        },
+      ],
+      null,
+    );
+    expect(questions.some((q) => q.kind === "cis_materials_declared")).toBe(
+      false,
+    );
+  });
+
   it("asks for use-of-home MONTHS once the hours answer clears the floor", () => {
     // HMRC's flat rate is per month, so the duration is a separate question —
     // assuming twelve would over-claim for a part-year trader.
