@@ -62,7 +62,16 @@ function SelectContent({
   sideOffset = 4,
   align = "center",
   alignOffset = 0,
-  alignItemWithTrigger = true,
+  // Base-nova ships this `true`, which makes the popup behave like a native select:
+  // Base UI shifts it sideways so the SELECTED ITEM lands over the trigger's text. That
+  // only lines up when the item's horizontal padding matches the trigger's, and here it
+  // does not — `SelectItem` is `pl-1.5` while `SelectTrigger` is `pl-2.5`, or `pl-3` at
+  // `size="lg"` — so every popup opens a few pixels off its trigger. Anchoring the popup
+  // to the trigger instead makes the edges line up by construction, at any size, and
+  // costs nothing here: the popup is already `w-(--anchor-width)`, so it was never
+  // relying on native-select behaviour to size itself. It also restores the open/close
+  // animations, which `data-[align-trigger=true]:animate-none` below suppresses.
+  alignItemWithTrigger = false,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<

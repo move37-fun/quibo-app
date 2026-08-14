@@ -3,6 +3,7 @@
 import type { Control } from "react-hook-form";
 import {
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -18,8 +19,12 @@ import { cn } from "@/lib/utils";
  * The value stays a STRING all the way through — people type "42,000" and "£8,400" —
  * and `inputSchema` validates it via `parseMoney`. Nothing here parses.
  *
- * The label row puts the field name and its hint on one baseline, which is why it keeps
- * its own markup rather than using the plain FormLabel the file-help fields use.
+ * Label and hint each get their own slot — `FormLabel` and `FormDescription`, which are
+ * `FieldLabel`/`FieldDescription` underneath. They used to share one `<label>` as two
+ * `items-baseline justify-between` spans, which set the hint competing with the label
+ * across the field's full width instead of reading as a note beneath it; the hints have
+ * since grown to full sentences ("used only to work out the labour your CIS was charged
+ * on"), which that row could never have held.
  */
 function MoneyField({
   control,
@@ -49,12 +54,8 @@ function MoneyField({
       name={name}
       render={({ field }) => (
         <FormItem className={itemClassName}>
-          <FormLabel className="flex w-full items-baseline justify-between font-semibold">
-            <span>{label}</span>
-            {hint && (
-              <span className="text-muted-foreground font-normal">{hint}</span>
-            )}
-          </FormLabel>
+          <FormLabel className="font-semibold">{label}</FormLabel>
+          {hint && <FormDescription>{hint}</FormDescription>}
           <FormControl>
             <Input
               inputMode="decimal"

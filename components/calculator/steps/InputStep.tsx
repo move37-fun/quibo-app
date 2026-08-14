@@ -74,7 +74,11 @@ function InputStep({
           control={form.control}
           name="total"
           label="Total paid to you this year, before deductions"
-          hint="£"
+          // No hint. This field used to pass `hint="£"`, which was never a description
+          // — it was a currency marker that only read as one because the old label row
+          // pushed the hint to the far right, level with the label. Now that hints sit
+          // beneath the label as `FieldDescription`, a lone "£" floats there saying
+          // nothing. The placeholder ("e.g. 42,000") carries the same cue.
           placeholder="e.g. 42,000"
           itemClassName="mt-4"
           scale="hero"

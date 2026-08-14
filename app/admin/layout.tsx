@@ -47,7 +47,14 @@ export default async function AdminLayout({
           userRole={session.profile.role}
           awaitingReplyCount={waiting}
         />
-        <SidebarInset>
+        {/* `min-w-0`: SidebarInset is a flex child of SidebarProvider's row, and a flex
+            item defaults to `min-width: auto` — it refuses to shrink below its content.
+            A wide table (the leads view) therefore stretched the whole <main> past the
+            viewport, so the PAGE scrolled horizontally and this sticky header slid over
+            the sidebar. With this, the main body stays at the available width and the
+            table's own `overflow-x-auto` wrapper does the scrolling, as intended. The
+            `min-w-0` on the content div below is one level too deep to prevent it. */}
+        <SidebarInset className="min-w-0">
           {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the
               static "Admin" label) + the ⌘K palette trigger, right-aligned. */}
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
