@@ -367,6 +367,26 @@ describe("/dashboard", () => {
     expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
   });
 
+  // THE BREAK THIS CLOSES: no /dashboard page mounted the upload form in any
+  // form, so a signed-in customer had nowhere to send statements — the journey
+  // stopped at its second step. The other two doors cannot serve them: the
+  // session door needs the anonymous calculator session a returning visitor no
+  // longer has, and the token door needs a staff-minted link.
+  it("gives a signed-in customer somewhere to send their statements", async () => {
+    // Rendered regardless of case state — batches are many-per-lead, so there is
+    // no "already uploaded" state to hide it behind. `none` is the state a brand
+    // new customer is in, and precisely when they most need this.
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    // The control itself, not the heading: the claim is that a real upload
+    // surface is mounted, and the heading text appears in both the card and the
+    // form beneath it.
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+  });
+
   it("points an AUTHORISED case at its prepared return, from the artefact", async () => {
     // The break this closes: /dashboard/return's only link lived in
     // AuthorisationFlow's in-memory `state === "done"`, so a customer who
