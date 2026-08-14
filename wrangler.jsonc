@@ -80,6 +80,28 @@
         // return" step. Aaron sign-off 24 Jul 2026. Non-secret gate (config/paper-post.ts);
         // staging (env.preview) already carries it.
         "PAPER_POST_FLOW_ENABLED": "true",
+        // Customer dashboard ON for production — the second half of go-live.
+        //
+        // WHAT IT LIGHTS: /signup (which gates on this flag alone), /dashboard,
+        // /dashboard/questions and /dashboard/return, plus the "Sign in" link in the
+        // marketing navbar and the account hand-off on the calculator's done screen —
+        // both of which read this same flag server-side, so they appear together with
+        // the pages they point at rather than before them.
+        //
+        // ⚠️ IT MUST NOT REACH PRODUCTION AHEAD OF THE CODE IT LIGHTS. Before the
+        // 2026-08-14 release, production's dashboard had the breaks that release fixed:
+        // CaseOverview's "All done" state linked nowhere (so a customer who answered
+        // their last question could not get back to their own figure), /dashboard/return
+        // was reachable only through transient client state, and NO page mounted a bank
+        // statement upload form at all. Setting this var on that build would have opened
+        // a front door onto exactly those dead ends. It ships in the same deploy as the
+        // fixes, which is why it lives in this file rather than being set by hand.
+        //
+        // BILLING: this makes CardMandateForm reachable, and BILLING_ENABLED is true.
+        // No charge can fire yet regardless — isBillingEligible() resolves every lead to
+        // the free First-20 cohort until 20 clients have authorised returns, and cohort
+        // resolution fails closed. quibo-live currently holds 0 payments.
+        "CUSTOMER_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
         "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
         // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). The
