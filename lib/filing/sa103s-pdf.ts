@@ -73,6 +73,9 @@ import {
 } from "@/config/hmrc-pdf-layout";
 import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
 import {
+  coverSheetTitleFor,
+  HANDWRITTEN_BLANKS_HEADING,
+  HANDWRITTEN_BLANKS_NOTICE,
   PREPARE_AND_POST_NOTICE,
   type PreparedReturn,
   postChecklistFor,
@@ -347,8 +350,10 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     y -= gap;
   };
 
+  // Route-aware: the handwritten pack must not open by claiming it is ready to post, because
+  // it is not — a page of boxes is still waiting for the subbie's pen.
   line(
-    "Your tax return is ready to print and post",
+    coverSheetTitleFor(prepared.sa100.identifiers),
     17,
     StandardFonts.HelveticaBold,
     26,
@@ -372,6 +377,28 @@ function drawCoverSheet(page: PDFPage, prepared: PreparedReturn): void {
     StandardFonts.Helvetica,
     34,
   );
+
+  // The blanks callout, handwritten route only. Placed ABOVE "Before you post it" so it is read
+  // before the eleven-item checklist rather than inside it — being inside it, below a three-line
+  // penalty warning, is exactly what let a reader take the empty boxes for a defect. The
+  // all-caps heading mirrors "DO NOT POST THIS PAGE" above, which is the one treatment on this
+  // sheet already proven to catch an eye. Black rather than red: the red warning is about not
+  // posting our page, and two competing red alarms weaken both.
+  if (prepared.sa100.identifiers === "handwritten") {
+    line(HANDWRITTEN_BLANKS_HEADING, 12, StandardFonts.HelveticaBold, 15);
+    page.drawText(HANDWRITTEN_BLANKS_NOTICE, {
+      x: left,
+      y,
+      size: COVER_BODY_SIZE,
+      font: StandardFonts.Helvetica,
+      color: rgb(0, 0, 0),
+      maxWidth: width,
+      lineHeight: COVER_LINE_HEIGHT,
+    });
+    // Advance by the notice's own wrapped height, never a guess — the same overprinting hazard
+    // checklistItemGap exists for, and this block sits directly above a heading.
+    y -= checklistItemGap(HANDWRITTEN_BLANKS_NOTICE);
+  }
 
   line("Before you post it", 13, StandardFonts.HelveticaBold, 20);
   // Which checklist depends on the route: the handwritten pack has to name every box the subbie

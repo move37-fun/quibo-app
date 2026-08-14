@@ -462,7 +462,9 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   // subbie to hand-write a page of details before posting, so the gap between download
   // and post is longer by construction.
   POST_BY_DEADLINE_ITEM,
-  "In black ink, fill in the blanks we have left you — the details only you can give.",
+  // The "fill in the blanks we have left you" line that used to sit HERE, as item 2 of 11,
+  // is now HANDWRITTEN_BLANKS_NOTICE and is drawn as a callout above this list. It was moved
+  // rather than duplicated — see that constant for why burying it here was the actual defect.
   "Page TR 1: your UTR, National Insurance number, date of birth and address. HMRC cannot process the return without the UTR and NI number.",
   // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
   // falls back to the generic "Subcontractor" wherever the trade was never captured, and a wrong
@@ -476,6 +478,53 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
   "Keep a copy before you post it.",
 ];
+
+/**
+ * The heading and body of the callout that opens the HANDWRITTEN cover sheet, telling the
+ * subbie that the empty boxes are deliberate before they ever turn to the form.
+ *
+ * WHY THIS IS A CALLOUT AND NOT A BULLET. It used to be item 2 of the eleven in
+ * HANDWRITTEN_POST_CHECKLIST, below a three-line penalty warning, and that placement failed
+ * against the only reader who has ever been observed using the pack. Aaron — who KNEW the pack
+ * was hand-fill, and had this very cover sheet in front of him — screenshotted the blank Issue
+ * address block on TR 1 on 7 Aug 2026 as though it were a defect. If the instruction did not
+ * reach an accountant who was looking for problems, it will not reach a subcontractor who is
+ * not: he either concludes the form is broken and does nothing, or never notices the box and
+ * posts a return with no address on it. Neither failure is visible to us, because the pack is
+ * behaving exactly as specified.
+ *
+ * The wording therefore states that the blanks are EXPECTED, which nothing on the sheet
+ * previously did — the old bullet said what to do, never that an empty box was normal, and
+ * "blank means broken" was the reading that actually occurred.
+ *
+ * MOVED, NOT ADDED. The cover sheet must stay one page (sa103s-pdf.test.ts pins the pack at
+ * 11 pages and the checklist to a fixed vertical budget), so lifting a line out of the list to
+ * pay for the callout keeps the height roughly flat. Do not restore it to the checklist and
+ * keep this too; two copies of the same instruction is how the page grows to twelve.
+ *
+ * NOTHING IS PRINTED ON THE HMRC FORM ITSELF. That was the other option put to Aaron on
+ * 10 Aug 2026 — mark the blank boxes on the form so an empty box visibly says "you write this
+ * here" — and he declined it, 11 Aug 2026: "Cover sheet is fine for Andrew". The overlay is
+ * deliberately untouched; a mark of ours on a posted return is his call, and the answer was no.
+ */
+export const HANDWRITTEN_BLANKS_HEADING = "SOME BOXES ARE BLANK ON PURPOSE";
+export const HANDWRITTEN_BLANKS_NOTICE =
+  "In black ink, fill in the blanks we have left you — the details only you can give. " +
+  "They are not a mistake: we cannot supply them for you. The list below names every one.";
+
+/**
+ * The cover sheet's headline, which differs by route.
+ *
+ * The handwritten pack used to be headed "Your tax return is ready to print and post", which is
+ * the single largest piece of text on the page and, on a pack with a page of empty boxes, says
+ * the opposite of what the reader needs to know. It is the first thing seen and it framed the
+ * blanks as a fault before the checklist got a chance to frame them as expected.
+ */
+export function coverSheetTitleFor(identifiers: FilingIdentifierMode): string {
+  return identifiers === "handwritten"
+    ? "Your tax return — a few boxes are yours to fill in by hand"
+    : "Your tax return is ready to print and post";
+}
 
 /**
  * The cover-sheet checklist for a given identifier mode. A function rather than a lookup at each

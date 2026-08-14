@@ -66,7 +66,10 @@ import {
   wrappedLineCount,
 } from "@/lib/filing/sa103s-pdf";
 import {
+  coverSheetTitleFor,
   type FilingSupplementaryPages,
+  HANDWRITTEN_BLANKS_HEADING,
+  HANDWRITTEN_BLANKS_NOTICE,
   HANDWRITTEN_POST_CHECKLIST,
   POST_BY_DEADLINE_ITEM,
   POST_CHECKLIST,
@@ -1307,12 +1310,31 @@ describe("cover sheet layout", () => {
     // `extractText` still reports both strings quite happily. The handwritten checklist is much
     // longer than the printed one — its TR 2 stop-condition is a paragraph — so the advance has
     // to be derived from each item's wrapped height rather than assumed.
-    const used = HANDWRITTEN_POST_CHECKLIST.reduce(
+    //
+    // Everything drawn above the checklist is counted too, rather than approximated by the old
+    // flat 120pt allowance. The blanks callout sits in that region and grows with its own
+    // wording, so a flat allowance would let a longer notice push the pack to 12 pages while
+    // this test stayed green.
+    const header = 26 + 30 + 16 + 34; // title, form line, DO NOT POST, its explanation
+    const callout = 15 + checklistItemGap(HANDWRITTEN_BLANKS_NOTICE);
+    const beforeYouPostHeading = 20;
+    const checklist = HANDWRITTEN_POST_CHECKLIST.reduce(
       (height: number, item: string) => height + checklistItemGap(item),
       0,
     );
-    // Drawing starts at y=780 and the "What we filled in for you" block below needs ~150pt.
-    expect(used).toBeLessThan(780 - 120 - 150);
+    const used = header + callout + beforeYouPostHeading + checklist;
+    // Drawing starts at y=780. Below the checklist sit "What we filled in for you" (~90pt) and
+    // the SA103S figures line, above a footer pinned at y=60 — so the checklist must not run
+    // past ~150pt from the bottom or it collides with text drawn at a fixed position.
+    expect(780 - used).toBeGreaterThan(150);
+  });
+
+  it("keeps the blanks notice to two lines, which is what the budget above assumes", () => {
+    // Not style policing: at 11pt in a 483pt column a third line costs 14pt out of roughly 30pt
+    // of slack, and the cost lands on a page that must stay one page. If the wording genuinely
+    // needs a third line, take the space from the checklist deliberately rather than discovering
+    // a 12-page pack in a customer's hands.
+    expect(wrappedLineCount(HANDWRITTEN_BLANKS_NOTICE, 11, 483)).toBe(2);
   });
 });
 
@@ -1400,6 +1422,43 @@ describe("handwritten identifiers — what reaches the page", () => {
     const cover = await pageText(await render(preparedHandwritten), 0);
     expect(cover).toContain("black ink");
     expect(cover).toContain("TR 2");
+  });
+
+  it("says on the cover sheet that the blank boxes are deliberate", async () => {
+    // The gap this closes: the old sheet said what to WRITE but never that an empty box was
+    // EXPECTED. Aaron read the blank TR 1 address block as a defect on 7 Aug 2026 with this
+    // very sheet in hand, so "blank means broken" is an observed reading, not a hypothetical.
+    const cover = await pageText(await render(preparedHandwritten), 0);
+    expect(cover).toContain(HANDWRITTEN_BLANKS_HEADING);
+    expect(cover).toContain("not a mistake");
+  });
+
+  it("does not head a half-blank pack 'ready to print and post'", async () => {
+    // The largest text on the page, and on this route it used to state the opposite of the
+    // truth — a page of boxes is still waiting for the subbie's pen.
+    const cover = await pageText(await render(preparedHandwritten), 0);
+    expect(cover).toContain(coverSheetTitleFor("handwritten"));
+    expect(cover).not.toContain("ready to print and post");
+  });
+
+  it("keeps the blanks callout off the printed route entirely", async () => {
+    // The printed route has no blanks to explain, and telling someone whose UTR is already on
+    // the form to look for empty boxes sends them hunting for something that is not there —
+    // the same bleed the checklist pair is already guarded against.
+    const cover = await pageText(await render(prepared), 0);
+    expect(cover).not.toContain(HANDWRITTEN_BLANKS_HEADING);
+    expect(cover).not.toContain("black ink");
+    expect(cover).toContain(coverSheetTitleFor("printed"));
+  });
+
+  it("states the blanks notice once, not twice", async () => {
+    // It was MOVED out of the checklist, not copied. Two copies would both waste the vertical
+    // budget the single-page test guards and read as a stutter on a document a subbie signs.
+    const cover = await pageText(await render(preparedHandwritten), 0);
+    const occurrences = cover.split("black ink").length - 1;
+    expect(occurrences).toBe(1);
+    expect(HANDWRITTEN_POST_CHECKLIST.join(" ")).not.toContain("black ink");
+    expect(HANDWRITTEN_BLANKS_NOTICE).toContain("black ink");
   });
 
   it("is still 11 pages", async () => {
