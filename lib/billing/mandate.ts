@@ -7,26 +7,39 @@
  * moves here.
  *
  * Server-only (imports the secret-keyed Stripe client). Stores only Stripe id
- * references via the PaymentStore — never raw card data.
+ * references via the PaymentStore — never raw card data. The Stripe calls live in
+ * ./stripe-transport, which is deliberately ungated so a probe can exercise them;
+ * the gate and the persistence stay here.
  */
 
 import "server-only";
 import {
+  feeToChargePence,
   isBillingEligible,
-  QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
+import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
+import { createCustomerAndSetupIntent } from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
 import { getStripe } from "@/lib/stripe/server";
 
 export interface CreateMandateInput {
-  /** Captured lead this mandate belongs to. */
-  leadId?: string;
-  /** Cohort tag — must be the paid cohort or the mandate is refused. */
-  cohort: string;
+  /**
+   * Captured lead this mandate belongs to. REQUIRED — the cohort is read from this
+   * lead, so an unidentified customer has no cohort and cannot be charged. There is
+   * deliberately no way for a caller to supply a cohort instead.
+   */
+  leadId: string;
   /** Email to attach to the Stripe Customer (for receipts / dashboard lookup). */
   email?: string;
+  /**
+   * The claim being made — the estimated refund, in integer pence. REQUIRED: the
+   * fee is banded by claim size, so without it there is no price to authorise.
+   * Deliberately not optional and with no default, so a missing claim is a refusal
+   * rather than a guessed price.
+   */
+  claimPence: number;
 }
 
 export type CreateMandateResult =
@@ -40,6 +53,12 @@ export type CreateMandateResult =
       paymentId: string;
       /** Publishable key so the client can initialise Stripe.js. */
       publishableKey: string;
+      /**
+       * The fee this mandate authorises, in pence — resolved from the claim and
+       * persisted. Returned so the card form can show the figure it is actually
+       * authorising instead of importing a config constant that may not match.
+       */
+      amountPence: number;
     }
   | { ok: false; error: string };
 
@@ -54,8 +73,18 @@ export type CreateMandateResult =
 export async function createMandate(
   input: CreateMandateInput,
 ): Promise<CreateMandateResult> {
-  // Safety gate — First-20 and any non-paid cohort never get a mandate.
-  if (!isBillingEligible(input.cohort)) {
+  // Resolve the cohort from the LEAD, never from the caller. This is the whole
+  // safety property: a request naming the paid cohort for a First-20 lead gets
+  // nothing, because the value the gate sees comes out of our own database. Same
+  // reasoning as `campaign` and `consentMethod` in lib/leads/store.ts, with money
+  // at stake instead of attribution. An unknown lead resolves to null, which the
+  // gate refuses.
+  // Assigns one on first use, from the served-client count, then never re-decides —
+  // see lib/billing/cohort.ts for the policy and why it is write-once.
+  const cohort = await resolveCohortForLead(input.leadId);
+
+  // Safety gate — First-20, an absent cohort, and any non-paid cohort get no mandate.
+  if (!isBillingEligible(cohort)) {
     return { ok: false, error: "Billing is not enabled for this flow." };
   }
 
@@ -65,35 +94,40 @@ export async function createMandate(
     return { ok: false, error: "Billing is not configured." };
   }
 
+  // Resolve the price ONCE, here, and persist it — this is the figure the subbie
+  // authorises, and chargeFilingFee later charges the stored value rather than
+  // re-deriving it. Throws on an invalid claim, which the route has already
+  // rejected; caught below and reported as a client-safe refusal.
+  let amountPence: number;
   try {
-    const customer = await stripe.customers.create({
-      email: input.email,
-      // Link back to our records; never put card data or refund figures here.
-      metadata: {
-        leadId: input.leadId ?? "",
-        cohort: input.cohort,
-      },
-    });
+    amountPence = feeToChargePence(input.claimPence);
+  } catch {
+    return { ok: false, error: "Could not price this claim." };
+  }
 
-    // usage: off_session authenticates the card up front so the later
-    // merchant-initiated charge doesn't need the customer back online.
-    const setupIntent = await stripe.setupIntents.create({
-      customer: customer.id,
-      usage: "off_session",
-      automatic_payment_methods: { enabled: true },
-      metadata: { leadId: input.leadId ?? "" },
-    });
+  try {
+    // The Stripe calls themselves live in ./stripe-transport (ungated, so the
+    // probe can exercise them); this function keeps the gate, the persistence and
+    // the client-safe error contract.
+    const { customerId, setupIntentId, clientSecret } =
+      await createCustomerAndSetupIntent(stripe, {
+        email: input.email,
+        leadId: input.leadId,
+        cohort,
+      });
 
-    if (!setupIntent.client_secret) {
+    if (!clientSecret) {
       return { ok: false, error: "Could not start payment setup." };
     }
 
     const saved = await getPaymentStore().createMandate({
       leadId: input.leadId,
-      cohort: input.cohort,
-      stripeCustomerId: customer.id,
-      stripeSetupIntentId: setupIntent.id,
-      amountPence: QUIBO_FEE_AMOUNT,
+      // The RESOLVED cohort, so chargeFilingFee later re-checks the same value this
+      // mandate was created under rather than anything a caller supplies.
+      cohort,
+      stripeCustomerId: customerId,
+      stripeSetupIntentId: setupIntentId,
+      amountPence,
       currency: QUIBO_FEE_CURRENCY,
     });
     if (!saved.ok || !saved.id) {
@@ -105,10 +139,11 @@ export async function createMandate(
 
     return {
       ok: true,
-      clientSecret: setupIntent.client_secret,
-      customerId: customer.id,
+      clientSecret,
+      customerId,
       paymentId: saved.id,
       publishableKey,
+      amountPence,
     };
   } catch (err) {
     // Do not leak Stripe internals to the client; log server-side.

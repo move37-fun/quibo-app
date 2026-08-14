@@ -1,0 +1,391 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// getLiveQuestionStore() calls getServiceSupabase() internally (not injected),
+// so mock the module to hand it a fake client per test — same pattern as
+// lib/bank-statements/parsed-store.test.ts / lib/content/store.test.ts. This
+// mock is file-scoped but harmless to the in-memory-store tests below, which
+// never call getLiveQuestionStore() or getServiceSupabase().
+vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { createInMemoryLiveQuestionStore, getLiveQuestionStore } from "./store";
+
+const mockGetClient = vi.mocked(getServiceSupabase);
+
+describe("the in-memory store", () => {
+  it("returns only the latest answer per question", async () => {
+    // Append-only storage means re-answering adds a row. Anything that reads
+    // ALL rows would apply a superseded answer alongside the current one.
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveAnswer({
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "place_unknown:acme",
+        kind: "place_unknown",
+        category: "materials",
+      },
+    });
+    await store.saveAnswer({
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "place_unknown:acme",
+        kind: "place_unknown",
+        category: "tools_and_equipment",
+      },
+    });
+    const answers = await store.listAnswers("lead-1");
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ category: "tools_and_equipment" });
+  });
+
+  it("keeps answers to different questions, and different leads, separate", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveAnswer({
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "place_unknown:acme",
+        kind: "place_unknown",
+        category: "materials",
+      },
+    });
+    await store.saveAnswer({
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "cash_withdrawal:acme",
+        kind: "cash_withdrawal",
+        category: "materials",
+        spentPence: 500,
+      },
+    });
+    await store.saveAnswer({
+      leadId: "lead-2",
+      profileId: "p-2",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "place_unknown:acme",
+        kind: "place_unknown",
+        category: "tools_and_equipment",
+      },
+    });
+
+    const lead1Answers = await store.listAnswers("lead-1");
+    expect(lead1Answers).toHaveLength(2);
+
+    const lead2Answers = await store.listAnswers("lead-2");
+    expect(lead2Answers).toHaveLength(1);
+  });
+
+  it("returns an empty array for a lead with no answers", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    expect(await store.listAnswers("lead-none")).toEqual([]);
+  });
+
+  it("returns no locks for a profile that has never chosen", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    expect(await store.listMethodLocks("p-none")).toEqual([]);
+  });
+
+  it("returns the FIRST-chosen method lock per vehicle, not the latest", async () => {
+    // The lock is that vehicle's original choice; a subbie switching methods
+    // must not be able to silently override it by writing a later row.
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "mileage",
+      chosenAt: "2025-06-01T00:00:00.000Z",
+      firstTaxYear: "2025/26",
+    });
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "actuals",
+      chosenAt: "2026-06-01T00:00:00.000Z",
+      firstTaxYear: "2026/27",
+    });
+
+    expect(await store.listMethodLocks("p-1")).toEqual([
+      {
+        vehicleId: "veh-van",
+        method: "mileage",
+        chosenAt: "2025-06-01T00:00:00.000Z",
+        firstTaxYear: "2025/26",
+      },
+    ]);
+  });
+
+  it("keeps a lock PER VEHICLE — one van on mileage, another on actuals", async () => {
+    // THE POINT OF THE RE-KEY. Under the per-person lock the second vehicle's
+    // choice was swallowed by the first, so a two-van subbie could not be
+    // represented at all. gov.uk: "You do not have to use flat rates for all
+    // your vehicles."
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "mileage",
+      chosenAt: "2025-06-01T00:00:00.000Z",
+      firstTaxYear: "2025/26",
+    });
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-car",
+      method: "actuals",
+      chosenAt: "2025-06-02T00:00:00.000Z",
+      firstTaxYear: "2025/26",
+    });
+
+    const locks = await store.listMethodLocks("p-1");
+    expect(locks).toHaveLength(2);
+    expect(locks).toContainEqual(
+      expect.objectContaining({ vehicleId: "veh-van", method: "mileage" }),
+    );
+    expect(locks).toContainEqual(
+      expect.objectContaining({ vehicleId: "veh-car", method: "actuals" }),
+    );
+  });
+
+  it("returns the earliest-chosenAt lock even when rows are saved OUT of chronological order", async () => {
+    // chosenAt is caller-supplied (a backfill, a retried request, an import
+    // script can save it out of order) — unlike answeredAt above, which this
+    // stub stamps itself at push time. Push order therefore cannot be trusted
+    // as a stand-in for chosenAt order; this pins that the earliest chosenAt
+    // wins regardless of which row was saved first.
+    const store = createInMemoryLiveQuestionStore();
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "actuals",
+      chosenAt: "2026-06-01T00:00:00.000Z", // pushed FIRST, chosen LATER
+      firstTaxYear: "2026/27",
+    });
+    await store.saveMethodLock("p-1", {
+      vehicleId: "veh-van",
+      method: "mileage",
+      chosenAt: "2025-06-01T00:00:00.000Z", // pushed SECOND, chosen EARLIER
+      firstTaxYear: "2025/26",
+    });
+
+    expect(await store.listMethodLocks("p-1")).toEqual([
+      expect.objectContaining({ method: "mileage", firstTaxYear: "2025/26" }),
+    ]);
+  });
+
+  it("mints a server-side id for each vehicle and lists them per profile", async () => {
+    // The id is what the method lock is keyed on, so it is never accepted from
+    // a request body — see LiveQuestionStore.createVehicle.
+    const store = createInMemoryLiveQuestionStore();
+    const van = await store.createVehicle("p-1", "White Transit", "car_van");
+    await store.createVehicle("p-2", "Someone else's car", "car_van");
+
+    expect(van?.id).toBeTruthy();
+    expect(await store.listVehicles("p-1")).toEqual([
+      { id: van?.id, label: "White Transit", kind: "car_van" },
+    ]);
+  });
+
+  // The kind decides whether HMRC's car-and-van mileage table may be applied at
+  // all, so it has to survive the round trip rather than being defaulted on read.
+  it("keeps a motorcycle's kind through create and list", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    const bike = await store.createVehicle("p-1", "Honda", "motorcycle");
+
+    expect(bike?.kind).toBe("motorcycle");
+    expect(await store.listVehicles("p-1")).toEqual([
+      { id: bike?.id, label: "Honda", kind: "motorcycle" },
+    ]);
+  });
+});
+
+/**
+ * Minimal fake covering the select→eq→order→order chain listAnswers uses.
+ * `chain` is a REAL Promise (not an object with a hand-written `then`
+ * property, which biome's noThenProperty rule flags) so `.order()` can be
+ * chained twice — once for `answered_at`, once for the `seq` tie-break — and
+ * still be awaited directly, mirroring the real PostgrestFilterBuilder.
+ */
+function fakeAnswersClient(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): SupabaseClient {
+  const chain = Object.assign(Promise.resolve(result), {
+    select: () => chain,
+    eq: () => chain,
+    order: () => chain,
+  });
+  return { from: () => chain } as unknown as SupabaseClient;
+}
+
+/**
+ * Minimal fake covering the select→eq→order chain `listMethodLocks` uses.
+ *
+ * No `limit`/`maybeSingle` any more, and that is the point: under the
+ * per-person key one row WAS the answer, so the query took the first and
+ * stopped. A person may now hold one lock per vehicle, so the query returns
+ * them all and the reduction happens in the store — a fake still offering
+ * `.limit()` would let a regression back to `limit(1)` pass.
+ */
+function fakeLockClient(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): SupabaseClient {
+  const chain = Object.assign(Promise.resolve(result), {
+    select: () => chain,
+    eq: () => chain,
+    order: () => chain,
+  });
+  return { from: () => chain } as unknown as SupabaseClient;
+}
+
+describe("the Supabase-backed store (mocked client, no live database)", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  describe("listAnswers", () => {
+    it("collapses newest-first rows to one per question_id", async () => {
+      // Rows arrive pre-sorted `answered_at desc, seq desc` (the query's own
+      // order) — the superseded "materials" row for the same question_id
+      // must not survive alongside the current "tools_and_equipment" one.
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: [
+            {
+              question_id: "place_unknown:acme",
+              answer: {
+                questionId: "place_unknown:acme",
+                kind: "place_unknown",
+                category: "tools_and_equipment",
+              },
+              answered_at: "2026-08-10T09:00:00.000Z",
+            },
+            {
+              question_id: "place_unknown:acme",
+              answer: {
+                questionId: "place_unknown:acme",
+                kind: "place_unknown",
+                category: "materials",
+              },
+              answered_at: "2026-08-10T08:00:00.000Z",
+            },
+            {
+              // Different question_id, and a deliberately DIFFERENT category
+              // ("travel_and_subsistence") from either place_unknown row, so
+              // the "keep the survivor" assertion below can't pass by
+              // accident on a coincidental category match.
+              question_id: "cash_withdrawal:acme",
+              answer: {
+                questionId: "cash_withdrawal:acme",
+                kind: "cash_withdrawal",
+                category: "travel_and_subsistence",
+                spentPence: 500,
+              },
+              answered_at: "2026-08-10T08:30:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const answers = await getLiveQuestionStore().listAnswers("lead-1");
+
+      expect(answers).toHaveLength(2);
+      expect(answers).toContainEqual(
+        expect.objectContaining({ category: "tools_and_equipment" }),
+      );
+      expect(answers).not.toContainEqual(
+        expect.objectContaining({ category: "materials" }),
+      );
+    });
+
+    it("returns [] (not throwing) when the query errors", async () => {
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: null,
+          error: { message: "JWT expired" },
+        }),
+      );
+
+      await expect(
+        getLiveQuestionStore().listAnswers("lead-1"),
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe("listMethodLocks", () => {
+    it("keeps the FIRST row per vehicle and discards the later override", async () => {
+      // Rows arrive oldest-first (the query orders `chosen_at asc`), so the
+      // first sighting of each vehicle is its original choice. This is the
+      // assertion that would fail if the reduction were dropped and the raw
+      // rows returned — the van would come back twice, the second saying
+      // "actuals", and a caller reading `.find()` could get either.
+      mockGetClient.mockReturnValue(
+        fakeLockClient({
+          data: [
+            {
+              vehicle_id: "veh-van",
+              method: "mileage",
+              first_tax_year: "2025/26",
+              chosen_at: "2025-06-01T00:00:00.000Z",
+            },
+            {
+              vehicle_id: "veh-car",
+              method: "actuals",
+              first_tax_year: "2025/26",
+              chosen_at: "2025-06-02T00:00:00.000Z",
+            },
+            {
+              vehicle_id: "veh-van",
+              method: "actuals",
+              first_tax_year: "2026/27",
+              chosen_at: "2026-06-01T00:00:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const locks = await getLiveQuestionStore().listMethodLocks("p-1");
+
+      expect(locks).toEqual([
+        {
+          vehicleId: "veh-van",
+          method: "mileage",
+          firstTaxYear: "2025/26",
+          chosenAt: "2025-06-01T00:00:00.000Z",
+        },
+        {
+          vehicleId: "veh-car",
+          method: "actuals",
+          firstTaxYear: "2025/26",
+          chosenAt: "2025-06-02T00:00:00.000Z",
+        },
+      ]);
+    });
+
+    it("returns [] when no lock row exists", async () => {
+      mockGetClient.mockReturnValue(fakeLockClient({ data: [], error: null }));
+
+      await expect(
+        getLiveQuestionStore().listMethodLocks("p-1"),
+      ).resolves.toEqual([]);
+    });
+
+    it("returns [] (not throwing) when the query errors", async () => {
+      mockGetClient.mockReturnValue(
+        fakeLockClient({
+          data: null,
+          error: { message: "permission denied" },
+        }),
+      );
+
+      await expect(
+        getLiveQuestionStore().listMethodLocks("p-1"),
+      ).resolves.toEqual([]);
+    });
+  });
+});

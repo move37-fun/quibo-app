@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The route's behaviour hinges on the PAPER_POST_FLOW_ENABLED gate, so we mock the config
 // module to drive both states. A getter over hoisted state means the route (which reads the
@@ -26,10 +26,58 @@ vi.mock("@/lib/filing/load-templates", () => ({
   },
 }));
 
+// The authorised-case path — session, case ownership and the stored snapshot.
+// Mocked as three thin seams rather than a fake Supabase, because what is under
+// test is the route's SUBSTITUTION and its refusals, not how a row is fetched.
+const authState = vi.hoisted(() => ({
+  email: null as string | null,
+  caseIds: [] as string[],
+  authorised: null as {
+    taxYear: string;
+    taxRegion: string;
+    box9: number;
+    box20: number;
+    box38: number;
+  } | null,
+}));
+vi.mock("@/lib/admin/session", () => ({
+  getCurrentProfile: async () =>
+    authState.email ? { id: "profile_1", email: authState.email } : null,
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () =>
+    authState.caseIds.map((leadId) => ({ leadId })),
+}));
+vi.mock("@/lib/recompute/authorisation-store", () => ({
+  getAuthorisationStore: () => ({
+    latestForLead: async () => authState.authorised,
+  }),
+}));
+
+// The TR2 refusal record. `ok` drives the "a store failure must not change the
+// customer's response" test below.
+const refusalState = vi.hoisted(() => ({ ok: true }));
+// Declares its parameter so `mock.calls[0][0]` is indexable — a no-arg vi.fn()
+// infers a zero-length tuple and every assertion on the recorded input fails to
+// compile rather than failing to pass.
+const recordRefusal = vi.hoisted(() =>
+  vi.fn(
+    async (_input: {
+      leadId: string | null;
+      taxYear: string;
+      blockedKeys: readonly string[];
+    }) => refusalState.ok,
+  ),
+);
+vi.mock("@/lib/filing/refusal-store", () => ({
+  getRefusalStore: () => ({ recordRefusal }),
+}));
+
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
 } from "@/config/declaration";
+import { SCOTTISH_RATES_SIGNED_OFF } from "@/config/tax-rates";
 import { POST } from "./route";
 
 /** All four statements confirmed for the current version — the happy-path declaration. */
@@ -50,6 +98,25 @@ function post(body: unknown): Request {
   });
 }
 
+/**
+ * The nine TR2 answers, in the only shape this flow supports: Self-employment Yes (the pack
+ * encloses one SA103S) and every other question No. Overrides let a test flip one answer.
+ */
+function supplementaryPages(overrides: Record<string, unknown> = {}) {
+  return {
+    employment: false,
+    selfEmployment: true,
+    partnership: false,
+    ukProperty: false,
+    foreign: false,
+    trusts: false,
+    capitalGains: false,
+    residence: false,
+    additionalInformation: false,
+    ...overrides,
+  };
+}
+
 // A complete, valid payload — real (non-defaulted) figures + valid SA100 details. Note the
 // tax year is in the calculator's "2025/26" notation, which the route normalises against the
 // template year's "2025-26"; bank details are omitted, which is the supported default.
@@ -60,15 +127,27 @@ function validBody() {
       utr: "1234567890",
       nino: "AB123456C",
       dateOfBirth: "1985-03-07",
+      // The HOME postcode is deliberately DIFFERENT from businessPostcode below.
+      // SES 1 box 2 legitimately shows the BUSINESS postcode in the online handover,
+      // so if the two matched, an assertion that the home postcode never reaches the
+      // browser would trip on that legitimate box — or, worse, be quietly satisfied by
+      // it and stop testing anything. Distinct values make the leak assertion real.
       address: {
         line1: "12 Example Row",
         town: "Newcastle",
-        postcode: "NE1 1AA",
+        postcode: "NE2 2BB",
       },
+      businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
       taxYear: "2025/26",
+      // Income tax regime — required, and rejected rather than defaulted when
+      // missing, because it selects the band table behind the SA110 figures.
+      region: "rest_of_uk",
       // SA103S 5Q/6Q — both required. "No" to both is the whole-year case.
       trading: { startedInYear: false, ceasedInYear: false },
+      // The nine TR2 answers — all required. Self-employment Yes with everything
+      // else No is the ONLY set this flow can file; see supplementaryPages().
+      supplementaryPages: supplementaryPages(),
     },
     figures: {
       turnover: 42_000,
@@ -186,6 +265,39 @@ describe("POST /api/prepared-return — fail-closed guards", () => {
     expect((await POST(post(body))).status).toBe(200);
   });
 
+  it("REFUSES a region we hold no signed-off bands for, rather than printing rUK tax", async () => {
+    // The sharpest version of the Scottish gate, and the reason it exists here as well
+    // as in the calculator: without this check the route computes the SA110 income tax
+    // off the rUK table (incomeTaxBandsFor degrades to it while the gate is shut), so
+    // the figures reconcile against every other box, the PDF renders, and the subbie
+    // SIGNS AND POSTS a return whose tax is simply wrong. A blocked download is
+    // recoverable; that is not. Tracks the flag, like every other Scottish assertion.
+    state.flag = true;
+    const body = validBody();
+    body.personal.region = "scotland";
+    const res = await POST(post(body));
+
+    if (SCOTTISH_RATES_SIGNED_OFF) {
+      expect(res.status).toBe(200);
+      return;
+    }
+
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { ok: boolean; error: string };
+    expect(json.ok).toBe(false);
+    // Names the regions we DO serve, so the message is actionable rather than a bare
+    // refusal — a subbie in Wales or NI can see at a glance that they qualify.
+    expect(json.error).toContain("England, Wales and Northern Ireland");
+  });
+
+  it("still prepares a return for the supported region", async () => {
+    // The majority path must be untouched by the guard above.
+    state.flag = true;
+    const body = validBody();
+    body.personal.region = "rest_of_uk";
+    expect((await POST(post(body))).status).toBe(200);
+  });
+
   it("REFUSES a net loss instead of drawing a minus sign into a pound cell", async () => {
     // box 21 = box 9 − box 20 is unclamped, so expenses > turnover yields a negative profit.
     // A loss belongs in SA103S box 22, which this flow doesn't model.
@@ -224,6 +336,24 @@ describe("POST /api/prepared-return — fail-closed guards", () => {
     const body = validBody();
     body.personal.businessDescription = "   ";
     expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a missing business postcode with 400", async () => {
+    // SA103S box 2. The form prints the box and HMRC expects it, so a blank is an
+    // incomplete return — Aaron asked for it as its own question on 5 Aug 2026.
+    state.flag = true;
+    const body = validBody();
+    body.personal.businessPostcode = "   ";
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("accepts a business postcode that differs from the correspondence address", async () => {
+    // The whole reason it is a separate question rather than a copy of
+    // `address.postcode`: a subbie's business address need not be their home.
+    state.flag = true;
+    const body = validBody();
+    body.personal.businessPostcode = "SW1A 1AA";
+    expect((await POST(post(body))).status).toBe(200);
   });
 
   it("accepts a complete bank block, stripping the sort-code separators", async () => {
@@ -407,6 +537,114 @@ describe("POST /api/prepared-return — SA103S 5Q/6Q (the trading period)", () =
   });
 });
 
+describe("POST /api/prepared-return — the nine TR2 questions", () => {
+  /** The valid payload with one TR2 answer replaced. */
+  const withAnswers = (overrides: Record<string, unknown>) => {
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages(overrides);
+    return body;
+  };
+
+  /** The `error` string off a JSON response. */
+  const errorOf = async (res: Response) =>
+    ((await res.json()) as { error?: string }).error ?? "";
+
+  it("prepares the return when only Self-employment is Yes", async () => {
+    // The supported case, asserted first so the refusals below can't pass merely
+    // because everything is being refused.
+    state.flag = true;
+    expect(
+      (await POST(post(withAnswers({}))).then((r) => r.status)) === 200,
+    ).toBe(true);
+  });
+
+  it("REFUSES a subbie with employment income, rather than warning", async () => {
+    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no
+    // at this stage we cannot proceed. (We can add these later)." Not "warn and
+    // continue" — a subbie with a PAYE job needs SA102 Employment pages this flow
+    // does not produce, so the pack would be incomplete however loudly we warned.
+    state.flag = true;
+    const res = await POST(post(withAnswers({ employment: true })));
+    expect(res.status).toBe(400);
+  });
+
+  it("names the question that blocked the return", async () => {
+    // The refusal is a dead end for a real person mid-flow, so it has to say
+    // which answer stopped it — "something went wrong" would leave them toggling
+    // answers until the form let them through, which is the worst possible way
+    // for a subbie to discover that lying makes the software work.
+    state.flag = true;
+    const message = await errorOf(
+      await POST(post(withAnswers({ ukProperty: true }))),
+    );
+    expect(message).toContain("UK property");
+  });
+
+  it("gives the subbie a way to reach us", async () => {
+    // An ops route, for the same reason: they still have a return to file and we
+    // have just told them we cannot prepare it.
+    state.flag = true;
+    const message = await errorOf(
+      await POST(post(withAnswers({ capitalGains: true }))),
+    );
+    expect(message).toContain("hello@quibo.co.uk");
+  });
+
+  it("refuses a return that denies self-employment", async () => {
+    // The pack encloses an SA103S. A "No" here means the subbie is on the wrong
+    // route entirely, and enclosing self-employment pages for someone who just
+    // said they were not self-employed is its own false statement.
+    state.flag = true;
+    const res = await POST(post(withAnswers({ selfEmployment: false })));
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects an UNANSWERED question rather than reading it as No", async () => {
+    // The 5Q/6Q lesson applied: an unanswered question and a defaulted answer are
+    // different things on a signed form. A missing key must not fall through to
+    // falsy — that would silently restore the blanket "No" this work removes.
+    state.flag = true;
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages({
+      employment: undefined,
+    });
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a truthy STRING as an answer", async () => {
+    // Strict booleans only, matching asBoolean's use for 5Q/6Q: "false" and "no"
+    // are both truthy strings, so a lenient check would read either as Yes.
+    state.flag = true;
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages({ trusts: "no" });
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("rejects a payload with no TR2 answers at all", async () => {
+    // A stale client that predates these questions must not be served a return
+    // built on nine defaults it never collected.
+    state.flag = true;
+    const body = validBody();
+    delete (body.personal as Partial<typeof body.personal>).supplementaryPages;
+    expect((await POST(post(body))).status).toBe(400);
+  });
+
+  it("refuses BEFORE it would have produced a PDF", async () => {
+    // The refusal has to hold on the customer's actual path, not only the HTML
+    // one — this is the branch that hands over a signable document.
+    state.flag = true;
+    const res = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(withAnswers({ foreign: true })),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).not.toContain("application/pdf");
+  });
+});
+
 describe("POST /api/prepared-return?format=pdf — the customer's actual path", () => {
   const pdfPost = (body: unknown) =>
     new Request("http://localhost/api/prepared-return?format=pdf", {
@@ -444,5 +682,389 @@ describe("POST /api/prepared-return?format=pdf — the customer's actual path", 
   it("404s while the flow is dark, even for the PDF branch", async () => {
     state.flag = false;
     expect((await POST(pdfPost(validBody()))).status).toBe(404);
+  });
+});
+
+describe("POST /api/prepared-return?format=boxes — the online handover", () => {
+  const boxesPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("returns the grouped handover rows", async () => {
+    state.flag = true;
+    const res = await POST(boxesPost(validBody()));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      handover: {
+        taxYear: string;
+        business: { box: string }[];
+        figures: {
+          box: string;
+          action: { kind: string; copyValue?: string };
+        }[];
+      };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.handover.taxYear).toBe("2025/26");
+    expect(body.handover.business.map((r) => r.box)).toEqual([
+      "1",
+      "2",
+      "5Q",
+      "6Q",
+      "7",
+      "8",
+    ]);
+    // turnover 42,000 − expenses 9,000 = 33,000 profit, copied bare.
+    const box21 = body.handover.figures.find((r) => r.box === "21");
+    expect(box21?.action.copyValue).toBe("33000");
+  });
+
+  it("sends no identity or bank detail to the browser", async () => {
+    state.flag = true;
+    const withBank = validBody() as Record<string, unknown> & {
+      personal: Record<string, unknown>;
+    };
+    withBank.personal.bankDetails = validBank();
+    const text = await (await POST(boxesPost(withBank))).text();
+    for (const secret of [
+      "Jordan Reyes", // name
+      "1234567890", // UTR
+      "AB123456C", // NI number
+      "1985-03-07", // date of birth
+      "12 Example Row", // address line
+      "Newcastle", // town — was missing, so a town leak would not have been caught
+      "NE2 2BB", // HOME postcode (distinct from the business one shown in box 2)
+      "Example Bank plc", // bank name — was missing
+      "00-44-55", // sort code as typed — was missing
+      "004455", // …and normalised, since the route may strip separators
+      "01234567", // account number
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  // The control for the assertion above. Without it, every `not.toContain` would pass
+  // just as happily against an empty body or an error response, and the test would be
+  // asserting nothing at all — which is the failure mode a PII allow-list test cannot
+  // afford. The business postcode is the one location value the handover is SUPPOSED to
+  // carry (SES 1 box 2), so it doubles as proof the response is the real box list.
+  it("still carries the business postcode, proving the leak check reads a real handover", async () => {
+    state.flag = true;
+    const withBank = validBody() as Record<string, unknown> & {
+      personal: Record<string, unknown>;
+    };
+    withBank.personal.bankDetails = validBank();
+    const text = await (await POST(boxesPost(withBank))).text();
+    expect(text).toContain("NE1 1AA");
+  });
+
+  it("404s while the flow is dark, like every other branch", async () => {
+    state.flag = false;
+    expect((await POST(boxesPost(validBody()))).status).toBe(404);
+  });
+});
+
+// Rich's scope reminder: "where the paper route refuses to proceed … this route must refuse
+// identically, because the constraint is the taxpayer's circumstances rather than the medium."
+// Parameterising over the formats is what stops the two drifting.
+describe.each(["pdf", "boxes"] as const)(
+  "POST /api/prepared-return?format=%s — refuses identically",
+  (format) => {
+    const send = (body: unknown) =>
+      POST(
+        new Request(`http://localhost/api/prepared-return?format=${format}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    it("400s on a tax year we hold no signed-off figures for", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.personal.taxYear = "2022/23";
+      const res = await send(body);
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toContain("application/json");
+    });
+
+    it("400s at or above the short-form turnover limit", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.figures.turnover = 90_000;
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on a net loss", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.figures.totalAllowableExpenses = 50_000;
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on a Yes to a supplementary page we don't prepare", async () => {
+      state.flag = true;
+      const body = validBody();
+      body.personal.supplementaryPages = supplementaryPages({
+        ukProperty: true,
+      });
+      expect((await send(body)).status).toBe(400);
+    });
+
+    it("400s on an unconfirmed declaration", async () => {
+      state.flag = true;
+      const body = validBody() as Record<string, unknown>;
+      body.declaration = {
+        confirmations: {},
+        declarationVersion: DECLARATION_VERSION,
+      };
+      expect((await send(body)).status).toBe(400);
+    });
+  },
+);
+
+describe("POST /api/prepared-return — the authorised-case figure source", () => {
+  const LEAD = "11111111-1111-4111-8111-111111111111";
+
+  const boxesPost = (body: unknown) =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  /**
+   * Every copyable box value from the online handover, keyed by box number.
+   * Reads the body ONCE — a Response body cannot be consumed twice, so a
+   * per-box helper would throw on the second call in the same test.
+   */
+  async function boxValues(res: Response): Promise<Record<string, string>> {
+    const body = (await res.json()) as {
+      handover: {
+        figures: { box: string; action: { copyValue?: string } }[];
+      };
+    };
+    return Object.fromEntries(
+      body.handover.figures
+        .filter((f) => f.action.copyValue !== undefined)
+        .map((f) => [f.box, f.action.copyValue as string]),
+    );
+  }
+
+  afterEach(() => {
+    authState.email = null;
+    authState.caseIds = [];
+    authState.authorised = null;
+  });
+
+  /**
+   * A signed-in customer who owns LEAD and has authorised a figure. Overrides
+   * let a test spoil one field of the snapshot without rebuilding it.
+   */
+  function signedInWithAuthorisation(
+    overrides: Partial<NonNullable<typeof authState.authorised>> = {},
+  ) {
+    authState.email = "subbie@example.com";
+    authState.caseIds = [LEAD];
+    authState.authorised = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 31_000,
+      box20: 7_250,
+      box38: 6_200,
+      ...overrides,
+    };
+  }
+
+  // THE POINT OF THE WHOLE PATH. The body still carries the calculator's
+  // figures (42,000 / 9,000 / 8,400) and every one of them must lose to the
+  // snapshot — an evidence-backed box 20 rather than a self-reported one.
+  it("prepares from the SNAPSHOT and ignores the figures in the body", async () => {
+    state.flag = true;
+    signedInWithAuthorisation();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("7250");
+  });
+
+  it("takes turnover and CIS deducted from the snapshot too", async () => {
+    state.flag = true;
+    signedInWithAuthorisation();
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    const boxes = await boxValues(res);
+    expect(boxes["9"]).toBe("31000");
+    expect(boxes["38"]).toBe("6200");
+  });
+
+  // 404, not 403: the response must not confirm that someone else's lead exists.
+  it("refuses a case this session does not own", async () => {
+    state.flag = true;
+    authState.email = "someone.else@example.com";
+    authState.caseIds = ["22222222-2222-4222-8222-222222222222"];
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses when nobody is signed in", async () => {
+    state.flag = true;
+    authState.email = null;
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  // The refusal that stops the guarantee being one line from useless: with no
+  // snapshot the route must NOT quietly fall back to the body's figures.
+  it("refuses rather than falling back when there is no authorisation", async () => {
+    state.flag = true;
+    authState.email = "subbie@example.com";
+    authState.caseIds = [LEAD];
+    authState.authorised = null;
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  // Every existing refusal still runs against the SUBSTITUTED values — a
+  // snapshot is not a way past the gates a hand-posted body must clear.
+  it("still refuses a snapshot from an unsupported tax year", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ taxYear: "2022/23" });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses a snapshot at or above the short-form turnover limit", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box9: 90_000 });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  // A region we hold no signed-off band table for must fail the gate even
+  // though the store widened the stored text to TaxRegion on the way out.
+  it("still refuses a snapshot carrying an unrecognised region", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ taxRegion: "atlantis" });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  // The calculator must be completely unaffected: no session, no snapshot, and
+  // the body's own figures are still what gets prepared.
+  it("leaves the calculator path alone when no authorisedCase is sent", async () => {
+    state.flag = true;
+    authState.email = null;
+
+    const res = await POST(boxesPost(validBody()));
+
+    expect(res.status).toBe(200);
+    expect((await boxValues(res))["20"]).toBe("9000");
+  });
+});
+
+/**
+ * A refusal used to leave no trace: we did not know it had happened, let alone
+ * which question caused it. Aaron's use for the record (2026-08-10) is the count
+ * by blocking question — the signal for which return segment to build next.
+ */
+describe("POST /api/prepared-return — recording a TR2 refusal", () => {
+  // beforeEach, NOT afterEach: the TR2 describe block above exercises real
+  // refusals too, so its calls are already on the spy by the time this block
+  // starts. Clearing after each of MY tests would never remove them.
+  beforeEach(() => {
+    recordRefusal.mockClear();
+    refusalState.ok = true;
+  });
+
+  /** The valid payload with TR2 answers replaced. */
+  function blockedBody(overrides: Record<string, unknown>) {
+    const body = validBody();
+    body.personal.supplementaryPages = supplementaryPages(overrides);
+    return body;
+  }
+
+  it("records the blocking questions as KEYS, not printed labels", async () => {
+    state.flag = true;
+    const res = await POST(
+      post({ ...blockedBody({ ukProperty: true, capitalGains: true }) }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(recordRefusal).toHaveBeenCalledTimes(1);
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
+      blockedKeys: ["ukProperty", "capitalGains"],
+      taxYear: "2025/26",
+    });
+  });
+
+  it("attributes the refusal to the lead when the calculator sent one", async () => {
+    state.flag = true;
+    await POST(
+      post({ ...blockedBody({ employment: true }), leadId: "lead-abc" }),
+    );
+
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
+      leadId: "lead-abc",
+    });
+  });
+
+  // Reaching this step without capturing is allowed, so a null lead is an
+  // ordinary outcome and must still produce a row — the count by question is
+  // the point, and dropping anonymous refusals would bias it.
+  it("still records a refusal with no lead at all", async () => {
+    state.flag = true;
+    await POST(post(blockedBody({ trusts: true })));
+
+    expect(recordRefusal).toHaveBeenCalledTimes(1);
+    expect(recordRefusal.mock.calls[0][0]).toMatchObject({ leadId: null });
+  });
+
+  // The refusal is already correct and decided. Failing to write our own
+  // analytics must not turn a clear 400 into a 500 for someone who cannot use
+  // this flow anyway.
+  it("answers identically when the store fails", async () => {
+    state.flag = true;
+    refusalState.ok = false;
+    const res = await POST(post(blockedBody({ employment: true })));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/pages we don't prepare yet/i);
+  });
+
+  it("records NOTHING when the return is preparable", async () => {
+    state.flag = true;
+    const res = await POST(post(validBody()));
+
+    expect(res.status).toBe(200);
+    expect(recordRefusal).not.toHaveBeenCalled();
   });
 });

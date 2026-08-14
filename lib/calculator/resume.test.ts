@@ -10,7 +10,10 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VAT_REGISTRATION_THRESHOLD } from "@/config/tax-rates";
+import {
+  SCOTTISH_RATES_SIGNED_OFF,
+  VAT_REGISTRATION_THRESHOLD,
+} from "@/config/tax-rates";
 import {
   clearResumeState,
   estimateFrom,
@@ -66,7 +69,9 @@ describe("writeResumeState / readResumeState", () => {
   it("persists NOTHING beyond the allow-list", () => {
     // The guard that matters: if someone later adds `name` or `email` to the
     // persisted slice, this fails instead of quietly writing PII to the browser.
-    writeResumeState(storedState({ captured: true, leadId: "lead-1" }));
+    writeResumeState(
+      storedState({ captured: true, leadId: "lead-1", region: "scotland" }),
+    );
     const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(
@@ -74,6 +79,7 @@ describe("writeResumeState / readResumeState", () => {
         "captured",
         "figures",
         "leadId",
+        "region",
         "showAdvanced",
         "slug",
         "taxYear",
@@ -156,6 +162,38 @@ describe("writeResumeState / readResumeState", () => {
     window.sessionStorage.setItem(
       RESUME_STORAGE_KEY,
       JSON.stringify({ ...storedState(), taxYear: "1999/00" }),
+    );
+    expect(readResumeState(SLUG)).toBeNull();
+  });
+
+  it("round-trips the region", () => {
+    const state = storedState({ region: "scotland" });
+    writeResumeState(state);
+    expect(readResumeState(SLUG)?.region).toBe("scotland");
+  });
+
+  it("still restores a payload written before the region question existed", () => {
+    // THE backward-compatibility guard. `region` is deliberately optional: this
+    // schema is a strictObject that CLEARS storage on any parse failure, so making
+    // it required would wipe every in-flight session on the deploy that shipped it.
+    // `storedState()` has no region, which is exactly the old payload shape.
+    const legacy = storedState();
+    expect("region" in legacy).toBe(false);
+    window.sessionStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(legacy));
+
+    const restored = readResumeState(SLUG);
+    expect(restored).not.toBeNull();
+    // Absent, not defaulted, at this layer — Calculator.tsx applies
+    // DEFAULT_TAX_REGION, which is what those sessions were estimated against.
+    expect(restored?.region).toBeUndefined();
+  });
+
+  it("rejects a region the calculator doesn't offer", () => {
+    // Same reasoning as taxYear above, with more at stake: region SELECTS THE
+    // BAND TABLE, so a hand-edited value would change the figure on screen.
+    window.sessionStorage.setItem(
+      RESUME_STORAGE_KEY,
+      JSON.stringify({ ...storedState(), region: "wales" }),
     );
     expect(readResumeState(SLUG)).toBeNull();
   });
@@ -270,6 +308,61 @@ describe("estimateFrom", () => {
       opts,
     );
     expect(outcome.kind).toBe("estimate");
+  });
+
+  describe("the region gate", () => {
+    const scottish = { ...opts, region: "scotland" as const };
+
+    // TRACKS the sign-off flag rather than hard-coding today's answer, so re-opening
+    // Scotland flips this expectation instead of breaking the suite. Same pattern as
+    // the engine's own gate test.
+    it("refuses a region with no signed-off band table", () => {
+      expect(estimateFrom(figures({ total: "42,000" }), scottish)).toEqual(
+        SCOTTISH_RATES_SIGNED_OFF
+          ? expect.objectContaining({ kind: "estimate" })
+          : { kind: "region", region: "scotland" },
+      );
+    });
+
+    it("still estimates for a supported region", () => {
+      const outcome = estimateFrom(figures({ total: "42,000" }), {
+        ...opts,
+        region: "rest_of_uk",
+      });
+      expect(outcome.kind).toBe("estimate");
+    });
+
+    it("treats an absent region as the supported default, not as a refusal", () => {
+      // The pSEO worked example and any session stored before the question shipped
+      // pass no region at all. Those must keep estimating, or the gate would silently
+      // black out the marketing pages.
+      expect(estimateFrom(figures({ total: "42,000" }), opts).kind).toBe(
+        "estimate",
+      );
+    });
+
+    it("gates on region BEFORE the VAT threshold", () => {
+      // A Scottish subbie above the VAT threshold is out of scope twice over. The
+      // region gate has to win: the VAT screen offers a human ("get in touch and
+      // we'll work it out with you properly"), which is a promise nobody can keep for
+      // a region we have declined to cover. Reversing the two checks in estimateFrom
+      // would make this return "vat" and the product would over-promise.
+      expect(estimateFrom(figures({ total: "120000" }), scottish)).toEqual(
+        SCOTTISH_RATES_SIGNED_OFF
+          ? { kind: "vat" }
+          : { kind: "region", region: "scotland" },
+      );
+    });
+
+    it("names the refused region on the outcome", () => {
+      // The analytics event reads the region off the outcome, not off component
+      // state, so refused demand stays countable per region.
+      const outcome = estimateFrom(figures({ total: "42,000" }), scottish);
+      if (SCOTTISH_RATES_SIGNED_OFF) return;
+      expect(outcome.kind).toBe("region");
+      if (outcome.kind !== "region") return;
+      expect(outcome.region).toBe("scotland");
+    });
   });
 
   it("reports nothing for figures that can't support a calculation", () => {

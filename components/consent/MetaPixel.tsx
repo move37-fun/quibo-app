@@ -15,6 +15,13 @@
  * figures as event parameters (both are bare events). On revoke the choice is
  * persisted and the pixel simply doesn't load on the next page load
  * (reload-to-clear; no runtime teardown).
+ *
+ * There is deliberately NO route check here. The provider forces
+ * `analyticsGranted` false on internal staff routes (lib/consent/routes.ts), so
+ * this component is already correct on /admin — a second check would duplicate
+ * the route list. Note the pixel is not torn down on a soft navigation away from
+ * a public page: `fbq` stays resident, but no PageView fires because the effect
+ * is gated, so no admin URL is transmitted. Same reload-to-clear policy as revoke.
  */
 
 import { usePathname } from "next/navigation";

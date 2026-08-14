@@ -2,8 +2,9 @@
  * Charge helper — take the flat filing fee off-session.
  *
  * Called at the file/done step of the paid (test-2) flow: charge the previously
- * saved card (see lib/billing/mandate.ts) for QUIBO_FEE_AMOUNT via an off-session
- * PaymentIntent. One-off only.
+ * saved card (see lib/billing/mandate.ts) via an off-session PaymentIntent, for the
+ * amount authorised at mandate time and stored on the payment row — NOT for a
+ * figure re-derived from config here. One-off only.
  *
  * Contract (important):
  *  - Double-gated: `isBillingEligible(cohort)` must pass (BILLING_ENABLED AND the
@@ -13,24 +14,24 @@
  *  - NEVER throws on a declined card — a decline returns { status: "failed" } for
  *    the caller to handle.
  *
- * Server-only (imports the secret-keyed Stripe client).
+ * Server-only (imports the secret-keyed Stripe client). The Stripe calls live in
+ * ./stripe-transport, which is deliberately ungated so a probe can exercise them;
+ * the gate, the store writes and the decline mapping above stay here.
  */
 
 import "server-only";
 import Stripe from "stripe";
-import {
-  isBillingEligible,
-  QUIBO_FEE_AMOUNT,
-  QUIBO_FEE_CURRENCY,
-} from "@/config/billing";
+import { isBillingEligible, QUIBO_FEE_CURRENCY } from "@/config/billing";
 import { getPaymentStore } from "@/lib/billing/store";
+import {
+  createOffSessionPaymentIntent,
+  resolveSetupIntentPaymentMethod,
+} from "@/lib/billing/stripe-transport";
 import { getStripe } from "@/lib/stripe/server";
 
 export interface ChargeInput {
   /** Our payment record id from createMandate(). */
   paymentId: string;
-  /** Cohort tag — must be the paid cohort or the charge is skipped. */
-  cohort: string;
 }
 
 export type ChargeStatus = "succeeded" | "processing" | "failed" | "skipped";
@@ -48,11 +49,6 @@ export interface ChargeResult {
 export async function chargeFilingFee(
   input: ChargeInput,
 ): Promise<ChargeResult> {
-  // Safety gate — First-20 and any non-paid cohort are never charged.
-  if (!isBillingEligible(input.cohort)) {
-    return { status: "skipped" };
-  }
-
   const stripe = getStripe();
   if (!stripe) {
     return { status: "skipped" };
@@ -64,6 +60,14 @@ export async function chargeFilingFee(
     return { status: "failed" };
   }
 
+  // Safety gate on the cohort STORED against this payment — the one resolved from
+  // the lead when the mandate was created, not anything the caller passes. So the
+  // charge is checked against the same value the customer's mandate was created
+  // under, and no request can talk a First-20 payment onto the charge path.
+  if (!isBillingEligible(record.cohort)) {
+    return { status: "skipped" };
+  }
+
   // Resolve the saved payment method: prefer the stored id; otherwise read it
   // back from the SetupIntent (which the client confirmed) and persist it. This
   // keeps the webhook minimal (payment_intent.* only) — we don't need a
@@ -71,11 +75,10 @@ export async function chargeFilingFee(
   let paymentMethodId = record.stripePaymentMethodId;
   if (!paymentMethodId && record.stripeSetupIntentId) {
     try {
-      const setupIntent = await stripe.setupIntents.retrieve(
+      paymentMethodId = await resolveSetupIntentPaymentMethod(
+        stripe,
         record.stripeSetupIntentId,
       );
-      const pm = setupIntent.payment_method;
-      paymentMethodId = typeof pm === "string" ? pm : (pm?.id ?? null);
       if (paymentMethodId) {
         await store.attachPaymentMethod(record.id, paymentMethodId);
       }
@@ -91,22 +94,34 @@ export async function chargeFilingFee(
     return { status: "failed" };
   }
 
+  // Charge the amount the subbie AUTHORISED at mandate time, persisted on the
+  // payment row — never the current config value. The fee is banded by claim size
+  // and an introductory price currently overrides it, so re-deriving the figure
+  // here would charge something other than what was agreed, and any later edit to
+  // the config would silently re-price mandates already signed. An unpriced
+  // mandate is a broken record: fail rather than fall back to a default.
+  const amountPence = record.amountPence;
+  if (amountPence === null || amountPence <= 0) {
+    console.error(
+      "[billing] refusing to charge payment with no authorised amount",
+      record.id,
+    );
+    return { status: "failed" };
+  }
+
   try {
-    const intent = await stripe.paymentIntents.create(
-      {
-        amount: QUIBO_FEE_AMOUNT,
-        currency: QUIBO_FEE_CURRENCY,
-        customer: record.stripeCustomerId,
-        payment_method: paymentMethodId,
-        // off_session + confirm: charge the saved card now, customer not present.
-        off_session: true,
-        confirm: true,
-        metadata: { paymentId: record.id, leadId: record.leadId ?? "" },
-      },
+    const intent = await createOffSessionPaymentIntent(stripe, {
+      amountPence,
+      // Currency, unlike the amount, is GBP-only by config and not a per-mandate
+      // negotiation, so defaulting a null column here cannot mis-price anyone.
+      currency: record.currency ?? QUIBO_FEE_CURRENCY,
+      customerId: record.stripeCustomerId,
+      paymentMethodId,
+      metadata: { paymentId: record.id, leadId: record.leadId ?? "" },
       // Stable per intended charge → a retry returns the same PaymentIntent
       // instead of creating a second one.
-      { idempotencyKey: `filing-fee-${record.id}` },
-    );
+      idempotencyKey: `filing-fee-${record.id}`,
+    });
 
     await store.recordChargeAttempt(record.id, intent.id);
 

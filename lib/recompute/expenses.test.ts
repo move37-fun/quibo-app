@@ -1,0 +1,404 @@
+import { describe, expect, it } from "vitest";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { Answer, ConfirmedClaim } from "@/lib/live-questions/types";
+import { computeExpenseComponents } from "./expenses";
+
+/** A ConfirmedClaim shaped only as far as computeExpenseComponents reads it. */
+function claim(claimablePence: number): ConfirmedClaim {
+  return {
+    // The branded proposal is irrelevant to summing; the cast keeps the fixture
+    // small rather than reconstructing a whole Proposal to sum one integer.
+    proposal: {} as ConfirmedClaim["proposal"],
+    category: "materials",
+    claimablePence,
+    evidence: "document",
+  };
+}
+
+function applied(confirmed: ConfirmedClaim[]): AppliedAnswers {
+  return { confirmed, excluded: [], outstanding: [] };
+}
+
+describe("computeExpenseComponents", () => {
+  it("sums the confirmed claims", () => {
+    const out = computeExpenseComponents(
+      applied([claim(1000), claim(2500)]),
+      [],
+      "2025/26",
+      12,
+    );
+    expect(out.confirmedClaimsPence).toBe(3500);
+    expect(out.totalPence).toBe(3500);
+    expect(out.withheld).toEqual([]);
+  });
+
+  it("adds a mileage claim for a signed-off year", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 100,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    // 100 miles × 45p = £45.00
+    expect(out.mileagePence).toBe(4500);
+    expect(out.totalPence).toBe(4500);
+  });
+
+  it("WITHHOLDS mileage for a year whose rates are not signed off", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 100,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2023/24", 12);
+    // null, NOT 0 — we are withholding, not asserting a nil claim.
+    expect(out.mileagePence).toBeNull();
+    expect(out.withheld).toContain("mileage_rates_not_signed_off");
+    expect(out.totalPence).toBe(0);
+  });
+
+  it("claims missing vehicle costs on actuals", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "missing_vehicle_costs:veh-van",
+        kind: "missing_vehicle_costs",
+        vehicleId: "veh-van",
+        additionalPence: 7500,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.missingVehiclePence).toBe(7500);
+    expect(out.totalPence).toBe(7500);
+  });
+
+  it("REFUSES missing vehicle costs under a mileage lock", () => {
+    // The flat mileage rate already covers running costs, so adding them is the
+    // double-claim the method lock exists to prevent — and invisible either way.
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 0,
+      },
+      {
+        questionId: "missing_vehicle_costs:veh-van",
+        kind: "missing_vehicle_costs",
+        vehicleId: "veh-van",
+        additionalPence: 7500,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.missingVehiclePence).toBe(0);
+  });
+
+  it("keeps the actuals van's missing costs when the OTHER van is on mileage", () => {
+    // THE CASE THE PER-PERSON LOCK GOT WRONG. `caseAnswer`'s `.find` would
+    // return whichever motor_method answer came first — here the mileage one —
+    // and drop £75 of real costs belonging to a van that is on actual costs.
+    // Nothing on the page would show it.
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 100,
+      },
+      {
+        questionId: "motor_method:veh-car",
+        kind: "motor_method",
+        vehicleId: "veh-car",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "missing_vehicle_costs:veh-car",
+        kind: "missing_vehicle_costs",
+        vehicleId: "veh-car",
+        additionalPence: 7500,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.missingVehiclePence).toBe(7500);
+    // …and the mileage van still gets its flat-rate claim: 100 × 45p.
+    expect(out.mileagePence).toBe(4500);
+  });
+
+  it("sums missing costs across TWO vehicles both on actuals", () => {
+    // Two vans have two sets of tax/MOT/insurance. A single case-level answer
+    // would collect one figure and read as complete.
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "motor_method:veh-car",
+        kind: "motor_method",
+        vehicleId: "veh-car",
+        method: "actuals",
+        businessMiles: null,
+      },
+      {
+        questionId: "missing_vehicle_costs:veh-van",
+        kind: "missing_vehicle_costs",
+        vehicleId: "veh-van",
+        additionalPence: 7500,
+      },
+      {
+        questionId: "missing_vehicle_costs:veh-car",
+        kind: "missing_vehicle_costs",
+        vehicleId: "veh-car",
+        additionalPence: 2500,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.missingVehiclePence).toBe(10_000);
+  });
+
+  it("TOTALS miles across vehicles and tiers once — the conservative reading", () => {
+    // Whether HMRC's 10,000-mile 45p threshold is per vehicle or per person is
+    // NOT settled by anything Aaron has confirmed. Tiering per vehicle would
+    // give each van its own 10,000 at 45p and can only ever produce a LARGER
+    // claim, so aggregating is the direction that cannot over-claim.
+    //
+    // 6,000 + 6,000 = 12,000 miles. Aggregated: 10,000 × 45p + 2,000 × 25p =
+    // £5,000. Per vehicle it would have been 2 × (6,000 × 45p) = £5,400.
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 6_000,
+      },
+      {
+        questionId: "motor_method:veh-car",
+        kind: "motor_method",
+        vehicleId: "veh-car",
+        method: "mileage",
+        businessMiles: 6_000,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.mileagePence).toBe(500_000);
+  });
+
+  it("counts only the MILEAGE vehicles' miles toward the flat-rate claim", () => {
+    // An actuals vehicle's businessMiles is null, but a stale or defensive
+    // client could send a figure. It must not reach the mileage total — that
+    // would claim the flat rate AND the actual costs for the same van.
+    const answers: Answer[] = [
+      {
+        questionId: "motor_method:veh-van",
+        kind: "motor_method",
+        vehicleId: "veh-van",
+        method: "mileage",
+        businessMiles: 100,
+      },
+      {
+        questionId: "motor_method:veh-car",
+        kind: "motor_method",
+        vehicleId: "veh-car",
+        method: "actuals",
+        businessMiles: 9_000,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.mileagePence).toBe(4500);
+  });
+
+  it("claims use of home per month at the banded rate", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 60,
+      },
+    ];
+    // 51–100 hours ⇒ £18/month. 12 months ⇒ £216.
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.useOfHomePence).toBe(21_600);
+  });
+
+  it("scales use of home by the month count rather than assuming a full year", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 60,
+      },
+    ];
+    // 3 months ⇒ £54. Defaulting to 12 here would OVER-claim by £162.
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 3);
+    expect(out.useOfHomePence).toBe(5_400);
+  });
+
+  it("WITHHOLDS use of home when the hours qualify but months is unanswered", () => {
+    // Distinct from the below-minimum case: this one means we are waiting on
+    // them, not that the method doesn't apply. Computing it at zero months
+    // would render a £0 line that reads as a decided nil claim.
+    const answers: Answer[] = [
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 60,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", null);
+    expect(out.useOfHomePence).toBeNull();
+    expect(out.withheld).toContain("use_of_home_months_not_answered");
+    expect(out.totalPence).toBe(0);
+  });
+
+  it("WITHHOLDS use of home below the 25-hour floor", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+    ];
+    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    expect(out.useOfHomePence).toBeNull();
+    expect(out.withheld).toContain("use_of_home_below_minimum");
+    expect(out.totalPence).toBe(0);
+  });
+});
+
+/**
+ * HMRC pays 24p a mile for motorcycles against the 45p/25p car-and-van table
+ * `MILEAGE_RATE_TIERS` holds. Aaron ruled out building the 24p rate, so the
+ * only safe thing to do with those miles is exclude them and say so — running
+ * them through the car rate claims nearly double the approved amount on a
+ * figure the subbie signs, and it reconciles against every other box.
+ */
+describe("motorcycle mileage", () => {
+  const roster = (
+    ...vehicles: { id: string; label: string; kind: "car_van" | "motorcycle" }[]
+  ): Answer => ({
+    questionId: "vehicle_roster",
+    kind: "vehicle_roster",
+    vehicles,
+  });
+
+  const mileage = (vehicleId: string, businessMiles: number): Answer => ({
+    questionId: `motor_method:${vehicleId}`,
+    kind: "motor_method",
+    vehicleId,
+    method: "mileage",
+    businessMiles,
+  });
+
+  const BIKE = { id: "veh-bike", label: "Honda", kind: "motorcycle" } as const;
+  const VAN = { id: "veh-van", label: "Transit", kind: "car_van" } as const;
+
+  it("claims NOTHING for a subbie whose only vehicle is a motorcycle", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(BIKE), mileage(BIKE.id, 1_000)],
+      "2025/26",
+      12,
+    );
+
+    // null, not 0 and NOT 1,000 × 45p = £450. Withheld, never a nil claim.
+    expect(out.mileagePence).toBeNull();
+    expect(out.withheld).toContain("mileage_motorcycle_not_supported");
+    expect(out.totalPence).toBe(0);
+  });
+
+  // The mixed case is the one that would fail silently: the van's claim looks
+  // right, so nothing on the page reveals that the bike's miles were folded in
+  // at the wrong rate.
+  it("prices the van's miles and excludes the motorcycle's from the same total", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(VAN, BIKE), mileage(VAN.id, 100), mileage(BIKE.id, 500)],
+      "2025/26",
+      12,
+    );
+
+    // 100 van miles × 45p = £45.00. The 500 bike miles contribute NOTHING —
+    // at the car rate they would have added another £225.
+    expect(out.mileagePence).toBe(4500);
+    expect(out.totalPence).toBe(4500);
+    expect(out.withheld).toContain("mileage_motorcycle_not_supported");
+  });
+
+  it("does not withhold anything when every vehicle is a car or van", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [roster(VAN), mileage(VAN.id, 100)],
+      "2025/26",
+      12,
+    );
+
+    expect(out.mileagePence).toBe(4500);
+    expect(out.withheld).toEqual([]);
+  });
+
+  // A motorcycle on ACTUALS is not affected: the flat rate is what we cannot
+  // compute, and actual receipted costs are claimed the same way for any
+  // vehicle. Withholding here would under-claim a real expense.
+  it("leaves a motorcycle on actual costs completely alone", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [
+        roster(BIKE),
+        {
+          questionId: `motor_method:${BIKE.id}`,
+          kind: "motor_method",
+          vehicleId: BIKE.id,
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: `missing_vehicle_costs:${BIKE.id}`,
+          kind: "missing_vehicle_costs",
+          vehicleId: BIKE.id,
+          additionalPence: 12_000,
+        },
+      ],
+      "2025/26",
+      12,
+    );
+
+    expect(out.missingVehiclePence).toBe(12_000);
+    expect(out.totalPence).toBe(12_000);
+    expect(out.withheld).toEqual([]);
+  });
+
+  // Backward compatibility: an answer set recorded before the roster carried a
+  // kind must keep behaving exactly as it did, not start withholding.
+  it("treats a mileage answer with no roster as car/van", () => {
+    const out = computeExpenseComponents(
+      applied([]),
+      [mileage("veh-unknown", 100)],
+      "2025/26",
+      12,
+    );
+
+    expect(out.mileagePence).toBe(4500);
+    expect(out.withheld).toEqual([]);
+  });
+});

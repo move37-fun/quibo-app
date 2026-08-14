@@ -21,6 +21,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FieldContent, FieldError, FieldGroup } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -29,6 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_STATEMENTS,
@@ -163,45 +165,58 @@ export function DeclarationGate({
         <h2 className="text-xl font-bold">{heading}</h2>
         <p className="text-muted-foreground mt-1 text-sm">{intro}</p>
 
-        <div className="mt-5 grid gap-4">
+        <FieldGroup className="mt-5 gap-4">
           {DECLARATION_STATEMENTS.map((statement) => (
             <FormField
               key={statement.id}
               control={form.control}
               name={statement.id}
               render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-start gap-3">
-                    <FormControl>
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={field.value}
-                        onCheckedChange={(v) => field.onChange(v === true)}
-                      />
-                    </FormControl>
-                    <FormLabel className="text-sm font-normal leading-snug">
+                // `orientation="horizontal"` with a FieldContent child gives the
+                // start-aligned checkbox row the old hand-rolled `flex items-start
+                // gap-3` produced, including the checkbox's optical nudge — so the
+                // `mt-0.5` magic number goes.
+                <FormItem orientation="horizontal">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(v) => field.onChange(v === true)}
+                    />
+                  </FormControl>
+                  <FieldContent>
+                    <FormLabel className="font-normal leading-snug">
                       {statement.text}
                     </FormLabel>
-                  </div>
-                  <FormMessage />
+                    <FormMessage />
+                  </FieldContent>
                 </FormItem>
               )}
             />
           ))}
-        </div>
+        </FieldGroup>
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
+        {/* The old className carried `px-6`, which the `cta` size does not. On a
+            full-width button with a centred label the padding never reaches the text,
+            so it is dropped rather than preserved — matching the call sites PR 1
+            already converted. */}
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !allTicked}
-          className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
+          size="cta"
+          className="mt-5"
         >
-          {form.formState.isSubmitting ? "Submitting…" : ctaLabel}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Submitting…
+            </>
+          ) : (
+            ctaLabel
+          )}
         </Button>
       </form>
     </Form>

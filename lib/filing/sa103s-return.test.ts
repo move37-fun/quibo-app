@@ -1,13 +1,24 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { DECLARATION_VERSION } from "@/config/declaration";
+import {
+  SA103S_ACCOUNTING_BASIS,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
+  SA103S_TAX_YEAR_END,
+} from "@/config/hmrc-boxes";
 import { formatGBP } from "@/lib/format";
 import {
+  accountingDateFor,
+  type FilingSupplementaryPages,
+  type FilingTradingPeriod,
   PREPARE_AND_POST_NOTICE,
+  postChecklistFor,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
+  unsupportedSupplementaryPageKeys,
+  unsupportedSupplementaryPages,
 } from "./sa103s-return";
 
 // Synthetic figures + synthetic personal details — NEVER real data. This mirrors how the
@@ -22,6 +33,9 @@ function fixture(
       cisDeducted: 8_400,
     },
     personal: {
+      // The default route: we print every identifier the subbie gave us.
+      identifiers: "printed",
+      region: "rest_of_uk",
       fullName: "Jordan Reyes",
       utr: "1234567890",
       nino: "AB123456C",
@@ -31,10 +45,24 @@ function fixture(
         town: "Newcastle",
         postcode: "NE1 1AA",
       },
+      businessPostcode: "NE1 1AA",
       businessDescription: "Plumber",
       taxYear: "2025-26",
       // Traded the whole year — "No" to both 5Q and 6Q, the common case.
       trading: { startedInYear: false, ceasedInYear: false },
+      // The nine TR2 answers. Self-employment Yes with everything else No is the only set
+      // this flow can file; the route refuses anything else.
+      supplementaryPages: {
+        employment: false,
+        selfEmployment: true,
+        partnership: false,
+        ukProperty: false,
+        foreign: false,
+        trusts: false,
+        capitalGains: false,
+        residence: false,
+        additionalInformation: false,
+      },
       // bankDetails intentionally omitted — the optional repayment block's default state.
     },
     ...overrides,
@@ -44,6 +72,18 @@ function fixture(
 /** Look up a prepared SA103S box by its number. */
 function box(prepared: ReturnType<typeof prepareSa103sReturn>, num: string) {
   return prepared.sa103s.find((b) => b.box === num);
+}
+
+/**
+ * Narrow a prepared return to its printed form so the identifier fields can be read. Throws
+ * rather than casting: `fixture()` always prints, so a handwritten return reaching here means
+ * the test set up something other than what it is asserting about.
+ */
+function printedSa100(prepared: ReturnType<typeof prepareSa103sReturn>) {
+  if (prepared.sa100.identifiers !== "printed") {
+    throw new Error("expected a printed return, got a handwritten one");
+  }
+  return prepared.sa100;
 }
 
 describe("prepareSa103sReturn — box mapping (SSOT)", () => {
@@ -123,7 +163,7 @@ describe("prepareSa103sReturn — SA100 details + framing", () => {
       taxYear: "2025-26",
       sa103sEnclosed: true,
     });
-    expect(prepared.sa100.address.town).toBe("Newcastle");
+    expect(printedSa100(prepared).address.town).toBe("Newcastle");
   });
 
   it("carries the prepare-and-post notice (software-not-agent framing)", () => {
@@ -160,20 +200,12 @@ describe("renderPreparedReturnHtml", () => {
   it("HTML-escapes user-supplied details (no injection)", () => {
     const html = renderPreparedReturnHtml(
       prepareSa103sReturn(
+        // Only the name differs from the fixture, so it is spread rather than restated —
+        // a re-declared block silently stops tracking the type as fields are added.
         fixture({
           personal: {
+            ...fixture().personal,
             fullName: "<script>alert(1)</script>",
-            utr: "1234567890",
-            nino: "AB123456C",
-            dateOfBirth: "1985-03-07",
-            address: {
-              line1: "12 Example Row",
-              town: "Newcastle",
-              postcode: "NE1 1AA",
-            },
-            businessDescription: "Plumber",
-            taxYear: "2025-26",
-            trading: { startedInYear: false, ceasedInYear: false },
           },
         }),
       ),
@@ -203,5 +235,415 @@ describe("purity — no PII collection / no side effects", () => {
     expect(code).not.toMatch(/\bfetch\s*\(/);
     expect(code).not.toMatch(/\bDate\.now\s*\(/);
     expect(code).not.toMatch(/new Date\s*\(/);
+  });
+});
+
+describe("accountingDateFor — SA103S box 7", () => {
+  const wholeYear: FilingTradingPeriod = {
+    startedInYear: false,
+    ceasedInYear: false,
+  };
+
+  it("uses the tax year end for a business that traded all year", () => {
+    // Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash basis
+    // with tax-year reporting it's 5 April for these returns (31 March to 5 April
+    // are treated the same), so no need to ask the subcontractor."
+    expect(accountingDateFor(wholeYear, SA103S_TAX_YEAR_END)).toBe(
+      "2026-04-05",
+    );
+  });
+
+  it("uses the final date of trading when the business ceased in the year", () => {
+    // His wrinkle, and the whole reason this is a function rather than a
+    // constant: "if 6Q is ever answered 'Yes', box 7 should show the final date
+    // of trading (the box 6 date) instead of 5 April." Printing 5 April for a
+    // business that stopped in November is a wrong date that renders perfectly.
+    expect(
+      accountingDateFor(
+        { startedInYear: false, ceasedInYear: true, ceaseDate: "2025-11-14" },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2025-11-14");
+  });
+
+  it("is unaffected by a mid-year start", () => {
+    // Starting mid-year does not change the date the accounts are made up TO.
+    expect(
+      accountingDateFor(
+        { startedInYear: true, startDate: "2025-09-01", ceasedInYear: false },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2026-04-05");
+  });
+
+  it("falls back to the tax year end if a cease date is somehow absent", () => {
+    // Belt and braces: the type makes ceaseDate present iff ceasedInYear, and the
+    // route enforces it. Never return undefined into a date comb — that would
+    // throw at draw time on an otherwise valid return.
+    expect(
+      accountingDateFor(
+        { startedInYear: false, ceasedInYear: true },
+        SA103S_TAX_YEAR_END,
+      ),
+    ).toBe("2026-04-05");
+  });
+
+  it("is what the prepared return carries", () => {
+    expect(printedSa100(prepareSa103sReturn(fixture())).accountingDate).toBe(
+      "2026-04-05",
+    );
+  });
+});
+
+describe("unsupportedSupplementaryPages — the TR2 stop condition", () => {
+  // Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213: "We
+  // need to ask the client and anything other than a no at this stage we cannot
+  // proceed. (We can add these later)." So this predicate decides whether a
+  // return can be produced AT ALL — it is not a warning.
+  const onlySelfEmployed: FilingSupplementaryPages = {
+    employment: false,
+    selfEmployment: true,
+    partnership: false,
+    ukProperty: false,
+    foreign: false,
+    trusts: false,
+    capitalGains: false,
+    residence: false,
+    additionalInformation: false,
+  };
+
+  it("supports the one answer set this flow can actually file", () => {
+    // Self-employment yes, everything else no. The SA100 + SA103S pack we
+    // generate is exactly this return and no other.
+    expect(unsupportedSupplementaryPages(onlySelfEmployed)).toEqual([]);
+  });
+
+  it("names the question when a subbie also has a PAYE job", () => {
+    // The hazard the shipped constant's own comment recorded: a subbie with a
+    // PAYE job alongside CIS work truthfully answers YES to Q1 and needs SA102
+    // pages this flow does not produce. Under the blanket "No" we printed a
+    // false declaration on a return they sign, and it rendered perfectly.
+    expect(
+      unsupportedSupplementaryPages({ ...onlySelfEmployed, employment: true }),
+    ).toEqual(["Employment"]);
+  });
+
+  it("names every blocking question, not just the first", () => {
+    // The customer-facing explanation lists what is missing, so a subbie with
+    // two problems is told about both rather than sent round the loop twice.
+    expect(
+      unsupportedSupplementaryPages({
+        ...onlySelfEmployed,
+        ukProperty: true,
+        capitalGains: true,
+      }),
+    ).toEqual(["UK property", "Capital Gains Tax summary"]);
+  });
+
+  // The KEYS are what we record; the labels are what the customer reads. They
+  // come from one filter so they cannot disagree about which questions blocked
+  // a return — a count grouped by label would silently re-bucket itself the
+  // moment HMRC (or we) reword a question, destroying the build-priority
+  // signal the whole tr2_refusals table exists to produce.
+  it("reports the same blocking questions as stable keys", () => {
+    const blocked = {
+      ...onlySelfEmployed,
+      ukProperty: true,
+      capitalGains: true,
+    };
+    expect(unsupportedSupplementaryPageKeys(blocked)).toEqual([
+      "ukProperty",
+      "capitalGains",
+    ]);
+    // Same count, same order, same questions — just the other projection.
+    expect(unsupportedSupplementaryPageKeys(blocked)).toHaveLength(
+      unsupportedSupplementaryPages(blocked).length,
+    );
+  });
+
+  it("reports no keys for the one answer set we can file", () => {
+    expect(unsupportedSupplementaryPageKeys(onlySelfEmployed)).toEqual([]);
+  });
+
+  it("blocks a return that denies self-employment", () => {
+    // Q2 is the one question this flow needs answered YES: the pack encloses an
+    // SA103S, so a "No" means the subbie is on the wrong route entirely. Left
+    // unchecked we would enclose self-employment pages for someone who just
+    // told us they were not self-employed.
+    expect(
+      unsupportedSupplementaryPages({
+        ...onlySelfEmployed,
+        selfEmployment: false,
+      }),
+    ).toEqual(["Self-employment"]);
+  });
+});
+
+describe("prepareSa103sReturn — handwritten identifiers", () => {
+  // Aaron, 5 Aug 2026: "These need to be collected from the subcontractor and printed, or if
+  // you intend them to be hand-written, the cover page needs to say so explicitly." This is
+  // that second route: we print the arithmetic, the subbie writes in what only they know.
+  function handwritten(): Sa103sReturnInput {
+    return {
+      figures: {
+        turnover: 37_956,
+        totalAllowableExpenses: 6_180,
+        cisDeducted: 7_592,
+      },
+      personal: {
+        identifiers: "handwritten",
+        region: "rest_of_uk",
+        fullName: "Jordan Reyes",
+        businessDescription: "Plumber",
+        taxYear: "2025-26",
+      },
+    };
+  }
+
+  it("prints the figures exactly as the printed route does", () => {
+    // THE POINT OF THE MODE: only the identity changes. If the arithmetic differed between the
+    // two routes we would have two engines, which is how a figure drifts unnoticed.
+    const prepared = prepareSa103sReturn(handwritten());
+    expect(box(prepared, "9")?.value).toBe(37_956);
+    expect(box(prepared, "20")?.value).toBe(6_180);
+    expect(box(prepared, "21")?.value).toBe(31_776);
+    expect(box(prepared, "28")?.value).toBe(31_776);
+    expect(box(prepared, "31")?.value).toBe(31_776);
+    expect(box(prepared, "38")?.value).toBe(7_592);
+  });
+
+  it("carries the name, trade and tax year, which we do know", () => {
+    // Without a name on both documents the SA103S reaches HMRC unattributed, so the parts we
+    // legitimately know are still printed. The mode is about identifiers, not about printing
+    // nothing.
+    const { sa100 } = prepareSa103sReturn(handwritten());
+    expect(sa100.fullName).toBe("Jordan Reyes");
+    expect(sa100.businessDescription).toBe("Plumber");
+    expect(sa100.taxYear).toBe("2025-26");
+    expect(sa100.sa103sEnclosed).toBe(true);
+  });
+
+  it("carries no identifier of any kind", () => {
+    // THE LOAD-BEARING ASSERTION. The bug this mode exists to prevent is a return that renders
+    // perfectly while carrying SOMEONE ELSE'S identity — exactly what the 4 Aug review copy
+    // did, printing Andrew Bain's figures onto the staging sample's UTR 1234567890, NI
+    // QQ123456C and Example Bank plc account. An ABSENT key is the only safe state: the PDF
+    // filler's "absent ⇒ skip" branch then leaves those boxes untouched, whereas an empty
+    // string would draw nothing while still type-checking as a printed return.
+    const { sa100 } = prepareSa103sReturn(handwritten());
+    for (const key of [
+      "utr",
+      "nino",
+      "dateOfBirth",
+      "address",
+      "businessPostcode",
+      "bankDetails",
+      "trading",
+      "accountingDate",
+    ]) {
+      expect(sa100).not.toHaveProperty(key);
+    }
+  });
+
+  it("tells the subbie on the cover sheet exactly what to write in", () => {
+    // Aaron's condition, verbatim: "the cover page needs to say so explicitly". A pack of
+    // half-blank HMRC forms with no instruction sheet is worse than no pack — on-screen copy is
+    // gone the moment the tab closes and HMRC's own guidance sheet is dropped from the PDF, so
+    // this list is the only instruction that travels with the paper.
+    const checklist = postChecklistFor("handwritten").join(" ").toLowerCase();
+    for (const needed of [
+      "utr",
+      "national insurance",
+      "date of birth",
+      "address",
+      "sort code",
+    ]) {
+      expect(checklist).toContain(needed);
+    }
+  });
+
+  it("warns that a Yes on TR2 means the pack is not enough", () => {
+    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this stage
+    // we cannot proceed." On this route the subbie answers TR2 themselves, so the check cannot
+    // live in the route — the cover sheet has to carry it, or they post a return missing the
+    // supplementary pages a Yes requires.
+    const checklist = postChecklistFor("handwritten").join(" ");
+    expect(checklist).toContain("TR 2");
+    expect(checklist.toLowerCase()).toContain("before you post");
+  });
+
+  it("does not tell the printed route to fill anything in by hand", () => {
+    // The two checklists must not bleed into each other: telling someone whose UTR is already
+    // printed to write their UTR in sends them hunting for a blank box that isn't there.
+    const printed = postChecklistFor("printed").join(" ").toLowerCase();
+    expect(printed).not.toContain("in black ink");
+    expect(printed).toContain("sign the declaration");
+  });
+
+  it("leaves the HTML aid free of empty identifier rows", () => {
+    // renderPreparedReturnHtml lists UTR and NI as <dt>/<dd> pairs. Rendering them empty would
+    // show the subbie a return that looks like it lost their details.
+    const html = renderPreparedReturnHtml(prepareSa103sReturn(handwritten()));
+    expect(html).toContain("Jordan Reyes");
+    expect(html).not.toContain("Unique Taxpayer Reference");
+    expect(html).toContain("Box 9");
+  });
+
+  it("is deterministic — same input, same output", () => {
+    expect(prepareSa103sReturn(handwritten())).toEqual(
+      prepareSa103sReturn(handwritten()),
+    );
+  });
+});
+
+/**
+ * THE CASH-BASIS INVARIANT — Aaron, 7 Aug 2026: "we should use the cash basis for
+ * everyone", so "box 8 on the SA103S must be left unticked (ticking it declares
+ * traditional accounting — unticked is cash basis), and the capital allowances boxes
+ * 23 to 25.2 and the balancing charges box 26 all stay empty."
+ *
+ * Every one of those requirements was already met before this suite existed — BY
+ * OMISSION, because SA103S_BOX_MAP does not list those boxes. That is exactly why the
+ * tests are worth writing: nothing stated the rule, so nothing would have caught a
+ * future change that added one of those boxes and silently altered a signed
+ * declaration while every figure still reconciled.
+ *
+ * Asserted on the DERIVED RETURN, never on the map's literal contents: a value can
+ * only be printed if it reaches `PreparedReturn.sa103s`.
+ */
+describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () => {
+  it("declares the cash basis and nothing else", () => {
+    expect(SA103S_ACCOUNTING_BASIS).toBe("cash");
+  });
+
+  /**
+   * The figure sets a subbie could realistically produce, chosen to exercise every
+   * branch that decides which boxes appear at all — boxes 28/31 drop out when the net
+   * profit is not positive, so a loss-making return has a genuinely different box list
+   * from a profitable one and needs checking separately.
+   */
+  const shapes: readonly {
+    name: string;
+    figures: {
+      turnover: number;
+      totalAllowableExpenses: number;
+      cisDeducted: number;
+    };
+  }[] = [
+    {
+      name: "a healthy profit",
+      figures: {
+        turnover: 42_000,
+        totalAllowableExpenses: 9_000,
+        cisDeducted: 8_400,
+      },
+    },
+    {
+      name: "a nil profit",
+      figures: {
+        turnover: 20_000,
+        totalAllowableExpenses: 20_000,
+        cisDeducted: 4_000,
+      },
+    },
+    {
+      name: "a loss (boxes 28/31 drop out)",
+      figures: {
+        turnover: 12_000,
+        totalAllowableExpenses: 18_000,
+        cisDeducted: 2_400,
+      },
+    },
+    {
+      name: "no expenses at all",
+      figures: {
+        turnover: 30_000,
+        totalAllowableExpenses: 0,
+        cisDeducted: 6_000,
+      },
+    },
+    {
+      name: "just under the short-form turnover limit",
+      figures: {
+        turnover: 89_999,
+        totalAllowableExpenses: 12_345,
+        cisDeducted: 17_999,
+      },
+    },
+  ];
+
+  it.each(shapes)(
+    "never populates a cash-basis-empty box — $name",
+    ({ figures }) => {
+      const prepared = prepareSa103sReturn(fixture({ figures }));
+      const printedBoxes = prepared.sa103s.map((b) => b.box);
+
+      for (const forbidden of SA103S_CASH_BASIS_EMPTY_BOXES) {
+        expect(printedBoxes).not.toContain(forbidden);
+      }
+    },
+  );
+
+  it("populates only boxes 9, 20, 21, 28, 31 and 38 — the whole printed set", () => {
+    // The positive half of the assertion above. Without it, a change that stopped
+    // printing EVERY box would pass the "no forbidden box" tests vacuously — the
+    // same vacuous-pass trap RECONCILIATION_LEAK_MARKERS has its own non-empty test
+    // for.
+    const prepared = prepareSa103sReturn(fixture());
+    expect(prepared.sa103s.map((b) => b.box)).toEqual([
+      "9",
+      "20",
+      "21",
+      "28",
+      "31",
+      "38",
+    ]);
+  });
+
+  it("lists a non-empty set of forbidden boxes, including box 8", () => {
+    // Guards the guard: an emptied SA103S_CASH_BASIS_EMPTY_BOXES would make every
+    // assertion above pass while checking nothing.
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES.length).toBeGreaterThan(0);
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain("8");
+    // The capital-allowance block and the balancing charge, per Aaron's wording.
+    for (const box of ["23", "24", "25", "25.1", "25.2", "26"]) {
+      expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
+    }
+  });
+
+  it("THROWS if a forbidden box ever reaches the prepared return", async () => {
+    // The fail-closed floor, and the only test here that proves the guard does
+    // anything. Simulates the realistic future mistake: someone adds a
+    // capital-allowance box to SA103S_BOX_MAP (say for the car-on-actuals case) and
+    // wires it to an existing value, without touching computeSa103sBoxes's
+    // box 28 = box 21 shortcut. Silent today; loud now.
+    vi.resetModules();
+    vi.doMock("@/config/hmrc-boxes", async () => {
+      const actual = await vi.importActual<
+        typeof import("@/config/hmrc-boxes")
+      >("@/config/hmrc-boxes");
+      return {
+        ...actual,
+        SA103S_BOX_MAP: [
+          ...actual.SA103S_BOX_MAP,
+          {
+            box: "25",
+            // Reuses an existing key so the value lookup resolves — the point is that
+            // a REAL FIGURE reaches box 25, not that the map is malformed.
+            key: "netProfit" as const,
+            label: "Other capital allowances",
+            hint: "Should never be filled on the cash basis.",
+          },
+        ],
+      };
+    });
+    onTestFinished(() => {
+      vi.doUnmock("@/config/hmrc-boxes");
+      vi.resetModules();
+    });
+
+    const { prepareSa103sReturn: prepare } = await import("./sa103s-return");
+    expect(() => prepare(fixture())).toThrow(/cash-basis invariant violated/i);
+    expect(() => prepare(fixture())).toThrow(/25/);
   });
 });

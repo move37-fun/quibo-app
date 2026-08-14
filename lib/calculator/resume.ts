@@ -19,7 +19,11 @@
 import { z } from "zod";
 
 import {
-  TAX_YEAR_OPTIONS,
+  DEFAULT_TAX_REGION,
+  isSupportedTaxRegion,
+  isTaxRegion,
+  isTaxYearOption,
+  type TaxRegion,
   VAT_REGISTRATION_THRESHOLD,
 } from "@/config/tax-rates";
 import type { Step } from "@/lib/calculator/steps";
@@ -53,16 +57,35 @@ const resumeStateSchema = z.strictObject({
   // Constrained to the years the UI actually offers (config/tax-rates.ts), not a
   // bare string: a hand-edited storage value would otherwise flow straight into
   // <Select value={taxYear}> (which renders empty for an unknown value) and on
-  // to /api/leads. A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
+  // to /api/leads — which now REJECTS a year off the list (it is NOT NULL on the lead
+  // and decides which year's rules a claim runs under), so a stale storage value would
+  // otherwise fail capture at the last step. The check itself is `isTaxYearOption`, the
+  // same predicate that route uses, so storage and the API can't drift apart.
+  // A `.refine` rather than `z.enum(TAX_YEAR_OPTIONS)` deliberately
   // keeps the inferred TS type as `string` (matching the `taxYear` state in
   // Calculator.tsx, a plain useState<string>) while still rejecting a foreign
   // value at runtime — TAX_YEAR_OPTIONS is the single source for both the UI and
   // this validation, so the two can't drift apart.
-  taxYear: z
+  taxYear: z.string().refine((v) => isTaxYearOption(v), {
+    message: "taxYear must be one of the years the calculator offers",
+  }),
+  // Which income tax regime the subbie picked. OPTIONAL, and that is load-bearing:
+  // this schema is a strictObject that CLEARS storage on any parse failure, so a
+  // required key would wipe every session written before the region question
+  // existed — mid-journey, on the deploy that shipped it. Optional keeps `v: 1`
+  // valid in both directions, so no version bump is needed. A missing value reads
+  // as DEFAULT_TAX_REGION, which is what those sessions were estimated against.
+  // Validated against the same TAX_REGION_OPTIONS the UI renders, for the reason
+  // spelled out on taxYear above.
+  // The predicate form of `.refine` narrows the inferred type to TaxRegion, which
+  // (unlike taxYear, free-form follow-up metadata) is what the engine demands — so
+  // a restored value flows into calculateRefund with no cast.
+  region: z
     .string()
-    .refine((v) => (TAX_YEAR_OPTIONS as readonly string[]).includes(v), {
-      message: "taxYear must be one of the years the calculator offers",
-    }),
+    .refine((v): v is TaxRegion => isTaxRegion(v), {
+      message: "region must be one of the regions the calculator offers",
+    })
+    .optional(),
   showAdvanced: z.boolean(),
   /** A lead was captured in this session. */
   captured: z.boolean(),
@@ -137,13 +160,21 @@ export function clearResumeState(): void {
 }
 
 /**
- * What a set of figures supports: nothing at all, the out-of-scope VAT gate, or a
- * real estimate. A discriminated union rather than `RefundEstimate | null` so the
- * caller cannot confuse "no figures" with "figures we refuse to estimate on".
+ * What a set of figures supports: nothing at all, either of the two out-of-scope
+ * gates, or a real estimate. A discriminated union rather than `RefundEstimate | null`
+ * so the caller cannot confuse "no figures" with "figures we refuse to estimate on" —
+ * and so the two refusals stay distinguishable, because they need opposite copy.
+ *
+ * `vat`    — at/above the VAT-registration threshold: in scope as a customer, out of
+ *            scope for a self-serve estimate. The screen offers a human.
+ * `region` — main home in a region with no signed-off band table (Scotland today).
+ *            NOT in scope at all, so the screen must NOT offer a human: there is no
+ *            accountant who will vouch for those bands.
  */
 export type EstimateOutcome =
   | { kind: "none" }
   | { kind: "vat" }
+  | { kind: "region"; region: TaxRegion }
   | { kind: "estimate"; estimate: RefundEstimate };
 
 /**
@@ -159,10 +190,25 @@ export type EstimateOutcome =
  */
 export function estimateFrom(
   figures: ResumeFigures,
-  opts: { trade: string; expenseRate?: number },
+  opts: { trade: string; expenseRate?: number; region?: TaxRegion },
 ): EstimateOutcome {
   const total = parseMoney(figures.total);
   if (total === null || total <= 0) return { kind: "none" };
+
+  // REGION GATE, and it deliberately runs BEFORE the VAT check below.
+  //
+  // We have no signed-off band table for this region, so any figure we produced
+  // would be computed on the wrong schedule — plausible on screen, quietly generous,
+  // and unspottable by eye. Refuse instead.
+  //
+  // WHY IT BEATS THE VAT GATE ON ORDER: a Scottish subbie above the VAT threshold is
+  // out of scope twice over, and the VAT screen's offer of a human ("get in touch and
+  // we'll work it out with you properly") is a promise we cannot keep for a region we
+  // do not cover — there is no accountant who will vouch for those bands. Reversing
+  // these two lines would make the product promise help it has already decided not to
+  // give, which is worse than either refusal on its own.
+  const region = opts.region ?? DEFAULT_TAX_REGION;
+  if (!isSupportedTaxRegion(region)) return { kind: "region", region };
 
   // VAT gate: at or above the registration threshold the subbie is out of scope
   // for a self-serve estimate, so the engine is never run (this mirrors
@@ -179,6 +225,10 @@ export function estimateFrom(
       materials: parseMoney(figures.materials) ?? undefined,
       annualExpenses: parseMoney(figures.expenses) ?? undefined,
       expenseRate: opts.expenseRate,
+      // Undefined here means the engine's DEFAULT_TAX_REGION (rest-of-UK) — the
+      // right reading both for a session stored before the question existed and
+      // for a caller that never asks it (the pSEO worked example).
+      region: opts.region,
       trade: opts.trade,
     }),
   };
@@ -197,7 +247,7 @@ export function estimateFrom(
  * unrepresentable instead of relying on a comment.
  */
 export interface ResumeContext {
-  /** What the stored figures support: nothing, the VAT gate, or a real estimate. */
+  /** What the stored figures support: nothing, either out-of-scope gate, or an estimate. */
   outcome: EstimateOutcome;
   /** A lead was captured in this session. */
   captured: boolean;
@@ -222,9 +272,24 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // returns to, whatever was stored.
   if (requested === "input") return "input";
 
-  // The floor. With no rebuildable estimate the only screens the live flow could
-  // be showing are the VAT gate (total at/above the threshold) or the input form.
-  const floor: Step = ctx.outcome.kind === "vat" ? "vat" : "input";
+  // The floor. With no rebuildable estimate the only screens the live flow could be
+  // showing are one of the two out-of-scope gates — VAT (total at/above the threshold)
+  // or region (main home somewhere we hold no signed-off bands) — or the input form.
+  // The two gates are mutually exclusive by construction: estimateFrom returns at most
+  // one `kind`, and it checks region first, so a Scottish subbie above the VAT
+  // threshold floors to "region" here exactly as the live flow sent them there.
+  const floor: Step =
+    ctx.outcome.kind === "vat"
+      ? "vat"
+      : ctx.outcome.kind === "region"
+        ? "region"
+        : "input";
+  // A gate token is only honest when the figures really were gated by THAT gate;
+  // otherwise it's stale. Sending both tokens to `floor` rather than honouring the
+  // token itself is what stops a hand-edited `?step=region` showing the "we don't
+  // cover Scotland" screen to a rest-of-UK subbie whose figures estimate fine — and,
+  // in the other direction, stops a stale `?step=vat` surviving a region switch.
+  if (requested === "region") return floor;
   // A "vat" token is only honest when the figures really were gated; otherwise
   // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
   // "vat" token in a context that DOES hold an estimate still floors to "input"

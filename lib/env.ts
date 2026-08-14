@@ -59,18 +59,43 @@ export interface AppEnv {
    */
   STRIPE_PUBLISHABLE_KEY?: string;
   /**
-   * Per-environment gate for the internal admin dashboard + auth surface (/login,
-   * /admin, /dashboard, /api/admin/*). Unset/absent ⇒ off (the routes 404 and the
-   * middleware is a pass-through). NON-secret. Set to "true" per environment to
-   * enable it there — see config/admin.ts (ADMIN_DASHBOARD_ENABLED).
+   * Per-environment gate for the internal admin dashboard (/admin, /api/admin/*).
+   * Unset/absent ⇒ off (those routes 404). NON-secret. Set to "true" per
+   * environment to enable it there — see config/admin.ts. It does NOT gate
+   * /dashboard, nor (on its own) /login and /auth/callback: those read the
+   * derived AUTH_SURFACE_ENABLED, which is the union of the two flags below.
    */
   ADMIN_DASHBOARD_ENABLED?: string;
+  /**
+   * Per-environment gate for the customer-facing dashboard (/dashboard and its
+   * subpaths). Unset/absent ⇒ off. NON-secret. SEPARATE from
+   * ADMIN_DASHBOARD_ENABLED on purpose — see config/customer-dashboard.ts —
+   * so enabling one surface can never expose the other. Either one being set
+   * lights the SHARED sign-in surface (/login, /auth/callback) and middleware's
+   * session refresh; both unset leaves them dark.
+   */
+  CUSTOMER_DASHBOARD_ENABLED?: string;
+  /**
+   * Per-environment gate for the "Continue with Google" button on /login and
+   * /signup. Unset/absent ⇒ off (the button does not render; the magic link is
+   * the only route). NON-secret.
+   *
+   * It exists because the Google half needs CONSOLE work that no deploy can do:
+   * an OAuth client and consent screen in Google Cloud, and the provider enabled
+   * in the Supabase dashboard — per project, so quibo-test and quibo-live are
+   * configured separately. Rendering the button before that is done gives a
+   * customer a button that dead-ends on Supabase's "provider is not enabled"
+   * error, so the code ships dark and the flag is flipped once the consoles
+   * agree with it. See config/google-auth.ts.
+   */
+  GOOGLE_AUTH_ENABLED?: string;
   /**
    * Staging-only gate for the no-PII sample prepared-return preview
    * (app/api/file-help/preview). Unset ⇒ that endpoint 404s. NON-secret — it exposes
    * only fabricated sample data, never real taxpayer PII. Set to "true" on staging only;
-   * it is the review surface for signing off SA103S_PDF_LAYOUT_SIGNED_OFF, so leaving it
-   * unset anywhere makes that sign-off unreachable.
+   * it was the review surface for signing off SA103S_PDF_LAYOUT_SIGNED_OFF, which has been
+   * `true` since 3 Aug 2026 — so it no longer gates a pending sign-off, but it stays the
+   * only way to review the live overlay without real PII (coordinate changes, new form years).
    */
   FILE_HELP_PREVIEW_ENABLED?: string;
   /**
@@ -154,6 +179,25 @@ export interface AppEnv {
    * is inert.
    */
   BANK_FEED_SANDBOX_ROUTES_ENABLED?: string;
+  /**
+   * Anthropic API key — SERVER-ONLY secret. Used by the statement-parse transport
+   * (lib/anthropic/parse-statement.ts) to send a customer's bank statement for
+   * transcription. Absent ⇒ the transport is unconfigured and the parse route
+   * fails closed, mirroring STRIPE_SECRET_KEY / PLAID_SECRET. Set per environment
+   * with `npx wrangler secret put ANTHROPIC_API_KEY --env preview`.
+   */
+  ANTHROPIC_API_KEY?: string;
+  /**
+   * Gate for the admin statement-parse route (config/ai-parse.ts). Unset/absent ⇒ off.
+   * NON-secret. Staging only at first.
+   */
+  AI_PARSE_ENABLED?: string;
+  /**
+   * Gate for the admin categorise route (config/expense-categorise.ts). Unset/absent ⇒
+   * off. NON-secret. DELIBERATELY SEPARATE from AI_PARSE_ENABLED — parsing and
+   * categorising are two distinct disclosures with two distinct go-live decisions.
+   */
+  EXPENSE_CATEGORISE_ENABLED?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

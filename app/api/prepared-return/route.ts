@@ -3,10 +3,19 @@
  * details + the figures already in their calculator state, and return the HTML they
  * print, sign and post themselves. Software-not-agent: we prepare, they file.
  *
- * STATELESS by design: the personal details (name / UTR / NI / address) flow through
- * this request only — they are used to render the return and are NEVER persisted. There
- * is no store, no Supabase write, and no PII at rest. Mirrors the shape of
- * app/api/return-declaration/route.ts (manual server-side validation, `{ ok, ... }` body).
+ * TWO FIGURE SOURCES, one output. The calculator posts `figures` — the subbie's own
+ * estimate. The dashboard posts `authorisedCase: { leadId }` and no figures, and the
+ * money is then loaded SERVER-SIDE from the `return_authorisations` snapshot they
+ * already authorised, so an evidence-backed box 20 reaches the form instead of a
+ * self-reported one. See the note above the branch for why the body is ignored rather
+ * than preferred in that mode.
+ *
+ * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
+ * flow through this request only — they are used to render the return and are NEVER
+ * persisted. There is no store write and no PII at rest. The authorised path adds a
+ * READ of a row this app already wrote; it does not add anything to it. Mirrors the
+ * shape of app/api/return-declaration/route.ts (manual server-side validation,
+ * `{ ok, ... }` body).
  *
  * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
  * the whole flow is dark in production. The client guard is a courtesy; this route
@@ -29,20 +38,34 @@ import {
 } from "@/config/hmrc-boxes";
 import {
   SA_PDF_TEMPLATE_VERSION,
+  SA100_TR2_QUESTIONS,
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
+import { getCurrentProfile } from "@/lib/admin/session";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { getRefusalStore } from "@/lib/filing/refusal-store";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
   type FilingFigures,
   type FilingPersonalDetails,
+  type FilingSupplementaryPages,
   type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
+  unsupportedSupplementaryPageKeys,
+  unsupportedSupplementaryPages,
+  unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import {
+  type AuthorisedFigures,
+  getAuthorisationStore,
+} from "@/lib/recompute/authorisation-store";
 
 // Never prerender / cache — this reads request data and renders per request.
 export const dynamic = "force-dynamic";
@@ -157,13 +180,81 @@ export async function POST(request: Request) {
     );
   }
 
+  // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
+  // difference is the whole point of this branch:
+  //
+  //   - the CALCULATOR posts `figures` — the subbie's own estimate, typed by
+  //     them into the expenses field. Their assertion to make on their own
+  //     return, and the only source this route had until now.
+  //   - the DASHBOARD posts `authorisedCase: { leadId }` and no figures — the
+  //     evidence-backed total that categorisation, the live questions and
+  //     recompute produced from real bank statements, which the customer has
+  //     already authorised.
+  //
+  // In the second mode any `figures` in the body are IGNORED, not preferred.
+  // Preferring would still let a tampered payload win, and the reason this path
+  // exists is that the money is NOT client-supplied. The tax year and region
+  // come from the same row for the same reason: read separately they could
+  // disagree with the figures they were computed against.
+  const rawAuthorised = body.authorisedCase;
+  const authorisedLeadId =
+    typeof rawAuthorised === "object" && rawAuthorised !== null
+      ? asRequired((rawAuthorised as Record<string, unknown>).leadId)
+      : null;
+
+  let authorised: AuthorisedFigures | null = null;
+  if (authorisedLeadId) {
+    // The lead id is client-controlled, so it is checked against THIS session's
+    // own lookup rather than trusted — the same discipline as /dashboard's
+    // `?case=` re-check. findAdoptableCases has no session of its own and
+    // trusts its caller to have verified the address, which getCurrentProfile
+    // has. 404 rather than 403 on a case they don't own, so the response does
+    // not confirm that the lead exists.
+    const profile = await getCurrentProfile();
+    const cases = profile?.email ? await findAdoptableCases(profile.email) : [];
+    if (!cases.some((c) => c.leadId === authorisedLeadId)) {
+      return NextResponse.json(
+        { ok: false, error: "Not found." },
+        { status: 404 },
+      );
+    }
+    authorised = await getAuthorisationStore().latestForLead(authorisedLeadId);
+    // REFUSE rather than fall back to the body. A missing snapshot is also what
+    // a store outage looks like, and quietly preparing the return from
+    // whatever the browser sent would defeat the guarantee in one line.
+    if (!authorised) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "We can't find a figure you've authorised for this case. Please authorise your figure first.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
+  // Which lead a REFUSAL is attributed to, if any. Prefers the authorised case,
+  // whose ownership this request has already verified; otherwise it takes the
+  // calculator's own `leadId`, which is unverified — the same latitude
+  // /api/return-declaration already takes with the same field.
+  //
+  // Unverified is acceptable HERE and nowhere else on this route: the only
+  // thing it can affect is which lead one of our own build-priority rows is
+  // filed against. It reaches no figure, no document and no customer-facing
+  // response. Null is an ordinary outcome, not a fault — the calculator can
+  // reach this step without ever capturing a lead.
+  const refusalLeadId = authorisedLeadId ?? asRequired(body.leadId);
+
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
   if (
     typeof rawPersonal !== "object" ||
     rawPersonal === null ||
-    typeof rawFigures !== "object" ||
-    rawFigures === null
+    // Figures are required ONLY in calculator mode — the dashboard has none to
+    // send, which is the point.
+    (authorised === null &&
+      (typeof rawFigures !== "object" || rawFigures === null))
   ) {
     return NextResponse.json(
       { ok: false, error: "Missing your details or figures." },
@@ -185,7 +276,24 @@ export async function POST(request: Request) {
   const line1 = asRequired(addr.line1);
   const town = asRequired(addr.town);
   const postcode = asRequired(addr.postcode);
-  const taxYear = asRequired(p.taxYear);
+  const businessPostcode = asRequired(p.businessPostcode);
+  // In authorised mode the year comes from the SNAPSHOT, not the browser: it is
+  // an input to the figures, and a year read separately could disagree with the
+  // table they were computed on. Every existing year refusal below still runs
+  // against it — a snapshot from a year we no longer hold a form for must be
+  // rejected exactly like a hand-posted one.
+  const taxYear = authorised ? authorised.taxYear : asRequired(p.taxYear);
+  // Which income tax bands the SA110 figures are computed against. Anything that
+  // isn't a region we offer is REJECTED below rather than defaulted: silently
+  // falling back to rest-of-UK would print understated tax for a Scottish subbie on
+  // a return they sign and post, which is the same class of failure as the
+  // wrong-tax-year trap this route already guards.
+  // Same substitution as the tax year, and re-narrowed through `isTaxRegion`
+  // rather than trusted: the store widens the stored text to `TaxRegion` on the
+  // way out without checking it, so an old row holding a region we have since
+  // stopped recognising must fail the gate below, not slip past it.
+  const regionSource = authorised ? authorised.taxRegion : p.region;
+  const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
   // line2 is optional — keep it only when it's a usable string.
@@ -224,9 +332,49 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  // SA103S box 2, its own question rather than a copy of the correspondence postcode — Aaron
+  // asked for it as one, and a subbie's business address need not be their home.
+  if (!businessPostcode) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Please enter the postcode of your business address.",
+      },
+      { status: 400 },
+    );
+  }
   if (!taxYear) {
     return NextResponse.json(
       { ok: false, error: "Please choose a tax year." },
+      { status: 400 },
+    );
+  }
+  // FAIL CLOSED on the region too, for the same reason as the tax year below: the
+  // SA110 income tax figures depend on it, and a missing value must not quietly
+  // become rest-of-UK on a return the subbie signs.
+  if (!region) {
+    return NextResponse.json(
+      { ok: false, error: "Please tell us where your main home is." },
+      { status: 400 },
+    );
+  }
+  // FAIL CLOSED on a region we hold no signed-off band table for. This is the sharper
+  // half of the same decision the calculator's region gate enforces, and the one where
+  // being wrong is not recoverable: the calculator would only show a generous estimate,
+  // whereas this route hands back a PRINT-READY RETURN the subbie signs and posts to
+  // HMRC. Without this check `region: "scotland"` computes SA110 income tax off the rUK
+  // table (incomeTaxBandsFor degrades to it when the gate is shut), so the figures look
+  // internally consistent, reconcile against every other box, and are simply wrong.
+  //
+  // Derived from the SAME predicate as the calculator gate, so the two cannot disagree
+  // and re-opening Scotland re-opens both at once. See isSupportedTaxRegion.
+  if (!isSupportedTaxRegion(region)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "We can only prepare a return for England, Wales and Northern Ireland right now.",
+      },
       { status: 400 },
     );
   }
@@ -327,6 +475,72 @@ export async function POST(request: Request) {
     ...(ceaseDate ? { ceaseDate } : {}),
   };
 
+  // The nine TR2 questions — ALL required, strict booleans, and this route is where a "Yes"
+  // stops the return. Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213:
+  // "We need to ask the client and anything other than a no at this stage we cannot proceed.
+  // (We can add these later)." Authoritative HERE rather than only in the client, matching the
+  // declaration and wrong-tax-year gates: a request that skips the form must not get a return
+  // the form would have refused to ask for.
+  const rawSupplementary = p.supplementaryPages;
+  const s = (
+    typeof rawSupplementary === "object" && rawSupplementary !== null
+      ? rawSupplementary
+      : {}
+  ) as Record<string, unknown>;
+  const answers: Partial<FilingSupplementaryPages> = {};
+  for (const { key } of SA100_TR2_QUESTIONS) {
+    const answer = asBoolean(s[key]);
+    // An UNANSWERED question is not a "No" — the 5Q/6Q lesson. Falling through to falsy here
+    // would silently reinstate the blanket answer this whole change removes.
+    if (answer === null) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Please answer all nine questions on page TR 2 — the form needs an answer to each.",
+        },
+        { status: 400 },
+      );
+    }
+    answers[key] = answer;
+  }
+  const supplementaryPages = answers as FilingSupplementaryPages;
+
+  // REFUSE, rather than warn and continue. A "Yes" to anything but Self-employment means HMRC
+  // expects supplementary pages this flow does not generate, so the pack would be incomplete
+  // however loudly we flagged it — and the subbie would only find out when HMRC queried the
+  // return months later. The message NAMES the blocking questions and gives an ops route,
+  // because this is a dead end for a real person who still has a return to file: a bare
+  // "we can't do that" invites them to go back and change answers until the software relents.
+  const unsupported = unsupportedSupplementaryPages(supplementaryPages);
+  if (unsupported.length > 0) {
+    // RECORD the refusal before answering. Until this existed a refusal left no
+    // trace at all: we did not know it had happened, let alone which question
+    // caused it. Aaron's use for that (2026-08-10) is the count by blocking
+    // question — the signal for which return segment is worth building next.
+    //
+    // AWAITED but never load-bearing: the store swallows its own errors and the
+    // response below is identical either way. The refusal is already correct
+    // and decided, so a failure to write our own analytics must not turn a
+    // clear 400 into a 500 for someone who cannot use this flow anyway.
+    //
+    // The keys come from the same filter as the labels above, so what we count
+    // can never disagree with what the customer was told blocked them.
+    await getRefusalStore().recordRefusal({
+      leadId: refusalLeadId,
+      taxYear,
+      blockedKeys: unsupportedSupplementaryPageKeys(supplementaryPages),
+    });
+
+    return NextResponse.json(
+      {
+        ok: false,
+        error: unsupportedSupplementaryPagesMessage(unsupported),
+      },
+      { status: 400 },
+    );
+  }
+
   // Repayment details (SA100 boxes 4–7) are OPTIONAL: an absent or entirely blank block means
   // "don't fill those boxes" and HMRC repays another way. But a PARTIAL block is rejected —
   // half a sort code on a posted return is worse than none, and the filler's contract is that
@@ -357,13 +571,20 @@ export async function POST(request: Request) {
     bankDetails = { bankName, accountHolder, sortCode, accountNumber };
   }
 
-  // Figures — client-supplied (the estimate is computed client-side, like the box guide),
-  // so we don't recompute them here, but we DO re-validate their shape/bounds and never
-  // trust the payload blindly.
-  const f = rawFigures as Record<string, unknown>;
-  const turnover = asMoney(f.turnover);
-  const totalAllowableExpenses = asMoney(f.totalAllowableExpenses);
-  const cisDeducted = asMoney(f.cisDeducted);
+  // Figures. In CALCULATOR mode they are client-supplied (the estimate is computed
+  // client-side, like the box guide), so we don't recompute them here, but we DO
+  // re-validate their shape/bounds and never trust the payload blindly. In AUTHORISED
+  // mode they come from the snapshot the customer signed off and the body is not read
+  // at all — see the note on `authorisedCase` above.
+  //
+  // The snapshot's boxes are already whole pounds, which is the same unit
+  // `FilingFigures` wants, so nothing is re-rounded on the way through.
+  const f = (rawFigures ?? {}) as Record<string, unknown>;
+  const turnover = authorised ? authorised.box9 : asMoney(f.turnover);
+  const totalAllowableExpenses = authorised
+    ? authorised.box20
+    : asMoney(f.totalAllowableExpenses);
+  const cisDeducted = authorised ? authorised.box38 : asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||
@@ -456,14 +677,21 @@ export async function POST(request: Request) {
   }
 
   const personal: FilingPersonalDetails = {
+    // The customer-facing flow always PRINTS: it has just validated a real UTR and NI number,
+    // so there is nothing to leave blank. The handwritten route is an ops path for a subbie who
+    // has not given their identifiers, and is not reachable from this endpoint.
+    identifiers: "printed",
     fullName,
     utr,
     nino,
     dateOfBirth,
     address: { line1, line2, town, postcode },
+    businessPostcode,
     businessDescription,
     taxYear,
+    region,
     trading,
+    supplementaryPages,
     // Omit the key entirely when not given, so the filler leaves boxes 4–7 untouched.
     ...(bankDetails ? { bankDetails } : {}),
   };
@@ -477,9 +705,13 @@ export async function POST(request: Request) {
   // only thing produced; the personal details are discarded when this request ends.
   const prepared = prepareSa103sReturn({ personal, figures });
 
-  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; anything
-  // else keeps the existing HTML preparation aid (back-compatible).
-  if (new URL(request.url).searchParams.get("format") === "pdf") {
+  // One parse of the URL, shared by both format branches below.
+  const format = new URL(request.url).searchParams.get("format");
+
+  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`
+  // (below) returns the online handover; anything else keeps the existing HTML preparation aid
+  // (back-compatible).
+  if (format === "pdf") {
     let pdf: Uint8Array<ArrayBuffer>;
     try {
       const templates = await loadFilingTemplates(request);
@@ -507,6 +739,23 @@ export async function POST(request: Request) {
         "content-disposition": `attachment; filename="prepared-tax-return-${normaliseTaxYear(prepared.sa100.taxYear)}.pdf"`,
       },
     });
+  }
+
+  // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just
+  // used, reshaped for someone typing into their own HMRC account. It sits AFTER every check
+  // above deliberately, so the tax-year, turnover, loss, TR2 and declaration refusals are
+  // shared with the paper route rather than reimplemented for this one.
+  //
+  // THE TAX-YEAR CHECK LOOKS RELAXABLE HERE AND IS NOT. This branch needs no PDF template, so
+  // "we only hold one form year" reads like it doesn't apply — but SA103S_BOX_MAP is signed off
+  // for 2025/26 only and config/tax-rates.ts holds that one year, while TAX_YEAR_OPTIONS offers
+  // four. A 2022/23 handover would be right-looking numbers off the wrong table, with nothing
+  // on screen to reveal it.
+  if (format === "boxes") {
+    return NextResponse.json(
+      { ok: true, handover: onlineHandoverFrom(prepared) },
+      { status: 200 },
+    );
   }
 
   const html = renderPreparedReturnHtml(prepared);

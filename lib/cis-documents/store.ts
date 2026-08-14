@@ -18,7 +18,6 @@ import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
   isNonEmptyText,
   isValidDob,
-  isValidEmployerRef,
   isValidNino,
   isValidPostcode,
   isValidUkPhone,
@@ -86,7 +85,6 @@ export interface SubmitInput {
   address: string;
   postcode: string;
   phone: string;
-  employerRef?: string; // optional — "if you have one"
   consent: boolean;
   files: UploadFile[];
 }
@@ -103,6 +101,28 @@ export interface CisDocumentStore {
   resolveToken(token: string): Promise<ResolveTokenResult>;
   /** Accept a completed submission: validate, upload files, encrypt + claim the token. */
   submitCisDocuments(input: SubmitInput): Promise<SubmitResult>;
+
+  /**
+   * Resolve an UNEXPIRED upload token to the lead it was minted for, or null.
+   *
+   * Exists so the bank-statement flow can accept an upload against the same link
+   * without reaching into this module's table itself — `upload_token` lives on
+   * `cis_documents`, so the rule for what a token means belongs here, next to the
+   * mint and the single-use claim, rather than being re-implemented by a second
+   * store that would drift about expiry.
+   *
+   * DELIBERATELY IGNORES `submitted_at`, which is the one way this differs from
+   * resolveToken. Single-use is a property of the CIS submission (it carries UTR /
+   * NI / DOB and is claimed atomically), NOT of the link. Bank statements are
+   * explicitly repeatable — one batch per account, many rows per lead — so burning
+   * the token on the CIS half would silently close a door the subbie was told they
+   * could come back through. Expiry is what bounds this one; see the scope note on
+   * `upload_link_generated` in lib/admin/audit.ts, which a leaked link now widens.
+   *
+   * Returns null for unknown, expired, or unreadable — the caller cannot tell these
+   * apart on purpose, because the customer-facing message must not either.
+   */
+  findLeadForUnexpiredToken(token: string): Promise<string | null>;
 }
 
 /** Friendly, non-revealing message for any invalid/expired/used token on submit. */
@@ -123,9 +143,6 @@ function validateSubmission(input: SubmitInput): string | null {
     return "That postcode doesn't look right.";
   if (!isValidUkPhone(input.phone))
     return "That phone number doesn't look right.";
-  // employerRef is optional; validate only its shape when present.
-  if (!isValidEmployerRef(input.employerRef ?? ""))
-    return "That employer reference doesn't look right.";
   if (!input.consent) return "Please tick the box to agree before submitting.";
   return validateStatementFiles(input.files);
 }
@@ -136,15 +153,16 @@ function validateSubmission(input: SubmitInput): string | null {
  * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
  */
 class MemoryCisDocumentStore implements CisDocumentStore {
-  // token -> { used } so resolveToken/submit behave during a dev session.
-  private tokens = new Map<string, { used: boolean }>();
+  // token -> { used, leadId } so resolveToken/submit behave during a dev session.
+  // leadId is held so findLeadForUnexpiredToken can answer without a database.
+  private tokens = new Map<string, { used: boolean; leadId: string }>();
 
   async createUploadLink(leadId: string): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
       return { ok: false, error: "A lead id is required.", reason: "invalid" };
     }
     const token = crypto.randomUUID();
-    this.tokens.set(token, { used: false });
+    this.tokens.set(token, { used: false, leadId });
     const base = (readEnv("BASE_URL") ?? "http://localhost:3000").replace(
       /\/+$/,
       "",
@@ -162,6 +180,11 @@ class MemoryCisDocumentStore implements CisDocumentStore {
     const entry = this.tokens.get(token);
     if (!entry) return { status: "not_found" };
     return entry.used ? { status: "used" } : { status: "valid" };
+  }
+
+  /** Stub tokens never expire, so a known token always resolves — used or not. */
+  async findLeadForUnexpiredToken(token: string): Promise<string | null> {
+    return this.tokens.get(token)?.leadId ?? null;
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
@@ -277,6 +300,30 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     return { status: "valid" };
   }
 
+  async findLeadForUnexpiredToken(token: string): Promise<string | null> {
+    if (!token) return null;
+
+    // lead_id + expiry ONLY. The bytea PII columns are never selected here, same as
+    // resolveToken — the caller needs a lead to file a batch against, nothing more.
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .select("lead_id, token_expires_at")
+      .eq("upload_token", token)
+      .maybeSingle();
+
+    if (error) {
+      // Message only, never the row. A read failure reads as "no such token" to the
+      // caller by design: distinguishing them would let a prober tell a real token
+      // from a bogus one by watching which error came back.
+      console.error("[cis] token lead lookup failed", error.message);
+      return null;
+    }
+    if (!data?.lead_id) return null;
+    // NB: `submitted_at` is deliberately not consulted — see the interface docblock.
+    if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
+    return String(data.lead_id);
+  }
+
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
     const validationError = validateSubmission(input);
     if (validationError) return { ok: false, error: validationError };
@@ -332,8 +379,17 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
 
     // Encrypt UTR/NI + the SA100 identity fields and atomically claim the token, in
-    // Postgres. Values are trimmed/normalised here; employerRef is optional (null when
-    // blank). p_key and all PII args are never logged.
+    // Postgres. Values are trimmed/normalised here; p_key and all PII args are never
+    // logged.
+    //
+    // p_employer_ref IS ALWAYS NULL and the field is no longer collected (Aaron,
+    // 2026-08-10: "If you mean on the front page I don't think we need it"). The RPC
+    // parameter and the employer_ref_encrypted column are LEFT IN PLACE deliberately —
+    // dropping them means a migration against the shared quibo-test database, which has
+    // already caused a develop deploy to fail at "Apply database migrations", for a
+    // column verified to hold 0 values across all 47 rows on quibo-live. Passing null
+    // keeps the schema quiet and stores nothing. Drop it in a dedicated migration if the
+    // column is ever tidied up.
     const { error: rpcError } = await this.client.rpc(
       "save_cis_documents_pii",
       {
@@ -345,7 +401,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         p_address: input.address.trim(),
         p_postcode: normalisePostcode(input.postcode),
         p_phone: input.phone.trim(),
-        p_employer_ref: input.employerRef?.trim() || null,
+        p_employer_ref: null,
         p_key: key,
       },
     );

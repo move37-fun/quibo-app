@@ -1,3 +1,5 @@
+import type { TaxRegion } from "@/config/tax-rates";
+
 /** Inputs to the refund calculation. Framework-agnostic plain data. */
 export interface RefundInput {
   /** Total paid to the subcontractor before any CIS deduction (£). Required. */
@@ -27,13 +29,14 @@ export interface RefundInput {
    */
   expenseRate?: number;
   /**
-   * Whether the user has ALREADY claimed materials inside their `annualExpenses`
-   * figure. Optional, default falsey. When true, materials must never be added on
-   * top of `annualExpenses` (double-count guard). The Screen 2 calculator UI will
-   * ask this question; today it only feeds the engine's defensive guard — see
-   * `calculateRefund` in calculator.ts.
+   * Which income tax regime applies (`"scotland"` uses the devolved bands).
+   * Optional — omitted means DEFAULT_TAX_REGION, i.e. rest-of-UK, so every call
+   * site that predates the region question is unchanged.
+   *
+   * Affects INCOME TAX only. Class 4 NIC and the personal allowance are reserved
+   * UK-wide and are computed identically whatever this says.
    */
-  materialsAlreadyClaimed?: boolean;
+  region?: TaxRegion;
   /** Trade id (e.g. "plumber"). Selects the default expense rate. */
   trade: string;
 }
@@ -48,6 +51,13 @@ export interface RefundBreakdown {
   expenses: number;
   /** total − labour-side expenses − materials (£). Never negative. */
   profit: number;
+  /**
+   * The income tax regime these figures were computed against. Echoed back (rather
+   * than left implicit) so a stored or logged breakdown says which band table
+   * produced `incomeTax` — otherwise an rUK and a Scottish result are
+   * indistinguishable after the fact.
+   */
+  region: TaxRegion;
   /** Income tax due on (profit − personal allowance) (£). */
   incomeTax: number;
   /** Class 4 NIC due on profit (£). */

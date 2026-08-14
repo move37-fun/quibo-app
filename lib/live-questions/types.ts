@@ -1,0 +1,291 @@
+/**
+ * Domain types for the live-questions step, and the ONE constructor that turns
+ * a categoriser Proposal into a customer-Confirmed claim.
+ */
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import type {
+  Confirmed,
+  MerchantGroup,
+  Proposal,
+} from "@/lib/expense-categorise/types";
+import type { Pence } from "@/lib/statement-parse/money";
+import type { ExpenseMethod, Vehicle, VehicleKind } from "./method-lock";
+
+/**
+ * One option on the attribution screen: a vehicle, plus the method it is locked
+ * to, so the question can state the consequence of picking it ("mileage —
+ * already covered, not claimed separately") rather than making the customer
+ * remember what they chose two screens ago.
+ */
+export interface VehicleChoice {
+  vehicle: Vehicle;
+  method: ExpenseMethod;
+}
+
+/**
+ * Where a claim's support comes from.
+ *
+ * Cash spend has no document behind it — the statement says CASH. Recompute's
+ * second pass and the backup pack both need to tell an assertion apart from a
+ * transcribed line, so this rides on EVERY claim, not only cash ones.
+ */
+export type Evidence = "document" | "customer_assertion";
+
+export type QuestionKind =
+  | "vehicle_roster"
+  | "motor_method"
+  | "vehicle_attribution"
+  | "confirm_batch"
+  | "confirm_group"
+  | "place_unknown"
+  | "cash_withdrawal"
+  | "apportionment"
+  | "use_of_home_hours"
+  | "use_of_home_months"
+  | "missing_vehicle_costs"
+  | "turnover_declared"
+  /**
+   * Did they sell any tools, plant or equipment this year, and for how much?
+   *
+   * ASKED, never derived — see config/disposal.ts. The categoriser groups money
+   * OUT only, so a sale never reaches it, and turnover comes from CIS
+   * statements plus the customer's declaration. A disposal is invisible to
+   * every automated path in the product.
+   */
+  | "disposal_proceeds";
+
+/**
+ * A question's stable identity.
+ *
+ * DERIVED FROM A STABLE KEY, never from array position — a re-parse must not
+ * orphan answers already given. The key is the merchant key for per-merchant
+ * questions and the `vehicles.id` uuid for per-vehicle ones (both stable across
+ * re-runs); case-level questions carry no key at all.
+ *
+ * The vehicle id is a database uuid rather than the customer's label for
+ * exactly this reason: renaming "Transit" to "White Transit" must not orphan
+ * the method lock that vehicle already carries.
+ */
+export function questionId(kind: QuestionKind, key?: string): string {
+  return key === undefined ? kind : `${kind}:${key}`;
+}
+
+export type Question =
+  /**
+   * Which vehicles they used for work this year — asked FIRST, because every
+   * other motor question is per vehicle and has nothing to hang on until this
+   * is answered. `known` is the vehicles this person already declared in an
+   * earlier year, so "same van as last year?" is a tick rather than a retype.
+   */
+  | { id: string; kind: "vehicle_roster"; known: readonly Vehicle[] }
+  /**
+   * How this vehicle is claimed, and how many business miles it did.
+   *
+   * ASKED EVERY YEAR, even when `locked` is set — and that is not a redundant
+   * screen. A locked vehicle's METHOD is settled ("once you use the flat rates
+   * for a vehicle, you must continue to do so"), but its MILEAGE is not: the
+   * miles are a fact about this tax year and nothing carries them forward. When
+   * `locked` is non-null the screen states the method instead of offering it,
+   * and the route rejects an answer that contradicts it — suppressing the whole
+   * question instead would silently zero a returning subbie's mileage claim.
+   */
+  | {
+      id: string;
+      kind: "motor_method";
+      vehicle: Vehicle;
+      locked: ExpenseMethod | null;
+    }
+  | { id: string; kind: "use_of_home_hours" }
+  | { id: string; kind: "use_of_home_months" }
+  | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
+  | { id: string; kind: "turnover_declared" }
+  | { id: string; kind: "disposal_proceeds" }
+  /**
+   * Which vehicle this motor spend was for.
+   *
+   * ASKED ONLY WHEN THE CASE'S METHODS DISAGREE (see `methodsDisagree`). No
+   * bank line says which van a Shell transaction was for, so when one vehicle
+   * is on mileage and another on actuals the customer is the only one who can
+   * say — and getting it wrong moves real money in both directions. Each
+   * choice carries its method so the screen can say what picking it means.
+   */
+  | {
+      id: string;
+      kind: "vehicle_attribution";
+      group: MerchantGroup;
+      choices: readonly VehicleChoice[];
+    }
+  | {
+      id: string;
+      kind: "confirm_batch" | "confirm_group";
+      group: MerchantGroup;
+      category: ExpenseCategoryId;
+      /** The categoriser's customer-safe sentence. Rendered, never regenerated. */
+      reason: string;
+    }
+  | {
+      id: string;
+      kind: "place_unknown" | "cash_withdrawal";
+      group: MerchantGroup;
+    }
+  | {
+      id: string;
+      kind: "apportionment";
+      group: MerchantGroup;
+      category: ExpenseCategoryId;
+    };
+
+export type Answer =
+  /**
+   * The vehicles used for work this tax year.
+   *
+   * IDS ARE SERVER-MINTED, never taken from the request body. The client posts
+   * a label for a vehicle it has not seen before; the route creates the
+   * `vehicles` row and stamps the real uuid onto the stored answer. Same
+   * discipline as `leads.consent_method` — a client-supplied id here would let
+   * one customer's answers point at another customer's vehicle, and the method
+   * lock hangs off exactly that id.
+   */
+  | { questionId: string; kind: "vehicle_roster"; vehicles: readonly Vehicle[] }
+  | {
+      questionId: string;
+      kind: "motor_method";
+      /** The vehicle this choice locks — HMRC's rule is per vehicle. */
+      vehicleId: string;
+      method: ExpenseMethod;
+      businessMiles: number | null;
+    }
+  /** Which vehicle a motor merchant group belongs to. Only asked on mixed methods. */
+  | { questionId: string; kind: "vehicle_attribution"; vehicleId: string }
+  | { questionId: string; kind: "use_of_home_hours"; hoursPerMonth: number }
+  /**
+   * How many months of the tax year they worked from home for at least the
+   * qualifying hours. SEPARATE from the hours answer because HMRC's flat rate is
+   * charged PER MONTH: without it recompute would have to assume twelve, which
+   * over-claims for anyone who started trading part-way through the year.
+   */
+  | {
+      questionId: string;
+      kind: "use_of_home_months";
+      monthsWorkedFromHome: number;
+    }
+  /**
+   * The customer's own declaration of what they were paid and what was withheld.
+   *
+   * ASKED, never derived. `leads` holds no turnover — the calculator's figures
+   * live only in the `calc_done` event payload, and an imported cohort lead
+   * never saw a calculator at all — so this is the only source a returning
+   * customer has. It is also the source the shipped paper-return route already
+   * uses (`app/api/prepared-return/route.ts` reads both from its request body).
+   *
+   * Deliberately NOT derived from CIS statements: those cover CIS work only, so
+   * a subbie with any non-CIS income would have their turnover understated,
+   * which understates profit and OVERSTATES the refund — the one direction this
+   * product must never err in.
+   */
+  | {
+      questionId: string;
+      kind: "turnover_declared";
+      turnoverPence: Pence;
+      cisDeductedPence: Pence;
+    }
+  /**
+   * What they sold previously-expensed kit for this year.
+   *
+   * ZERO IS A REAL ANSWER — "no, I sold nothing" — and is why this is stored
+   * rather than left unasked. An ABSENT answer means the question is still
+   * outstanding; a zero means they have told us. Collapsing the two would let
+   * an unanswered case reach a final figure.
+   */
+  | {
+      questionId: string;
+      kind: "disposal_proceeds";
+      proceedsPence: Pence;
+    }
+  /** Per vehicle, like the method it is gated on — a two-van subbie has two sets of costs. */
+  | {
+      questionId: string;
+      kind: "missing_vehicle_costs";
+      vehicleId: string;
+      additionalPence: Pence | null;
+    }
+  | {
+      questionId: string;
+      kind: "confirm_batch" | "confirm_group";
+      accepted: boolean;
+      category: ExpenseCategoryId | null;
+    }
+  | {
+      questionId: string;
+      kind: "place_unknown";
+      category: ExpenseCategoryId | null;
+    }
+  | {
+      questionId: string;
+      kind: "cash_withdrawal";
+      category: ExpenseCategoryId | null;
+      spentPence: Pence;
+    }
+  | { questionId: string; kind: "apportionment"; privateUsePercent: number };
+
+/**
+ * What the CLIENT posts for the roster question.
+ *
+ * A separate type from `Answer` rather than a cast, because the two genuinely
+ * differ: a vehicle the customer has just named has NO id yet, and `id: null`
+ * is how the client says so. `POST /api/dashboard/answers` creates the row,
+ * stamps the real uuid on, and stores a proper `Answer`. Modelling this as an
+ * `Answer` with a lie in it would put a client-supplied id one careless edit
+ * away from becoming the key a regulated method lock hangs off.
+ */
+export interface VehicleRosterDraft {
+  questionId: string;
+  kind: "vehicle_roster";
+  vehicles: readonly {
+    id: string | null;
+    label: string;
+    /**
+     * Car/van or motorcycle — REQUIRED, because the route refuses a roster
+     * entry without one rather than defaulting (defaulting is how a motorcycle
+     * lands on the 45p car rate silently). Declared here so a client that
+     * stops sending it is a compile error, not a 400 discovered in production.
+     *
+     * Only honoured for a NEW vehicle (`id: null`); for an existing one the
+     * server reads the kind off its own row.
+     */
+    kind: VehicleKind;
+  }[];
+}
+
+/** Anything the question runner can post — see `VehicleRosterDraft`. */
+export type AnswerDraft = Answer | VehicleRosterDraft;
+
+/**
+ * A claim the customer actually made.
+ *
+ * The wrapper is not decoration. `category` MAY differ from the proposed one
+ * (they picked something else) and `claimablePence` MAY differ from the group
+ * total (apportionment, or only part of a cash withdrawal). The branded
+ * `proposal` is the proof of confirmation; these fields are what they said.
+ */
+export interface ConfirmedClaim {
+  proposal: Confirmed;
+  category: ExpenseCategoryId;
+  claimablePence: Pence;
+  evidence: Evidence;
+}
+
+/**
+ * Brand a proposal as customer-confirmed. The ONLY producer of `Confirmed`.
+ *
+ * Takes the answer, not just the proposal: a confirmation cannot be minted
+ * without the customer input that justifies it. Same instinct as
+ * `Reconciled<T>` — the unsafe path is unrepresentable, not merely discouraged.
+ */
+export function asConfirmed(proposal: Proposal, answer: Answer): Confirmed {
+  // `answer` is required for its TYPE CONTRACT, not consumed at runtime — the
+  // brand is what asserts confirmation happened, this is the compile-time gate
+  // that stops a bare Proposal from being minted into a Confirmed unattended.
+  void answer;
+  return proposal as Confirmed;
+}

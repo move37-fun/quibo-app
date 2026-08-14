@@ -13,13 +13,15 @@ import {
   CLASS4_NIC_BANDS,
   DEFAULT_CIS_RATE,
   DEFAULT_EXPENSE_RATE,
+  DEFAULT_TAX_REGION,
   ESTIMATE_RANGE_SPREAD,
-  INCOME_TAX_BANDS,
+  incomeTaxBandsFor,
   lowFigureNudge,
   MAX_DEFAULT_EXPENSE_RATE,
   multiYearBand,
   PERSONAL_ALLOWANCE,
   type TaxBand,
+  type TaxRegion,
   TRADE_EXPENSE_RATES,
 } from "@/config/tax-rates";
 import type { MultiYearBand, RefundEstimate, RefundInput } from "./types";
@@ -60,12 +62,27 @@ export function applyBands(amount: number, bands: readonly TaxBand[]): number {
   return total;
 }
 
-/** Income tax on taxable income (profit AFTER the personal allowance). */
-export function incomeTaxOn(taxableIncome: number): number {
-  return applyBands(taxableIncome, INCOME_TAX_BANDS);
+/**
+ * Income tax on taxable income (profit AFTER the personal allowance).
+ *
+ * `region` selects the band table — Scotland's income tax is devolved. It is an
+ * OPTIONAL trailing parameter defaulting to rest-of-UK so pre-existing callers keep
+ * their previous behaviour, and it goes through `incomeTaxBandsFor` rather than
+ * picking a table here, so the sign-off gate can't be bypassed.
+ */
+export function incomeTaxOn(
+  taxableIncome: number,
+  region: TaxRegion = DEFAULT_TAX_REGION,
+): number {
+  return applyBands(taxableIncome, incomeTaxBandsFor(region));
 }
 
-/** Class 4 NIC on profit (bands are expressed against profit directly). */
+/**
+ * Class 4 NIC on profit (bands are expressed against profit directly).
+ *
+ * Deliberately takes NO region: National Insurance is reserved UK-wide, so a
+ * Scottish subbie pays the same rates on the same thresholds.
+ */
 export function class4NicOn(profit: number): number {
   return applyBands(profit, CLASS4_NIC_BANDS);
 }
@@ -146,29 +163,42 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   const rawExpenses = expensesWereDefaulted
     ? labourBase * defaultRate
     : Math.max(0, input.annualExpenses as number);
-  // Labour-side expenses can't exceed the labour element. Capping at labourBase
-  // (rather than total) also keeps the combined deduction (expenses + materials)
-  // ≤ total. No-materials case is unchanged: labourBase === total there.
+  // Labour-side expenses can't exceed the labour element. Since materials
+  // stopped being deducted (see below) there is no longer a second deduction to
+  // leave room for, so this cap is now purely a plausibility bound: a labour-only
+  // expenses figure above the labour element would over-claim.
   const expenses = Math.min(rawExpenses, labourBase);
 
   // --- Core maths. ---
-  // Materials treatment (Aaron, 2025/26): the trade % is labour-only (total −
-  // materials); materials are a SEPARATE allowable expense and must reduce
-  // profit. Each cost is counted exactly once — the trade % on the labour
-  // element, plus materials separately — with no double-count.
+  // MATERIALS ARE NOT A COST INPUT (Aaron, 2026-08-13, superseding his earlier
+  // 2025/26 treatment). The materials figure on a CIS statement is not evidence
+  // that a cost was incurred: in practice a contractor may show materials purely
+  // so tax isn't stopped at source on that slice of the payment, and the CIS
+  // voucher would not evidence the spend even if it were real — the builders'
+  // merchant invoices and payments are the proof. So it must never reduce
+  // profit. A subbie's actual materials spend reaches us through the expenses
+  // figure instead, which is why the copy now asks for it separately.
   //
-  // `materialsAlreadyClaimed` records whether the user folded materials into a
-  // user-entered `annualExpenses` figure. The short-circuit fires ONLY when
-  // expenses are user-entered: a user may have already included materials there,
-  // so we must not deduct them a second time. Defaulted (trade-%) expenses are
-  // labour-only by definition and never include materials, so they always deduct
-  // materials separately. (UI question lives on Screen 2 of the calculator.)
-  const separatelyDeductibleMaterials =
-    !expensesWereDefaulted && input.materialsAlreadyClaimed
-      ? 0 // already inside a user-entered annualExpenses figure
-      : materials; // labour-only expenses exclude materials → deduct once here
-  const profit = atLeastZero(total - expenses - separatelyDeductibleMaterials);
-  const incomeTax = incomeTaxOn(atLeastZero(profit - PERSONAL_ALLOWANCE));
+  // The input still earns its place, because the figure is load-bearing TWICE:
+  //   - `labourBase = total − materials` sets the DEFAULT CIS deduction, since
+  //     CIS is withheld on the labour element only; and
+  //   - it is the base for the trade-average expense rate, which is labour-only.
+  // And `total` stays INCLUSIVE of materials, because the materials element is
+  // turnover (Aaron, same ruling, answering question 5).
+  //
+  // DIRECTION OF THE CHANGE, worth stating: removing this deduction RAISES
+  // profit, raises tax due and therefore LOWERS the estimated refund for anyone
+  // who enters a materials figure. That is the conservative direction and is not
+  // a regression.
+  const profit = atLeastZero(total - expenses);
+  // Income tax is DEVOLVED: a Scottish taxpayer runs the same profit through a
+  // different band table. Class 4 NIC and the personal allowance are reserved
+  // UK-wide, so only this one line is region-aware.
+  const region = input.region ?? DEFAULT_TAX_REGION;
+  const incomeTax = incomeTaxOn(
+    atLeastZero(profit - PERSONAL_ALLOWANCE),
+    region,
+  );
   const class4Nic = class4NicOn(profit);
   const taxDue = incomeTax + class4Nic;
   const refund = cisDeducted - taxDue;
@@ -187,6 +217,7 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
       materials: roundPounds(materials),
       expenses: roundPounds(expenses),
       profit: roundPounds(profit),
+      region,
       incomeTax: roundPounds(incomeTax),
       class4Nic: roundPounds(class4Nic),
       taxDue: roundPounds(taxDue),

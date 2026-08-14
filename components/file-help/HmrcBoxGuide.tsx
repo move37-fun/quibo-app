@@ -19,8 +19,17 @@
  */
 
 import { useState } from "react";
+import { CopyFigureButton } from "@/components/file-help/CopyFigureButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemFooter,
+  ItemHeader,
+  ItemTitle,
+} from "@/components/ui/item";
 import {
   computeSa103sBoxes,
   deriveSa103sValues,
@@ -46,10 +55,6 @@ function positiveOnly(value: number | null): Sa103sBoxValue {
     ? { value: null, unavailableReason: "onlyIfPositive" }
     : { value };
 }
-
-// Muted, dotted-underline secondary link — same treatment as FileHelpIntro's Back.
-const linkClass =
-  "mt-6 h-auto w-full p-0 text-sm font-semibold text-muted-foreground underline decoration-dotted underline-offset-4";
 
 export function HmrcBoxGuide({
   estimate,
@@ -173,7 +178,12 @@ export function HmrcBoxGuide({
         .
       </p>
 
-      <Button variant="link" onClick={onBack} className={linkClass}>
+      <Button
+        variant="subtle-link"
+        size="block"
+        onClick={onBack}
+        className="mt-6"
+      >
         Back
       </Button>
     </div>
@@ -203,84 +213,60 @@ function BoxRow({
   const rawValue = boxValue.value;
 
   return (
-    <li className="border-border bg-card rounded-2xl border p-4">
-      <div className="flex items-baseline justify-between gap-3">
+    // `render={<li />}` is load-bearing: these rows sit in a <ul>, and Item's default
+    // <div> would drop the "list, N items" announcement. Item's header/content/footer
+    // are `basis-full`, so with its `flex-wrap` they stack without any layout override —
+    // only the radius and padding are ours, to match the app's card scale.
+    <Item render={<li />} variant="outline" className="rounded-2xl p-4">
+      <ItemHeader className="items-baseline gap-3">
         {/* Box number, or the "to be confirmed" state while the gate is closed. */}
         {HMRC_BOXES_SIGNED_OFF ? (
-          <span className="text-sm font-bold">Box {entry.box}</span>
+          <ItemTitle className="text-sm font-bold">Box {entry.box}</ItemTitle>
         ) : (
-          <span className="text-muted-foreground text-xs font-semibold uppercase tracking-wide">
+          <ItemTitle className="text-muted-foreground text-xs font-semibold uppercase tracking-wide">
             Box number to be confirmed
-          </span>
+          </ItemTitle>
         )}
         {rawValue !== null && (
           <span className="text-lg font-bold tabular-nums">
             {formatGBP(rawValue)}
           </span>
         )}
-      </div>
+      </ItemHeader>
 
-      <p className="mt-1.5 text-sm font-semibold">{entry.label}</p>
-      <p className="text-muted-foreground mt-1 text-xs">{entry.hint}</p>
+      <ItemContent className="gap-1">
+        <ItemTitle className="text-sm font-semibold">{entry.label}</ItemTitle>
+        <ItemDescription className="text-xs">{entry.hint}</ItemDescription>
+      </ItemContent>
 
-      {expenseInput ? (
-        // Box 20 with no real figure yet: inline money input (matches Calculator's
-        // MoneyField styling — shadcn Input, inputMode="decimal", h-11). Copy appears
-        // only once a real figure is entered; blank keeps the withheld state (no number).
-        <>
-          <Input
-            inputMode="decimal"
-            aria-label={entry.label}
-            placeholder="e.g. 6,000"
-            className="mt-3 h-11"
-            value={expenseInput.value}
-            onChange={(e) => expenseInput.onChange(e.target.value)}
-          />
-          {rawValue !== null && <CopyButton value={String(rawValue)} />}
-        </>
-      ) : rawValue !== null ? (
-        <CopyButton value={String(rawValue)} />
-      ) : (
-        // Two different instructions, so they must not share one message: "enter it yourself"
-        // (we hold no real figure) vs "leave it blank" (the form only wants it if positive).
-        <p className="text-muted-foreground mt-3 text-xs font-semibold">
-          {boxValue.unavailableReason === "onlyIfPositive"
-            ? "Leave this box empty — the form only wants it filled in if you made a profit."
-            : "You'll enter this one yourself, from your own records."}
-        </p>
-      )}
-    </li>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Copy button                                                         */
-/* ------------------------------------------------------------------ */
-
-// Copies just the bare numeric value (no "£", no commas) so it pastes straight into
-// an HMRC form box. Shows a transient "Copied" confirmation.
-function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function onCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard can be unavailable (permissions / insecure context); fail quietly
-      // — the figure is still shown above for the subbie to type manually.
-    }
-  }
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={onCopy}
-      className="mt-3 h-auto rounded-full px-4 py-1.5 text-xs font-semibold"
-    >
-      {copied ? "Copied ✓" : "Copy figure"}
-    </Button>
+      <ItemFooter className="flex-col items-stretch gap-2">
+        {expenseInput ? (
+          // Box 20 with no real figure yet: an inline money input at the customer
+          // flow's `lg` size. Copy appears only once a real figure is entered; blank
+          // keeps the withheld state (no number).
+          <>
+            <Input
+              inputMode="decimal"
+              aria-label={entry.label}
+              placeholder="e.g. 6,000"
+              size="lg"
+              value={expenseInput.value}
+              onChange={(e) => expenseInput.onChange(e.target.value)}
+            />
+            {rawValue !== null && <CopyFigureButton value={String(rawValue)} />}
+          </>
+        ) : rawValue !== null ? (
+          <CopyFigureButton value={String(rawValue)} />
+        ) : (
+          // Two different instructions, so they must not share one message: "enter it yourself"
+          // (we hold no real figure) vs "leave it blank" (the form only wants it if positive).
+          <p className="text-muted-foreground text-xs font-semibold">
+            {boxValue.unavailableReason === "onlyIfPositive"
+              ? "Leave this box empty — the form only wants it filled in if you made a profit."
+              : "You'll enter this one yourself, from your own records."}
+          </p>
+        )}
+      </ItemFooter>
+    </Item>
   );
 }

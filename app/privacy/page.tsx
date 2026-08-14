@@ -12,7 +12,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import {
+  ANTHROPIC_NAME,
   requiresTransferSafeguard,
   type Subprocessor,
   subprocessorsByStatus,
@@ -31,7 +33,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "3 August 2026";
+const LAST_UPDATED = "6 August 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -44,15 +46,27 @@ const LAST_UPDATED = "3 August 2026";
  * but a reader skimming bullets can miss it, so each planned bullet also
  * carries its own conditional phrasing ("Would be processed in ...", "...
  * would be covered by ...").
+ *
+ * Anthropic is a narrower case of the same trap: it is correctly `active` (the
+ * CI gate in test/subprocessors-gate.test.ts forces that status the moment a
+ * transport exists in the tree), but AI_PARSE_ENABLED ships off in every
+ * environment, so no statement is actually being sent yet. Rather than soften
+ * the "handling your data today" heading — which would understate the three
+ * entries for which that IS true — this entry alone carries one extra clause
+ * tied to the live flag, so it corrects itself the moment the flag flips on.
  */
 function SubprocessorItem({ entry }: { entry: Subprocessor }) {
   const isPlanned = entry.status === "planned";
+  const isDormantAnthropic = entry.name === ANTHROPIC_NAME && !AI_PARSE_ENABLED;
   return (
     <li>
       <strong>{entry.name}</strong> — {entry.purpose}.{" "}
       {isPlanned ? "Would be processed" : "Processed"} in {entry.location}.
       {requiresTransferSafeguard(entry) && entry.transferMechanism
         ? ` ${isPlanned ? "Would be covered" : "Covered"} by ${entry.transferMechanism}.`
+        : null}
+      {isDormantAnthropic
+        ? " Statement transcription is not switched on yet, so no statement of yours has been sent to them."
         : null}
     </li>
   );
@@ -157,12 +171,23 @@ export default function Privacy() {
           only with your explicit consent. You give that consent through your
           own bank, and you can withdraw it at any time.
         </p>
+        {/*
+          Describes a SINGLE ATTENDED PULL, which is what the bank feed actually
+          does: one read at connect time, then `/item/remove` on both the success
+          and failure paths (app/api/bank-feed/callback/route.ts). Do NOT restore
+          the "consent is re-confirmed every 90 days" wording this replaced — the
+          90-day rule governs UNATTENDED refresh, which we deliberately never do,
+          so it described continuing access we do not have and overstated our
+          reach into someone's account.
+        */}
         <p className="text-muted-foreground mt-4 max-w-xl">
-          Under Open Banking rules your consent is re-confirmed every 90 days,
-          so access doesn&apos;t continue indefinitely without you renewing it.
-          Your bank data is encrypted at rest and we keep it to the minimum
-          needed to prepare your claim — we don&apos;t pull in more than the
-          work requires.
+          We read your transactions once, at the moment you connect, and close
+          the connection straight away. There is no ongoing access to your
+          account and nothing keeps running in the background afterwards — if we
+          ever need to look again, we have to ask you to connect again. We never
+          see or store your bank login details. Your bank data is encrypted at
+          rest and we keep it to the minimum needed to prepare your claim — we
+          don&apos;t pull in more than the work requires.
         </p>
       </section>
 

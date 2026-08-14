@@ -15,7 +15,7 @@ import { Navbar } from "@/components/site/Navbar";
 export const metadata: Metadata = {
   title: "Terms & Conditions — Quibo",
   description:
-    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Flat fee, no-win-no-fee, refund paid to your own account.",
+    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you download your return, refund paid to your own account.",
 };
 
 // Stamped once, at build time, from the date the page is rendered into the
@@ -83,26 +83,64 @@ export default function Terms() {
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">
-            A flat fee, never a percentage
+            A fixed fee, never a percentage
           </h2>
+          {/* Aaron, 13 Aug 2026, on the first draft of this section: "The second
+              sentence contradicts the first. You say the fee doesn't grow with
+              the refund, but then say if your refund is over £999 the fee rises
+              to £99." He is right — the band is set from the claim, which IS the
+              refund being claimed, so "our fee does not grow with it" was false.
+              The honest version of that claim is the CAP: £99 is the ceiling, so
+              say that instead of denying the step exists. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We charge a single, fixed fee for using Quibo — the flat fee shown
-            at sign-up. It is the same amount whatever the size of your refund:
-            we <strong>never</strong> take a percentage or a cut of what you get
-            back. The fee that applies to you is the one stated up front, before
-            you commit, with no hidden extras.
+            We charge a single, fixed fee for using Quibo —{" "}
+            <strong>never</strong> a percentage of your refund, and never a cut
+            of what you get back.
+          </p>
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            There are two prices, and the size of the claim we prepare decides
+            which one you pay: <strong>£49</strong> where the claim is under
+            £999, and <strong>£99</strong> where it is £999 or more. That is the
+            whole of it — <strong>£99 is the most we ever charge</strong>,
+            however large your refund turns out to be. The price you are shown
+            before you commit is the price you pay, with no hidden extras.
           </p>
         </div>
       </section>
 
-      {/* ── 3. No-win, no-fee ───────────────────────────────────── */}
+      {/* ── 3. When we charge ───────────────────────────────────── */}
+      {/* The charge trigger is HANDOVER of the completed return, not HMRC
+          confirming a refund — Rich's decision, 12 Aug 2026. The old "no win,
+          no fee" heading and claim are gone deliberately: nothing in the
+          codebase can tell whether HMRC has paid (we are not the subbie's
+          agent, so HMRC tells us nothing), so the previous wording promised a
+          condition we cannot observe. Mirrors app/api/dashboard/authorise. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
-        <h2 className="text-2xl font-bold sm:text-3xl">No win, no fee</h2>
+        <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          You are only charged the flat fee once HMRC has confirmed a refund and
-          that refund is greater than the fee. If your claim doesn&apos;t result
-          in a refund, or the refund doesn&apos;t exceed the fee, you pay
-          nothing.
+          We charge when your return is ready: the moment we hand you the
+          completed return to submit to HMRC. That is the point at which our
+          work is done and yours begins — you submit it yourself, on HMRC&apos;s
+          website, in your own name.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          If we never produce a return for you, we never charge you. If you
+          check your figure and go no further, there is nothing to pay.
+        </p>
+        {/* Aaron, 13 Aug 2026, Q4: "Remove this, it implies our figures can be
+            wrong." The cut sentence was "Our estimate is deliberately
+            conservative and always labelled an estimate — but HMRC decides what
+            you are owed, and that decision can differ from any estimate."
+            His objection is to it sitting HERE, in the section that takes money.
+            The disclaimer itself is NOT dropped — section 4 below ("Estimates,
+            not guarantees") is pre-existing, unchanged, and says the same thing
+            in its own right; removing that would leave us charging with no
+            estimate caveat anywhere, which is worse for us, not better. So the
+            caveat keeps its own section and this paragraph points at it. */}
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          We do not wait for HMRC to pay you before we charge, and we do not
+          promise that your refund will be larger than our fee — see{" "}
+          <em>Estimates, not guarantees</em> below.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Your refund is always paid directly to your own bank account by HMRC.
@@ -146,10 +184,33 @@ export default function Terms() {
         <h2 className="text-2xl font-bold sm:text-3xl">
           Your right to cancel (14 days)
         </h2>
+        {/* The old second sentence ("and no fee has yet become due") was doing
+            all the work: under the previous HMRC-confirmed trigger a fee almost
+            never became due inside 14 days, so the clause never fired. Charging
+            at handover means it becomes due INSIDE the window for nearly every
+            customer, so the policy below replaces it. Rich, 12 Aug 2026: "they
+            can cancel for refund anytime before they open the file for HMRC".
+            Deliberately MORE generous than the statutory minimum — we take no
+            express request to start work and no acknowledgement of losing the
+            right, so this gives away at least as much as the statutory right
+            would. "Download" and not "open" because a download is the event we
+            can actually evidence. */}
         <p className="text-muted-foreground mt-3 max-w-xl">
           You have a statutory right to cancel within 14 days of signing up,
-          without giving a reason. If you cancel within this period and no fee
-          has yet become due, you owe us nothing.
+          without giving a reason.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          On top of that, you can cancel for a{" "}
+          <strong>
+            full refund at any time before you download your completed return
+          </strong>{" "}
+          — even after we have prepared it, and even after we have taken the
+          fee. Once you have downloaded it, the work has been delivered to you
+          and the fee stands.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          If you cancel before we have prepared anything, there is nothing to
+          pay.
         </p>
       </section>
 
@@ -159,13 +220,23 @@ export default function Terms() {
           <h2 className="text-2xl font-bold sm:text-3xl">Saving your card</h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
             When you save a payment card with us, you pre-authorise us to charge
-            the flat fee to that card off-session (without you needing to be
+            our fee to that card off-session (without you needing to be
             present). We will only ever make that charge{" "}
             <strong>
-              once your refund has been confirmed by HMRC and exceeds the fee
+              once we have handed you your completed return to submit
             </strong>{" "}
-            — consistent with our no-win-no-fee terms above. We never charge a
-            card before those conditions are met.
+            — consistent with &quot;When we charge&quot; above.
+          </p>
+          {/* Not decoration: this describes a guarantee the code enforces. The
+              fee is resolved once in createMandate and persisted as
+              payments.amountPence; chargeFilingFee charges that stored figure,
+              so a later pricing change cannot re-price an already-saved card.
+              See .claude/rules/billing.md. */}
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            The amount is the one shown to you at the moment you saved your
+            card, and it does not change afterwards. If we never produce your
+            return, your card is never charged, and if you change your mind
+            before you download it we refund you in full.
           </p>
         </div>
       </section>

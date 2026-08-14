@@ -1,0 +1,191 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// getParsedStatementsForBatch calls getServiceSupabase() internally (not injected),
+// so mock the module to control "unconfigured" (null) vs a fake client per test —
+// same pattern as lib/content/store.test.ts.
+vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+
+import {
+  buildParsedStatementInsert,
+  getParsedStatementsForBatch,
+} from "@/lib/bank-statements/parsed-store";
+import type { ParsedBankStatement } from "@/lib/statement-parse/types";
+import { getServiceSupabase } from "@/lib/supabase/server";
+
+const mockGetClient = vi.mocked(getServiceSupabase);
+
+// A minimal but fully-typed ParsedBankStatement fixture — `parsed` is typed
+// ParsedBankStatement | null (not unknown), so a raw/partial object no longer
+// type-checks here; this is what the tightened type is for.
+const emptyParsedStatement: ParsedBankStatement = {
+  accountLabel: null,
+  accountNumberLast4: null,
+  periodStart: null,
+  periodEnd: null,
+  openingBalancePence: null,
+  closingBalancePence: null,
+  transactions: [],
+  unreadable: [],
+};
+
+describe("buildParsedStatementInsert", () => {
+  it("maps a reconciled outcome with no code", () => {
+    const row = buildParsedStatementInsert({
+      batchId: "b1",
+      leadId: "l1",
+      filePath: "l1/b1/jan.pdf",
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      parsed: emptyParsedStatement,
+      model: "claude-opus-5",
+      usage: { inputTokens: 10, outputTokens: 2 },
+    });
+    expect(row.batch_id).toBe("b1");
+    expect(row.outcome).toBe("reconciled");
+    expect(row.recon_code).toBeNull();
+    expect(row.model).toBe("claude-opus-5");
+    expect(row.usage).toEqual({ inputTokens: 10, outputTokens: 2 });
+  });
+
+  it("carries the recon code and detail on a failure", () => {
+    const row = buildParsedStatementInsert({
+      batchId: "b1",
+      leadId: null,
+      filePath: "l1/b1/mar.pdf",
+      outcome: "failed",
+      reconCode: "balance_mismatch",
+      detail: "Discrepancy of 4250 pence",
+      parsed: null,
+      model: "claude-opus-5",
+      usage: null,
+    });
+    expect(row.outcome).toBe("failed");
+    expect(row.recon_code).toBe("balance_mismatch");
+    expect(row.detail).toBe("Discrepancy of 4250 pence");
+    expect(row.lead_id).toBeNull();
+  });
+
+  it("never carries a raw model response field", () => {
+    // Storing the raw text would be the same financial data in a second shape.
+    const row = buildParsedStatementInsert({
+      batchId: "b1",
+      leadId: "l1",
+      filePath: "p",
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      parsed: emptyParsedStatement,
+      model: "claude-opus-5",
+      usage: null,
+    });
+    expect(Object.keys(row)).not.toContain("raw");
+    expect(Object.keys(row)).not.toContain("response");
+    expect(Object.keys(row)).not.toContain("text");
+  });
+});
+
+/** Minimal fake covering the select→eq→order chain this function uses. */
+function fakeClient(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): SupabaseClient {
+  const chain: Record<string, unknown> = {
+    select: () => chain,
+    eq: () => chain,
+    order: () => Promise.resolve(result),
+  };
+  return { from: () => chain } as unknown as SupabaseClient;
+}
+
+describe("getParsedStatementsForBatch", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("returns null (a read FAILURE, not an empty batch) when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(getParsedStatementsForBatch("b1")).resolves.toBeNull();
+  });
+
+  it("returns null (never throws, and never []) when the query errors", async () => {
+    // [] is reserved for "this batch genuinely has zero rows" — see the doc comment.
+    // A caller (the chain route) must be able to tell a read failure apart from that,
+    // or a transient error gets reported as "every file unparsed".
+    mockGetClient.mockReturnValue(
+      fakeClient({ data: null, error: { message: "JWT expired" } }),
+    );
+
+    await expect(getParsedStatementsForBatch("b1")).resolves.toBeNull();
+  });
+
+  it("returns an empty array (not null) when the batch genuinely has no rows yet", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ data: [], error: null }));
+
+    const rows = await getParsedStatementsForBatch("b1");
+
+    expect(rows).not.toBeNull();
+    expect(rows).toEqual([]);
+  });
+
+  it("maps snake_case columns to the domain shape, oldest first", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        data: [
+          {
+            batch_id: "b1",
+            lead_id: "l1",
+            file_path: "l1/b1/jan.pdf",
+            outcome: "reconciled",
+            recon_code: null,
+            detail: null,
+            parsed: emptyParsedStatement,
+            model: "claude-opus-5",
+            usage: { inputTokens: 1, outputTokens: 2 },
+            parsed_at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
+    );
+
+    const rows = await getParsedStatementsForBatch("b1");
+
+    expect(rows).not.toBeNull();
+    expect(rows).toHaveLength(1);
+    expect(rows?.[0]).toEqual({
+      batchId: "b1",
+      leadId: "l1",
+      filePath: "l1/b1/jan.pdf",
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      parsed: emptyParsedStatement,
+      model: "claude-opus-5",
+      usage: { inputTokens: 1, outputTokens: 2 },
+      parsedAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("never logs a row on error — only the message", async () => {
+    // A row carries transcribed financial data; only error.message may reach a log.
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        data: null,
+        error: { message: "permission denied for table parsed_statements" },
+      }),
+    );
+
+    await getParsedStatementsForBatch("b1");
+
+    for (const call of consoleError.mock.calls) {
+      expect(call).not.toContain(emptyParsedStatement);
+    }
+    consoleError.mockRestore();
+  });
+});

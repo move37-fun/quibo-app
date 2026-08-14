@@ -10,7 +10,6 @@ import {
   type FileLike,
   isNonEmptyText,
   isValidDob,
-  isValidEmployerRef,
   isValidNino,
   isValidPostcode,
   isValidUkPhone,
@@ -190,15 +189,6 @@ describe("isValidDob", () => {
   });
 });
 
-describe("isValidEmployerRef", () => {
-  it("treats a blank value as valid (the field is optional)", () => {
-    expect(isValidEmployerRef("")).toBe(true);
-    expect(isValidEmployerRef("   ")).toBe(true);
-  });
-  it("accepts a reasonable reference", () => {
-    expect(isValidEmployerRef("123/AB456")).toBe(true);
-  });
-  it("rejects an implausibly long value", () => {
-    expect(isValidEmployerRef("x".repeat(31))).toBe(false);
-  });
-});
+// The isValidEmployerRef suite was deleted on 2026-08-13 with the validator and the
+// field itself (Aaron, 2026-08-10). Nothing replaces it: there is no behaviour left to
+// assert once we neither ask for the value nor accept one.

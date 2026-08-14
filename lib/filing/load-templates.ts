@@ -10,7 +10,9 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import {
   SA100_TEMPLATE_PATH,
   SA103S_TEMPLATE_PATH,
+  SA110_TEMPLATE_PATH,
 } from "@/config/hmrc-pdf-layout";
+import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
 import type { FilingTemplates } from "@/lib/filing/sa103s-pdf";
 
 /** Minimal shape of the Cloudflare ASSETS Fetcher binding (typed in the generated env). */
@@ -41,9 +43,15 @@ export async function loadFilingTemplates(
   const assets = (env as unknown as { ASSETS?: AssetsFetcher }).ASSETS;
   if (!assets) throw new Error("ASSETS binding unavailable");
 
-  const [sa100, sa103s] = await Promise.all([
+  // SA110 is read only when its gate is open. Fetching it unconditionally would cost an ASSETS
+  // round trip on every prepared return for pages that are then discarded — and would make a
+  // missing SA110 asset break the whole flow rather than just the page it belongs to.
+  const [sa100, sa103s, sa110] = await Promise.all([
     readAsset(SA100_TEMPLATE_PATH, request, assets),
     readAsset(SA103S_TEMPLATE_PATH, request, assets),
+    SA110_BOXES_SIGNED_OFF
+      ? readAsset(SA110_TEMPLATE_PATH, request, assets)
+      : Promise.resolve(undefined),
   ]);
-  return { sa100, sa103s };
+  return { sa100, sa103s, ...(sa110 ? { sa110 } : {}) };
 }

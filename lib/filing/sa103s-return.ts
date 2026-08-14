@@ -26,10 +26,20 @@
 import { DECLARATION_VERSION } from "@/config/declaration";
 import {
   computeSa103sBoxes,
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
   SA103S_BOX_MAP,
+  SA103S_CASH_BASIS_EMPTY_BOXES,
+  SA103S_TAX_YEAR_END,
   type Sa103sBoxKey,
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
+import {
+  SA100_TR2_QUESTIONS,
+  type Sa100Tr2QuestionKey,
+} from "@/config/hmrc-pdf-layout";
+import { computeSa110Figures, type Sa110Figures } from "@/config/sa110-boxes";
+import type { TaxRegion } from "@/config/tax-rates";
 import { formatGBP } from "@/lib/format";
 
 /** Real filing figures for the return. Reuses the box-config figure shape (the SSOT). */
@@ -85,24 +95,116 @@ export interface FilingTradingPeriod {
 }
 
 /**
- * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
- * fetches or stores them. See the file header re: PII handling.
+ * The subbie's own answers to the nine TR2 questions ("What makes up your tax return").
+ *
+ * REQUIRED, and a `Record` over the canonical question list rather than a hand-written
+ * interface: adding a question to `SA100_TR2_QUESTIONS` becomes a compile error at every
+ * construction site, which is the only way a new question cannot be silently left unanswered.
+ *
+ * WHY THESE ARE ASKED AT ALL. PR #213 answered them for the subbie — "No" to everything except
+ * Self-employment — because Aaron said on 5 Aug 2026 that a blank question risks the return
+ * being queried. He overruled that on 6 Aug 2026 once the consequence was put to him: "We need
+ * to ask the client and anything other than a no at this stage we cannot proceed. (We can add
+ * these later)." A blanket No is a statement the subbie never made, on a return they sign —
+ * and for anyone with a PAYE job alongside their CIS work, question 1 is truthfully Yes and
+ * needs SA102 pages this flow does not produce. Same shape as the 5Q/6Q trap: an unanswered
+ * question and a defaulted answer are different things on a signed form.
  */
-export interface FilingPersonalDetails {
+export type FilingSupplementaryPages = Record<Sa100Tr2QuestionKey, boolean>;
+
+/**
+ * The TR2 answers that make a return we CANNOT produce, named as the form names them — empty
+ * when the return is supported.
+ *
+ * This is a STOP condition, not a warning. Aaron's words are "we cannot proceed", so the route
+ * refuses rather than generating a return with pages missing. Exactly one answer set is
+ * supported: Self-employment Yes (the pack encloses one SA103S) and every other question No.
+ *
+ * A "No" to Self-employment blocks too, and that is not symmetry for its own sake: this flow
+ * encloses self-employment pages, so a No means the subbie is on the wrong route entirely and
+ * we would be enclosing SA103S for someone who just told us they were not self-employed.
+ *
+ * Returned in the form's own question order so the message reads down the page the subbie is
+ * looking at, rather than in whatever order the object happened to be built.
+ */
+function unsupportedSupplementaryQuestions(answers: FilingSupplementaryPages) {
+  return SA100_TR2_QUESTIONS.filter(({ key }) =>
+    key === "selfEmployment" ? !answers[key] : answers[key],
+  );
+}
+
+export function unsupportedSupplementaryPages(
+  answers: FilingSupplementaryPages,
+): readonly string[] {
+  return unsupportedSupplementaryQuestions(answers).map(({ label }) => label);
+}
+
+/**
+ * The same blocking questions as STABLE KEYS rather than printed labels.
+ *
+ * Labels are HMRC's form wording and are what the customer must read; keys are
+ * what we RECORD. Aaron's reason for recording them at all (2026-08-10) is that
+ * the count by blocking question is the build-priority signal for which return
+ * segment to add next — and a count grouped by a label would re-bucket itself
+ * the moment HMRC rewords a question or we re-word it for them.
+ *
+ * Derived from the SAME filter as the labels, so the two can never disagree
+ * about which questions blocked a return.
+ */
+export function unsupportedSupplementaryPageKeys(
+  answers: FilingSupplementaryPages,
+): readonly Sa100Tr2QuestionKey[] {
+  return unsupportedSupplementaryQuestions(answers).map(({ key }) => key);
+}
+
+/**
+ * Where a subbie whose return we cannot prepare should go next. Repeated in the site's legal
+ * pages rather than shared from a constant, so it is spelled out here too rather than imported
+ * from a page component.
+ */
+const OPS_CONTACT_EMAIL = "hello@quibo.co.uk";
+
+/**
+ * The customer-facing refusal, given the labels `unsupportedSupplementaryPages` returned.
+ *
+ * ONE wording, used by both the client form and the API route, so the two cannot drift into
+ * telling the same subbie different things. It has three jobs, and each is load-bearing:
+ * name the answer that blocked the return (otherwise they cannot tell what to fix), give an
+ * ops route (this is a dead end mid-flow for someone who still has a return to file), and say
+ * plainly not to change the answers — because the one thing a refusal without that sentence
+ * teaches is that answering "No" makes the software work.
+ */
+export function unsupportedSupplementaryPagesMessage(
+  unsupported: readonly string[],
+): string {
+  return (
+    `Your return needs pages we don't prepare yet, because of your answer to: ${unsupported.join(", ")}. ` +
+    `We can't prepare this one for you — please email ${OPS_CONTACT_EMAIL} and we'll sort it out, ` +
+    "or speak to an accountant. Don't change your answers to get past this: they need to be true " +
+    "on the return you sign."
+  );
+}
+
+/**
+ * Whether the taxpayer's identifying details are PRINTED by us or left blank for them to write
+ * in by hand.
+ *
+ * Aaron gave both routes on 5 Aug 2026: "These need to be collected from the subcontractor and
+ * printed, or if you intend them to be hand-written, the cover page needs to say so explicitly."
+ *
+ * `handwritten` exists because the alternative is worse than blank. Generating a return for
+ * someone whose UTR we do not hold means substituting a placeholder, and a placeholder renders
+ * exactly as convincingly as the real thing — which is how the 4 Aug review copy went to Aaron
+ * carrying Andrew Bain's figures on the staging sample's identity, right down to a bank account
+ * that was not his in the repayment boxes. A blank box is self-evidently unfinished; a wrong one
+ * is not.
+ */
+export type FilingIdentifierMode = "printed" | "handwritten";
+
+/** The parts of a return we can fill in without knowing who the taxpayer is. */
+interface FilingCommonDetails {
   /** Taxpayer's full name as it should appear on the return. */
   fullName: string;
-  /** 10-digit Unique Taxpayer Reference. */
-  utr: string;
-  /** National Insurance number. */
-  nino: string;
-  /**
-   * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
-   * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
-   * day/month ambiguity. Validated as a real calendar date by the route.
-   */
-  dateOfBirth: string;
-  /** Correspondence address. */
-  address: FilingAddress;
   /**
    * What the subbie does, for SA103S box 1 "Description of business" (e.g. "Plumber").
    * Defaults from the calculator's trade and is editable, because the generic "other" trade
@@ -111,11 +213,74 @@ export interface FilingPersonalDetails {
   businessDescription: string;
   /** Tax year the return is for, e.g. "2025-26". */
   taxYear: string;
-  /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
-  trading: FilingTradingPeriod;
-  /** Optional repayment destination — omitted when the subbie declines to give it. */
-  bankDetails?: FilingBankDetails;
+  /**
+   * Which income tax regime the taxpayer falls under. REQUIRED — see `Sa110Input`
+   * in config/sa110-boxes.ts for why there is no default: it drives the SA110 tax
+   * figures on a return the subbie signs and posts.
+   *
+   * Note this changes no BOX on the form. HMRC derives Scottish taxpayer status
+   * from the address it holds, so there is nothing to tick — it only has to be
+   * right in the arithmetic.
+   */
+  region: TaxRegion;
 }
+
+/**
+ * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
+ * fetches or stores them. See the file header re: PII handling.
+ *
+ * A DISCRIMINATED UNION rather than a set of optional fields, deliberately. With `utr?: string`
+ * a caller could omit the UTR while still claiming a printed return and nothing would complain;
+ * here the identifiers exist if and only if the mode says they do, so "printed but missing the
+ * UTR" is not a state that can be constructed. Every consumer must narrow on `identifiers`
+ * before it can read one, which is the same compile-error-forcing idiom `Reconciled<T>` and
+ * `Proposal`/`Confirmed` already use in this repo.
+ */
+export type FilingPersonalDetails =
+  | (FilingCommonDetails & {
+      identifiers: "printed";
+      /** 10-digit Unique Taxpayer Reference. */
+      utr: string;
+      /** National Insurance number. */
+      nino: string;
+      /**
+       * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
+       * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
+       * day/month ambiguity. Validated as a real calendar date by the route.
+       */
+      dateOfBirth: string;
+      /** Correspondence address. */
+      address: FilingAddress;
+      /**
+       * SA103S box 2 — "Postcode of your business address". REQUIRED on this route: the form
+       * prints the box and HMRC expects it, so an omission is an incomplete return.
+       *
+       * Collected as its own question rather than copied from `address.postcode`, because Aaron
+       * asked for it as one ("please add that as a question too") and a subbie's business
+       * address is not necessarily their home. The UI prefills it from the correspondence
+       * postcode, which keeps it one keystroke for the common case while still making it an
+       * answer they gave.
+       */
+      businessPostcode: string;
+      /** SA103S boxes 5Q/6Q and their dates — required, see FilingTradingPeriod. */
+      trading: FilingTradingPeriod;
+      /** The nine TR2 answers — required, see FilingSupplementaryPages. */
+      supplementaryPages: FilingSupplementaryPages;
+      /** Optional repayment destination — omitted when the subbie declines to give it. */
+      bankDetails?: FilingBankDetails;
+    })
+  /**
+   * Nothing beyond the common fields. The trading period is absent too, and that is not an
+   * oversight: 5Q/6Q are questions only the subbie can answer, and box 7's accounting date is
+   * derived from 6Q, so a route that does not ask them cannot print either. They join the
+   * handwriting list on the cover sheet.
+   *
+   * The TR2 answers are absent for exactly the same reason, and this route is where the STOP
+   * condition has to be copy rather than code: nothing server-side can refuse a Yes the subbie
+   * writes in by hand, so HANDWRITTEN_POST_CHECKLIST carries it as an instruction to stop and
+   * contact us.
+   */
+  | (FilingCommonDetails & { identifiers: "handwritten" });
 
 /** Everything the generator needs — all real, all passed in. */
 export interface Sa103sReturnInput {
@@ -133,24 +298,51 @@ export interface PreparedBox {
   value: number;
 }
 
-/** The SA100 (main return) taxpayer section, populated. */
-export interface PreparedSa100 {
+/** What the SA100 taxpayer section carries whichever route produced it. */
+interface PreparedSa100Common {
   taxYear: string;
   fullName: string;
-  utr: string;
-  nino: string;
-  /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
-  dateOfBirth: string;
-  address: FilingAddress;
   /** SA103S box 1 "Description of business". */
   businessDescription: string;
-  /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
-  trading: FilingTradingPeriod;
-  /** Repayment destination, when the subbie chose to give one. */
-  bankDetails?: FilingBankDetails;
   /** SA103S supplementary pages accompany this SA100. Always true for this flow. */
   sa103sEnclosed: true;
 }
+
+/**
+ * The SA100 (main return) taxpayer section, populated.
+ *
+ * Mirrors `FilingPersonalDetails`'s union so the guarantee survives into the renderers: on the
+ * handwritten route the identifier keys are ABSENT, not empty. Absence is what the PDF filler's
+ * existing "absent ⇒ skip" branches already understand, so the boxes are left untouched rather
+ * than drawn with an empty string.
+ */
+export type PreparedSa100 =
+  | (PreparedSa100Common & {
+      identifiers: "printed";
+      utr: string;
+      nino: string;
+      /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
+      dateOfBirth: string;
+      address: FilingAddress;
+      /** SA103S box 2 "Postcode of your business address". */
+      businessPostcode: string;
+      /** SA103S boxes 5Q/6Q and their dates — see FilingTradingPeriod. */
+      trading: FilingTradingPeriod;
+      /**
+       * The nine TR2 answers, as the subbie gave them. Carried through to the filler so the
+       * ticks are drawn from an answer rather than from a constant — see
+       * FilingSupplementaryPages and SA100_TR2_NO_TICKS.
+       */
+      supplementaryPages: FilingSupplementaryPages;
+      /**
+       * SA103S box 7, ISO "YYYY-MM-DD" — derived by `accountingDateFor`, never asked. The tax
+       * year end normally; the box 6 final date of trading when the business ceased in the year.
+       */
+      accountingDate: string;
+      /** Repayment destination, when the subbie chose to give one. */
+      bankDetails?: FilingBankDetails;
+    })
+  | (PreparedSa100Common & { identifiers: "handwritten" });
 
 /** The prepared return: SA100 taxpayer section + populated SA103S boxes + framing. */
 export interface PreparedReturn {
@@ -161,6 +353,15 @@ export interface PreparedReturn {
    * net profit isn't positive, because the form says to complete them only if it is.
    */
   sa103s: PreparedBox[];
+  /**
+   * SA110 "Tax calculation summary" figures, in pounds AND PENCE.
+   *
+   * Always computed — it is pure arithmetic over figures already present — but only PRINTED when
+   * `SA110_BOXES_SIGNED_OFF` is true, which gates whether the TC 1–2 pages are appended at all.
+   * `renderPreparedReturnHtml` deliberately does NOT show these: the HTML aid is a check-list of
+   * what we filled, and until Aaron confirms the box selection there is nothing to check against.
+   */
+  sa110: Sa110Figures;
   /** Plain-English notice: prepared for the subbie to check, sign and post themselves. */
   notice: string;
   /**
@@ -183,6 +384,32 @@ export const PREPARE_AND_POST_NOTICE =
   "file on your behalf, and you remain responsible for the figures on your return.";
 
 /**
+ * The deadline line that opens BOTH cover-sheet checklists.
+ *
+ * WHY IT HAS TO BE ON THE PAPER. The route-choice screen already tells a subbie that
+ * after the paper deadline a posted return counts as late and they would need to file
+ * online instead. That warning exists on screen only and is gone the moment the tab
+ * closes — while the pack it warned them about is sitting in their hands, undated. The
+ * scenario the deadline work was about (download in December, post in January, £100
+ * penalty) was therefore unmitigated on the one artefact that survives the session.
+ *
+ * BOTH DATES, not just the paper one. Naming only the paper deadline would tell someone
+ * who has missed it that they are late without telling them what to do instead, which is
+ * the more useful half — the online route stays open for another three months and is
+ * reachable from the same prepared figures.
+ *
+ * THE DATES COME FROM CONFIG, NEVER A CLOCK. `lib/filing/` is pure and deterministic, so
+ * there is no "is it past October yet" branch here and there must not be one: the module
+ * cannot know when the subbie will actually post. The copy states what changes and lets
+ * them apply it. Bump SA_PAPER_FILING_DEADLINE / SA_ONLINE_FILING_DEADLINE with the form
+ * year — config/hmrc-boxes.test.ts asserts they track SA103S_TAX_YEAR_END.
+ */
+export const POST_BY_DEADLINE_ITEM =
+  `Post it so HMRC receive it by ${SA_PAPER_FILING_DEADLINE}. Later counts as late ` +
+  `(£100 minimum penalty) — you would have to file online instead, by ` +
+  `${SA_ONLINE_FILING_DEADLINE}.`;
+
+/**
  * The steps only the subbie can do, printed on the generated PDF's cover sheet.
  *
  * HMRC will reject an unsigned return, and we deliberately never fill the box 22 signature or
@@ -191,12 +418,105 @@ export const PREPARE_AND_POST_NOTICE =
  * moment they close the tab, and we also drop HMRC's own guidance sheet from the PDF.
  */
 export const POST_CHECKLIST: readonly string[] = [
+  // FIRST because it is the only item with a hard date on it, and the only one whose
+  // cost is a penalty rather than a query. The route-choice SCREEN already warns that a
+  // posted return after 31 October counts as late — but that warning dies with the tab,
+  // and the failure it guards against is precisely someone downloading in December and
+  // posting in January. Until now the artefact in their hand said nothing.
+  POST_BY_DEADLINE_ITEM,
   "Check every figure against your own records — you are responsible for what you send.",
+  // TR2 now carries the subbie's OWN answers, so this line asks them to check their answers
+  // rather than ours. The PR #213 wording ("we have answered 'No' to every question except
+  // Self-employment — check that is right for you") became false the moment the questions were
+  // asked, and false in the direction that matters: it invited them to check our guess on the
+  // page that decides which supplementary pages HMRC expects. On-screen copy is gone when they
+  // close the tab and HMRC's own guidance sheet is dropped from the PDF, so this has to travel
+  // with the paper.
+  "On page TR 2 we have filled in the answers you gave us — check each one still reads the way you meant it.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
   "Check your name, address, UTR, National Insurance number and date of birth are right.",
   "Keep a copy for your records before you post it.",
 ];
+
+/**
+ * The cover-sheet steps for the HANDWRITTEN route, where we print the arithmetic and the subbie
+ * writes in everything only they can supply.
+ *
+ * This list IS Aaron's condition for the route existing at all — 5 Aug 2026: "if you intend them
+ * to be hand-written, the cover page needs to say so explicitly." A pack of half-blank official
+ * forms with no instruction sheet is worse than no pack: the subbie has no way to know which
+ * blanks are theirs to fill and which mean we got something wrong. On-screen copy is gone the
+ * moment the tab closes and HMRC's own guidance sheet is dropped from the PDF, so this is the
+ * only instruction that travels with the paper.
+ *
+ * The TR 2 item carries a STOP condition rather than an instruction, and that is the one line
+ * here doing safety work. On the printed route the API refuses to build a return we cannot
+ * support; on this route the subbie fills TR 2 in themselves, so nothing server-side can catch
+ * a Yes. Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this
+ * stage we cannot proceed." Without this line they would post a return whose supplementary
+ * pages are missing, which HMRC queries months later.
+ */
+export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
+  // Same first line as POST_CHECKLIST, and it matters MORE here: this route asks the
+  // subbie to hand-write a page of details before posting, so the gap between download
+  // and post is longer by construction.
+  POST_BY_DEADLINE_ITEM,
+  "In black ink, fill in the blanks we have left you — the details only you can give.",
+  "Page TR 1: your UTR, National Insurance number, date of birth and address. HMRC cannot process the return without the UTR and NI number.",
+  // Box 1 is the only PRINTED value on this list, so it asks them to check rather than write. It
+  // falls back to the generic "Subcontractor" wherever the trade was never captured, and a wrong
+  // trade description on a signed return is worth catching.
+  "Page SES 1: box 1 — check the business description fits your trade; box 2 — the postcode of your business address (your home postcode if you work from home).",
+  "Page SES 1: boxes 5Q and 6Q — put an X in 'No' to both if you traded all year, then write 05 04 2026 in box 7.",
+  "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
+  "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
+  "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you — a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad — stop and contact us. Your return needs pages this pack does not include.",
+  "Check every figure against your own records — you are responsible for what you send.",
+  "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
+  "Keep a copy before you post it.",
+];
+
+/**
+ * The cover-sheet checklist for a given identifier mode. A function rather than a lookup at each
+ * call site so a future third mode is a compile error here and nowhere else.
+ */
+export function postChecklistFor(
+  identifiers: FilingIdentifierMode,
+): readonly string[] {
+  return identifiers === "handwritten"
+    ? HANDWRITTEN_POST_CHECKLIST
+    : POST_CHECKLIST;
+}
+
+/**
+ * SA103S box 7 — "Date your books or accounts are made up to".
+ *
+ * DERIVED, never asked. Aaron, 5 Aug 2026: "fill it automatically as 05/04/2026. On the cash
+ * basis with tax-year reporting it's 5 April for these returns (31 March to 5 April are treated
+ * the same), so no need to ask the subcontractor."
+ *
+ * THE EXCEPTION IS WHY THIS IS A FUNCTION AND NOT A CONSTANT, in his words: "if 6Q is ever
+ * answered 'Yes', box 7 should show the final date of trading (the box 6 date) instead of 5
+ * April." A business that ceased in November made its accounts up to November, and printing
+ * 5 April for it is a wrong date on a signed return that renders perfectly and would pass every
+ * other test in this file.
+ *
+ * `taxYearEnd` is a PARAMETER (the caller passes SA103S_TAX_YEAR_END) rather than read here, so
+ * the form year and this date cannot drift apart, and the function stays pure.
+ *
+ * The `ceaseDate` guard is belt-and-braces: `FilingTradingPeriod` types the date as present iff
+ * `ceasedInYear`, and the route enforces it. Falling back to the year end rather than returning
+ * `undefined` keeps a malformed input from throwing inside a date comb at draw time.
+ */
+export function accountingDateFor(
+  trading: FilingTradingPeriod,
+  taxYearEnd: string,
+): string {
+  return trading.ceasedInYear && trading.ceaseDate
+    ? trading.ceaseDate
+    : taxYearEnd;
+}
 
 /**
  * Prepare a SA100 + SA103S return from real figures and the taxpayer's details.
@@ -229,23 +549,79 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       : [{ box: entry.box, label: entry.label, value }];
   });
 
+  // THE CASH-BASIS INVARIANT, asserted on the derived output rather than trusted from
+  // SA103S_BOX_MAP's contents — a value can only reach the form if it reaches this array.
+  //
+  // Fail-closed and LOUD, because the failure it guards against is silent: adding box 8 or a
+  // capital-allowance box to the map would tick "traditional accounting" or populate boxes
+  // Aaron requires empty, on a return the subbie signs, while every figure still reconciles
+  // and every existing test stays green. It also protects the box 28 = box 21 shortcut, which
+  // is only correct while boxes 22–25.2, 26, 27, 29 and 30 are empty. See
+  // SA103S_CASH_BASIS_EMPTY_BOXES for Aaron's wording and box 8's inverted polarity.
+  //
+  // A throw is right rather than a filter: silently dropping the box would keep the return
+  // internally consistent while discarding a figure someone deliberately configured, so the
+  // caller could never tell the difference between "not requested" and "refused".
+  const forbidden = sa103s.filter((box) =>
+    SA103S_CASH_BASIS_EMPTY_BOXES.includes(box.box),
+  );
+  if (forbidden.length > 0) {
+    throw new Error(
+      `SA103S cash-basis invariant violated: box(es) ${forbidden
+        .map((b) => b.box)
+        .join(", ")} must stay empty on the cash basis`,
+    );
+  }
+
   const { personal } = input;
+  // What both routes carry. Everything below this is identifier-dependent.
+  const common = {
+    taxYear: personal.taxYear,
+    fullName: personal.fullName,
+    businessDescription: personal.businessDescription,
+    sa103sEnclosed: true,
+  } as const;
+
+  // Spread the identifiers only on the printed route. The handwritten branch adds NO keys at
+  // all — not empty strings — so every downstream "absent ⇒ skip" branch leaves those boxes
+  // untouched, and no placeholder can reach a form the subbie signs.
+  const sa100: PreparedSa100 =
+    personal.identifiers === "handwritten"
+      ? { ...common, identifiers: "handwritten" }
+      : {
+          ...common,
+          identifiers: "printed",
+          utr: personal.utr,
+          nino: personal.nino,
+          dateOfBirth: personal.dateOfBirth,
+          address: personal.address,
+          businessPostcode: personal.businessPostcode,
+          trading: personal.trading,
+          supplementaryPages: personal.supplementaryPages,
+          // Box 7 — derived, not collected. A ceased business gets its final date of trading
+          // here rather than 5 April; see accountingDateFor.
+          accountingDate: accountingDateFor(
+            personal.trading,
+            SA103S_TAX_YEAR_END,
+          ),
+          // Passed through only when supplied — an absent key must stay absent so the PDF
+          // filler leaves the repayment boxes blank rather than drawing empty strings.
+          ...(personal.bankDetails
+            ? { bankDetails: personal.bankDetails }
+            : {}),
+        };
+
   return {
-    sa100: {
-      taxYear: personal.taxYear,
-      fullName: personal.fullName,
-      utr: personal.utr,
-      nino: personal.nino,
-      dateOfBirth: personal.dateOfBirth,
-      address: personal.address,
-      businessDescription: personal.businessDescription,
-      trading: personal.trading,
-      // Passed through only when supplied — an absent key must stay absent so the PDF filler
-      // leaves the repayment boxes blank rather than drawing empty strings.
-      ...(personal.bankDetails ? { bankDetails: personal.bankDetails } : {}),
-      sa103sEnclosed: true,
-    },
+    sa100,
     sa103s,
+    // SA110 summary. Computed from the same figures (net profit and CIS deducted), at full
+    // precision — SA110's boxes carry pence, unlike the whole-pound SA103S combs. Whether it is
+    // PRINTED is a separate, gated decision; see the field's comment on PreparedReturn.
+    sa110: computeSa110Figures({
+      netProfit: boxes.box21,
+      cisDeducted: boxes.box38,
+      region: personal.region,
+    }),
     notice: PREPARE_AND_POST_NOTICE,
     declarationVersion: DECLARATION_VERSION,
   };
@@ -271,15 +647,25 @@ function escapeHtml(value: string): string {
 export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
   const { sa100, sa103s, notice, declarationVersion } = prepared;
 
-  const addressLines = [
-    sa100.address.line1,
-    sa100.address.line2,
-    sa100.address.town,
-    sa100.address.postcode,
-  ]
-    .filter((line): line is string => Boolean(line?.trim()))
-    .map((line) => escapeHtml(line))
-    .join("<br />");
+  // Identifier rows are OMITTED WHOLESALE on the handwritten route rather than rendered with
+  // empty values: a "Unique Taxpayer Reference" label above a blank cell reads as though the
+  // aid lost the subbie's details, when in fact they are theirs to write onto the form.
+  const identityRows =
+    sa100.identifiers === "printed"
+      ? `
+      <dt>Unique Taxpayer Reference (UTR)</dt><dd>${escapeHtml(sa100.utr)}</dd>
+      <dt>National Insurance number</dt><dd>${escapeHtml(sa100.nino)}</dd>
+      <dt>Address</dt><dd>${[
+        sa100.address.line1,
+        sa100.address.line2,
+        sa100.address.town,
+        sa100.address.postcode,
+      ]
+        .filter((line): line is string => Boolean(line?.trim()))
+        .map((line) => escapeHtml(line))
+        .join("<br />")}</dd>`
+      : `
+      <dt>Your details</dt><dd>To be written on the form by hand — see the cover sheet</dd>`;
 
   const boxRows = sa103s
     .map(
@@ -324,10 +710,7 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
 
     <h2>Your details (SA100)</h2>
     <dl>
-      <dt>Name</dt><dd>${escapeHtml(sa100.fullName)}</dd>
-      <dt>Unique Taxpayer Reference (UTR)</dt><dd>${escapeHtml(sa100.utr)}</dd>
-      <dt>National Insurance number</dt><dd>${escapeHtml(sa100.nino)}</dd>
-      <dt>Address</dt><dd>${addressLines}</dd>
+      <dt>Name</dt><dd>${escapeHtml(sa100.fullName)}</dd>${identityRows}
       <dt>Tax year</dt><dd>${escapeHtml(sa100.taxYear)}</dd>
       <dt>Supplementary pages</dt><dd>SA103S (Self-employment, short) enclosed</dd>
     </dl>

@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+
+/**
+ * The property under test is ONE OPTION: `shouldCreateUser`.
+ *
+ * It is the whole reason SignupForm exists apart from LoginForm, and it is
+ * invisible in the rendered output — both forms take an email and say "check
+ * your email". So nothing but an assertion on the call itself can tell them
+ * apart, and a regression (someone consolidating the two components behind a
+ * prop, and defaulting it wrong) would silently restore the state this work
+ * existed to fix: a dashboard no real customer can sign in to, because an
+ * unknown address gets no link.
+ *
+ * The LoginForm case is the control. Without it, an assertion that signup
+ * provisions would still pass if BOTH forms provisioned — which is the
+ * dangerous direction, since /login is the door staff use.
+ */
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LoginForm } from "@/components/admin/LoginForm";
+import { SignupForm } from "./SignupForm";
+
+const mocks = vi.hoisted(() => ({
+  signInWithOtp: vi.fn(),
+  signInWithOAuth: vi.fn(),
+}));
+
+vi.mock("@/lib/supabase/auth-browser", () => ({
+  createAuthBrowserClient: () => ({
+    auth: {
+      signInWithOtp: mocks.signInWithOtp,
+      signInWithOAuth: mocks.signInWithOAuth,
+    },
+  }),
+}));
+
+beforeEach(() => {
+  mocks.signInWithOtp.mockReset().mockResolvedValue({ error: null });
+  mocks.signInWithOAuth.mockReset().mockResolvedValue({ error: null });
+});
+
+afterEach(cleanup);
+
+async function submit(label: RegExp, email = "subbie@example.com") {
+  fireEvent.change(screen.getByLabelText(/email/i), {
+    target: { value: email },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+  });
+}
+
+describe("SignupForm — the provisioning half", () => {
+  it("asks Supabase to CREATE the account for an unknown address", async () => {
+    render(<SignupForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/create my account/i);
+
+    await waitFor(() => expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1));
+    expect(mocks.signInWithOtp.mock.calls[0][0]).toMatchObject({
+      email: "subbie@example.com",
+      options: { shouldCreateUser: true },
+    });
+  });
+
+  it("trims the address, so a stray space can't provision a second account", async () => {
+    render(<SignupForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/create my account/i, "  subbie@example.com  ");
+
+    await waitFor(() => expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1));
+    expect(mocks.signInWithOtp.mock.calls[0][0].email).toBe(
+      "subbie@example.com",
+    );
+  });
+
+  it("sends the link back to the shared /auth/callback, minting no new session surface", async () => {
+    render(<SignupForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/create my account/i);
+
+    await waitFor(() => expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1));
+    expect(mocks.signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(
+      `${window.location.origin}/auth/callback`,
+    );
+  });
+
+  it("reports a send failure instead of claiming the account was created", async () => {
+    mocks.signInWithOtp.mockResolvedValue({ error: { message: "nope" } });
+    render(<SignupForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/create my account/i);
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/check your email/i)).toBeNull();
+  });
+});
+
+describe("LoginForm — the control", () => {
+  // /login is the door STAFF use. If this ever flips to true, the staff surface
+  // becomes an account-creation endpoint, which is exactly what the split of
+  // these two components exists to prevent.
+  it("still refuses to create an account from the shared sign-in door", async () => {
+    render(<LoginForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/email me a sign-in link/i);
+
+    await waitFor(() => expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1));
+    expect(mocks.signInWithOtp.mock.calls[0][0]).toMatchObject({
+      options: { shouldCreateUser: false },
+    });
+  });
+});

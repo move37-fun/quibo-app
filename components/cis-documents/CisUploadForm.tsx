@@ -27,8 +27,10 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FieldContent, FieldError } from "@/components/ui/field";
 import {
   Form,
   FormControl,
@@ -38,6 +40,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
@@ -46,7 +49,6 @@ import {
 import {
   isNonEmptyText,
   isValidDob,
-  isValidEmployerRef,
   isValidPostcode,
   isValidUkPhone,
   NINO_RE,
@@ -88,10 +90,6 @@ const uploadSchema = z.object({
       message:
         "That National Insurance number doesn't look right (e.g. QQ123456C).",
     }),
-  // Optional — blank is valid ("if you have one").
-  employerRef: z.string().trim().refine(isValidEmployerRef, {
-    message: "That employer reference doesn't look right.",
-  }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
   }),
@@ -113,6 +111,9 @@ type Step = "form" | "declaration" | "finalizing";
 
 export function CisUploadForm({ token }: { token: string }) {
   const form = useForm<UploadValues>({
+    // FormErrorSummary owns focus on a failed submit; RHF's default would move
+    // focus to the first invalid field at the same moment and race it.
+    shouldFocusError: false,
     resolver: zodResolver(uploadSchema),
     defaultValues: {
       fullName: "",
@@ -122,7 +123,6 @@ export function CisUploadForm({ token }: { token: string }) {
       phone: "",
       utr: "",
       ni: "",
-      employerRef: "",
       consent: false,
     },
   });
@@ -180,7 +180,6 @@ export function CisUploadForm({ token }: { token: string }) {
     body.set("address", values.address);
     body.set("postcode", values.postcode);
     body.set("phone", values.phone);
-    body.set("employer_ref", values.employerRef);
     body.set("consent", values.consent ? "true" : "false");
     for (const file of files) body.append("files", file);
 
@@ -246,13 +245,14 @@ export function CisUploadForm({ token }: { token: string }) {
             <h2 className="text-xl font-bold">
               We couldn&apos;t send your documents
             </h2>
-            <p className="text-destructive mx-auto mt-2 max-w-sm text-sm font-medium">
+            <FieldError className="mx-auto mt-2 max-w-sm font-medium">
               {serverError}
-            </p>
+            </FieldError>
             <Button
               type="button"
               onClick={() => void submitDocuments()}
-              className="mt-5 h-auto rounded-full px-6 py-3 text-base font-bold"
+              size="cta"
+              className="mt-5 w-auto"
             >
               Try again
             </Button>
@@ -272,6 +272,8 @@ export function CisUploadForm({ token }: { token: string }) {
         onSubmit={form.handleSubmit(onSubmit)}
         className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
       >
+        <FormErrorSummary className="mb-4" />
+
         <div className="grid gap-4">
           <FormField
             control={form.control}
@@ -283,7 +285,7 @@ export function CisUploadForm({ token }: { token: string }) {
                   <Input
                     placeholder="As on your tax records"
                     autoComplete="name"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -299,12 +301,7 @@ export function CisUploadForm({ token }: { token: string }) {
               <FormItem>
                 <FormLabel>Date of birth</FormLabel>
                 <FormControl>
-                  <Input
-                    type="date"
-                    autoComplete="bday"
-                    className="h-11"
-                    {...field}
-                  />
+                  <Input type="date" autoComplete="bday" size="lg" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -321,7 +318,7 @@ export function CisUploadForm({ token }: { token: string }) {
                   <Input
                     placeholder="House and street"
                     autoComplete="street-address"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -341,7 +338,7 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="e.g. SW1A 1AA"
                     autoComplete="postal-code"
                     autoCapitalize="characters"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -362,7 +359,7 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="Mobile or landline"
                     autoComplete="tel"
                     inputMode="tel"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -382,7 +379,7 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="10 digits"
                     inputMode="numeric"
                     autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -402,31 +399,7 @@ export function CisUploadForm({ token }: { token: string }) {
                     placeholder="QQ 12 34 56 C"
                     autoComplete="off"
                     autoCapitalize="characters"
-                    className="h-11"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="employerRef"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Employer reference{" "}
-                  <span className="text-muted-foreground font-normal">
-                    (if you have one)
-                  </span>
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Optional"
-                    autoComplete="off"
-                    className="h-11"
+                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -448,7 +421,8 @@ export function CisUploadForm({ token }: { token: string }) {
                 type="file"
                 multiple
                 accept={ACCEPT}
-                className="h-11 cursor-pointer pt-2.5"
+                size="lg"
+                className="cursor-pointer pt-2.5"
                 onChange={(e) => onFilesChange(e.target.files)}
               />
             </FormControl>
@@ -459,9 +433,7 @@ export function CisUploadForm({ token }: { token: string }) {
               </p>
             )}
             {fileError && (
-              <p className="text-destructive mt-1 text-sm font-medium">
-                {fileError}
-              </p>
+              <FieldError className="mt-1 font-medium">{fileError}</FieldError>
             )}
           </FormItem>
         </div>
@@ -470,37 +442,42 @@ export function CisUploadForm({ token }: { token: string }) {
           control={form.control}
           name="consent"
           render={({ field }) => (
-            <FormItem className="mt-5">
-              <div className="flex items-start gap-3">
-                <FormControl>
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={field.value}
-                    onCheckedChange={(v) => field.onChange(v === true)}
-                  />
-                </FormControl>
-                <FormLabel className="text-muted-foreground text-sm font-normal leading-snug">
+            <FormItem orientation="horizontal" className="mt-5">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(v) => field.onChange(v === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
                   I agree to Quibo securely storing these documents to check my
                   CIS refund.
                 </FormLabel>
-              </div>
-              <FormMessage />
+                <FormMessage />
+              </FieldContent>
             </FormItem>
           )}
         />
 
         {serverError && (
-          <p className="text-destructive mt-3 text-sm font-medium">
-            {serverError}
-          </p>
+          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
         )}
 
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          className="mt-5 h-auto w-full rounded-full px-6 py-3.5 text-base font-bold"
+          size="cta"
+          className="mt-5"
         >
-          {form.formState.isSubmitting ? "Checking…" : "Continue"}
+          {form.formState.isSubmitting ? (
+            <>
+              <Spinner />
+              Checking…
+            </>
+          ) : (
+            "Continue"
+          )}
         </Button>
       </form>
     </Form>

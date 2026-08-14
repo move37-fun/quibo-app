@@ -1,0 +1,853 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CandidateLine } from "@/lib/expense-categorise/types";
+import type { Question } from "@/lib/live-questions/types";
+import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
+
+// LiveQuestionsFlow re-derives the outstanding set by asking the App Router to
+// re-run the server component. There is no router in jsdom, so this spy is how
+// the re-derivation is observed at all.
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+// This repo's vitest config does not enable `globals`, so testing-library's
+// auto-cleanup never registers on its own — matches CaseOverview.test.tsx.
+afterEach(() => {
+  cleanup();
+  refresh.mockClear();
+});
+
+/**
+ * Three real payments, so a group's disclosure has something to disclose.
+ * `Pence` is a plain `number` alias, so these are plain literals — no casts.
+ * They sum to 10_000, which is the `totalPence` every fixture below now uses,
+ * because GroupLines' contract is that the rows account for the whole total.
+ */
+const threeLines: readonly CandidateLine[] = [
+  { date: "2025-05-02", description: "VODAFONE LTD", moneyOutPence: 3_000 },
+  { date: "2025-06-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
+  { date: "2025-07-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
+];
+
+const homeQuestion: Question = {
+  id: "use_of_home_hours",
+  kind: "use_of_home_hours",
+};
+
+const apportionQuestion: Question = {
+  id: "apportionment:vodafone",
+  kind: "apportionment",
+  group: {
+    merchantKey: "vodafone",
+    exampleDescription: "VODAFONE",
+    lines: threeLines,
+    totalPence: 10_000,
+  },
+  category: "phone_and_internet",
+};
+
+/** The one vehicle almost every test here runs against. */
+const VAN = { id: "veh-van", label: "White Transit", kind: "car_van" } as const;
+
+const motorMethodQuestion: Question = {
+  id: `motor_method:${VAN.id}`,
+  kind: "motor_method",
+  vehicle: VAN,
+  // Unlocked: this vehicle has never had a method chosen, so the screen offers
+  // the choice. The locked variants are covered separately below.
+  locked: null,
+};
+
+const missingVehicleQuestion: Question = {
+  id: `missing_vehicle_costs:${VAN.id}`,
+  kind: "missing_vehicle_costs",
+  vehicle: VAN,
+};
+
+const confirmGroupQuestion: Question = {
+  id: "confirm_group:b&q",
+  kind: "confirm_group",
+  group: {
+    merchantKey: "b&q",
+    exampleDescription: "B&Q",
+    lines: threeLines,
+    totalPence: 10_000,
+  },
+  category: "materials",
+  reason: "Building materials merchant.",
+};
+
+/**
+ * A SECOND single-screen question, used by the navigation and save-failure tests
+ * below purely as "the next question after `homeQuestion`" — its distinctive
+ * reason text is the marker for whether the runner advanced.
+ *
+ * It was a `capital_item` question until that outcome was deleted (Aaron's
+ * cash-basis ruling, 7 Aug 2026 — plant is claimed as an ordinary expense, so
+ * there is no set-aside screen). The navigation tests it supports are unrelated
+ * to capital treatment, so the fixture was substituted rather than the tests
+ * dropped: deleting them would have quietly removed the runner's only coverage
+ * of advancing, of staying put on a failed save, and of re-deriving a set.
+ */
+const secondGroupQuestion: Question = {
+  id: "confirm_group:plant hire ltd",
+  kind: "confirm_group",
+  group: {
+    merchantKey: "plant hire ltd",
+    exampleDescription: "PLANT HIRE LTD",
+    lines: threeLines,
+    totalPence: 300_000,
+  },
+  category: "tools_and_equipment",
+  reason: "Plant and equipment supplier.",
+};
+
+const placeUnknownQuestion: Question = {
+  id: "place_unknown:mystery merchant",
+  kind: "place_unknown",
+  group: {
+    merchantKey: "mystery merchant",
+    exampleDescription: "MYSTERY MERCHANT",
+    lines: threeLines,
+    totalPence: 10_000,
+  },
+};
+
+const cashWithdrawalQuestion: Question = {
+  id: "cash_withdrawal:cash withdrawal barclays",
+  kind: "cash_withdrawal",
+  group: {
+    merchantKey: "cash withdrawal barclays",
+    exampleDescription: "CASH WITHDRAWAL BARCLAYS",
+    lines: threeLines,
+    totalPence: 10_000,
+  },
+};
+
+const batchQuestions: Question[] = [
+  {
+    id: "confirm_batch:screwfix",
+    kind: "confirm_batch",
+    group: {
+      merchantKey: "screwfix",
+      exampleDescription: "SCREWFIX",
+      lines: threeLines,
+      totalPence: 10_000,
+    },
+    category: "tools_and_equipment",
+    reason: "Tool retailer.",
+  },
+  {
+    id: "confirm_batch:shell",
+    kind: "confirm_batch",
+    group: {
+      merchantKey: "shell",
+      exampleDescription: "SHELL",
+      lines: threeLines,
+      totalPence: 10_000,
+    },
+    category: "motor_and_fuel",
+    reason: "Fuel retailer.",
+  },
+];
+
+/**
+ * Every single-screen question kind whose answer settles a CLAIM for the
+ * whole merchant group, and so must render GroupLines above its answer
+ * control (Aaron's condition — see GroupLines.tsx's doc). Deliberately
+ * excludes `confirm_batch`, which settles a group claim too but renders as
+ * a sweep row rather than its own screen — that one is covered separately by
+ * "lets the customer see the payments behind each row of the batch sweep"
+ * below.
+ *
+ * A named list, not four inline literals in the it.each: a new group-claim
+ * question kind that isn't added here (with a fixture in `questionOfKind`)
+ * ships with no disclosure and nothing fails — which is the exact bug this
+ * whole change exists to prevent (mirrors SA100_TR2_QUESTIONS in
+ * PrepareReturnForm.test.tsx).
+ */
+const GROUP_CLAIM_QUESTION_KINDS = [
+  "confirm_group",
+  "place_unknown",
+  "cash_withdrawal",
+  "apportionment",
+] as const;
+
+/** Looks up a single-screen fixture by its question kind, for the it.each below. */
+function questionOfKind(kind: string): Question {
+  const byKind: Record<string, Question> = {
+    confirm_group: confirmGroupQuestion,
+    place_unknown: placeUnknownQuestion,
+    cash_withdrawal: cashWithdrawalQuestion,
+    apportionment: apportionQuestion,
+  };
+  const q = byKind[kind];
+  if (q === undefined) throw new Error(`no fixture for kind ${kind}`);
+  return q;
+}
+
+describe("QuestionRunner", () => {
+  it("accepts 'fewer than 25 hours' as an answer, not a validation error", () => {
+    // USE_OF_HOME_MIN_HOURS_PER_MONTH exists because the bands are NOT a
+    // continuous function — treating them as one over-claims for exactly the
+    // mostly-on-site subbie the method was checked against.
+    render(
+      <QuestionRunner questions={[homeQuestion]} onAnswer={async () => true} />,
+    );
+    expect(screen.getByText(/fewer than 25 hours/i)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the phone guidance without prefilling it", () => {
+    render(
+      <QuestionRunner
+        questions={[apportionQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/around 10%/i)).toBeTruthy();
+    // Prefilling would make the apportionment OURS, which is what "software not
+    // agents" forbids.
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(input.value).toBe("");
+  });
+
+  it("names each vehicle the customer lists, and posts null ids for new ones", () => {
+    // Ids are minted by the API, never by the client — the method lock hangs
+    // off them, so a client-supplied id would let one customer's regulated
+    // choice be recorded against another's vehicle.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
+      target: { value: "Blue Astra" },
+    });
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      // Car/van is the default segment — the overwhelming majority, and the
+      // safe direction to default in (see VehicleKind).
+      vehicles: [{ id: null, label: "Blue Astra", kind: "car_van" }],
+    });
+  });
+
+  it("lets a returning subbie tick a vehicle they already told us about", () => {
+    // THIS TICK IS the "same vehicle as last year?" answer — it is what carries
+    // the method lock forward to the right van rather than to the person.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [VAN] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      // The known vehicle's own stored kind rides along; the server re-reads it
+      // from its own row regardless, so this can never buy a different rate.
+      vehicles: [{ id: VAN.id, label: VAN.label, kind: VAN.kind }],
+    });
+  });
+
+  // The question that stops a rider being paid at the car rate. Without it the
+  // roster would record a motorcycle as a van and recompute would price its
+  // miles at 45p against HMRC's 24p.
+  it("records a motorcycle as such when the rider picks that segment", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Honda" },
+    });
+    fireEvent.click(screen.getByText("Motorcycle"));
+    fireEvent.click(screen.getByText("Add"));
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [{ id: null, label: "Honda", kind: "motorcycle" }],
+    });
+  });
+
+  it("offers NO method choice for a locked vehicle, but still collects the miles", () => {
+    // The method is settled; this year's mileage is not, and nothing carries it
+    // forward. Suppressing the whole screen would silently zero the claim.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[{ ...motorMethodQuestion, locked: "mileage" }]}
+        onAnswer={onAnswer}
+      />,
+    );
+    expect(screen.queryByText(/^actual costs/i)).toBeNull();
+    const milesInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    fireEvent.change(milesInput, { target: { value: "8200" } });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `motor_method:${VAN.id}`,
+      kind: "motor_method",
+      vehicleId: VAN.id,
+      method: "mileage",
+      businessMiles: 8200,
+    });
+  });
+
+  it("states what picking each vehicle MEANS on the attribution screen", () => {
+    // The consequence is the whole reason the question is being asked, and is
+    // not something a subbie should have to infer from a choice made three
+    // screens ago.
+    const onAnswer = vi.fn(async () => true);
+    const CAR = {
+      id: "veh-car",
+      label: "Blue Astra",
+      kind: "car_van",
+    } as const;
+    render(
+      <QuestionRunner
+        questions={[
+          {
+            id: "vehicle_attribution:shell",
+            kind: "vehicle_attribution",
+            group: {
+              merchantKey: "shell",
+              exampleDescription: "SHELL",
+              lines: threeLines,
+              totalPence: 10_000,
+            },
+            choices: [
+              { vehicle: VAN, method: "mileage" },
+              { vehicle: CAR, method: "actuals" },
+            ],
+          },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+    expect(
+      screen.getByText(/White Transit.*isn't claimed separately/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/Blue Astra.*this is claimed/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByText(/Blue Astra/i));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_attribution:shell",
+      kind: "vehicle_attribution",
+      vehicleId: CAR.id,
+    });
+  });
+
+  it("records the motor method choice immediately when actuals is picked, with no miles asked", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
+    );
+    fireEvent.click(screen.getByText(/^actual costs/i));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `motor_method:${VAN.id}`,
+      kind: "motor_method",
+      vehicleId: VAN.id,
+      method: "actuals",
+      businessMiles: null,
+    });
+  });
+
+  it("asks for business miles only after mileage is picked, and reports the parsed figure", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[motorMethodQuestion]} onAnswer={onAnswer} />,
+    );
+    // No miles question until the method is chosen.
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+
+    fireEvent.click(screen.getByText(/^mileage/i));
+    const milesInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(milesInput.value).toBe("");
+
+    fireEvent.change(milesInput, { target: { value: "8200" } });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `motor_method:${VAN.id}`,
+      kind: "motor_method",
+      vehicleId: VAN.id,
+      method: "mileage",
+      businessMiles: 8200,
+    });
+  });
+
+  it("treats 'nothing missing' as a complete answer with no amount asked", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[missingVehicleQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByText(/nothing missing/i));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `missing_vehicle_costs:${VAN.id}`,
+      kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
+      additionalPence: null,
+    });
+  });
+
+  it("parses a declared missing-vehicle-cost amount into exact pence", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[missingVehicleQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByText(/there's something missing/i));
+    fireEvent.change(screen.getByPlaceholderText("£"), {
+      target: { value: "123.45" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `missing_vehicle_costs:${VAN.id}`,
+      kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
+      additionalPence: 12_345,
+    });
+  });
+
+  it("refuses a negative amount client-side rather than letting the API 400 it", () => {
+    // parseAmountToPence exists to read bank statements, where a debit is
+    // printed as "-50" or "(50)", so it returns a NEGATIVE for both. The API
+    // rejects negative pence outright — without this guard the screen accepted
+    // the figure, the button was enabled and the save failed with a generic
+    // error the customer could do nothing about.
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[missingVehicleQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByText(/there's something missing/i));
+    fireEvent.change(screen.getByPlaceholderText("£"), {
+      target: { value: "-50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    // The same field still accepts the positive figure, so the guard has not
+    // simply disabled the screen.
+    fireEvent.change(screen.getByPlaceholderText("£"), {
+      target: { value: "50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `missing_vehicle_costs:${VAN.id}`,
+      kind: "missing_vehicle_costs",
+      vehicleId: VAN.id,
+      additionalPence: 5_000,
+    });
+  });
+
+  it("refuses a negative cash amount for the same reason", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[cashWithdrawalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "materials" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/how much/i), {
+      target: { value: "(300)" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("answers a low-confidence confirm_group question as accepted or declined", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[confirmGroupQuestion]} onAnswer={onAnswer} />,
+    );
+    fireEvent.click(screen.getByText(/that's right/i));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "confirm_group:b&q",
+      kind: "confirm_group",
+      accepted: true,
+      // WAS `null`, CHANGED DELIBERATELY. `null` meant "no override" and
+      // `effectiveCategory` then read whatever the STORED proposal says at apply
+      // time — but `questionId` is merchant-keyed and `buildQuestions` never
+      // re-asks an answered question, so a force re-categorise that moved this
+      // merchant to another category filed the claim under something the customer
+      // never saw. It also left the append-only evidence row unable to say WHICH
+      // proposal was accepted. Pinning the proposed id here is what makes both
+      // true: the claim matches the screen, and the row is self-describing.
+      category: "materials",
+    });
+  });
+
+  it("lets the customer say an unplaceable merchant was not for the business", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "not_business" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "place_unknown:mystery merchant",
+      kind: "place_unknown",
+      category: null,
+    });
+  });
+
+  it("never offers use of home as something a transaction can be", () => {
+    // Its claim is HMRC's hours-banded flat rate applied to declared hours, so
+    // routing a household bill here claimed it in full AND stacked on top of
+    // the flat rate — while apportioning household bills is the one method
+    // Aaron explicitly declined.
+    render(
+      <QuestionRunner
+        questions={[placeUnknownQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    const values = Array.from(
+      screen.getByRole("combobox").querySelectorAll("option"),
+    ).map((o) => o.value);
+    expect(values).not.toContain("use_of_home");
+    // The rest of the list is intact — this is a removal of one option, not a
+    // broken picker.
+    expect(values).toContain("materials");
+    expect(values).toContain("motor_and_fuel");
+  });
+
+  it("routes an unplaceable merchant to the category the customer names", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[placeUnknownQuestion]} onAnswer={onAnswer} />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "materials" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "place_unknown:mystery merchant",
+      kind: "place_unknown",
+      category: "materials",
+    });
+  });
+
+  it("cash withdrawal: 'none of it was business' needs no amount and reports spentPence 0", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[cashWithdrawalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "not_business" },
+    });
+    // No amount field once "not business" is chosen.
+    expect(screen.queryByPlaceholderText(/how much/i)).toBeNull();
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "cash_withdrawal:cash withdrawal barclays",
+      kind: "cash_withdrawal",
+      category: null,
+      spentPence: 0,
+    });
+  });
+
+  it("cash withdrawal: a business category asks for the amount and reports exact pence", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[cashWithdrawalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "materials" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/how much/i), {
+      target: { value: "300" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "cash_withdrawal:cash withdrawal barclays",
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 30_000,
+    });
+  });
+
+  it("the batch sweep writes ONE row per merchant group, never one row for the screen", () => {
+    // Load-bearing: a single "all fine" row would make question_id
+    // non-derivable per merchant and break the backup pack's per-merchant story.
+    const onAnswer = vi.fn(async () => true);
+    render(<QuestionRunner questions={batchQuestions} onAnswer={onAnswer} />);
+
+    // Uncheck the second merchant, leave the first checked, then confirm.
+    const checkboxes = screen.getAllByRole("checkbox");
+    expect(checkboxes).toHaveLength(2);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getByText(/confirm and continue/i));
+
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+    // Each row carries the category the customer was actually shown, not `null` —
+    // see the confirm_group test above for why that value changed, and note that
+    // the two rows carry DIFFERENT ids, which a per-screen row could never do.
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "tools_and_equipment",
+    });
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: false,
+      // Recorded on the decline too: the evidence row must say which proposal was
+      // rejected. It changes no claim — `accepted: false` excludes the group.
+      category: "motor_and_fuel",
+    });
+  });
+
+  it("moves to the next question after one is answered AND saved", async () => {
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, secondGroupQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(
+      await screen.findByText(/plant and equipment supplier/i),
+    ).toBeTruthy();
+  });
+
+  it("stays on the question when the answer was NOT saved", async () => {
+    // Advancing on a failed save shows progress the customer did not make: the
+    // answer exists nowhere, so the flow has moved past a question that is
+    // still outstanding.
+    const onAnswer = vi.fn(async () => false);
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, secondGroupQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
+  });
+
+  it("restarts at the top of a RE-DERIVED question set", async () => {
+    // The set genuinely changes as answers land — `apportionment` does not
+    // exist until its confirm answer has been given. Carrying the old step
+    // index into the new list would skip straight past whatever appeared.
+    const { rerender } = render(
+      <QuestionRunner
+        questions={[homeQuestion, secondGroupQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await screen.findByText(/plant and equipment supplier/i);
+
+    // The server re-derives: the answered question is gone and an
+    // apportionment question has appeared in its place.
+    rerender(
+      <QuestionRunner
+        questions={[apportionQuestion, secondGroupQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/how much of vodafone/i)).toBeTruthy();
+  });
+
+  it("renders the batch sweep before any single questions, still as separate rows", () => {
+    render(
+      <QuestionRunner
+        questions={[...batchQuestions, homeQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/quick/i)).toBeTruthy();
+    expect(screen.queryByText(/how many hours/i)).toBeNull();
+  });
+
+  it("renders a calm empty state with no crash when there is nothing to ask", () => {
+    render(<QuestionRunner questions={[]} onAnswer={async () => true} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each(GROUP_CLAIM_QUESTION_KINDS)(
+    "lets the customer see the individual payments before answering a %s question",
+    (kind) => {
+      const question = questionOfKind(kind);
+      const { container } = render(
+        <QuestionRunner
+          questions={[question]}
+          onAnswer={vi.fn(async () => true)}
+        />,
+      );
+      fireEvent.click(screen.getByText(/3 payments/i));
+      expect(
+        container.querySelectorAll('[data-slot="group-line"]').length,
+      ).toBe(3);
+    },
+  );
+
+  // The batch sweep accepts EVERY row on one click, with every row pre-checked,
+  // so it is the screen Aaron's condition bites hardest on. `batchQuestions`
+  // already exists in this file and holds two confirm_batch questions.
+  it("lets the customer see the payments behind each row of the batch sweep", () => {
+    const { container } = render(
+      <QuestionRunner
+        questions={batchQuestions}
+        onAnswer={vi.fn(async () => true)}
+      />,
+    );
+    const triggers = screen.getAllByText(/3 payments/i);
+    expect(triggers.length).toBe(batchQuestions.length);
+    for (const trigger of triggers) fireEvent.click(trigger);
+    expect(container.querySelectorAll('[data-slot="group-line"]').length).toBe(
+      batchQuestions.length * threeLines.length,
+    );
+  });
+});
+
+describe("LiveQuestionsFlow", () => {
+  it("POSTs each answer against the leadId it was given", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/dashboard/answers",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          leadId: "lead-1",
+          answer: {
+            questionId: "use_of_home_hours",
+            kind: "use_of_home_hours",
+            hoursPerMonth: 10,
+          },
+        }),
+      }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("re-derives the question set after a successful save", async () => {
+    // buildQuestions is a pure function of the persisted answers and the set
+    // CHANGES as they land — `apportionment` cannot exist until its confirm
+    // answer does. Without this refresh it could never appear in the session
+    // that created it, and the claim was applied at 100%.
+    const fetchMock = vi.fn(async () => new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    vi.unstubAllGlobals();
+  });
+
+  it("shows an error banner when the save fails, re-derives nothing and does not move on", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <LiveQuestionsFlow
+        leadId="lead-1"
+        initialQuestions={[homeQuestion, secondGroupQuestion]}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await screen.findByRole("alert");
+    // The unsaved answer keeps its question on screen — buildQuestions is
+    // resumable, but skipping ahead would report progress that was not made.
+    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows an error banner on a network failure, not an uncaught rejection", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error("network down");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <LiveQuestionsFlow leadId="lead-1" initialQuestions={[homeQuestion]} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await screen.findByRole("alert");
+    vi.unstubAllGlobals();
+  });
+});
