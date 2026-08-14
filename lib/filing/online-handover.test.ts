@@ -92,6 +92,36 @@ describe("onlineHandoverFrom — the figure rows", () => {
     expect(rows.find((r) => r.box === "28")?.hint).toBeTruthy();
   });
 
+  it("hands box 25 over with its figure when a car carries an allowance", () => {
+    // The online route must carry every box the paper pack does. A subbie typing into
+    // their own HMRC account off a list that silently dropped box 25 would file a box 28
+    // reduced by an allowance they never entered — the online twin of the non-reconciling
+    // printed return.
+    const rows = handover({
+      turnover: 42_000,
+      totalAllowableExpenses: 9_000,
+      cisDeducted: 8_400,
+      capitalAllowances: 1_200,
+    }).figures;
+    expect(rows.find((r) => r.box === "25")?.action).toEqual({
+      kind: "copy",
+      display: "£1,200",
+      copyValue: "1200",
+    });
+    // And box 28 shows the reduced figure, so the two agree on screen.
+    expect(rows.find((r) => r.box === "28")?.action).toMatchObject({
+      copyValue: "31800",
+    });
+  });
+
+  it("tells the subbie to leave box 25 blank when there is no vehicle claim", () => {
+    // Absent from the prepared return ⇒ a `blank` action, never a zero — the same rule
+    // boxes 28/31 already follow.
+    expect(handover().figures.find((r) => r.box === "25")?.action).toEqual({
+      kind: "blank",
+    });
+  });
+
   it("copies money as bare digits — no currency symbol, no separators", () => {
     const box9 = handover().figures.find((r) => r.box === "9");
     expect(box9?.action).toEqual({
@@ -205,7 +235,9 @@ describe("onlineHandoverFrom — the business rows", () => {
       region: "rest_of_uk",
     } as FilingPersonalDetails);
     expect(rows.business).toEqual([]);
-    expect(rows.figures.length).toBe(6);
+    // The FIGURE rows survive — derived from the map rather than counted, so adding a
+    // box (box 25 did) does not turn this into a stale literal that has to be bumped.
+    expect(rows.figures.length).toBe(SA103S_BOX_MAP.length);
   });
 });
 

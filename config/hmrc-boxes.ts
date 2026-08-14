@@ -204,7 +204,8 @@ export type Sa103sBoxKey =
   | "turnover" // box 9
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
   | "netProfit" // box 21 — box 9 − box 20
-  | "netBusinessProfit" // box 28 — = box 21 on this route; only if positive
+  | "capitalAllowances" // box 25 — a car claimed on actual costs; nil for everyone else
+  | "netBusinessProfit" // box 28 — = box 21 − box 25; only if positive
   | "totalTaxableProfits" // box 31 — = box 28 on this route; only if positive
   | "cisDeducted"; // box 38
 
@@ -231,7 +232,9 @@ export interface Sa103sBox {
  * folded into box 20 via the engine's net-profit maths (box 20 = turnover − net profit),
  * so there is no separate materials box for the subbie to fill.
  *
- * Order is the form's own reading order: 9 → 20 (SES 1), then 21 → 28 → 31 → 38 (SES 2).
+ * Order is the form's own reading order: 9 → 20 (SES 1), then 21 → 25 → 28 → 31 → 38 (SES 2).
+ * Box 25 sits where the form prints it — the capital-allowances block comes after the net
+ * profit and before the taxable-profit calculation that subtracts it.
  *
  * ALL FOUR gaps found against Aaron's test return are now CLOSED. Boxes 28/31 and 5Q/6Q by his
  * email of 3 Aug 2026; the remaining two by his review of 5 Aug 2026:
@@ -271,6 +274,14 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     hint: "What's left after taking your costs and expenses off your turnover.",
   },
   {
+    box: "25",
+    key: "capitalAllowances",
+    // The form's own printed heading, read off the 2025-26 template rather than
+    // remembered: SES 2 prints "25 Other capital allowances".
+    label: "Other capital allowances",
+    hint: "Tax relief for your vehicle. A car can't go in your expenses, so its relief comes here instead — leave it blank if you have no vehicle claim.",
+  },
+  {
     box: "28",
     key: "netBusinessProfit",
     label: "Net business profit for tax purposes",
@@ -293,7 +304,7 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
 /**
  * Stable identity for each NON-FIGURE box the online handover shows.
  *
- * Distinct from `Sa103sBoxKey`, which names the six boxes carrying money. These six carry
+ * Distinct from `Sa103sBoxKey`, which names the seven boxes carrying money. These six carry
  * a description, a postcode, two Yes/No answers, a date and one box that must stay empty —
  * so they have no `Sa103sBoxValue` and are never fed to `computeSa103sBoxes`.
  */
@@ -383,8 +394,20 @@ export const SA103S_DETAIL_BOX_MAP: readonly Sa103sDetailBox[] = [
  *   their own real figure (Aaron's overriding rule).
  * - `onlyIfPositive` — the FORM says to complete the box only if the figure is positive
  *   (boxes 28 and 31). Nothing for the subbie to do: the box stays blank.
+ * - `notApplicable` — the box is outside what THIS surface covers, so there is no figure
+ *   to hold back and nothing for the subbie to supply either (box 25, on the estimate-based
+ *   guide: the calculator has no vehicle question at all).
+ *
+ * DELIBERATELY THREE REASONS AND NOT TWO. `notApplicable` reads like `onlyIfPositive` — both
+ * end in a blank box — but they state different things to the subbie, and reusing the latter
+ * would put the form's complete-if-positive instruction against a box the form never says
+ * that about. A wrong instruction on a box a subbie fills in by hand is exactly the class of
+ * error this file exists to avoid.
  */
-export type Sa103sUnavailableReason = "needsRealExpenses" | "onlyIfPositive";
+export type Sa103sUnavailableReason =
+  | "needsRealExpenses"
+  | "onlyIfPositive"
+  | "notApplicable";
 
 /** The whole-pound value for a box, or `null` when the subbie must enter it themselves. */
 export interface Sa103sBoxValue {
@@ -562,6 +585,22 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
  *   withheld with the same reason when expenses were defaulted, and blank (`onlyIfPositive`)
  *   whenever box 21 isn't a profit.
  */
+/**
+ * Box 25's value on the estimate-based guide, in BOTH branches below.
+ *
+ * The calculator asks nothing about a vehicle — no vehicle, no method, no acquisition date —
+ * so this box is not merely nil for a given subbie, it is outside what the estimate covers.
+ * `notApplicable` rather than `onlyIfPositive` for that reason: the form gives boxes 28/31 a
+ * complete-if-positive instruction and says no such thing about box 25, so borrowing that
+ * reason would print a rule the form does not contain. And not `needsRealExpenses` either —
+ * entering a real expenses figure would not produce a capital allowance, so asking for one
+ * would be an instruction the subbie cannot act on.
+ */
+const NOT_APPLICABLE_ON_THE_ESTIMATE: Sa103sBoxValue = {
+  value: null,
+  unavailableReason: "notApplicable",
+};
+
 export function deriveSa103sValues(
   estimate: RefundEstimate,
 ): Record<Sa103sBoxKey, Sa103sBoxValue> {
@@ -590,6 +629,7 @@ export function deriveSa103sValues(
       netBusinessProfit: withheld,
       totalTaxableProfits: withheld,
       cisDeducted: { value: boxes.box38 },
+      capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
     };
   }
 
@@ -608,5 +648,6 @@ export function deriveSa103sValues(
     netBusinessProfit: ifPositive(boxes.box28),
     totalTaxableProfits: ifPositive(boxes.box31),
     cisDeducted: { value: boxes.box38 },
+    capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
   };
 }

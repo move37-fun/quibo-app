@@ -94,6 +94,25 @@ describe("HmrcBoxGuide", () => {
     expect(copied).toMatch(/^\d+$/);
   });
 
+  it("tells the subbie to leave box 25 blank, without offering a figure to copy", () => {
+    // The estimate has no vehicle question at all, so box 25 is `notApplicable` — a
+    // DIFFERENT instruction from boxes 28/31's "only if you made a profit", which is
+    // the form's own rule and says nothing about this box. Reusing that wording here
+    // would print a rule the form does not contain, on the screen whose whole job is
+    // telling someone what to write in an HMRC box.
+    renderGuide();
+    const row = screen
+      .getAllByRole("listitem")
+      // The row's text runs straight into the label ("Box 25Other capital…"), so the
+      // lookahead — not \b — is what stops this also matching a future box 25.1.
+      .find((li) => /Box 25(?![\d.])/.test(li.textContent ?? ""));
+    expect(row).toBeTruthy();
+    expect(row?.textContent).toContain("Leave blank");
+    expect(row?.textContent).not.toContain("if you made a profit");
+    // No figure and nothing to copy — there is no value to hand over.
+    expect(row?.querySelector("button")).toBeNull();
+  });
+
   it("shows the engine's own disclaimer rather than a retyped one", () => {
     renderGuide();
     expect(screen.getByText(estimate.disclaimer)).toBeTruthy();

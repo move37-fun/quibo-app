@@ -36,6 +36,7 @@ import {
 } from "@/config/hmrc-boxes";
 import {
   SA100_TR2_QUESTIONS,
+  SA103S_LAYOUT_SIGNED_OFF_BOXES,
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
 import { computeSa110Figures, type Sa110Figures } from "@/config/sa110-boxes";
@@ -286,6 +287,37 @@ export type FilingPersonalDetails =
 export interface Sa103sReturnInput {
   figures: FilingFigures;
   personal: FilingPersonalDetails;
+  /**
+   * The boxes whose PDF coordinates are signed off. Defaults to
+   * `SA103S_LAYOUT_SIGNED_OFF_BOXES`; a value for any box outside this list is REFUSED (see
+   * the layout invariant below).
+   *
+   * An input rather than a module-level read so a test can pass `[]` and exercise the refusal
+   * without mutating module state — the same reason `accountingDateFor` takes `taxYearEnd`.
+   * Production callers never pass it.
+   */
+  signedOffBoxes?: readonly Sa103sBoxKey[];
+}
+
+/**
+ * Box number → its `Sa103sBoxKey`, derived from `SA103S_BOX_MAP` — which already carries BOTH
+ * on every entry. Never a hand-maintained second table: a duplicate mapping is exactly the
+ * drift SA103S_BOX_MAP exists to prevent, and a box wired to the wrong key would look up the
+ * wrong comb and print a figure into another box's cells.
+ */
+const KEY_BY_BOX: ReadonlyMap<string, Sa103sBoxKey> = new Map(
+  SA103S_BOX_MAP.map((entry) => [entry.box, entry.key]),
+);
+
+/**
+ * The key for a prepared box. Throws rather than returning undefined: every `PreparedBox` is
+ * built from `SA103S_BOX_MAP`, so an unknown box number means the two have already diverged,
+ * and failing loud beats treating it as unsigned (or, worse, as signed).
+ */
+function keyForBox(box: string): Sa103sBoxKey {
+  const key = KEY_BY_BOX.get(box);
+  if (!key) throw new Error(`No SA103S box key for box ${box}`);
+  return key;
 }
 
 /** One populated SA103S box on the prepared return. */
@@ -348,9 +380,10 @@ export type PreparedSa100 =
 export interface PreparedReturn {
   sa100: PreparedSa100;
   /**
-   * SA103S boxes, in the box-map's reading order (9 → 20 → 21 → 28 → 31 → 38). A box whose
+   * SA103S boxes, in the box-map's reading order (9 → 20 → 21 → 25 → 28 → 31 → 38). A box whose
    * figure is not ours to print is OMITTED rather than zeroed — boxes 28/31 drop out when the
-   * net profit isn't positive, because the form says to complete them only if it is.
+   * net profit isn't positive, because the form says to complete them only if it is, and box 25
+   * drops out when there is no vehicle claim.
    */
   sa103s: PreparedBox[];
   /**
@@ -535,6 +568,9 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     turnover: boxes.box9,
     totalAllowableExpenses: boxes.box20,
     netProfit: boxes.box21,
+    // Box 25 — null when there is no vehicle claim, so the box drops out of the return
+    // entirely rather than printing a 0 the subbie never asserted.
+    capitalAllowances: boxes.box25,
     netBusinessProfit: boxes.box28,
     totalTaxableProfits: boxes.box31,
     cisDeducted: boxes.box38,
@@ -574,6 +610,29 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       `SA103S cash-basis invariant violated: box(es) ${forbidden
         .map((b) => b.box)
         .join(", ")} must stay empty on the cash basis`,
+    );
+  }
+
+  // THE LAYOUT INVARIANT. A box with no signed-off coordinates cannot be drawn, and a return
+  // that quietly omits one while box 28 still subtracts it does not reconcile against itself —
+  // HMRC would read a net business profit below the box 21 printed on the same page, with
+  // nothing on the paper to explain the gap. Refuse loudly instead: same reasoning as the
+  // cash-basis throw above, and a filter would be wrong here for the same reason — it would
+  // leave the caller unable to tell "no allowance" from "allowance discarded".
+  //
+  // Boxes with no VALUE never reach `sa103s`, so an unsigned box that nobody filled in is not
+  // an error; only a figure we cannot place is.
+  const signedOffBoxKeys = new Set(
+    input.signedOffBoxes ?? SA103S_LAYOUT_SIGNED_OFF_BOXES,
+  );
+  const unplaceable = sa103s.filter(
+    (box) => !signedOffBoxKeys.has(keyForBox(box.box)),
+  );
+  if (unplaceable.length > 0) {
+    throw new Error(
+      `SA103S layout invariant violated: ${unplaceable
+        .map((b) => `box ${b.box}`)
+        .join(", ")} — no signed-off coordinates to print into`,
     );
   }
 

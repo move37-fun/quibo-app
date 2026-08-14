@@ -51,11 +51,15 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 28, 31, 38 in reading order", () => {
+  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 25, 28, 31, 38 in reading order", () => {
+    // Box 25 sits between 21 and 28 because that is where the form prints it — the
+    // capital-allowances block comes after the net profit and before the taxable-profit
+    // calculation that subtracts it.
     expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
       "9",
       "20",
       "21",
+      "25",
       "28",
       "31",
       "38",
@@ -64,6 +68,7 @@ describe("SA103S_BOX_MAP", () => {
       "turnover",
       "totalAllowableExpenses",
       "netProfit",
+      "capitalAllowances",
       "netBusinessProfit",
       "totalTaxableProfits",
       "cisDeducted",
@@ -268,6 +273,33 @@ describe("deriveSa103sValues", () => {
     expect(v.netProfit.value).toBe(
       (v.turnover.value as number) - (v.totalAllowableExpenses.value as number),
     );
+  });
+
+  it("marks box 25 NOT APPLICABLE — the estimate never asks about a vehicle", () => {
+    // A DISTINCT reason from the other two, deliberately. "onlyIfPositive" states the
+    // form's complete-if-positive instruction (boxes 28/31) and "needsRealExpenses"
+    // says we hold an estimate where a real figure is required. Neither is true here:
+    // the calculator has no vehicle, method or acquisition question at all, so this
+    // box is not merely nil for this subbie — it is outside what the estimate covers.
+    const v = deriveSa103sValues(
+      estimateWith({ totalPaidBeforeDeductions: 30_000, cisDeducted: 6_000 }),
+    );
+    expect(v.capitalAllowances.value).toBeNull();
+    expect(v.capitalAllowances.unavailableReason).toBe("notApplicable");
+  });
+
+  it("keeps box 25 not-applicable even when expenses were defaulted", () => {
+    // The withheld branch must not sweep box 25 into "needsRealExpenses": supplying a
+    // real expenses figure would not produce a capital allowance either, so telling
+    // the subbie to enter one from their own records would be an instruction they
+    // cannot act on.
+    const v = deriveSa103sValues(
+      estimateWith(
+        { totalPaidBeforeDeductions: 30_000, cisDeducted: 6_000 },
+        { expensesWereDefaulted: true },
+      ),
+    );
+    expect(v.capitalAllowances.unavailableReason).toBe("notApplicable");
   });
 
   describe("when the estimate used a trade-average default (Aaron: never feed the filing return)", () => {

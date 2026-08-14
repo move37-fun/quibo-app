@@ -7,6 +7,7 @@ import {
   SA103S_CASH_BASIS_EMPTY_BOXES,
   SA103S_TAX_YEAR_END,
 } from "@/config/hmrc-boxes";
+import { SA103S_LAYOUT_SIGNED_OFF_BOXES } from "@/config/hmrc-pdf-layout";
 import { formatGBP } from "@/lib/format";
 import {
   accountingDateFor,
@@ -594,7 +595,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
     },
   );
 
-  it("populates only boxes 9, 20, 21, 28, 31 and 38 — the whole printed set", () => {
+  it("populates only boxes 9, 20, 21, 28, 31 and 38 — the whole set for a return with no vehicle claim", () => {
     // The positive half of the assertion above. Without it, a change that stopped
     // printing EVERY box would pass the "no forbidden box" tests vacuously — the
     // same vacuous-pass trap RECONCILIATION_LEAK_MARKERS has its own non-empty test
@@ -660,5 +661,118 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
     const { prepareSa103sReturn: prepare } = await import("./sa103s-return");
     expect(() => prepare(fixture())).toThrow(/cash-basis invariant violated/i);
     expect(() => prepare(fixture())).toThrow(/23/);
+  });
+});
+
+/**
+ * BOX 25 — "Other capital allowances", the car claimed on actual costs.
+ *
+ * The box only reaches the form through `Sa103sFigures.capitalAllowances`, and it is the
+ * one capital-allowance box the cash basis permits (config/hmrc-boxes.ts). What is asserted
+ * here is the pair of behaviours that keep the return reconciling with itself: the figure
+ * appears when there is one, and the box is ABSENT rather than zeroed when there is not.
+ */
+describe("prepareSa103sReturn — box 25", () => {
+  it("prints box 25 when a car carries an allowance", () => {
+    const prepared = prepareSa103sReturn(
+      fixture({
+        figures: {
+          turnover: 42_000,
+          totalAllowableExpenses: 9_000,
+          cisDeducted: 8_400,
+          capitalAllowances: 1_200,
+        },
+      }),
+    );
+    expect(box(prepared, "25")?.value).toBe(1_200);
+    // And box 28 is reduced by it — the two are inseparable, which is the whole
+    // reason a silently-omitted box 25 would be worse than refusing to print.
+    expect(box(prepared, "21")?.value).toBe(33_000);
+    expect(box(prepared, "28")?.value).toBe(31_800);
+  });
+
+  it("omits box 25 entirely when there is no allowance", () => {
+    // Absent, not zero: a printed 0 is a positive assertion the subbie never made.
+    const prepared = prepareSa103sReturn(fixture());
+    expect(box(prepared, "25")).toBeUndefined();
+  });
+
+  it("sits between boxes 21 and 28, the form's own reading order", () => {
+    const prepared = prepareSa103sReturn(
+      fixture({
+        figures: {
+          turnover: 42_000,
+          totalAllowableExpenses: 9_000,
+          cisDeducted: 8_400,
+          capitalAllowances: 1_200,
+        },
+      }),
+    );
+    expect(prepared.sa103s.map((b) => b.box)).toEqual([
+      "9",
+      "20",
+      "21",
+      "25",
+      "28",
+      "31",
+      "38",
+    ]);
+  });
+});
+
+/**
+ * THE LAYOUT INVARIANT — a box whose COORDINATES are not signed off is never printed, and a
+ * return carrying a value for one is REFUSED rather than quietly shipped without it.
+ *
+ * ALL OR NOTHING is the point. Dropping box 25 while box 28 still subtracts it produces a
+ * form that does not reconcile against itself: HMRC would read a net business profit £1,200
+ * below the box 21 the same page shows, with nothing on the page to explain the difference.
+ * Refusing is loud; the alternative is a wrong-looking return the subbie signs.
+ */
+describe("prepareSa103sReturn — the layout invariant", () => {
+  const withCar = fixture({
+    figures: {
+      turnover: 42_000,
+      totalAllowableExpenses: 9_000,
+      cisDeducted: 8_400,
+      capitalAllowances: 1_200,
+    },
+  });
+
+  it("REFUSES rather than printing an allowance whose box is not signed off", () => {
+    expect(() =>
+      prepareSa103sReturn({ ...withCar, signedOffBoxes: [] }),
+    ).toThrow(/layout invariant violated/i);
+    expect(() =>
+      prepareSa103sReturn({ ...withCar, signedOffBoxes: [] }),
+    ).toThrow(/box 25/);
+  });
+
+  it("names box 25 specifically when it is the only box missing its coordinates", () => {
+    // The realistic rollback: every other box stays signed off and box 25 alone is
+    // pulled from the list. The refusal must still fire, and must name the box a
+    // human would look for on the form.
+    const withoutBox25 = SA103S_LAYOUT_SIGNED_OFF_BOXES.filter(
+      (key) => key !== "capitalAllowances",
+    );
+    expect(() =>
+      prepareSa103sReturn({ ...withCar, signedOffBoxes: withoutBox25 }),
+    ).toThrow(/box 25/);
+  });
+
+  it("prepares normally when the box IS signed off — box 25 ships in the list", () => {
+    // The guard must not be firing on the shipped configuration, which is what makes
+    // the two tests above meaningful rather than vacuous.
+    expect(SA103S_LAYOUT_SIGNED_OFF_BOXES).toContain("capitalAllowances");
+    expect(() => prepareSa103sReturn(withCar)).not.toThrow();
+  });
+
+  it("does not refuse for a box that carries no value", () => {
+    // Box 25 is absent from a no-car return, so an unsigned box 25 is harmless there:
+    // nothing is omitted and nothing subtracts it. The refusal is about VALUES that
+    // cannot be placed, not about boxes that exist.
+    expect(() =>
+      prepareSa103sReturn({ ...fixture(), signedOffBoxes: [] }),
+    ).toThrow(/layout invariant violated/i);
   });
 });

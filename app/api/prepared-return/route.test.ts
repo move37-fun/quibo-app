@@ -912,10 +912,10 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     expect(boxes["38"]).toBe("6200");
   });
 
-  // THE POINT OF TASK 7. Box 25 itself isn't in SA103S_BOX_MAP yet (that's
-  // task 8), but it must already feed box 28's subtraction — otherwise the
-  // return would lose the allowance while box 28 still reflects it, which is
-  // exactly the non-reconciling return this task exists to prevent.
+  // Box 25 must feed box 28's subtraction AND appear as its own row: the
+  // return loses the allowance if it does neither, and fails to reconcile
+  // against itself if it does only the first — which is exactly the
+  // non-reconciling return this pair of tasks exists to prevent.
   it("feeds the snapshot's box 25 into box 28's subtraction", async () => {
     state.flag = true;
     signedInWithAuthorisation({ box25: 1_200 });
@@ -926,6 +926,20 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
     // box21 = box9 (31,000) − box20 (7,250) = 23,750; box28 = box21 − box25.
     expect((await boxValues(res))["28"]).toBe("22550");
+  });
+
+  it("hands box 25 itself over to the subbie to type in", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box25: 1_200 });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    const boxes = await boxValues(res);
+    expect(boxes["25"]).toBe("1200");
+    // Asserted alongside box 28 so the two can never drift apart on this surface.
+    expect(boxes["28"]).toBe("22550");
   });
 
   it("treats a null box 25 as no allowance, not a zero", async () => {

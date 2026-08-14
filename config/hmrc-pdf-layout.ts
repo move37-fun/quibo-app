@@ -160,10 +160,10 @@ export interface HmrcTextField {
 }
 
 /**
- * Comb geometry for the six SA103S money figures. SA103S-2026 is a FLAT PDF (no interactive
+ * Comb geometry for the seven SA103S money figures. SA103S-2026 is a FLAT PDF (no interactive
  * fields), so each figure is drawn per-digit onto the page's printed comb cells. Keyed by
  * Sa103sBoxKey so it stays aligned with SA103S_BOX_MAP (config/hmrc-boxes.ts), which links
- * each key to its box number (9/20/21/28/31/38).
+ * each key to its box number (9/20/21/25/28/31/38).
  *
  * Geometry was MEASURED from the official template (public/hmrc/SA103S-2026.pdf): the cell
  * x-grid is the form's own vector cell rectangles read out of the page content stream, and each
@@ -199,6 +199,22 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
     baselineY: 748.2,
     cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
   },
+  // box 25 — other capital allowances (SES 2, LEFT column, in the "Tax allowances for certain
+  // buildings, vehicles and equipment (capital allowances)" block): 6 pound cells (£ cell 65.9
+  // excluded, pence 182.2/197.8); measured cell bottom 537.7. Same left-column x-grid as boxes
+  // 21/28/31, which is the corroboration that the row was identified correctly.
+  //
+  // IDENTIFIED BY CROSS-REFERENCE, NOT BY COUNTING ROWS. The form's printed label "25 Other
+  // capital allowances" sits at baseline 561.1 in the left column, and every single-line label
+  // on this page sits exactly 19.0pt above its own money row (23 → 687.1/668.1, 24 → 645.1/626.1,
+  // 24.1 → 603.1/584.1), which puts box 25's digits on 542.1. Beware the neighbour: box 26's
+  // money row is 559.1, only 3pt away, but it is in the RIGHT column (x 324.8 on) — so a row
+  // matched by y alone could land a car's allowance in the balancing-charges box.
+  capitalAllowances: {
+    page: 1,
+    baselineY: 542.1,
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
+  },
   // box 28 — net business profit for tax purposes (SES 2, left column, "Calculating your
   // taxable profits"): measured cell bottom 368.0. Same left-column x-grid as box 21.
   netBusinessProfit: {
@@ -221,6 +237,33 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
     cellXs: [340.4, 356, 371.6, 387.2, 402.8, 418.4],
   },
 };
+
+/**
+ * The SA103S money boxes whose COORDINATES have been signed off.
+ *
+ * WHY THIS EXISTS BESIDE THE GLOBAL FLAG. `SA103S_PDF_LAYOUT_SIGNED_OFF` is already `true`, so
+ * a newly added box would inherit a sign-off that never looked at it — the coordinates would
+ * ship pre-approved by an approval given for six other boxes in August 2026. A per-box list
+ * makes adding one a deliberate act, and removing one a one-line rollback.
+ *
+ * A box NOT in this list can never be drawn, because `prepareSa103sReturn` REFUSES to prepare
+ * a return carrying a value for it — the refusal is the mechanism, not a second filter in the
+ * filler. That refusal is the point: silently omitting box 25 while box 28 still subtracts it
+ * produces a form that does not reconcile against itself, which is worse than either printing
+ * it or refusing.
+ *
+ * Box 25 IS in the list: its comb above was measured from the template in the same way as the
+ * other six, and lib/filing/sa103s-pdf.test.ts re-derives it from the template's own cells.
+ */
+export const SA103S_LAYOUT_SIGNED_OFF_BOXES: readonly Sa103sBoxKey[] = [
+  "turnover",
+  "totalAllowableExpenses",
+  "netProfit",
+  "capitalAllowances",
+  "netBusinessProfit",
+  "totalTaxableProfits",
+  "cisDeducted",
+];
 
 /**
  * DRAFT placements for the SA100 fields HMRC leaves flat (no AcroForm field of their own).

@@ -261,12 +261,18 @@ function BoxRow({
         ) : rawValue !== null ? (
           <CopyFigureButton value={String(rawValue)} />
         ) : (
-          // Two different instructions, so they must not share one message: "enter it yourself"
-          // (we hold no real figure) vs "leave it blank" (the form only wants it if positive).
+          // THREE different instructions, so they must not share one message: "enter it
+          // yourself" (we hold no real figure), "leave it blank" because the form only wants
+          // the box if positive, and "leave blank" because the box is outside what this
+          // estimate covers at all (box 25 — the calculator never asks about a vehicle).
+          // Collapsing the last two would print the form's complete-if-positive rule against
+          // a box the form says no such thing about.
           <p className="text-muted-foreground text-xs font-semibold">
             {boxValue.unavailableReason === "onlyIfPositive"
               ? "Leave this box empty — the form only wants it filled in if you made a profit."
-              : "You'll enter this one yourself, from your own records."}
+              : boxValue.unavailableReason === "notApplicable"
+                ? "Leave blank — this estimate doesn't cover vehicles, so there's no figure for this box."
+                : "You'll enter this one yourself, from your own records."}
           </p>
         )}
       </ItemFooter>
