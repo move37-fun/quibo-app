@@ -5,6 +5,9 @@ import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
+import { CaseProgress } from "@/components/upload/CaseProgress";
+import { caseStageFrom } from "@/lib/case-status/progress";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -45,6 +48,23 @@ export default async function UploadPage({
   // A guessed/bogus token should look like a page that doesn't exist (no info leak).
   if (result.status === "not_found") notFound();
 
+  // "Where is my case?" — the gap Aaron raised on 3 Jul 2026. Resolved through
+  // `findLeadForUnexpiredToken`, which deliberately ignores `submitted_at`: the
+  // subbie most in need of this panel is the one who has ALREADY submitted, and
+  // resolveToken reports them as `used`.
+  //
+  // Null at any step means no panel, never a default one. An unreadable count
+  // set would render as "we're waiting for your documents", which to someone who
+  // uploaded last week reads as though we lost them.
+  const progressLeadId =
+    result.status === "expired"
+      ? null
+      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  const artefacts = progressLeadId
+    ? await loadCaseArtefacts(progressLeadId)
+    : null;
+  const stage = artefacts ? caseStageFrom(artefacts) : null;
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* Signature glow — anchored to the very top, behind the navbar. */}
@@ -77,6 +97,16 @@ export default async function UploadPage({
       </section>
 
       <section className="mx-auto w-full max-w-xl px-5 py-10 sm:py-14">
+        {/* Above the forms on purpose: someone returning to this link is here to
+            find out where their case stands, not to upload again. Absent
+            entirely when the stage could not be established — see the null
+            handling above. */}
+        {stage && (
+          <div className="mb-10">
+            <CaseProgress stage={stage} />
+          </div>
+        )}
+
         {result.status === "valid" ? (
           // Only the opaque token crosses to the client — never lead_id or any PII.
           <CisUploadForm token={token} />
