@@ -182,6 +182,15 @@ const PROPOSED_PROPOSAL = {
   },
 };
 
+const PERSONAL_PROPOSAL = {
+  group: GROUP,
+  outcome: {
+    kind: "personal" as const,
+    confidence: "medium" as const,
+    reason: "Streaming entertainment subscription.",
+  },
+};
+
 beforeEach(() => {
   state.gateOk = true;
   state.categoriseEnabled = true;
@@ -669,6 +678,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       batchId: "batch-1",
       merchants: 3,
       proposed: 1,
+      personal: 0,
       unplaceable: 1,
       neverAllowable: 1,
       stored: true,
@@ -746,5 +756,38 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       error: "proposals_read_failed",
     });
     expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+  });
+
+  it("counts and stores a personal outcome", async () => {
+    categoriseGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
+
+    const res = await callPost();
+    const report = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(report.personal).toBe(1);
+    expect(report.proposed).toBe(0);
+    expect(report.neverAllowable).toBe(0);
+  });
+
+  it("stores a personal row with its confidence and no deny-list entry", async () => {
+    categoriseGroups.mockReturnValue({ ok: true, value: [PERSONAL_PROPOSAL] });
+
+    await callPost();
+
+    // `matched` belongs to never_allowable alone: a personal outcome is the
+    // classifier's reading that the CUSTOMER confirms, not a rule that fired.
+    // `category` is null because `personal` is deliberately not an
+    // ExpenseCategoryId — nothing here may resolve to a claimable category.
+    expect(recordProposals).toHaveBeenCalledWith([
+      expect.objectContaining({
+        merchantKey: "screwfix",
+        outcome: "personal",
+        category: null,
+        confidence: "medium",
+        reason: "Streaming entertainment subscription.",
+        matched: null,
+      }),
+    ]);
   });
 });
