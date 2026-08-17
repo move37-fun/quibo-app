@@ -48,8 +48,14 @@ them suppressed: the site `Footer`, and
 because the banner rendering there was only half the promise — once dismissed there was
 no way back to it without navigating out to the marketing site, and withdrawal has to be
 as easy as consent. The whole site `Footer` is deliberately **not** used there (it carries
-marketing navigation into a signed-in tax surface); the layout mounts that one control and
-nothing else. If either mount ever lands on `/admin` or `/login` — or if `/dashboard` is
+marketing navigation into a signed-in tax surface); the layout holds **two** controls and
+nothing else — this one, and a **Sign out** form posting to `/auth/signout`, added 17 Aug
+2026 for the same reason in a different register. The customer surface had no sign-out at
+all (the app's only one is the admin sidebar's), which trapped a signed-in customer whose
+email matched no case: that card's only link is `/#trades`, and the navbar's "Sign in"
+redirects an authenticated visitor back to `/dashboard`. It sits on the shell rather than
+on that card because a customer *with* a case had no exit either. If either mount ever
+lands on `/admin` or `/login` — or if `/dashboard` is
 ever put back on the prefix list — `CookieSettingsLink` becomes a silently dead button and
 would then need the `suppressed` check; don't add it speculatively now, there's no such
 mount to protect yet.
