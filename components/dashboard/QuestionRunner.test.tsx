@@ -48,7 +48,7 @@ const apportionQuestion: Question = {
 };
 
 /** The one vehicle almost every test here runs against. */
-const VAN = { id: "veh-van", label: "White Transit", kind: "car_van" } as const;
+const VAN = { id: "veh-van", label: "White Transit", kind: "van" } as const;
 
 const motorMethodQuestion: Question = {
   id: `motor_method:${VAN.id}`,
@@ -63,6 +63,27 @@ const missingVehicleQuestion: Question = {
   id: `missing_vehicle_costs:${VAN.id}`,
   kind: "missing_vehicle_costs",
   vehicle: VAN,
+};
+
+/** The one vehicle the three capital-allowance question tests below run against. */
+const CAR = { id: "veh-car", label: "Astra", kind: "car" } as const;
+
+const vehiclePrivateUseQuestion: Question = {
+  id: `vehicle_private_use:${VAN.id}`,
+  kind: "vehicle_private_use",
+  vehicle: VAN,
+};
+
+const vehicleAcquisitionQuestion: Question = {
+  id: `vehicle_acquisition:${CAR.id}`,
+  kind: "vehicle_acquisition",
+  vehicle: CAR,
+};
+
+const vehicleCo2Question: Question = {
+  id: `vehicle_co2:${CAR.id}`,
+  kind: "vehicle_co2",
+  vehicle: CAR,
 };
 
 const confirmGroupQuestion: Question = {
@@ -229,16 +250,39 @@ describe("QuestionRunner", () => {
     fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
       target: { value: "Blue Astra" },
     });
+    // No kind is pre-selected — it must be chosen explicitly, see the next test.
+    fireEvent.click(screen.getByText("Car"));
     fireEvent.click(screen.getByText("Add"));
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      // Car/van is the default segment — the overwhelming majority, and the
-      // safe direction to default in (see VehicleKind).
-      vehicles: [{ id: null, label: "Blue Astra", kind: "car_van" }],
+      vehicles: [{ id: null, label: "Blue Astra", kind: "car" }],
     });
+  });
+
+  it("refuses to add a vehicle until its kind is chosen", () => {
+    // NO default segment: car and van now decide a capital allowance, not just
+    // a mileage rate, so pre-selecting either would state something the
+    // customer never said — the same reasoning as SegmentedRadio's own
+    // `value={null}` contract.
+    render(
+      <QuestionRunner
+        questions={[
+          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+        ]}
+        onAnswer={async () => true}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
+      target: { value: "Blue Astra" },
+    });
+    const addButton = () => screen.getByText("Add") as HTMLButtonElement;
+    expect(addButton().disabled).toBe(true);
+
+    fireEvent.click(screen.getByText("Van or pickup"));
+    expect(addButton().disabled).toBe(false);
   });
 
   it("lets a returning subbie tick a vehicle they already told us about", () => {
@@ -325,7 +369,7 @@ describe("QuestionRunner", () => {
     const CAR = {
       id: "veh-car",
       label: "Blue Astra",
-      kind: "car_van",
+      kind: "car",
     } as const;
     render(
       <QuestionRunner
@@ -469,6 +513,140 @@ describe("QuestionRunner", () => {
       kind: "missing_vehicle_costs",
       vehicleId: VAN.id,
       additionalPence: 5_000,
+    });
+  });
+
+  it("asks for the private-use share of a named vehicle, with nothing prefilled", () => {
+    // Named so a two-vehicle subbie knows which one is being asked about, and
+    // framed as the PRIVATE share so it can't be misread as business use.
+    render(
+      <QuestionRunner
+        questions={[vehiclePrivateUseQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/White Transit/)).toBeTruthy();
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(input.value).toBe("");
+  });
+
+  it("posts the private-use share against the right vehicle", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehiclePrivateUseQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_private_use:${VAN.id}`,
+      kind: "vehicle_private_use",
+      vehicleId: VAN.id,
+      privateUsePercent: 20,
+    });
+  });
+
+  it("asks for the cost only once the car was bought this year, with nothing pre-selected", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    // No cost field until "yes" is picked — an empty box would be
+    // indistinguishable from an unanswered question.
+    expect(screen.queryByLabelText(/how much/i)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    expect(screen.getByLabelText(/how much/i)).toBeTruthy();
+  });
+
+  it("posts costPence: null when the car was not bought this year", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /no/i }));
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_acquisition:${CAR.id}`,
+      kind: "vehicle_acquisition",
+      vehicleId: CAR.id,
+      acquiredInTaxYear: false,
+      costPence: null,
+    });
+  });
+
+  it("posts the parsed cost when the car was bought this year", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "12500" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_acquisition:${CAR.id}`,
+      kind: "vehicle_acquisition",
+      vehicleId: CAR.id,
+      acquiredInTaxYear: true,
+      costPence: 1_250_000,
+    });
+  });
+
+  it("refuses a negative acquisition cost client-side rather than letting the API 400 it", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+    fireEvent.change(screen.getByLabelText(/how much/i), {
+      target: { value: "-50" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("hints that the CO2 figure is on the V5C log book, with no default", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleCo2Question]}
+        onAnswer={async () => true}
+      />,
+    );
+    expect(screen.getByText(/V5C/i)).toBeTruthy();
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(input.value).toBe("");
+  });
+
+  it("posts the CO2 figure against the right vehicle", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner questions={[vehicleCo2Question]} onAnswer={onAnswer} />,
+    );
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "120" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: `vehicle_co2:${CAR.id}`,
+      kind: "vehicle_co2",
+      vehicleId: CAR.id,
+      co2GramsPerKm: 120,
     });
   });
 

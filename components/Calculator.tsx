@@ -558,6 +558,9 @@ export function Calculator({
                 estimate.breakdown.totalPaidBeforeDeductions -
                 estimate.breakdown.profit,
               cisDeducted: estimate.breakdown.cisDeducted,
+              // The estimate has no vehicle, method or acquisition question —
+              // a real nil, not a stand-in for a figure we hold.
+              capitalAllowances: 0,
             }}
             taxYear={taxYear}
             // Carried ONLY so a TR2 refusal can be attributed to this lead — a

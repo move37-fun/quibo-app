@@ -19,6 +19,7 @@ import {
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
 import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
+import { computeCapitalAllowances } from "./capital-allowance";
 import { computeExpenseComponents } from "./expenses";
 import type { RecomputeInput, RecomputeOutcome } from "./types";
 
@@ -135,6 +136,11 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     input.monthsWorkedFromHome,
   );
 
+  // Capital allowances — box 25, NOT box 20. Computed separately from the
+  // expense components for exactly that reason: this figure never reduces
+  // box 20, it reduces box 28.
+  const capital = computeCapitalAllowances(input.answers, input.taxYear);
+
   // THE single definition of the box arithmetic. Never re-derive box 21 here —
   // a second copy would drift from the one the PDF filler uses.
   const boxes = computeSa103sBoxes({
@@ -144,13 +150,27 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     turnover: penceToPounds(input.turnoverPence + (includedDisposalPence ?? 0)),
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
+    capitalAllowances: penceToPounds(capital.totalPence),
   });
 
   // Tax is computed from the WHOLE-POUND box figures, not from unrounded pence,
   // so the tax shown reconciles with the figures the form actually prints. A
   // sub-pound difference here would surface as a penny the customer cannot
   // account for against boxes 9/20/21.
-  const profit = boxes.box21;
+  //
+  // BOX 31, NOT BOX 21. Before a car's capital allowance could populate box 25,
+  // box21 === box28 === box31 always held (nothing else populated boxes
+  // 22–27/29/30, so the form's own sums collapsed to box21), and reading box21
+  // here was harmless. That identity broke the moment box25 could carry a
+  // figure: box28 = box21 − box25, and box31 = box28 on this simplified route
+  // — so box21 alone now overstates taxable profit by the whole allowance for
+  // anyone claiming a car on actual costs. Box31 is the form's own final
+  // taxable-profit figure and already carries the box-25 subtraction.
+  // `?? 0` preserves the pre-existing loss behaviour exactly: box31 is null
+  // both when box21 was never positive AND when the allowance wipes out an
+  // otherwise-positive box21, and incomeTaxOn/class4NicOn already floor a
+  // zero-or-negative profit at zero, so this can never produce a NaN.
+  const profit = boxes.box31 ?? 0;
   const taxDue =
     incomeTaxOn(profit - PERSONAL_ALLOWANCE, input.region) +
     class4NicOn(profit);
@@ -173,6 +193,8 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       overpaidPence,
       withheldDisposalPence,
       declaredCisMaterialsPence,
+      capitalAllowancePence: capital.totalPence,
+      capitalAllowances: capital.perVehicle,
     },
   };
 }

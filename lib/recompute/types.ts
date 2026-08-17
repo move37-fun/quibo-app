@@ -7,6 +7,7 @@
  * would otherwise render perfectly and reconcile against everything else on the
  * page, which is the failure mode every gate in this repo exists to prevent.
  */
+import type { Co2Band } from "@/config/capital-allowances";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
@@ -45,7 +46,16 @@ export type WithheldReason =
    * count to zero — would render a £0 use-of-home line that looks like a
    * decided nil claim.
    */
-  | "use_of_home_months_not_answered";
+  | "use_of_home_months_not_answered"
+  /**
+   * Vehicle costs given, but the private-use share for that vehicle is not.
+   *
+   * These costs used to be claimed WHOLE, which over-claimed for anyone with
+   * any private use. Withholding rather than claiming at 100% is the same
+   * "absent is not zero" rule as use_of_home_months_not_answered — and here it
+   * errs toward under-claiming, which is the safe direction.
+   */
+  | "vehicle_private_use_not_answered";
 
 /** Why recompute produced no figure at all. */
 export type RecomputeRefusal =
@@ -150,8 +160,73 @@ export interface RecomputeResult {
    * is the opposite — a cost we were never entitled to count.
    */
   declaredCisMaterialsPence: Pence | null;
+  /**
+   * The total capital allowance reaching box 25 — pence, before the
+   * pence→pounds rounding `computeSa103sBoxes` does on its own.
+   *
+   * Deliberately NOT part of `ExpenseComponents`: that struct's total becomes
+   * box 20, and every entry in its `withheld` list documents something that
+   * would otherwise have reduced box 20. A capital allowance reduces box 28
+   * instead, so filing it alongside the expense withholdings would tell a
+   * reader the opposite of the truth — the same argument `withheldDisposalPence`
+   * and `declaredCisMaterialsPence` already make for their own reasons.
+   */
+  capitalAllowancePence: Pence;
+  /**
+   * Per-vehicle detail behind `capitalAllowancePence`, including withheld cars
+   * — carried here rather than folded into `expenses.withheld` for the same
+   * reason as the field above: a car withheld from box 25 is not an expense
+   * withheld from box 20, and the two lists must not be confused.
+   */
+  capitalAllowances: readonly VehicleCapitalAllowance[];
 }
 
 export type RecomputeOutcome =
   | { ok: true; result: RecomputeResult }
   | { ok: false; refusal: RecomputeRefusal };
+
+/**
+ * Why a car's allowance is not in the figures.
+ *
+ * DELIBERATELY NOT A `WithheldReason`. That list lives on `ExpenseComponents`
+ * and every entry there reduces box 20; a capital allowance reaches box 25 and
+ * reduces box 28 instead. Filing them together would read as an expense we left
+ * out, which is a different statement about a different box — the same argument
+ * `withheldDisposalPence` and `declaredCisMaterialsPence` already make.
+ */
+export type CapitalAllowanceWithheldReason =
+  /** No signed-off rates for this tax year. Only 2025/26 exists. */
+  | "capital_allowance_rates_not_signed_off"
+  /**
+   * The car was not bought this year, so its pool balance is cost minus every
+   * prior allowance — a figure we do not hold. Recorded for a human to price
+   * rather than estimated, because every estimate here reconciles perfectly.
+   */
+  | "capital_allowance_not_first_year"
+  /** CO2 or private use still outstanding. Waiting on them, not a nil claim. */
+  | "capital_allowance_inputs_outstanding";
+
+/** One car's outcome. Withheld cars are carried so they are visible, not lost. */
+export type VehicleCapitalAllowance =
+  | {
+      vehicleId: string;
+      kind: "allowed";
+      allowancePence: Pence;
+      band: Co2Band;
+    }
+  | {
+      vehicleId: string;
+      kind: "withheld";
+      reason: CapitalAllowanceWithheldReason;
+    };
+
+export interface CapitalAllowanceComponents {
+  /**
+   * The total reaching box 25. `0` when there is genuinely no car on actuals —
+   * a real nil, not a withholding, so box 25 stays empty rather than blank-
+   * because-we-declined.
+   */
+  totalPence: Pence;
+  /** Per car, including withheld ones. Empty when no car is on actuals. */
+  perVehicle: readonly VehicleCapitalAllowance[];
+}

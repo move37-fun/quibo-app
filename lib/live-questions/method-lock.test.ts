@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   excludesMotorSpend,
+  isVehicleKind,
   lockFromAnswer,
   type MethodLock,
   methodsDisagree,
@@ -20,6 +21,26 @@ function lock(vehicleId: string, method: "mileage" | "actuals"): MethodLock {
     firstTaxYear: "2025/26",
   };
 }
+
+describe("VehicleKind — car and van are separate, and that is load-bearing", () => {
+  it("accepts car, van and motorcycle", () => {
+    expect(isVehicleKind("car")).toBe(true);
+    expect(isVehicleKind("van")).toBe(true);
+    expect(isVehicleKind("motorcycle")).toBe(true);
+  });
+
+  // The old fused value must not survive as a silent third state: a `car_van`
+  // row reaching the allowance code could not be told apart from a car, and a
+  // van has no capital allowance under the cash basis.
+  it("rejects the old fused car_van value", () => {
+    expect(isVehicleKind("car_van")).toBe(false);
+  });
+
+  it("rejects anything else", () => {
+    expect(isVehicleKind("lorry")).toBe(false);
+    expect(isVehicleKind(undefined)).toBe(false);
+  });
+});
 
 describe("excludesMotorSpend", () => {
   it("excludes every motor cost once mileage is chosen", () => {

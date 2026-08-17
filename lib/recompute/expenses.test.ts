@@ -19,6 +19,58 @@ function applied(confirmed: ConfirmedClaim[]): AppliedAnswers {
   return { confirmed, excluded: [], outstanding: [] };
 }
 
+/** No confirmed claims — for tests where only the vehicle-cost side matters. */
+function emptyApplied(): AppliedAnswers {
+  return applied([]);
+}
+
+function rosterAnswer(
+  vehicles: readonly {
+    id: string;
+    label: string;
+    kind: "car" | "van" | "motorcycle";
+  }[],
+): Answer {
+  return { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles };
+}
+
+function methodAnswer(
+  vehicleId: string,
+  method: "mileage" | "actuals",
+): Answer {
+  return {
+    questionId: `motor_method:${vehicleId}`,
+    kind: "motor_method",
+    vehicleId,
+    method,
+    businessMiles: null,
+  };
+}
+
+function missingCostsAnswer(
+  vehicleId: string,
+  additionalPence: number,
+): Answer {
+  return {
+    questionId: `missing_vehicle_costs:${vehicleId}`,
+    kind: "missing_vehicle_costs",
+    vehicleId,
+    additionalPence,
+  };
+}
+
+function privateUseAnswer(
+  vehicleId: string,
+  privateUsePercent: number,
+): Answer {
+  return {
+    questionId: `vehicle_private_use:${vehicleId}`,
+    kind: "vehicle_private_use",
+    vehicleId,
+    privateUsePercent,
+  };
+}
+
 describe("computeExpenseComponents", () => {
   it("sums the confirmed claims", () => {
     const out = computeExpenseComponents(
@@ -80,6 +132,13 @@ describe("computeExpenseComponents", () => {
         vehicleId: "veh-van",
         additionalPence: 7500,
       },
+      // No private use at all — the whole amount is business.
+      {
+        questionId: "vehicle_private_use:veh-van",
+        kind: "vehicle_private_use",
+        vehicleId: "veh-van",
+        privateUsePercent: 0,
+      },
     ];
     const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
     expect(out.missingVehiclePence).toBe(7500);
@@ -134,6 +193,14 @@ describe("computeExpenseComponents", () => {
         vehicleId: "veh-car",
         additionalPence: 7500,
       },
+      // Only the actuals car needs a private-use answer — the mileage van is
+      // excluded from missingVehiclePence before private use is ever read.
+      {
+        questionId: "vehicle_private_use:veh-car",
+        kind: "vehicle_private_use",
+        vehicleId: "veh-car",
+        privateUsePercent: 0,
+      },
     ];
     const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
     expect(out.missingVehiclePence).toBe(7500);
@@ -170,6 +237,18 @@ describe("computeExpenseComponents", () => {
         kind: "missing_vehicle_costs",
         vehicleId: "veh-car",
         additionalPence: 2500,
+      },
+      {
+        questionId: "vehicle_private_use:veh-van",
+        kind: "vehicle_private_use",
+        vehicleId: "veh-van",
+        privateUsePercent: 0,
+      },
+      {
+        questionId: "vehicle_private_use:veh-car",
+        kind: "vehicle_private_use",
+        vehicleId: "veh-car",
+        privateUsePercent: 0,
       },
     ];
     const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
@@ -295,7 +374,7 @@ describe("computeExpenseComponents", () => {
  */
 describe("motorcycle mileage", () => {
   const roster = (
-    ...vehicles: { id: string; label: string; kind: "car_van" | "motorcycle" }[]
+    ...vehicles: { id: string; label: string; kind: "van" | "motorcycle" }[]
   ): Answer => ({
     questionId: "vehicle_roster",
     kind: "vehicle_roster",
@@ -311,7 +390,9 @@ describe("motorcycle mileage", () => {
   });
 
   const BIKE = { id: "veh-bike", label: "Honda", kind: "motorcycle" } as const;
-  const VAN = { id: "veh-van", label: "Transit", kind: "car_van" } as const;
+  // A genuine van, both by label ("Transit") and by what this suite tests
+  // (mileage, which treats car and van identically).
+  const VAN = { id: "veh-van", label: "Transit", kind: "van" } as const;
 
   it("claims NOTHING for a subbie whose only vehicle is a motorcycle", () => {
     const out = computeExpenseComponents(
@@ -378,6 +459,12 @@ describe("motorcycle mileage", () => {
           vehicleId: BIKE.id,
           additionalPence: 12_000,
         },
+        {
+          questionId: `vehicle_private_use:${BIKE.id}`,
+          kind: "vehicle_private_use",
+          vehicleId: BIKE.id,
+          privateUsePercent: 0,
+        },
       ],
       "2025/26",
       12,
@@ -400,5 +487,39 @@ describe("motorcycle mileage", () => {
 
     expect(out.mileagePence).toBe(4500);
     expect(out.withheld).toEqual([]);
+  });
+});
+
+describe("missing vehicle costs are apportioned for private use", () => {
+  it("claims only the business share", () => {
+    const out = computeExpenseComponents(
+      emptyApplied(),
+      [
+        rosterAnswer([{ id: "v1", label: "Transit", kind: "van" }]),
+        methodAnswer("v1", "actuals"),
+        missingCostsAnswer("v1", 100_000),
+        privateUseAnswer("v1", 20),
+      ],
+      "2025/26",
+      null,
+    );
+    expect(out.missingVehiclePence).toBe(80_000);
+  });
+
+  // ABSENT IS NOT ZERO. Claiming the costs whole while the share is outstanding
+  // is the over-claim this change exists to close.
+  it("WITHHOLDS the costs while the private-use share is unanswered", () => {
+    const out = computeExpenseComponents(
+      emptyApplied(),
+      [
+        rosterAnswer([{ id: "v1", label: "Transit", kind: "van" }]),
+        methodAnswer("v1", "actuals"),
+        missingCostsAnswer("v1", 100_000),
+      ],
+      "2025/26",
+      null,
+    );
+    expect(out.missingVehiclePence).toBe(0);
+    expect(out.withheld).toContain("vehicle_private_use_not_answered");
   });
 });

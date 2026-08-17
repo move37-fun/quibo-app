@@ -57,9 +57,9 @@ export interface OnlineHandover {
   /** Boxes 1, 2, 5Q, (5), 6Q, (6), 7, 8 — empty on the handwritten route (see below). */
   business: readonly HandoverRow[];
   /**
-   * Every money box in `SA103S_BOX_MAP`, in the map's own reading order (9, 20, 21, 28, 31,
-   * 38 today). DERIVED from the map rather than listed here, so a box added there appears in
-   * the online handover as well as on the printed form.
+   * Every money box in `SA103S_BOX_MAP`, in the map's own reading order (9, 20, 21, 25, 28,
+   * 31, 38 today). DERIVED from the map rather than listed here, so a box added there appears
+   * in the online handover as well as on the printed form.
    */
   figures: readonly HandoverRow[];
 }
@@ -83,9 +83,9 @@ export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
   // Money rows: the ROWS come from SA103S_BOX_MAP (box, label and hint), the VALUES from
   // `prepared.sa103s`, which is itself built from that same map. Iterating the map rather
   // than a literal list of box numbers is what stops the two surfaces drifting: add a box to
-  // the map — the planned box 25 for a car claimed on actual costs, say — and it appears here
-  // as well as on the printed form, instead of an online-filed return quietly missing a box
-  // the paper subbie gets.
+  // the map and it appears here as well as on the printed form, instead of an online-filed
+  // return quietly missing a box the paper subbie gets. Box 25 (a car claimed on actual costs)
+  // is exactly that case, and it needed no change here — it arrived through the map.
   //
   // The HINT is carried for the same reason it exists on HmrcBoxGuide's rows: boxes 21, 28 and
   // 31 are the SAME figure on this route, and the hint ("the same figure as box 21…") is the

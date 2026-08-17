@@ -57,6 +57,7 @@ function result(
       box9,
       box20,
       box21: box9 - box20,
+      box25: null,
       box28: box9 - box20,
       box31: box9 - box20,
       box38: 0,
@@ -65,6 +66,8 @@ function result(
     overpaidPence: 0,
     withheldDisposalPence: null,
     declaredCisMaterialsPence,
+    capitalAllowancePence: 0,
+    capitalAllowances: [],
   };
 }
 

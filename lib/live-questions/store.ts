@@ -29,7 +29,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
-  DEFAULT_VEHICLE_KIND,
   type ExpenseMethod,
   isVehicleKind,
   type MethodLock,
@@ -277,13 +276,18 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       console.error("[live-questions] vehicles select failed", error.message);
       return [];
     }
-    // A row written before the column existed reads as the migration's default.
-    // Falling back here as well means a null from any source lands on car/van
-    // rather than on `undefined`, which would type-lie its way into recompute.
+    // The `vehicles_kind_check` constraint means row.kind can only ever be one
+    // of the three values, so this fallback should be unreachable — but if it
+    // is ever wrong (a future migration, a manual edit), 'van' is the ONLY safe
+    // guess: it can under-claim (deny a real car its capital allowance) but can
+    // never over-claim (grant one to a van), the same conservative direction
+    // 20260814120000 backfilled the fused `car_van` value to. 'car' risks the
+    // opposite, over-claiming direction this product must never take, and
+    // `undefined` would type-lie its way into recompute.
     return (data ?? []).map((row) => ({
       id: row.id,
       label: row.label,
-      kind: isVehicleKind(row.kind) ? row.kind : DEFAULT_VEHICLE_KIND,
+      kind: isVehicleKind(row.kind) ? row.kind : "van",
     }));
   }
 
@@ -308,7 +312,10 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return {
       id: data.id,
       label: data.label,
-      kind: isVehicleKind(data.kind) ? data.kind : DEFAULT_VEHICLE_KIND,
+      // Same conservative fallback as listVehicles above — should be
+      // unreachable given the CHECK constraint, but 'van' is the only
+      // direction that cannot over-claim if it is ever hit.
+      kind: isVehicleKind(data.kind) ? data.kind : "van",
     };
   }
 }

@@ -36,8 +36,10 @@ between form years, so the layout is version-tied).
 - Everything else on the SA100 is flat, so the date of birth, HMRC office address, the box 2
   and box 21 ticks and the repayment boxes (4–7) are **coordinate text overlays**.
 - **SA103S** is *entirely* flat (zero form fields), so even its name/UTR/description header is
-  an overlay, alongside the money boxes 9/20/21/28/31/38, the 5Q/6Q Yes/No ticks and the
-  boxes 5/6 trading dates.
+  an overlay, alongside the money boxes 9/20/21/25/28/31/38, the 5Q/6Q Yes/No ticks and the
+  boxes 5/6 trading dates. Box 25 ("Other capital allowances") is drawn only when the subbie
+  has a vehicle claim, and each box's coordinates carry their own sign-off in
+  `SA103S_LAYOUT_SIGNED_OFF_BOXES` as well as the global flag below.
 - **Pages 0 and 1 of SA100-2026.pdf are NOT part of the return** — page 0 is the "Important
   information…" guidance sheet and page 1 its blank back. The return runs from page 2 (TR 1)
   to page 9 (TR 8), and the generator drops the guidance pages so they aren't posted back.

@@ -51,11 +51,15 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 28, 31, 38 in reading order", () => {
+  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 25, 28, 31, 38 in reading order", () => {
+    // Box 25 sits between 21 and 28 because that is where the form prints it — the
+    // capital-allowances block comes after the net profit and before the taxable-profit
+    // calculation that subtracts it.
     expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
       "9",
       "20",
       "21",
+      "25",
       "28",
       "31",
       "38",
@@ -64,6 +68,7 @@ describe("SA103S_BOX_MAP", () => {
       "turnover",
       "totalAllowableExpenses",
       "netProfit",
+      "capitalAllowances",
       "netBusinessProfit",
       "totalTaxableProfits",
       "cisDeducted",
@@ -111,6 +116,9 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
     turnover: 42_000,
     totalAllowableExpenses: 9_000,
     cisDeducted: 8_400,
+    // No car on actuals in this fixture set — the pre-box-25 behaviour this
+    // describe block still pins.
+    capitalAllowances: 0,
   };
 
   it("sets box 28 = box 21 and box 31 = box 28", () => {
@@ -159,6 +167,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
     turnover: 42_000.5,
     totalAllowableExpenses: 9_000.5,
     cisDeducted: 8_400.5,
+    capitalAllowances: 0,
   };
 
   it("rounds turnover DOWN — income never inflated", () => {
@@ -188,6 +197,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       turnover: 42_000,
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
+      capitalAllowances: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_000);
@@ -201,6 +211,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       turnover: 42_000.9,
       totalAllowableExpenses: 9_000.1,
       cisDeducted: 8_400.1,
+      capitalAllowances: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_001);
@@ -262,6 +273,33 @@ describe("deriveSa103sValues", () => {
     expect(v.netProfit.value).toBe(
       (v.turnover.value as number) - (v.totalAllowableExpenses.value as number),
     );
+  });
+
+  it("marks box 25 NOT APPLICABLE — the estimate never asks about a vehicle", () => {
+    // A DISTINCT reason from the other two, deliberately. "onlyIfPositive" states the
+    // form's complete-if-positive instruction (boxes 28/31) and "needsRealExpenses"
+    // says we hold an estimate where a real figure is required. Neither is true here:
+    // the calculator has no vehicle, method or acquisition question at all, so this
+    // box is not merely nil for this subbie — it is outside what the estimate covers.
+    const v = deriveSa103sValues(
+      estimateWith({ totalPaidBeforeDeductions: 30_000, cisDeducted: 6_000 }),
+    );
+    expect(v.capitalAllowances.value).toBeNull();
+    expect(v.capitalAllowances.unavailableReason).toBe("notApplicable");
+  });
+
+  it("keeps box 25 not-applicable even when expenses were defaulted", () => {
+    // The withheld branch must not sweep box 25 into "needsRealExpenses": supplying a
+    // real expenses figure would not produce a capital allowance either, so telling
+    // the subbie to enter one from their own records would be an instruction they
+    // cannot act on.
+    const v = deriveSa103sValues(
+      estimateWith(
+        { totalPaidBeforeDeductions: 30_000, cisDeducted: 6_000 },
+        { expensesWereDefaulted: true },
+      ),
+    );
+    expect(v.capitalAllowances.unavailableReason).toBe("notApplicable");
   });
 
   describe("when the estimate used a trade-average default (Aaron: never feed the filing return)", () => {
@@ -356,5 +394,81 @@ describe("SA103S_DETAIL_BOX_MAP", () => {
     // The form prints these exact wordings; see config/hmrc-pdf-layout.ts lines 526 and 538.
     expect(box5q?.label).toMatch(/you must put 'X' in one box$/);
     expect(box6q?.label).toMatch(/you must put 'X' in one box$/);
+  });
+});
+
+describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
+  const base = {
+    turnover: 40_000,
+    totalAllowableExpenses: 10_000,
+    cisDeducted: 8_000,
+  };
+
+  it("leaves box 25 EMPTY when there is no capital allowance", () => {
+    const b = computeSa103sBoxes({ ...base, capitalAllowances: 0 });
+    expect(b.box25).toBeNull();
+    expect(b.box28).toBe(30_000); // unchanged: box 21 with nothing to subtract
+  });
+
+  // THE REGRESSION. Against the old `box28 = box21` this returns 30,000 and
+  // over-states profit by the whole allowance, while reconciling against box 21.
+  it("subtracts box 25 from box 28, per the form's printed sum", () => {
+    const b = computeSa103sBoxes({ ...base, capitalAllowances: 1_200 });
+    expect(b.box21).toBe(30_000);
+    expect(b.box25).toBe(1_200);
+    expect(b.box28).toBe(28_800);
+    expect(b.box31).toBe(28_800);
+  });
+
+  it("rounds a capital allowance UP, in the taxpayer's favour", () => {
+    const b = computeSa103sBoxes({ ...base, capitalAllowances: 1_200.01 });
+    expect(b.box25).toBe(1_201);
+  });
+
+  it("keeps boxes 28 and 31 blank when the allowance wipes out the profit", () => {
+    const b = computeSa103sBoxes({ ...base, capitalAllowances: 30_000 });
+    expect(b.box28).toBeNull();
+    expect(b.box31).toBeNull();
+  });
+});
+
+describe("box 25 and box 28 hints stay true whether or not a capital allowance exists", () => {
+  // Box 28's hint is shown on BOTH the estimate-based HmrcBoxGuide (box 25
+  // always notApplicable) and the online handover (a real box 25 can be
+  // present) — see OnlineHandover.tsx's "row.hint" and HmrcBoxGuide.tsx's
+  // "entry.hint". One row map, one hint, so it must hold on both surfaces.
+  it("box 28's hint does not assert there are no capital allowances to apply", () => {
+    const box28 = SA103S_BOX_MAP.find((b) => b.box === "28");
+    // The old wording ("you have no adjustments or capital allowances to
+    // apply") is FALSE for anyone with a car on actual costs, sitting right
+    // beneath the box 25 row that just printed one.
+    expect(box28?.hint.toLowerCase()).not.toContain("no adjustments");
+    expect(box28?.hint.toLowerCase()).not.toContain("no capital allowances");
+    // The form's own "complete if positive" rule is still true and must survive.
+    expect(box28?.hint.toLowerCase()).toContain("blank");
+  });
+
+  it("box 25's hint does not claim we asked the customer, on the surface that never does", () => {
+    const box25 = SA103S_BOX_MAP.find((b) => b.box === "25");
+    // The estimate-based guide asks nothing about a vehicle at all (see
+    // NOT_APPLICABLE_ON_THE_ESTIMATE) — "we work this out from what you told
+    // us" is imprecise there, since nothing was ever asked.
+    expect(box25?.hint.toLowerCase()).not.toContain("what you told us");
+    // Must still tell the subbie the figure is OURS, and instruct only in the
+    // safe direction (no amount shown ⇒ empty) — see the hint's own doc block
+    // on why that safe-direction wording is load-bearing.
+    expect(box25?.hint.toLowerCase()).toContain("empty");
+  });
+});
+
+describe("the cash-basis empty-box list after box 25 leaves it", () => {
+  it("no longer forbids box 25", () => {
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES).not.toContain("25");
+  });
+
+  it("still forbids box 8 and the rest of the capital-allowance block", () => {
+    for (const box of ["8", "23", "24", "25.1", "25.2", "26"]) {
+      expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
+    }
   });
 });
