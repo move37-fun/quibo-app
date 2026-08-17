@@ -90,21 +90,35 @@ const NOT_BUSINESS = "not_business" as const;
 
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
+  | { kind: "personal_sweep"; questions: readonly Question[] }
   | { kind: "single"; question: Question };
 
 /**
- * Split into the ONE checklist step (every `confirm_batch` question, if any)
- * plus one step per remaining question. The sweep is placed first: it is the
- * fastest set to clear, and clearing it first shortens the visible queue for
- * everything that still needs individual attention.
+ * Split into TWO checklist steps — the `confirm_batch` sweep and the
+ * `personal_spend` sweep — plus one step per remaining question.
+ *
+ * The confirm sweep is placed first because it is the fastest set to clear. The
+ * personal sweep follows it and precedes the singles: it is the other screen a
+ * customer can clear in one press, and putting both bulk screens up front
+ * shortens the visible queue for everything needing individual attention.
+ *
+ * The two sweeps are deliberately NOT merged. They ask opposite questions —
+ * "these are in, uncheck any that aren't" versus "these are out, pick any that
+ * were for work" — and one screen carrying both defaults is how a customer
+ * confirms the wrong direction.
  */
 function buildSteps(questions: readonly Question[]): Step[] {
   const sweep = questions.filter((q) => q.kind === "confirm_batch");
-  const singles = questions.filter((q) => q.kind !== "confirm_batch");
+  const personal = questions.filter((q) => q.kind === "personal_spend");
+  const singles = questions.filter(
+    (q) => q.kind !== "confirm_batch" && q.kind !== "personal_spend",
+  );
   const steps: Step[] = singles.map((question) => ({
     kind: "single",
     question,
   }));
+  if (personal.length > 0)
+    steps.unshift({ kind: "personal_sweep", questions: personal });
   if (sweep.length > 0) steps.unshift({ kind: "sweep", questions: sweep });
   return steps;
 }
@@ -151,6 +165,16 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   if (step.kind === "sweep") {
     return (
       <BatchSweep
+        questions={step.questions}
+        onAnswer={onAnswer}
+        onDone={advance}
+      />
+    );
+  }
+
+  if (step.kind === "personal_sweep") {
+    return (
+      <PersonalSweep
         questions={step.questions}
         onAnswer={onAnswer}
         onDone={advance}
@@ -251,6 +275,8 @@ function SingleQuestion({
           onAnswer={onAnswer}
         />
       );
+    case "personal_spend":
+      return <PersonalSpendQuestion question={question} onAnswer={onAnswer} />;
     case "apportionment":
       return <ApportionmentQuestion question={question} onAnswer={onAnswer} />;
     case "vehicle_private_use":
@@ -1316,6 +1342,75 @@ function PlaceUnknownQuestion({
   );
 }
 
+/**
+ * One personal merchant on its own screen.
+ *
+ * `buildSteps` routes every `personal_spend` into `PersonalSweep`, so this is
+ * not normally reached — it exists because `SingleQuestion`'s `default` case is
+ * a `never` exhaustiveness check, and because a blank screen is the failure mode
+ * that check exists to prevent. `confirm_batch` sets the same precedent: always
+ * swept, and still individually renderable.
+ */
+function PersonalSpendQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "personal_spend" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const [category, setCategory] = useState<
+    ExpenseCategoryId | typeof NOT_BUSINESS
+  >(NOT_BUSINESS);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{question.group.exampleDescription}</CardTitle>
+        <CardDescription>
+          {/* Literal apostrophe, not &apos; — this text node opens with a
+              space right after {question.reason} and spans multiple lines,
+              which is the exact shape Turbopack/SWC eats the leading space
+              on (see test/jsx-entity-whitespace.test.ts). */}
+          {formatPence(question.group.totalPence)}. {question.reason} We haven't
+          claimed this one — if it was for the business, tell us what it was.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <GroupLines group={question.group} category={null} />
+        <select
+          className={nativeSelectClass}
+          value={category}
+          onChange={(e) =>
+            setCategory(
+              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS,
+            )
+          }
+        >
+          <option value={NOT_BUSINESS}>Leave it out</option>
+          {TRANSACTION_CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              Actually, this was {c.label.toLowerCase()}
+            </option>
+          ))}
+        </select>
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          onClick={() =>
+            onAnswer({
+              questionId: question.id,
+              kind: "personal_spend",
+              category: category === NOT_BUSINESS ? null : category,
+            })
+          }
+        >
+          Continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
 function CashWithdrawalQuestion({
   question,
   onAnswer,
@@ -1862,6 +1957,124 @@ function BatchSweep({
           }}
         >
           Confirm and continue
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * The merchants we read as private or household spending, all on one screen.
+ *
+ * INVERTED FROM `BatchSweep`, deliberately. That screen defaults to accepted
+ * because its rows are the classifier's high-confidence matches; this one
+ * defaults to LEFT OUT, because these rows are spend we are proposing to
+ * exclude. A skimmed screen therefore excludes — the safe direction, and the
+ * whole reason this flow exists: the classifier used to offer a gym membership
+ * as an allowable expense that a customer had to actively reject.
+ *
+ * ONE `<select>` per row rather than a checkbox that reveals a picker: it is a
+ * single control, always in a submittable state, and its default IS the answer
+ * we expect. Options come from the shared `TRANSACTION_CATEGORIES`, so
+ * `use_of_home` is excluded here exactly as it is on `PlaceUnknownQuestion`.
+ */
+function PersonalSweep({
+  questions,
+  onAnswer,
+  onDone,
+}: {
+  questions: readonly Question[];
+  onAnswer: (answer: AnswerDraft) => Promise<boolean>;
+  onDone: () => void;
+}) {
+  // Keyed by question id. `NOT_BUSINESS` is the default and means "leave it
+  // out" — the answer an untouched screen submits.
+  const [choice, setChoice] = useState<
+    Record<string, ExpenseCategoryId | typeof NOT_BUSINESS>
+  >(() => Object.fromEntries(questions.map((q) => [q.id, NOT_BUSINESS])));
+
+  async function submit() {
+    // ONE row per merchant group, never one for the whole screen — same rule as
+    // BatchSweep, so question_id stays derivable per merchant for the backup pack.
+    const saved = await Promise.all(
+      questions
+        .filter(
+          (q): q is Question & { kind: "personal_spend" } =>
+            q.kind === "personal_spend",
+        )
+        .map((q) => {
+          const picked = choice[q.id] ?? NOT_BUSINESS;
+          return onAnswer({
+            questionId: q.id,
+            kind: "personal_spend",
+            category: picked === NOT_BUSINESS ? null : picked,
+          });
+        }),
+    );
+    // Same as BatchSweep: stay on screen if any row failed to save. The saved
+    // ones drop out of the re-derived set, so only genuine failures are re-asked.
+    if (saved.every(Boolean)) onDone();
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{questions.length} we&apos;ve left out</CardTitle>
+        <CardDescription>
+          These look like personal spending rather than work costs, so we
+          haven&apos;t claimed them. If any of them were for the business, pick
+          what they were.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {questions.map((q) => {
+          if (q.kind !== "personal_spend") return null;
+          return (
+            <div key={q.id} className="flex flex-col gap-1.5 text-sm">
+              <div className="min-w-0">
+                <span className="font-medium">
+                  {q.group.exampleDescription}
+                </span>{" "}
+                — {formatPence(q.group.totalPence)}. {q.reason}
+                {/* Per row: one press submits every row, so each needs its own
+                    way to be inspected before that. */}
+                {/* null: we are proposing NOT to classify this at all, so there
+                    is no category to show — GroupLines renders "Not yet
+                    classified" rather than a blank cell. */}
+                <GroupLines group={q.group} category={null} />
+              </div>
+              <select
+                className={nativeSelectClass}
+                value={choice[q.id] ?? NOT_BUSINESS}
+                onChange={(e) =>
+                  setChoice((prev) => ({
+                    ...prev,
+                    [q.id]: e.target.value as
+                      | ExpenseCategoryId
+                      | typeof NOT_BUSINESS,
+                  }))
+                }
+              >
+                {/* No disabled placeholder, unlike CategoryOptions: the default
+                    here is a real answer, not an empty state to be filled in. */}
+                <option value={NOT_BUSINESS}>Leave it out</option>
+                {TRANSACTION_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Actually, this was {c.label.toLowerCase()}
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })}
+      </CardContent>
+      <CardFooter className="justify-end">
+        <Button
+          onClick={() => {
+            void submit();
+          }}
+        >
+          Continue
         </Button>
       </CardFooter>
     </Card>
