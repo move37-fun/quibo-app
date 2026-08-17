@@ -396,8 +396,12 @@ Box 25 ships **inside** the signed list. The existing drift test in
 asserts it falls outside every configured pound cell, which is mechanically stronger
 evidence than the visual review the other six received. Aaron should still eyeball a
 generated PDF with box 25 populated; if that review is wanted first, removing the key
-from the list is a one-line change that makes the paper route refuse cleanly instead of
-mis-filing.
+from the list is a one-line change that makes **both** output formats refuse cleanly
+instead of mis-filing — `prepareSa103sReturn`'s layout invariant is shared by the paper
+route and the online handover (`?format=boxes`), which needs no coordinates at all but
+shares the same refusal so it can never omit box 25 while box 28 still subtracts it. See
+`config/hmrc-pdf-layout.ts`'s own comment on `SA103S_LAYOUT_SIGNED_OFF_BOXES` for the
+full blast radius.
 
 ---
 

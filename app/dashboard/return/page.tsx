@@ -100,9 +100,13 @@ export default async function PreparedReturnPage({
           turnover: authorised.box9,
           totalAllowableExpenses: authorised.box20,
           cisDeducted: authorised.box38,
-          // Not wired here yet — recompute.ts still hardcodes a nil (Task 6
-          // wires the real figure into the snapshot this page reads).
-          capitalAllowances: 0,
+          // Snapshotted alongside the other boxes at authorisation time — see
+          // authorisation-store.ts's AuthorisedFigures.box25. Null means no
+          // car (or a nil allowance nobody asserted), and `Sa103sFigures`
+          // requires a real number rather than defaulting one, so that is the
+          // one place `?? 0` belongs: a genuine nil, not a stand-in for "not
+          // wired yet".
+          capitalAllowances: authorised.box25 ?? 0,
         }}
         taxYear={authorised.taxYear}
         region={authorised.taxRegion}

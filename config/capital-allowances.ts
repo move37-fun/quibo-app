@@ -39,6 +39,19 @@
  *  cost, so the distinction does not yet bite. It is written here because the
  *  obvious later implementation — reducing the pool by the restricted amount —
  *  inflates every subsequent year's allowance, and would reconcile perfectly.
+ *
+ *  ⚠️ A STATED LIMITATION, INHERITED RATHER THAN CHOSEN HERE: this whole feature
+ *  is only ever REACHED when the case has at least one `motor_and_fuel` bank
+ *  line (`hasMotorSpend` in lib/live-questions/questions.ts gates the vehicle
+ *  roster, and every question in this file's flow — method, acquisition, CO2,
+ *  private use — sits behind that roster). A subbie who bought a car this year
+ *  but pays for fuel in cash, or whose statement never shows a motor merchant,
+ *  is never asked any of these questions, gets no allowance and produces no
+ *  withheld reason either — the case looks exactly like one with no car at
+ *  all. This is a product decision about the gate itself, not something this
+ *  module can fix by computing harder: the fix would be asking the roster
+ *  question unconditionally, the way `use_of_home_hours` and
+ *  `turnover_declared` already are, and that is out of scope for this file.
  */
 import { canonicalTaxYear } from "@/config/live-questions";
 import type { Pence } from "@/lib/statement-parse/money";
