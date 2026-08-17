@@ -149,7 +149,7 @@ function ResultStep({
         <p className="text-muted-foreground mt-3 text-xs">
           This estimate is calculated using current-year ({TAX_YEAR}) rates as a
           guide. Your exact figure for {taxYear} will be confirmed on that
-          year&rsquo;s rates.
+          year’s rates.
         </p>
       )}
 

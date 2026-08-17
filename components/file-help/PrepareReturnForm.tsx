@@ -684,8 +684,8 @@ export function PrepareReturnForm({
         <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year
-          from your figures. Once they&apos;re ready, you choose how to file —
-          we don&apos;t file on your behalf.
+          from your figures. Once they're ready, you choose how to file — we
+          don't file on your behalf.
         </p>
 
         <FieldSet className="mt-6">

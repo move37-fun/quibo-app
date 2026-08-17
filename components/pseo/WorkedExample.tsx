@@ -51,7 +51,7 @@ function SignedOffExample({ trade }: { trade: Trade }) {
       <p className="text-muted-foreground mt-2 max-w-xl">
         Say you were paid {formatGBP(ILLUSTRATIVE_TOTAL)} over the year as a{" "}
         {trade.name}, with CIS deducted at the standard 20% and a typical{" "}
-        {trade.name} expense profile. Here&rsquo;s roughly how it works out.
+        {trade.name} expense profile. Here’s roughly how it works out.
       </p>
 
       <dl className="bg-muted mt-6 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm sm:grid-cols-3">
