@@ -19,6 +19,12 @@ import {
 } from "@/components/ui/card";
 import { TRADES } from "@/config/trades";
 
+// Rendered per request, never prerendered. The Navbar's account link renders
+// behind CUSTOMER_DASHBOARD_ENABLED, a Worker var that does not exist during
+// `next build` — prerendering this page would bake the flag as false and drop
+// the only way into an account. See components/site/Navbar.tsx.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Quibo — claim back the CIS tax you overpaid",
   description:
