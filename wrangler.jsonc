@@ -102,6 +102,30 @@
         // the free First-20 cohort until 20 clients have authorised returns, and cohort
         // resolution fails closed. quibo-live currently holds 0 payments.
         "CUSTOMER_DASHBOARD_ENABLED": "true",
+        // "Continue with Google" ON for production — config/google-auth.ts.
+        //
+        // This var is the LAST step, not the first: the flag guards an external
+        // precondition no deploy can satisfy, so it is only ever set once both
+        // consoles already agree with the code. For quibo-live, verified 17 Aug 2026:
+        //   · Google provider enabled, client id 196234819850-… with its secret set;
+        //   · the Google Cloud client accepts the redirect_uri that actually matters,
+        //     https://symmsokstcriudmhjdna.supabase.co/auth/v1/callback (Supabase's,
+        //     NOT ours — registering ours is the classic redirect_uri_mismatch);
+        //   · the Auth URI allow list holds BOTH production hostnames' callbacks,
+        //     https://quibo.co.uk/auth/callback and https://www.quibo.co.uk/auth/callback,
+        //     which matters because "routes" above serves apex and www alike and
+        //     GoogleButton sends window.location.origin — so a customer arriving on
+        //     www would otherwise be bounced to site_url mid-handshake.
+        //
+        // The client id is per-project: quibo-test carries a DIFFERENT one, so setting
+        // this in one environment does nothing for the other.
+        //
+        // IT AUTHORISES NOTHING. Google self-provisions an account where the magic link
+        // would not (LoginForm pins shouldCreateUser: false), but the resulting user is
+        // exactly what handle_new_user makes of any other — a profiles row with role
+        // 'user' — and every dashboard still checks its own flag plus requireAdmin() /
+        // getCurrentProfile().
+        "GOOGLE_AUTH_ENABLED": "true",
         // Admin-dashboard login — LIVE (quibo-live) non-secret publishable key.
         "SUPABASE_ANON_KEY": "sb_publishable_PhGaX-JxUA_7-pzm4PUPpA_qJKb_mQC",
         // Quibo WhatsApp sender for admin replies from the LIVE inbox (non-secret). The
@@ -276,7 +300,19 @@
         // It also lights /signup, which gates on this flag ALONE (config/google-auth.ts
         // is a separate switch for the Google button). That is intended: a customer
         // needs an account before any of the above is reachable by anyone but staff.
-        "CUSTOMER_DASHBOARD_ENABLED": "true"
+        "CUSTOMER_DASHBOARD_ENABLED": "true",
+        // "Continue with Google" ON for staging — config/google-auth.ts. Same reasoning
+        // as the production block above; verified against quibo-test on 17 Aug 2026:
+        // provider enabled with client id 917257362462-… (a DIFFERENT client from
+        // production's — these are per-project and neither environment inherits the
+        // other), secret set, Google Cloud accepting
+        // https://jrfyfzmvrepjnlefimwm.supabase.co/auth/v1/callback, and the Auth URI
+        // allow list holding https://staging.quibo.co.uk/auth/callback.
+        //
+        // quibo-test's allow list also holds http://localhost:3000/**, so the button
+        // works under `npm run dev` too — but only if GOOGLE_AUTH_ENABLED is set in
+        // .dev.vars as well, which this file cannot do.
+        "GOOGLE_AUTH_ENABLED": "true"
       }
     }
   }
