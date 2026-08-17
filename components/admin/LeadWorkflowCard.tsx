@@ -13,7 +13,7 @@
  */
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LeadNotes, type TimelineNote } from "@/components/admin/LeadNotes";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -30,6 +30,19 @@ import { statusStyle } from "@/lib/admin/status";
 
 /** Sentinel for "no owner" — Base UI Select needs a real value per option. */
 const UNASSIGNED = "unassigned";
+
+/**
+ * Status options, in pipeline order, with the same labels `statusStyle` gives the
+ * badges elsewhere in the dashboard.
+ *
+ * Passed to `Select`'s `items` as well as rendered as options, because Base UI
+ * resolves `<SelectValue/>` against `items` and falls back to the raw value: the
+ * closed trigger read "docs_requested" where its own option said "Docs requested".
+ */
+const STATUS_OPTIONS = LEAD_STATUSES.map((status) => ({
+  value: status,
+  label: statusStyle(status).label,
+}));
 
 export interface OwnerOption {
   id: string;
@@ -62,6 +75,17 @@ export function LeadWorkflowCard({
   const [state, setState] = useState<State>({ kind: "idle" });
 
   const saving = state.kind === "saving";
+
+  // Same `items` requirement as STATUS_OPTIONS, and the fault was worse here: an
+  // owner option's value is the profile's UUID, so the closed trigger showed that
+  // id rather than the person's name. Built from a prop, hence not module scope.
+  const ownerOptions = useMemo(
+    () => [
+      { value: UNASSIGNED, label: "Unassigned" },
+      ...owners.map((owner) => ({ value: owner.id, label: owner.name })),
+    ],
+    [owners],
+  );
 
   async function patch(
     payload: { status: string } | { assignedTo: string | null },
@@ -127,7 +151,11 @@ export function LeadWorkflowCard({
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="lead-status">Status</Label>
-            <Select value={localStatus} onValueChange={onStatusChange}>
+            <Select
+              value={localStatus}
+              items={STATUS_OPTIONS}
+              onValueChange={onStatusChange}
+            >
               <SelectTrigger
                 id="lead-status"
                 className="w-full"
@@ -136,11 +164,9 @@ export function LeadWorkflowCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {/* Pipeline order, and labels come from statusStyle so an option
-                    reads identically to its badge elsewhere in the dashboard. */}
-                {LEAD_STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {statusStyle(s).label}
+                {STATUS_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -149,7 +175,11 @@ export function LeadWorkflowCard({
 
           <div className="space-y-2">
             <Label htmlFor="lead-owner">Owner</Label>
-            <Select value={localOwner} onValueChange={onOwnerChange}>
+            <Select
+              value={localOwner}
+              items={ownerOptions}
+              onValueChange={onOwnerChange}
+            >
               <SelectTrigger
                 id="lead-owner"
                 className="w-full"
@@ -158,10 +188,9 @@ export function LeadWorkflowCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
-                {owners.map((o) => (
-                  <SelectItem key={o.id} value={o.id}>
-                    {o.name}
+                {ownerOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>
