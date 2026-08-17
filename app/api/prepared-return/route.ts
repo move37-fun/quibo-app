@@ -695,10 +695,20 @@ export async function POST(request: Request) {
     // Omit the key entirely when not given, so the filler leaves boxes 4–7 untouched.
     ...(bankDetails ? { bankDetails } : {}),
   };
+  // Capital allowances come ONLY from an authorised snapshot. The calculator
+  // path has no vehicle, method or acquisition, so it can never produce one —
+  // and accepting a client-supplied figure here would put an unaudited
+  // deduction on a return the subbie signs. `?? 0` is safe ONLY here: it is
+  // the point where `computeSa103sBoxes` needs a number, not a place that
+  // turns "no car" into "a nil allowance" upstream — `authorised.box25` itself
+  // stays `number | null` all the way from the row.
+  const capitalAllowances = authorised ? (authorised.box25 ?? 0) : 0;
+
   const figures: FilingFigures = {
     turnover,
     totalAllowableExpenses,
     cisDeducted,
+    capitalAllowances,
   };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the

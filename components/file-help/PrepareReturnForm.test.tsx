@@ -42,6 +42,7 @@ const figures: FilingFigures = {
   turnover: 42_000,
   totalAllowableExpenses: 9_000,
   cisDeducted: 8_400,
+  capitalAllowances: 0,
 };
 
 /**

@@ -50,8 +50,8 @@ export function MissingMerchantsNotice({
             ? "One business on your statements"
             : "A few businesses on your statements"}{" "}
           didn&apos;t match anywhere we could ask you about, so any payments to{" "}
-          {count === 1 ? "it" : "them"} aren&apos;t included yet. This
-          isn&apos;t something you need to do anything about right now.
+          {count === 1 ? "it" : "them"} aren't included yet. This isn't
+          something you need to do anything about right now.
         </p>
       </CardContent>
     </Card>

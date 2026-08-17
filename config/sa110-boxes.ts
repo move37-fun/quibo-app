@@ -81,7 +81,17 @@ export const SA110_BOX_MAP = {
 
 /** Real figures the SA110 summary is computed from. Whole pounds, as the SA103S boxes are. */
 export interface Sa110Input {
-  /** SA103S box 21/28/31 — net profit for the year. */
+  /**
+   * SA103S box 31 — total taxable profits for the year, AFTER any capital
+   * allowance in box 25 has been subtracted.
+   *
+   * NOT box 21. The three used to be interchangeable (box21 === box28 ===
+   * box31, because nothing else populated the form's box-28/31 formulas), but
+   * a car claimed on actual costs breaks that identity: box28 = box21 − box25,
+   * and box31 = box28 on this simplified route. Passing box21 here would tax
+   * the profit the allowance was meant to relieve. `null` (the "not positive"
+   * case) must be floored to `0` by the caller — this function does not do it.
+   */
   netProfit: number;
   /** SA103S box 38 — CIS deducted at source. */
   cisDeducted: number;

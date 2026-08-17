@@ -21,10 +21,9 @@ function VatGateStep({ onEdit }: { onEdit: () => void }) {
       </span>
       <h2 className="mt-2 text-2xl font-bold">This one needs a human</h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you&rsquo;re into
-        VAT-registration territory, so a quick estimate won&rsquo;t do your
-        situation justice. Get in touch and we&rsquo;ll work it out with you
-        properly.
+        At {formatGBP(VAT_REGISTRATION_THRESHOLD)} or more you’re into
+        VAT-registration territory, so a quick estimate won’t do your situation
+        justice. Get in touch and we’ll work it out with you properly.
       </p>
 
       <Button
