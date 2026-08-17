@@ -66,6 +66,24 @@ type ContactValues = z.infer<typeof contactSchema>;
 // single source rather than duplicating an option here.
 const NAMED_TRADES = TRADES.filter((t) => t.id !== "other");
 
+/**
+ * The picker's options, built once and used for BOTH the popup items and
+ * `Select`'s `items` prop — Base UI resolves `<SelectValue/>` against `items`, and
+ * without it the closed trigger printed the raw option value, so choosing
+ * bricklayer read "brickie" and "Other / not sure" read "other".
+ *
+ * The label carries its own capital rather than leaning on a `capitalize` class:
+ * the trade names in config/trades.ts are lowercase, and the class would have to
+ * sit on the trigger, where it would also title-case the placeholder.
+ */
+const TRADE_OPTIONS: readonly { value: string; label: string }[] = [
+  ...NAMED_TRADES.map((t) => ({
+    value: t.id,
+    label: t.name.charAt(0).toUpperCase() + t.name.slice(1),
+  })),
+  { value: "other", label: "Other / not sure" },
+];
+
 export function ContactForm() {
   const form = useForm<ContactValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -218,23 +236,22 @@ export function ContactForm() {
                     (optional)
                   </span>
                 </FormLabel>
-                <Select value={field.value} onValueChange={field.onChange}>
+                <Select
+                  value={field.value}
+                  items={TRADE_OPTIONS}
+                  onValueChange={field.onChange}
+                >
                   <FormControl>
                     <SelectTrigger size="lg" className="w-full">
                       <SelectValue placeholder="Select your trade" />
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {NAMED_TRADES.map((t) => (
-                      <SelectItem
-                        key={t.id}
-                        value={t.id}
-                        className="capitalize"
-                      >
-                        {t.name}
+                    {TRADE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
                       </SelectItem>
                     ))}
-                    <SelectItem value="other">Other / not sure</SelectItem>
                   </SelectContent>
                 </Select>
                 <FormMessage />
