@@ -2,7 +2,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const flags = vi.hoisted(() => ({ customerDashboard: true }));
+const flags = vi.hoisted(() => ({
+  customerDashboard: true,
+  supabaseConfigured: true,
+}));
 
 vi.mock("@/config/customer-dashboard", () => ({
   get CUSTOMER_DASHBOARD_ENABLED() {
@@ -10,11 +13,34 @@ vi.mock("@/config/customer-dashboard", () => ({
   },
 }));
 
+// Read at render time by the navbar to decide whether it can hand the browser an
+// anon key for the session-aware label. Both branches must render the same
+// initial wording — see the last test.
+vi.mock("@/lib/supabase/auth-server", () => ({
+  getSupabaseAnonConfig: () =>
+    flags.supabaseConfigured
+      ? { url: "https://x.supabase.co", anonKey: "anon" }
+      : null,
+}));
+
+// Deliberately session-blind: the label swap has its own tests in
+// AccountNavLink.test.tsx. What matters here is the markup the navbar renders
+// before any cookie has been read.
+vi.mock("@/lib/supabase/auth-browser", () => ({
+  createAuthBrowserClient: () => ({
+    auth: { getSession: () => Promise.resolve({ data: { session: null } }) },
+  }),
+}));
+
 import { Navbar } from "./Navbar";
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers — without this a previous render leaks into `screen`.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  flags.customerDashboard = true;
+  flags.supabaseConfigured = true;
+});
 
 /**
  * The front door.
@@ -49,6 +75,20 @@ describe("Navbar", () => {
       expect(
         screen.getByRole("button", { name: /check your refund/i }),
       ).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("renders the same account wording whether or not Supabase is configured", () => {
+    // This navbar is shared chrome on the ISR trade and town pages, so the
+    // cached HTML has to be identical for every visitor. The session-aware
+    // branch and the static fallback must therefore agree on the first paint;
+    // only hydration may change the word.
+    for (const configured of [true, false]) {
+      flags.supabaseConfigured = configured;
+      render(<Navbar />);
+      const link = screen.getByRole("button", { name: /sign in/i });
+      expect(link.getAttribute("href")).toBe("/login");
       cleanup();
     }
   });
