@@ -29,6 +29,45 @@ function claim(claimablePence: number): ConfirmedClaim {
     category: "materials",
     claimablePence,
     evidence: "document",
+    // The unreduced case: this claim IS the sum of its lines, so the screen has
+    // nothing to explain about it.
+    basis: null,
+  };
+}
+
+/**
+ * THE GROUP THAT EXPOSED THE BUG on staging, 14 Aug 2026 — 12 direct debits of
+ * £32.50 (£390.00 gross) claimed at £78.00 because the customer answered "80%
+ * personal". The header was right and the lines were right; nothing on the
+ * screen connected them.
+ *
+ * `over` exists so the cash variants can reuse the 12-line group rather than
+ * restate it — what changes between those cases is the basis, not the lines.
+ */
+function apportionedClaim(over: Partial<ConfirmedClaim> = {}): ConfirmedClaim {
+  return {
+    proposal: {
+      group: {
+        merchantKey: "ee mobile dd",
+        exampleDescription: "EE MOBILE DD",
+        totalPence: 39_000,
+        lines: Array.from({ length: 12 }, (_, i) => ({
+          date: `2025-${String(i + 1).padStart(2, "0")}-01`,
+          description: "EE MOBILE DD",
+          moneyOutPence: 3_250,
+        })),
+      },
+    } as unknown as ConfirmedClaim["proposal"],
+    category: "phone_and_internet",
+    claimablePence: 7_800,
+    evidence: "document",
+    basis: {
+      grossPence: 39_000,
+      declaredSpentPence: null,
+      // PRIVATE use, as stored. The screen must render 20% business.
+      privateUsePercent: 80,
+    },
+    ...over,
   };
 }
 
@@ -344,5 +383,133 @@ describe("AuthorisationSummary", () => {
     // provisional case above: a disabled button invites a workaround.
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
     expect(screen.getByText(/check the points above/i)).toBeTruthy();
+  });
+
+  // Found on staging, 14 Aug 2026, while proving a customer can see and
+  // authorise their box 20 figure. The header read £78.00 over 12 expanded lines
+  // of £32.50 — £390.00 — and every OTHER group's header equalled its lines
+  // exactly, so this one silently didn't. Aaron's standard is that the customer
+  // "needs to be able to see how each figure is made up... for them to reliably
+  // authorise them", and this is the screen that has to meet it.
+  it("explains an apportioned header that does NOT equal its own payment lines", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={{
+          confirmed: [apportionedClaim()],
+          excluded: [],
+          outstanding: [],
+        }}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+
+    const note = container.querySelector('[data-slot="claim-basis"]');
+    expect(note).toBeTruthy();
+    // All three figures, because any two of them still leave the customer doing
+    // arithmetic they cannot check: the gross they can sum from the lines, the
+    // share that was applied, and the claim in the header.
+    expect(note?.textContent).toContain("£390.00 total");
+    expect(note?.textContent).toContain("20% is business use");
+    expect(note?.textContent).toContain("£78.00 is claimed");
+  });
+
+  it("shows the BUSINESS share, never the private one it is stored as", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={{
+          confirmed: [apportionedClaim()],
+          excluded: [],
+          outstanding: [],
+        }}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // 80% PRIVATE is stored; 20% business is what was claimed. Printing "80%"
+    // here would be a plausible-looking sentence that contradicts the figure
+    // beside it — the one mistake in this note that would survive a read-through.
+    expect(
+      container.querySelector('[data-slot="claim-basis"]')?.textContent,
+    ).not.toContain("80%");
+  });
+
+  it("says nothing extra when the claim IS the sum of its lines", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // The common case. A note explaining a difference that isn't there is noise
+    // on a screen already dense with figures.
+    expect(container.querySelector('[data-slot="claim-basis"]')).toBeNull();
+  });
+
+  it("explains a cash withdrawal claimed below what was withdrawn", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={{
+          confirmed: [
+            apportionedClaim({
+              claimablePence: 30_000,
+              basis: {
+                grossPence: 39_000,
+                declaredSpentPence: 30_000,
+                privateUsePercent: null,
+              },
+            }),
+          ],
+          excluded: [],
+          outstanding: [],
+        }}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    const note = container.querySelector('[data-slot="claim-basis"]');
+    // "withdrawn", not "total" — the gross here is cash out of a machine, and
+    // the claim rests on the customer's word about what they spent it on.
+    expect(note?.textContent).toContain("£390.00 withdrawn");
+    expect(note?.textContent).toContain("£300.00 of it was business spend");
+    expect(note?.textContent).toContain("£300.00 is claimed");
+  });
+
+  it("explains a cash withdrawal that was BOTH portioned and apportioned", () => {
+    // Both reductions on one claim — the case a two-kind basis could not have
+    // represented, and the reason the basis carries two nullable reductions
+    // instead. See "apportions a cash withdrawal answered as an apportionable
+    // category" in lib/live-questions/apply.test.ts.
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={{
+          confirmed: [
+            apportionedClaim({
+              claimablePence: 24_000,
+              basis: {
+                grossPence: 39_000,
+                declaredSpentPence: 30_000,
+                privateUsePercent: 20,
+              },
+            }),
+          ],
+          excluded: [],
+          outstanding: [],
+        }}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    const note = container.querySelector('[data-slot="claim-basis"]');
+    expect(note?.textContent).toContain("£390.00 withdrawn");
+    expect(note?.textContent).toContain("£300.00 of it was business spend");
+    expect(note?.textContent).toContain("80% is business use");
+    expect(note?.textContent).toContain("£240.00 is claimed");
   });
 });

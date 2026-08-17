@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type {
   CapitalAllowanceWithheldReason,
@@ -68,6 +69,50 @@ const CAPITAL_ALLOWANCE_WITHHELD_TEXT: Record<
   capital_allowance_inputs_outstanding:
     "Tell us your car's CO2 figure and how much you use it privately, and we'll work out its capital allowance and add it to this total.",
 };
+
+/**
+ * The sentence that makes an apportioned group header reconcile against its own
+ * payment lines — or null when there is nothing to reconcile.
+ *
+ * THE BUG THIS FIXES was found on staging, 14 Aug 2026: an EE MOBILE DD group
+ * header read £78.00 above 12 expanded lines of £32.50 (£390.00). The £78.00 was
+ * CORRECT — the customer had answered "80% personal" — but nothing on the screen
+ * said so, while every other group's header equalled its lines exactly. A
+ * customer who checks the arithmetic on the one group that was apportioned found
+ * a mismatch they could not explain from the screen whose whole purpose is
+ * making the figure checkable.
+ *
+ * GATED ON `claimablePence !== grossPence`, not merely on a non-null basis: a
+ * customer who says all £300 of a cash withdrawal was business has a basis but
+ * no gap, and a note explaining a difference that isn't there is noise on a
+ * screen already dense with figures.
+ *
+ * It RENDERS the stored `claimablePence` and never re-derives it —
+ * `afterPrivateUse` rounds, so recomputing the claim here could print a figure
+ * one penny from the one being authorised. The percentage is shown as BUSINESS
+ * use (`100 - privateUsePercent`); the stored answer is the PRIVATE share, and
+ * inverting it is the one mistake here that would read as perfectly plausible.
+ */
+function basisNote(claim: ConfirmedClaim): string | null {
+  const { basis, claimablePence } = claim;
+  if (basis === null || claimablePence === basis.grossPence) return null;
+
+  // "withdrawn" only for cash, where a declared portion is what makes the gross
+  // a withdrawal rather than a bill.
+  const gross = `${formatPence(basis.grossPence)} ${
+    basis.declaredSpentPence === null ? "total" : "withdrawn"
+  }`;
+  const declared =
+    basis.declaredSpentPence === null
+      ? ""
+      : `, and you told us ${formatPence(basis.declaredSpentPence)} of it was business spend`;
+  const share =
+    basis.privateUsePercent === null
+      ? ""
+      : `, of which ${100 - basis.privateUsePercent}% is business use`;
+
+  return `${gross}${declared}${share} — so ${formatPence(claimablePence)} is claimed.`;
+}
 
 /**
  * The screen that makes the authorisation real rather than decorative.
@@ -208,26 +253,40 @@ export function AuthorisationSummary({
 
         <div className="flex flex-col gap-4">
           <h3 className="font-medium">What makes up this figure</h3>
-          {applied.confirmed.map((c) => (
-            <div
-              key={c.proposal.group.merchantKey}
-              data-slot="claim"
-              className="min-w-0"
-            >
-              <div className="flex justify-between gap-4 text-sm">
-                <span className="min-w-0 flex-1 break-words">
-                  {c.proposal.group.exampleDescription}
-                </span>
-                <span className="tabular-nums">
-                  {formatPence(c.claimablePence)}
-                </span>
+          {applied.confirmed.map((c) => {
+            const note = basisNote(c);
+            return (
+              <div
+                key={c.proposal.group.merchantKey}
+                data-slot="claim"
+                className="min-w-0"
+              >
+                <div className="flex justify-between gap-4 text-sm">
+                  <span className="min-w-0 flex-1 break-words">
+                    {c.proposal.group.exampleDescription}
+                  </span>
+                  <span className="tabular-nums">
+                    {formatPence(c.claimablePence)}
+                  </span>
+                </div>
+                {/* Rendered ABOVE the disclosure, not inside it: the header is
+                    where the mismatch is visible, so a customer must not have to
+                    expand the lines to find out why the two disagree. */}
+                {note !== null && (
+                  <p
+                    data-slot="claim-basis"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {note}
+                  </p>
+                )}
+                {/* The category comes from the CLAIM, never from the proposal: the
+                    customer may have overridden it, and one field — not two —
+                    decides what a claim is filed under. */}
+                <GroupLines group={c.proposal.group} category={c.category} />
               </div>
-              {/* The category comes from the CLAIM, never from the proposal: the
-                  customer may have overridden it, and one field — not two —
-                  decides what a claim is filed under. */}
-              <GroupLines group={c.proposal.group} category={c.category} />
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {applied.excluded.length > 0 && (

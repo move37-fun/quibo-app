@@ -14,6 +14,8 @@ function claim(claimablePence: number): ConfirmedClaim {
     category: "materials",
     claimablePence,
     evidence: "document",
+    // Recompute reads the claimed figure, never how it was arrived at.
+    basis: null,
   };
 }
 

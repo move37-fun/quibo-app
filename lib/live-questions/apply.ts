@@ -33,6 +33,7 @@ import { buildQuestions } from "./questions";
 import {
   type Answer,
   asConfirmed,
+  type ClaimBasis,
   type ConfirmedClaim,
   type Question,
   questionId,
@@ -108,7 +109,7 @@ function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
 
 /**
  * The amount actually claimed, after any private-use percentage the customer
- * supplied.
+ * supplied — PLUS the record of how it got there.
  *
  * GATED ON THE EFFECTIVE CATEGORY, not merely on the merchant. The
  * apportionment answer is stored per merchant, so a customer who accepts a
@@ -116,20 +117,49 @@ function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
  * that needs no apportionment would otherwise keep having 10% shaved off — a
  * silent under-claim. The mirror of `questions.ts`, which only ASKS for a
  * percentage when the effective category needs one.
+ *
+ * `basis` IS THE POINT OF RETURNING A PAIR. This is the only place that knows
+ * why a claim came out below the group's own payment lines, so it is the only
+ * place that can say so; returning the bare number is what left the
+ * authorisation screen showing an apportioned header over gross lines with
+ * nothing to reconcile them. It is null when neither reduction applied — the
+ * claim IS the sum of the lines, and there is nothing to explain.
+ *
+ * `declaredSpentPence` is the CASH portion (null for every other claim), passed
+ * in rather than looked up because only the caller's branch knows it came from a
+ * `cash_withdrawal` answer.
  */
-function claimableAfterApportionment(
-  basePence: number,
+function claimFrom(
+  group: MerchantGroup,
+  declaredSpentPence: number | null,
   category: ExpenseCategoryId,
-  merchantKey: string,
   byId: ReadonlyMap<string, Answer>,
-): number {
-  if (!expenseCategoryById(category)?.needsCustomerApportionment) {
-    return basePence;
-  }
-  const apportion = byId.get(questionId("apportionment", merchantKey));
-  return apportion?.kind === "apportionment"
-    ? afterPrivateUse(basePence, apportion.privateUsePercent)
-    : basePence;
+): { claimablePence: number; basis: ClaimBasis | null } {
+  const basePence = declaredSpentPence ?? group.totalPence;
+  const apportion = expenseCategoryById(category)?.needsCustomerApportionment
+    ? byId.get(questionId("apportionment", group.merchantKey))
+    : undefined;
+  const privateUsePercent =
+    apportion?.kind === "apportionment" ? apportion.privateUsePercent : null;
+
+  return {
+    claimablePence:
+      privateUsePercent === null
+        ? basePence
+        : afterPrivateUse(basePence, privateUsePercent),
+    // Both reductions absent means the header will equal the lines, so a basis
+    // would be a note explaining a difference that isn't there.
+    basis:
+      declaredSpentPence === null && privateUsePercent === null
+        ? null
+        : {
+            // The GROUP total, never `basePence` — the customer sums the lines,
+            // and on a cash claim `basePence` is already the reduced figure.
+            grossPence: group.totalPence,
+            declaredSpentPence,
+            privateUsePercent,
+          },
+  };
 }
 
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
@@ -226,26 +256,29 @@ export function applyAnswers(
         continue;
       }
 
-      // Cash: only the part the customer says was business. An unplaceable
-      // merchant: the whole group, since they told us what the merchant was.
-      const basePence =
-        answer.kind === "cash_withdrawal"
-          ? answer.spentPence
-          : group.totalPence;
+      // Cash: only the part the customer says was business — which is also what
+      // the basis records, so the screen can say why the claim sits below the
+      // withdrawal. An unplaceable merchant: the whole group (null), since they
+      // told us what the merchant was.
+      const declaredSpentPence =
+        answer.kind === "cash_withdrawal" ? answer.spentPence : null;
+
+      const { claimablePence, basis } = claimFrom(
+        group,
+        declaredSpentPence,
+        category,
+        byId,
+      );
 
       confirmed.push({
         proposal: asConfirmed(proposal, answer),
         category,
-        claimablePence: claimableAfterApportionment(
-          basePence,
-          category,
-          group.merchantKey,
-          byId,
-        ),
+        claimablePence,
         // Neither sub-kind has a document behind it. For cash the statement
         // says CASH; for an unknown merchant the statement said nothing we
         // could place. Both are the customer's own assertion.
         evidence: "customer_assertion",
+        basis,
       });
       continue;
     }
@@ -306,16 +339,16 @@ export function applyAnswers(
       continue;
     }
 
+    // No declared portion on this path — a confirmed merchant group claims the
+    // whole group total, so the only reduction available is apportionment.
+    const { claimablePence, basis } = claimFrom(group, null, category, byId);
+
     confirmed.push({
       proposal: asConfirmed(proposal, answer),
       category,
-      claimablePence: claimableAfterApportionment(
-        group.totalPence,
-        category,
-        group.merchantKey,
-        byId,
-      ),
+      claimablePence,
       evidence: "document",
+      basis,
     });
   }
 
