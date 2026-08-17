@@ -174,24 +174,33 @@ supersedes the 14 Aug rehearsal rows.
 
 ### 5.6 The question
 
-`QuestionKind` gains `confirm_personal`.
+`QuestionKind` gains `personal_spend`.
 
 ```ts
 // Question
-| { id: string; kind: "confirm_personal"; group: MerchantGroup; reason: string }
+| { id: string; kind: "personal_spend"; group: MerchantGroup; reason: string }
 
 // Answer
-| { questionId: string; kind: "confirm_personal"; category: ExpenseCategoryId | null }
+| { questionId: string; kind: "personal_spend"; category: ExpenseCategoryId | null }
 ```
 
 `category: null` means *leave it out* and is the expected answer; a category
 means *this was for work, and it was X*. This mirrors `place_unknown` exactly, so
-the `NOT_BUSINESS` sentinel and `CategoryOptions` already in `QuestionRunner.tsx`
-carry straight over.
+the `NOT_BUSINESS` sentinel and `TRANSACTION_CATEGORIES` already in
+`QuestionRunner.tsx` carry straight over.
+
+**It is deliberately NOT called `confirm_personal`.** The `confirm_*` family
+carries a documented trap ([document-intake.md](../../../.claude/rules/document-intake.md)):
+on `confirm_batch`/`confirm_group` a `category: null` means *"no override"* and
+`effectiveCategory` falls back to the stored proposal — and no new row may be
+written that way. Here `null` means *"not a business cost"*, which is
+`place_unknown` semantics and the opposite reading. Naming this question into the
+`confirm_*` family would invite exactly that confusion on a field where the two
+meanings move real money in opposite directions.
 
 In `effective-category.ts`:
 
-- `decidingAnswer` looks up `questionId("confirm_personal", merchantKey)` for a
+- `decidingAnswer` looks up `questionId("personal_spend", merchantKey)` for a
   `personal` outcome.
 - `effectiveCategory` returns `answer.category` for that answer kind, and
   `null` when the outcome is `personal` and nothing has been answered.
@@ -202,8 +211,8 @@ the opposite of the behaviour being fixed.
 ### 5.7 The screen — a second sweep, not new machinery
 
 `buildSteps` currently splits one checklist step (every `confirm_batch`) from the
-per-question singles. It gains a **second sweep group** for `confirm_personal`,
-rendered by a `BatchSweep` parameterised for the exclude direction:
+per-question singles. It gains a **second sweep group** for `personal_spend`,
+rendered by a `PersonalSweep` sibling of `BatchSweep`:
 
 ```
 We've left these out
@@ -212,9 +221,16 @@ We've left these out
   Tick anything that was actually for work.        [Continue]
 ```
 
-Ticking reveals the existing `CategoryOptions` picker for that merchant. Skimming
-this screen and pressing Continue leaves everything excluded — the safe
-direction, and the point of the whole change.
+Each row is a single `<select>` defaulting to **"Leave it out"**, over the shared
+`TRANSACTION_CATEGORIES` list — one control rather than a checkbox that reveals a
+second one, and always in a submittable state. Skimming this screen and pressing
+Continue leaves everything excluded: the safe direction, and the point of the
+whole change.
+
+A **sibling** of `BatchSweep` rather than a parameterisation of it, decided after
+reading the code: the two differ in default state (checked vs left out), copy,
+answer shape, and the presence of a category picker. The shared part is the
+`TRANSACTION_CATEGORIES` constant and `GroupLines`, both already extracted.
 
 Aaron's condition on one-question-per-group still holds: the customer can expand
 a group to see the individual payments before answering (`GroupLines`).
@@ -225,9 +241,15 @@ a group to see the individual payments before answering (`GroupLines`).
 - Answered `null` → `excluded`, reason **"You told us this was personal
   spending."** Attributed to the customer, because that is what happened.
 - Answered with a category → an ordinary `ConfirmedClaim` with evidence
-  `"document"` (there is a real bank line behind it), picking up motor
-  attribution and apportionment through the shared tail, exactly like a rescued
-  cash withdrawal.
+  **`"customer_assertion"`**, picking up motor attribution and apportionment
+  through the shared tail, exactly like a rescued cash withdrawal.
+
+  Not `"document"`, though a real bank line exists. `Evidence` records where the
+  *claim* comes from, and here the classification rests entirely on the customer
+  contradicting our reading of the merchant — which is more of an assertion than
+  `place_unknown`, not less. The backup pack and the second check both key off
+  this field, and an overridden personal call is exactly the kind a reviewer
+  should see marked as asserted.
 
 `hasMotorSpend` already runs `effectiveCategory` over every proposal, so a
 merchant rescued into `motor_and_fuel` correctly triggers the roster and method
@@ -255,9 +277,21 @@ gains a `personal` count, in the categorise route's summary and
 - **Keep the two-function prompt split.** Any edit that moves merchant data into
   `buildCategorisePrompt()` loses the cache prefix on every request and nothing
   looks wrong.
-- **`QuestionRunner.tsx` is 1,869 lines.** The sweep change is the piece most
-  likely to grow. If `BatchSweep` cannot be parameterised cleanly, extract the
-  two sweeps rather than copy-pasting a second one.
+- **Do not name the question into the `confirm_*` family.** See §5.6 — `null`
+  means the opposite thing there, and the repo already carries a trap entry about
+  it.
+- **The categorise route's `rowsToStore` ends in an unguarded fallthrough** that
+  returns a `never_allowable` row. A fourth outcome must get its own branch
+  *before* it; `tsc` catches this today only because `outcome.matched` does not
+  exist on the new variant, which is luck rather than a guard.
+- **`SingleQuestion`'s `default` case is a `never` exhaustiveness check**, so a
+  new `QuestionKind` is a compile error until it has a case — even though
+  `buildSteps` routes every `personal_spend` into the sweep. `confirm_batch` sets
+  the precedent: it is always swept *and* has a single renderer.
+- **`GroupLines` takes `category` as required-and-nullable.** Pass `null` on the
+  personal rows — it renders "Not yet classified". Do not make the prop optional.
+- **`QuestionRunner.tsx` is 1,869 lines.** The sweep change is still the piece
+  most likely to grow.
 - **Stale worktrees break the test run.** `.claude/worktrees/` currently holds
   several checkouts; `vitest.config.ts` excludes them, and if `exclude` is ever
   re-set it must spread `configDefaults.exclude`.
