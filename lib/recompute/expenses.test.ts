@@ -12,6 +12,9 @@ function claim(claimablePence: number): ConfirmedClaim {
     category: "materials",
     claimablePence,
     evidence: "document",
+    // Nothing was reduced, so there is nothing to explain — and summing reads
+    // only `claimablePence` either way.
+    basis: null,
   };
 }
 
