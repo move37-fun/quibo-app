@@ -84,6 +84,20 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
     if (!row.reason) return null;
     return { kind: "unplaceable", reason: row.reason };
   }
+  if (row.outcome === "personal") {
+    // Both fields required, and DROPPED rather than coerced when either is
+    // missing — the same rule as `proposed` above. An unexplained row would put
+    // a merchant on the exclusion screen with nothing to justify it, and a
+    // dropped row at least surfaces in missingMerchantKeys.
+    if (!row.reason) return null;
+    if (!row.confidence || !CONFIDENCE_BANDS.includes(row.confidence))
+      return null;
+    return {
+      kind: "personal",
+      confidence: row.confidence,
+      reason: row.reason,
+    };
+  }
   if (row.outcome === "never_allowable") {
     if (!row.matched) return null;
     // `matched` is deliberately NOT validated against the live NEVER_ALLOWABLE

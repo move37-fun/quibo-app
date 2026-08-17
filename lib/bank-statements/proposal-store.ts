@@ -30,10 +30,10 @@ export interface ProposalRow {
   taxYear: string;
   /** Normalised merchant key. Transcribed narrative: never goes in an audit row. */
   merchantKey: string;
-  outcome: "proposed" | "unplaceable" | "never_allowable";
+  outcome: "proposed" | "unplaceable" | "never_allowable" | "personal";
   /** Null unless `outcome` is "proposed". */
   category: ExpenseCategoryId | null;
-  /** Null unless `outcome` is "proposed". */
+  /** Set for "proposed" and "personal"; null otherwise. */
   confidence: ConfidenceBand | null;
   /** The model's customer-safe sentence. Null for never_allowable. */
   reason: string | null;
