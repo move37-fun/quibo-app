@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
-import type { Answer } from "./types";
+import { type Answer, questionId } from "./types";
 
 function proposal(
   merchantKey: string,
@@ -700,6 +700,82 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed).toHaveLength(1);
     expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
+  });
+
+  it("excludes a personal merchant the customer left out", () => {
+    const netflix = proposal("netflix com dd", {
+      kind: "personal",
+      confidence: "medium",
+      reason: "Streaming entertainment subscription.",
+    });
+    const result = applyAnswers(
+      [netflix],
+      [
+        {
+          questionId: questionId("personal_spend", "netflix com dd"),
+          kind: "personal_spend",
+          category: null,
+        },
+      ],
+    );
+
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toEqual([
+      {
+        group: netflix.group,
+        reason: "You told us this was personal spending.",
+      },
+    ]);
+  });
+
+  // Outstanding, NOT excluded. Collapsing the two would make an unasked question
+  // read as a declined claim — the three-bucket rule this file exists for.
+  it("leaves an unanswered personal merchant outstanding", () => {
+    const result = applyAnswers(
+      [
+        proposal("netflix com dd", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+      [],
+    );
+
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toEqual([]);
+    expect(result.outstanding.some((q) => q.kind === "personal_spend")).toBe(
+      true,
+    );
+  });
+
+  // The classification rests on the customer contradicting our reading of the
+  // merchant, so it is an assertion even though a bank line exists.
+  it("claims a rescued personal merchant as a customer assertion", () => {
+    const result = applyAnswers(
+      [
+        proposal("amazon", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "General online retailer.",
+        }),
+      ],
+      [
+        {
+          questionId: questionId("personal_spend", "amazon"),
+          kind: "personal_spend",
+          category: "tools_and_equipment",
+        },
+      ],
+    );
+
+    expect(result.excluded).toEqual([]);
+    expect(result.confirmed).toHaveLength(1);
+    expect(result.confirmed[0]).toMatchObject({
+      category: "tools_and_equipment",
+      claimablePence: 10_000,
+      evidence: "customer_assertion",
+    });
   });
 });
 

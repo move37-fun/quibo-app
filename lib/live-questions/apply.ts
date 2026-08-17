@@ -221,6 +221,59 @@ export function applyAnswers(
       continue;
     }
 
+    if (outcome.kind === "personal") {
+      const answer = decidingAnswer(proposal, byId);
+      if (!answer) continue; // outstanding, not excluded
+      if (answer.kind !== "personal_spend") continue;
+
+      const category = effectiveCategory(outcome, answer);
+      if (category === null) {
+        // Attributed to the CUSTOMER, not asserted by us. We proposed the
+        // exclusion; they confirmed it. The reason string is shown on screen and
+        // lands in the HMRC-enquiry backup pack, so it has to read as an
+        // explanation a subbie could follow.
+        excluded.push({
+          group,
+          reason: "You told us this was personal spending.",
+        });
+        continue;
+      }
+
+      // Rescued into a real category — from here it is an ordinary claim and
+      // takes the same guards as the unplaceable branch below.
+      const disposition =
+        category === "motor_and_fuel"
+          ? dispositionFor(group.merchantKey)
+          : "claim";
+      if (disposition === "unattributed") continue;
+
+      const refusal =
+        refusalBeforeAsking(category, disposition) ??
+        refusalAfterAnswering(category);
+      if (refusal) {
+        excluded.push({ group, reason: refusal });
+        continue;
+      }
+
+      // No declared portion on this path — a rescued personal merchant claims
+      // the whole group total, same as a confirmed proposed-category group; the
+      // only reduction available is apportionment.
+      const { claimablePence, basis } = claimFrom(group, null, category, byId);
+
+      confirmed.push({
+        proposal: asConfirmed(proposal, answer),
+        category,
+        claimablePence,
+        // Not "document", though a bank line exists. The CLASSIFICATION rests
+        // entirely on the customer contradicting our reading of the merchant,
+        // which is more of an assertion than place_unknown, not less — and the
+        // backup pack and the second check both key off this field.
+        evidence: "customer_assertion",
+        basis,
+      });
+      continue;
+    }
+
     if (outcome.kind === "unplaceable") {
       const answer = decidingAnswer(proposal, byId);
       if (!answer) continue; // outstanding, not excluded
