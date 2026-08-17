@@ -67,16 +67,22 @@ describe("onlineHandoverFrom — the figure rows", () => {
   });
 
   it("carries each box's plain-English hint, not just the bare form label", () => {
-    // Boxes 21, 28 and 31 are the SAME figure on this route. The hint is the only thing on
-    // screen that says so — HmrcBoxGuide has always shown it, and the online surface (the one
-    // the subbie actually types from) showed three identical amounts under three bare labels,
-    // which reads as three separate amounts to add up.
+    // Boxes 21 and 28/31 relate on this route — box 28/31 = box 21 minus any capital
+    // allowance in box 25. The hint is the only thing on screen that says so — HmrcBoxGuide
+    // has always shown it, and the online surface (the one the subbie actually types from)
+    // showed identical-looking amounts under bare labels, which reads as separate amounts
+    // to add up.
     const rows = handover().figures;
     for (const entry of SA103S_BOX_MAP) {
       expect(rows.find((r) => r.box === entry.box)?.hint).toBe(entry.hint);
     }
-    expect(rows.find((r) => r.box === "28")?.hint).toContain(
-      "same figure as box 21",
+    // Must state the relationship to box 21 WITHOUT asserting there is never a capital
+    // allowance to apply — see config/hmrc-boxes.test.ts for the regression this guards.
+    expect(rows.find((r) => r.box === "28")?.hint?.toLowerCase()).toContain(
+      "box 21",
+    );
+    expect(rows.find((r) => r.box === "28")?.hint?.toLowerCase()).not.toContain(
+      "no adjustments",
     );
   });
 

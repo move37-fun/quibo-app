@@ -289,13 +289,28 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // and post a return whose box 28 does not reconcile against the box 25 above it.
     // So: state what the box is, say the figure is ours, and instruct only in the safe
     // direction (no amount shown ⇒ empty).
-    hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. We work this figure out from what you told us — where no amount is shown, the box stays empty.",
+    //
+    // "WE WORK THIS FIGURE OUT FROM WHAT YOU TOLD US" IS GONE, deliberately: that clause
+    // was imprecise on the estimate-based guide, where nothing about a vehicle is EVER
+    // asked — box 25 is `notApplicable` there, not a computed nil, so "from what you told
+    // us" describes a conversation that never happened. The replacement is true on both
+    // surfaces without claiming a question was asked: on the handover it says a real figure
+    // is shown when there is one; on the guide there is never a figure, so the sentence is
+    // vacuously true rather than false.
+    hint: "Tax relief for a vehicle. A car can't go in your expenses, so its relief comes here instead. Where we've worked out a figure, it's shown above — where no amount is shown, the box stays empty.",
   },
   {
     box: "28",
     key: "netBusinessProfit",
     label: "Net business profit for tax purposes",
-    hint: "The same figure as box 21 — you have no adjustments or capital allowances to apply. Leave it blank if box 21 isn't a profit.",
+    // MUST HOLD WHETHER OR NOT A CAPITAL ALLOWANCE EXISTS. The old wording ("you have no
+    // adjustments or capital allowances to apply") was true only while nothing could ever
+    // populate box 25 — the moment a car on actual costs could, this sentence sat directly
+    // beneath a box 25 that just printed a figure, telling the subbie the opposite of what
+    // the row above it showed. Someone who trusts this hint over the printed box 25 copies
+    // box 21 into box 28 by hand, reinstating exactly the over-statement box 25 exists to
+    // remove. The complete-if-positive instruction is the form's own rule and is unchanged.
+    hint: "Box 21, minus any capital allowance shown in box 25 above. Leave it blank if that isn't a profit.",
   },
   {
     box: "31",

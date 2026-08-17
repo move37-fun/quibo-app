@@ -432,6 +432,35 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
   });
 });
 
+describe("box 25 and box 28 hints stay true whether or not a capital allowance exists", () => {
+  // Box 28's hint is shown on BOTH the estimate-based HmrcBoxGuide (box 25
+  // always notApplicable) and the online handover (a real box 25 can be
+  // present) — see OnlineHandover.tsx's "row.hint" and HmrcBoxGuide.tsx's
+  // "entry.hint". One row map, one hint, so it must hold on both surfaces.
+  it("box 28's hint does not assert there are no capital allowances to apply", () => {
+    const box28 = SA103S_BOX_MAP.find((b) => b.box === "28");
+    // The old wording ("you have no adjustments or capital allowances to
+    // apply") is FALSE for anyone with a car on actual costs, sitting right
+    // beneath the box 25 row that just printed one.
+    expect(box28?.hint.toLowerCase()).not.toContain("no adjustments");
+    expect(box28?.hint.toLowerCase()).not.toContain("no capital allowances");
+    // The form's own "complete if positive" rule is still true and must survive.
+    expect(box28?.hint.toLowerCase()).toContain("blank");
+  });
+
+  it("box 25's hint does not claim we asked the customer, on the surface that never does", () => {
+    const box25 = SA103S_BOX_MAP.find((b) => b.box === "25");
+    // The estimate-based guide asks nothing about a vehicle at all (see
+    // NOT_APPLICABLE_ON_THE_ESTIMATE) — "we work this out from what you told
+    // us" is imprecise there, since nothing was ever asked.
+    expect(box25?.hint.toLowerCase()).not.toContain("what you told us");
+    // Must still tell the subbie the figure is OURS, and instruct only in the
+    // safe direction (no amount shown ⇒ empty) — see the hint's own doc block
+    // on why that safe-direction wording is load-bearing.
+    expect(box25?.hint.toLowerCase()).toContain("empty");
+  });
+});
+
 describe("the cash-basis empty-box list after box 25 leaves it", () => {
   it("no longer forbids box 25", () => {
     expect(SA103S_CASH_BASIS_EMPTY_BOXES).not.toContain("25");
