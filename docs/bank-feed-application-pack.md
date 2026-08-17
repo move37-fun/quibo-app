@@ -51,6 +51,12 @@ dashboard Client ID `6a69ca62b66a5b000deec55f`.
 Both were written down **before** the conversation opened, so that a friendly sales reply could not be
 mistaken for an answer to either. Neither is optional; each can invalidate the current design.
 
+> **Status after 17 Aug 2026 (see the chronology).** **Criterion 2 is answered** — (b) plainly, and (c)
+> granted as 200 credits of live data. **Criterion 1 moved against us**: Sara's reading is that showing a
+> customer *any* raw transaction data, *"even the merchant name"*, is the Agency model, and she handed the
+> determination back to us rather than making it. That is an impression, not the written confirmation this
+> gate requires, so a **compliance-team review has been requested**. `BANK_FEED_ENABLED` stays `false`.
+
 1. **The data-recipient model is accepted** for this use case **without agent registration**. The
    original wording asked for it "on the entry tier" — that phrasing is now obsolete, see the
    commercial facts below. The entire regulatory posture rests on this. If Plaid insists on agent
@@ -166,6 +172,74 @@ one. It carried the 12 Aug drill-down completion as its only new fact, restated 
 switched off in every environment until the answer is in writing, and repeated that option (c) on history
 depth is the easiest of the three to grant. **Next chase ~21 Aug** if nothing comes back; she has answered
 same-day twice when actually at her desk, so give her the week before pressing again.
+
+**17 Aug 2026, 15:33 — she replied the same day, superseding the ~21 Aug chase plan above.** Two hours
+and forty minutes after the auto-reply, on her first day back: *"Back at my desk today. Thank you for the
+nudge."* She answered the depth questions in full and, on the regulatory model, handed the determination
+back to us rather than making it. **Criterion 2 is effectively answered; criterion 1 moved AGAINST us.**
+
+- **History depth (b) — answered, and better than feared.** *"'up to 24 months' is a general product
+  claim, not US coverage."* For **UK current accounts** it is *"broadly achievable at the large
+  institutions"* — she named Barclays, HSBC, Lloyds, NatWest, Santander, Monzo, Tide and Revolut. So the
+  dashboard copy is not a US artefact, which is what criterion 2(b) asked.
+- **Two caveats, and the second is the one that bites.** *"A small number of institutions sit below it on
+  current accounts, so it is not universal across the list you sent me."* And: *"credit cards are
+  materially shorter at most of the big banks, often in the 6-to-12-month range. If your subcontractors
+  buy materials on a credit card, that is where your exposure is, not the current account."* **Treat
+  cards as a separate measurement, not a variation on the current-account number** — a subbie putting
+  materials on a card is an ordinary pattern in this trade, and 6–12 months is well under the ~21 the
+  January-2027 claim needs. **Starling and Nationwide were on our list and absent from hers**; that is
+  unexplained, so do not read it either way until asked.
+- **The per-bank table is dead for a stated reason.** *"We don't have a document that signals the exact
+  depth per institution as this is simply impossible measure given that financial institutions change
+  their coverage themselves."* Consistent with 5 Aug. Stop asking.
+- **History depth (c) — GRANTED.** *"we can grant you access to the limited production environment which
+  gives you access to 200 credits worth of live data."* This is the option the pack called the strongest
+  and the one to push, and it converts the go/no-go from an unanswerable paper question into a
+  measurement we run ourselves before committing to a term. **Take it** — while establishing that
+  accepting it does not start a billing clock or imply acceptance of a regulatory model still in dispute.
+
+**The Agency problem, in her words.** *"You would be pushed into the Agency model if you show any of the
+raw transaction data back to your end users, even the merchant name you described in one of your
+examples. This does not effect how you use our co-branding."* She then quoted our own description back —
+each payment classified individually, the customer able to drill from the total into the individual
+payments, confirmation at merchant-group level — and concluded it *"gives me the impression that you
+would fall under the Agency model."*
+
+Three things bound that, and none of them is comfort:
+
+1. **It is not the written determination.** *"For the moment this is up to you to decipher based on the
+   definition I have provided, we can then check this later in more depth with our compliance team if
+   necessary."* A New Business Representative's impression is not what `BANK_FEED_ENABLED` is gated on,
+   and the offer of a compliance review is the thing to take up — **explicitly, now**, rather than
+   deciding it ourselves and being overruled after we have built on it.
+2. **She ruled with the current description in hand.** The 17 Aug chase carried the 12 Aug drill-down
+   completion, and she quoted that exact wording back, so nothing was withheld and the standing coupling
+   rule is satisfied. The determination is not vulnerable to "you told us the old shape".
+3. **The line she draws and Aaron's ruling point opposite ways.** Aaron requires each payment classified
+   to an expense with the detail inspectable behind the total; her line is that showing the customer *any*
+   raw transaction data, *"even the merchant name"*, is Agency. So this cannot be resolved by dropping the
+   feature — it is required by the accountant, and box 20 must be the customer's real figure. The genuine
+   open question, and the one to put to compliance, is whether a **derived merchant group** (grouped
+   before classification; the classifier never sees an amount — it gets a merchant key, one example
+   narrative and a count) is "raw transaction data" at all, and whether showing someone their own payments
+   *solely to confirm the treatment of each for their own return* is providing account information to them
+   or preparing a different work product, as with the credit-scoring and loan-application examples in
+   Plaid's own PSD2 guidance.
+
+**Co-branding is cleared as a separate matter** — *"This does not effect how you use our co-branding"* —
+so the co-branded-consent worry recorded under criterion 1 is not the thing that decides Agency status.
+It stays OFF regardless until the model is confirmed in writing.
+
+**Still unanswered after three messages:** every commercial question — per-connection pricing, minimum
+commitment or floor, whether `/item/remove` stops the billing clock, whether abandoned Link sessions are
+billed, and the DPA / sub-processor list / processing locations. The 6 Aug preface said these were queued
+behind the regulatory review; that review has now produced something, so the queue should clear.
+
+**If the compliance read comes back Agency**, that is the material-cost branch already priced under
+criterion 1 — professional indemnity *and* cyber insurance, director fit-and-proper KYC,
+systems-and-controls evidence, and an FCA PSD Agent registration at four to six weeks. **That, and only
+that, is what goes to Rich**: a determination with a cost, not an impression.
 
 Worth stating plainly, because it bounds how urgent any of this is: **nothing has flowed through the
 pipeline on production.** As at 17 Aug 2026 quibo-live holds 31 leads and **zero** rows in
