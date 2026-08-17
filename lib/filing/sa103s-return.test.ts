@@ -786,3 +786,55 @@ describe("prepareSa103sReturn — the layout invariant", () => {
     ).not.toThrow();
   });
 });
+
+/**
+ * SA110 IS COMPUTED FROM BOX 31, NOT BOX 21 — the same box-21/28/31 identity
+ * break as recompute.ts's tax calculation (CRITICAL, whole-branch review).
+ * `SA110_BOXES_SIGNED_OFF` is false today, so nothing reaches a customer with
+ * this figure yet — but the pages are BUILT and gated, not absent, so a wrong
+ * figure here would print the day that gate opens, in the same envelope as an
+ * SA103S box 31 that already carries the allowance.
+ */
+describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
+  it("taxes the POST-ALLOWANCE profit, not box 21", () => {
+    const withCar = prepareSa103sReturn(
+      fixture({
+        figures: {
+          turnover: 42_000,
+          totalAllowableExpenses: 9_000,
+          cisDeducted: 8_400,
+          capitalAllowances: 1_200,
+        },
+      }),
+    );
+    const withoutCar = prepareSa103sReturn(fixture());
+
+    // Box 21 is identical (£33,000) in both cases — only box 28/31 differ, by
+    // the £1,200 allowance. If SA110 were still built from box21, the two
+    // would produce the SAME tax despite a £1,200 difference in taxable profit.
+    expect(box(withCar, "21")?.value).toBe(box(withoutCar, "21")?.value);
+    expect(box(withCar, "28")?.value).toBe(31_800);
+
+    // £1,200 less taxable profit at 20% income tax + 6% Class 4 NIC (both
+    // £33,000 and £31,800 sit in the basic-rate/main-NIC band) is exactly
+    // £312.00 less combined tax.
+    expect(withoutCar.sa110.totalTaxDue - withCar.sa110.totalTaxDue).toBe(312);
+  });
+
+  it("floors at nil rather than taxing a negative profit, when the allowance wipes it out", () => {
+    const wiped = prepareSa103sReturn(
+      fixture({
+        figures: {
+          turnover: 42_000,
+          totalAllowableExpenses: 9_000,
+          cisDeducted: 8_400,
+          capitalAllowances: 33_000, // >= box21, so box28/31 are null
+        },
+      }),
+    );
+    expect(box(wiped, "28")).toBeUndefined();
+    expect(wiped.sa110.incomeTax).toBe(0);
+    expect(wiped.sa110.class4Nic).toBe(0);
+    expect(Number.isNaN(wiped.sa110.totalTaxDue)).toBe(false);
+  });
+});

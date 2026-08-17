@@ -250,6 +250,88 @@ describe("recompute", () => {
       },
     ]);
   });
+
+  // THE WHOLE-BRANCH DEFECT (see lib/recompute/recompute.ts). Box 21 stopped
+  // equalling box 31 the moment box 25 could carry a figure, and tax computed
+  // from box 21 alone taxes the profit the allowance was meant to relieve.
+  // These two cases are the ones that regression must hold for: a real
+  // allowance moving the tax due, and an allowance large enough to wipe out
+  // the whole taxable profit.
+  describe("tax is computed on box 31 (post-allowance profit), not box 21", () => {
+    it("reduces tax due, and increases the refund, by the allowance's effect on profit", () => {
+      // Same £5,000 of confirmed expenses as the base fixture, so box 21 is
+      // £25,000 either way — only box 31 (and the tax on it) should move.
+      const withCar = recompute(
+        inputWithFirstYearCar({
+          costPence: 2_000_000, // £20,000, high-emission (6%) => £1,200 allowance
+          co2: 120,
+          privateUsePercent: 0,
+        }),
+      );
+      const withoutCar = recompute(input());
+      if (!withCar.ok || !withoutCar.ok) throw new Error("expected ok");
+
+      // Box 21 unaffected: the regression this pins is invisible on that box.
+      expect(withCar.result.boxes.box21).toBe(withoutCar.result.boxes.box21);
+      expect(withCar.result.boxes.box28).toBe(
+        withCar.result.boxes.box21 - 1_200,
+      );
+
+      // £1,200 less taxable profit at 20% income tax + 6% Class 4 NIC (both
+      // profits sit in the basic-rate/main-NIC band) is exactly £312.00 less
+      // tax, i.e. £312.00 more refund. Before the fix these were EQUAL,
+      // because tax was computed from box 21, which the allowance never
+      // touches.
+      expect(withoutCar.result.taxDuePence - withCar.result.taxDuePence).toBe(
+        31_200,
+      );
+      expect(
+        withCar.result.overpaidPence - withoutCar.result.overpaidPence,
+      ).toBe(31_200);
+      expect(withCar.result.taxDuePence).toBe(291_980);
+      expect(withCar.result.overpaidPence).toBe(308_020);
+    });
+
+    it("keeps tax NIL, not NaN, when the allowance wipes out the whole profit", () => {
+      // A £30,000 electric car (100% first-year allowance) against a £25,000
+      // box 21 leaves box 28/31 null (not negative — the form's own "only if
+      // positive" rule), so profit for tax purposes must floor at zero rather
+      // than propagate a null into arithmetic.
+      const out = recompute(
+        inputWithFirstYearCar({
+          costPence: 3_000_000,
+          co2: 0,
+          privateUsePercent: 0,
+        }),
+      );
+      if (!out.ok) throw new Error("expected ok");
+      expect(out.result.boxes.box28).toBeNull();
+      expect(out.result.boxes.box31).toBeNull();
+      expect(out.result.taxDuePence).toBe(0);
+      expect(Number.isNaN(out.result.taxDuePence)).toBe(false);
+      // The whole CIS deduction comes back — no tax due against it.
+      expect(out.result.overpaidPence).toBe(600_000);
+    });
+  });
+
+  // THE MAIN-RATE BAND (1–50 g/km, 18% for 2025/26) — the one rate that
+  // changes between tax years (14% from 6 April 2026), and until now the only
+  // band with no test driving a real cost through to box 25.
+  it("puts a main-rate (1-50 g/km) car's allowance in box 25", () => {
+    const out = recompute(
+      inputWithFirstYearCar({
+        costPence: 1_500_000, // £15,000
+        co2: 30,
+        privateUsePercent: 0,
+      }),
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    // £15,000 x 18% = £2,700.
+    expect(out.result.capitalAllowancePence).toBe(270_000);
+    expect(out.result.boxes.box25).toBe(2_700);
+    expect(out.result.boxes.box28).toBe(out.result.boxes.box21 - 2_700);
+  });
 });
 
 /**

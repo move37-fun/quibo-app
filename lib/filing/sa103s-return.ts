@@ -680,8 +680,15 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     // SA110 summary. Computed from the same figures (net profit and CIS deducted), at full
     // precision — SA110's boxes carry pence, unlike the whole-pound SA103S combs. Whether it is
     // PRINTED is a separate, gated decision; see the field's comment on PreparedReturn.
+    //
+    // BOX 31, NOT BOX 21 — see Sa110Input.netProfit's doc. box21 === box28 === box31 held before
+    // a car's capital allowance could populate box 25; now box28/31 = box21 − box25, so feeding
+    // box21 here would tax the profit the allowance was meant to relieve, in the same envelope
+    // as an SA103S box 31 that already carries the subtraction. `SA110_BOXES_SIGNED_OFF` is
+    // false today, so nothing reaches a customer with this figure yet — but it must be right
+    // the day that gate opens, not fixed the day someone notices it wasn't.
     sa110: computeSa110Figures({
-      netProfit: boxes.box21,
+      netProfit: boxes.box31 ?? 0,
       cisDeducted: boxes.box38,
       region: personal.region,
     }),

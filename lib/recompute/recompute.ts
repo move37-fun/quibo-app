@@ -157,7 +157,20 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
   // so the tax shown reconciles with the figures the form actually prints. A
   // sub-pound difference here would surface as a penny the customer cannot
   // account for against boxes 9/20/21.
-  const profit = boxes.box21;
+  //
+  // BOX 31, NOT BOX 21. Before a car's capital allowance could populate box 25,
+  // box21 === box28 === box31 always held (nothing else populated boxes
+  // 22–27/29/30, so the form's own sums collapsed to box21), and reading box21
+  // here was harmless. That identity broke the moment box25 could carry a
+  // figure: box28 = box21 − box25, and box31 = box28 on this simplified route
+  // — so box21 alone now overstates taxable profit by the whole allowance for
+  // anyone claiming a car on actual costs. Box31 is the form's own final
+  // taxable-profit figure and already carries the box-25 subtraction.
+  // `?? 0` preserves the pre-existing loss behaviour exactly: box31 is null
+  // both when box21 was never positive AND when the allowance wipes out an
+  // otherwise-positive box21, and incomeTaxOn/class4NicOn already floor a
+  // zero-or-negative profit at zero, so this can never produce a NaN.
+  const profit = boxes.box31 ?? 0;
   const taxDue =
     incomeTaxOn(profit - PERSONAL_ALLOWANCE, input.region) +
     class4NicOn(profit);
