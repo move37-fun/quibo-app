@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
+import { effectiveCategory } from "./effective-category";
 import type { Answer } from "./types";
 import { asConfirmed, questionId } from "./types";
 
@@ -65,4 +66,49 @@ describe("asConfirmed", () => {
     // compile-time cast (`proposal as Confirmed`), never a runtime copy.
     expect(asConfirmed(proposal, answer)).toBe(proposal);
   });
+});
+
+// `null` here means "not a business cost" — the place_unknown reading, NOT the
+// confirm_* reading where null means "no override". The kind is deliberately
+// named outside the confirm_* family so the two cannot be confused.
+it("treats a personal_spend answer's null category as no claim", () => {
+  const outcome = {
+    kind: "personal" as const,
+    confidence: "medium" as const,
+    reason: "Streaming entertainment subscription.",
+  };
+  expect(
+    effectiveCategory(outcome, {
+      questionId: questionId("personal_spend", "netflix com dd"),
+      kind: "personal_spend",
+      category: null,
+    }),
+  ).toBeNull();
+});
+
+it("files a rescued personal group under the category the customer named", () => {
+  const outcome = {
+    kind: "personal" as const,
+    confidence: "medium" as const,
+    reason: "General retailer.",
+  };
+  expect(
+    effectiveCategory(outcome, {
+      questionId: questionId("personal_spend", "amazon"),
+      kind: "personal_spend",
+      category: "tools_and_equipment",
+    }),
+  ).toBe("tools_and_equipment");
+});
+
+// Fails CLOSED: an unanswered personal proposal claims nothing. This is the
+// opposite of the behaviour being fixed, where the default leaned toward
+// including the spend.
+it("claims nothing from an unanswered personal proposal", () => {
+  const outcome = {
+    kind: "personal" as const,
+    confidence: "high" as const,
+    reason: "Gym membership.",
+  };
+  expect(effectiveCategory(outcome, undefined)).toBeNull();
 });

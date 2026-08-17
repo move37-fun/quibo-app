@@ -39,6 +39,21 @@ export type QuestionKind =
   | "confirm_group"
   | "place_unknown"
   | "cash_withdrawal"
+  /**
+   * A merchant the classifier recognised as private or household spending.
+   *
+   * NOT named `confirm_personal`, deliberately. On the `confirm_*` kinds a
+   * `category: null` means "no override" and `effectiveCategory` falls back to
+   * the stored proposal — a documented trap (.claude/rules/document-intake.md),
+   * and no new row may be written that way. Here `null` means "not a business
+   * cost", which is the `place_unknown` reading and the opposite conclusion.
+   * Naming this into the confirm family would put two contradictory meanings on
+   * one field that moves real money in both directions.
+   *
+   * The expected answer is `null` — the screen defaults to leaving the spend
+   * out — with a category as the customer's route to say it really was for work.
+   */
+  | "personal_spend"
   | "apportionment"
   | "use_of_home_hours"
   | "use_of_home_months"
@@ -177,6 +192,13 @@ export type Question =
     }
   | {
       id: string;
+      kind: "personal_spend";
+      group: MerchantGroup;
+      /** The classifier's customer-safe sentence. Rendered, never regenerated. */
+      reason: string;
+    }
+  | {
+      id: string;
       kind: "apportionment";
       group: MerchantGroup;
       category: ExpenseCategoryId;
@@ -289,6 +311,15 @@ export type Answer =
   | {
       questionId: string;
       kind: "place_unknown";
+      category: ExpenseCategoryId | null;
+    }
+  /**
+   * `null` = leave it out (the expected answer, and what an untouched screen
+   * submits). A category = the customer overruled us and says it was for work.
+   */
+  | {
+      questionId: string;
+      kind: "personal_spend";
       category: ExpenseCategoryId | null;
     }
   | {
