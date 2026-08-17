@@ -184,6 +184,36 @@ export function categoriseGroups(
       continue;
     }
 
+    // Ordered AFTER the deny list so Aaron's regulated list still wins, and
+    // BEFORE the category lookup because `personal` is deliberately not an
+    // ExpenseCategoryId and would otherwise fall through as unrecognised.
+    if (assignment.category === "personal") {
+      // Fail toward asking on the model's weakest calls. A shaky "probably
+      // personal" that silently defaults to excluded is an under-claim the
+      // customer cannot see, so it becomes a real question instead. Same move
+      // this function already makes for an out-of-config category below.
+      if (assignment.confidence === "low") {
+        proposals.push(
+          asProposal({
+            group,
+            outcome: { kind: "unplaceable", reason: assignment.reason },
+          }),
+        );
+        continue;
+      }
+      proposals.push(
+        asProposal({
+          group,
+          outcome: {
+            kind: "personal",
+            confidence: assignment.confidence,
+            reason: assignment.reason,
+          },
+        }),
+      );
+      continue;
+    }
+
     if (assignment.category === "unknown") {
       proposals.push(
         asProposal({
