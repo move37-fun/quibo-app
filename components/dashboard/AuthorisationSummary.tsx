@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/card";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
-import type { RecomputeResult, WithheldReason } from "@/lib/recompute/types";
+import type {
+  CapitalAllowanceWithheldReason,
+  RecomputeResult,
+  WithheldReason,
+} from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
 
@@ -37,6 +41,32 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
     "Tell us how many months you worked from home and we'll add your use-of-home allowance to this total.",
   vehicle_private_use_not_answered:
     "Tell us how much you use your vehicle privately and we'll add its running costs to this total.",
+};
+
+/**
+ * Customer-readable text for a car's capital allowance withheld from box 25.
+ *
+ * A SEPARATE Record from `WITHHELD_TEXT`, for the same reason `capitalAllowances`
+ * is a separate field on `RecomputeResult`: these reasons are about box 25, not
+ * box 20, and none of them belong in "your total expenses" copy.
+ *
+ * `capital_allowance_not_first_year` in particular must NOT read as "you can't
+ * claim" — it means a human needs to price the car's pool balance, not that the
+ * subbie is ineligible. None of these three promise a figure or a timescale.
+ */
+const CAPITAL_ALLOWANCE_WITHHELD_TEXT: Record<
+  CapitalAllowanceWithheldReason,
+  string
+> = {
+  capital_allowance_rates_not_signed_off:
+    "We can't work out your car's capital allowance for this tax year yet, so it isn't included in this total.",
+  // "A human needs to check this", never "you're not eligible" — the pool
+  // balance for a car bought in an earlier year is cost minus every prior
+  // allowance, a figure this total does not hold and will not guess.
+  capital_allowance_not_first_year:
+    "Your car wasn't bought this tax year, so working out its capital allowance needs someone to check your records by hand. It isn't included in this total yet.",
+  capital_allowance_inputs_outstanding:
+    "Tell us your car's CO2 figure and how much you use it privately, and we'll work out its capital allowance and add it to this total.",
 };
 
 /**
@@ -97,6 +127,28 @@ export function AuthorisationSummary({
             {result.expenses.withheld.map((reason) => (
               <li key={reason}>{WITHHELD_TEXT[reason]}</li>
             ))}
+          </ul>
+        )}
+
+        {/* A withheld car's capital allowance, kept in its OWN list rather than
+            folded into the expenses `withheld` one above: those entries are
+            all about box 20, and this is about box 25 — a different box, with
+            a different figure and a different fix. */}
+        {result.capitalAllowances.some((v) => v.kind === "withheld") && (
+          <ul
+            data-slot="capital-allowance-withheld"
+            className="flex flex-col gap-1 text-sm text-muted-foreground"
+          >
+            {result.capitalAllowances
+              .filter(
+                (v): v is Extract<typeof v, { kind: "withheld" }> =>
+                  v.kind === "withheld",
+              )
+              .map((v) => (
+                <li key={v.vehicleId}>
+                  {CAPITAL_ALLOWANCE_WITHHELD_TEXT[v.reason]}
+                </li>
+              ))}
           </ul>
         )}
 
