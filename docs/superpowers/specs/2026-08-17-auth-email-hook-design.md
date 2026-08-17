@@ -200,7 +200,22 @@ One component, two outputs. The existing `templates.test.tsx` contract survives
 verbatim (it renders with the literal), Stage 1's committed HTML keeps working
 as the rollback layer, and there is no second copy of the markup to drift.
 
-### 4.4 The plaintext part
+### 4.4 Subject lines need one source of truth
+
+Subjects currently live as string literals in the push script's `payload`. Under
+the hook, **we** set the subject too, so a second copy appears — and the symptom
+of drift is a subject line that changes depending on whether the hook happens to
+be on, which is close to invisible in review.
+
+They move to `emails/subjects.ts`, read by both senders. The push script becomes
+`.mts` so it can import it; `tsx` is already how `render-emails.tsx`,
+`import:lead-cohort` and the `probe:*` scripts run.
+
+One wrinkle: `mailer_subjects_reauthentication` contains `{{ .Token }}`, which
+Supabase substitutes **into the subject**. Nothing substitutes it on the hook
+path, so the hook does that replacement itself.
+
+### 4.5 The plaintext part
 
 `@react-email/render` 2.1.0 — already a dependency — supports
 `render(element, { plainText: true })` and exports `toPlainText`, with a
@@ -219,7 +234,7 @@ content: [
 `multipart/alternative` is the preferred one; reversing these hides the branded
 HTML from every client that honours the spec. SendGrid preserves array order.
 
-### 4.5 Provider
+### 4.6 Provider
 
 SendGrid's v3 HTTP API, via a new `SENDGRID_API_KEY` Worker secret declared in
 [lib/env.ts](../../../lib/env.ts) `AppEnv`.
@@ -234,7 +249,7 @@ link-branding task stays on the same provider.
 > stdin and will happily upload an empty string while printing success — see
 > CLAUDE.md's corrections list.
 
-### 4.6 Sub-processor disclosure — smaller than it looks
+### 4.7 Sub-processor disclosure — smaller than it looks
 
 [config/subprocessors.ts](../../../config/subprocessors.ts) lists Supabase,
 Cloudflare, Twilio and Anthropic as `active`; Plaid and Stripe as `planned`.
@@ -263,7 +278,7 @@ Worth naming plainly: SendGrid processes customer email addresses **today**, as
 Supabase's configured SMTP relay. The disclosure is arguably already owed; the
 hook only makes it impossible to overlook.
 
-### 4.7 Failure posture
+### 4.8 Failure posture
 
 Send **synchronously** and return **non-200 on failure**.
 
@@ -277,7 +292,7 @@ auth unblocked, but a send failure becomes invisible: the subbie is told to
 check their email and nothing was ever sent, with no error and no retry. A
 failed signup they can repeat is strictly better than a silent one they cannot.
 
-### 4.8 Rollback is two coordinated flips, not one
+### 4.9 Rollback is two coordinated flips, not one
 
 This is the trap most likely to bite, so it gets a mechanism rather than a note.
 
@@ -297,7 +312,7 @@ push-templates pattern (explicit `--test` / `--live`, `DRY_RUN=1`), setting
 `hook_send_email_enabled`, `hook_send_email_uri` and `hook_send_email_secrets`
 together with the env var, so the pair cannot be half-applied.
 
-### 4.9 The hook is all-or-nothing across email types
+### 4.10 The hook is all-or-nothing across email types
 
 Enabling it takes over **every** `email_action_type`, not just `signup`:
 `magiclink`, `invite`, `recovery`, `email_change`, `reauthentication`, and the
@@ -326,11 +341,11 @@ account.
   unconfigured secret (503, and asserting no send was attempted);
 - URL construction per `email_action_type`;
 - SendGrid payload shape: both parts present, **text/plain before text/html**;
-- a SendGrid failure produces a non-200 from the route (§4.7);
-- an unknown `email_action_type` still sends something (§4.9).
+- a SendGrid failure produces a non-200 from the route (§4.8);
+- an unknown `email_action_type` still sends something (§4.10).
 
 Plus the **sub-processor mirror rule** in `test/subprocessors-gate.test.ts`
-(§4.6): once an email transport exists under `lib/email/`, the Twilio entry must
+(§4.7): once an email transport exists under `lib/email/`, the Twilio entry must
 disclose email. Written to fail first, against the un-widened purpose string, so
 we know the rule actually bites.
 
@@ -341,11 +356,11 @@ the Outlook SCL against the 5 measured on 17 Aug.
 ## 6. Risks
 
 - **Admin sign-in gains a dependency on our Worker and on SendGrid**, inside a
-  5s × 3 budget that must also absorb Worker cold start. Mitigated by §4.8's
+  5s × 3 budget that must also absorb Worker cold start. Mitigated by §4.9's
   two-flip rollback and by Stage 1 staying pushed underneath.
 - **Cold-start latency is untested against that budget.** Worth measuring on
   staging before the production flip rather than assuming.
-- The hook's blast radius is all auth mail (§4.9), which is why it is
+- The hook's blast radius is all auth mail (§4.10), which is why it is
   default-closed and enabled per environment.
 
 ## 7. Out of scope
@@ -354,5 +369,5 @@ the Outlook SCL against the 5 measured on 17 Aug.
 - SendGrid link branding — the paired task.
 - Anything in the SMTP/DNS half of deliverability; SPF, DKIM, DMARC and compauth
   already pass, which is precisely why the content half is what is left.
-- A `recovery` template as customer-facing copy; §4.9 requires only that the
+- A `recovery` template as customer-facing copy; §4.10 requires only that the
   type is *handled*, and password recovery is not part of the current journey.
