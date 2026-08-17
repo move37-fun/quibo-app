@@ -28,6 +28,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { otpSendErrorMessage } from "@/lib/auth/otp-error";
 import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
@@ -56,7 +57,12 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
 
     if (error) {
       setStatus("error");
-      setMessage("Could not send the link. Check the address and try again.");
+      // Shares the signup copy deliberately: the email rate limit is per PROJECT,
+      // so a batch of customer signups can lock a staff member out of this door
+      // too — and "check the address" would send them hunting a typo that isn't
+      // there. A 429 says nothing about whether the address has access, so the
+      // audience-neutral, non-enumerating property of this form is preserved.
+      setMessage(otpSendErrorMessage(error));
       return;
     }
     setStatus("sent");

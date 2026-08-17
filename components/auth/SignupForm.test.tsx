@@ -98,6 +98,26 @@ describe("SignupForm — the provisioning half", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText(/check your email/i)).toBeNull();
   });
+
+  // The project-wide email ceiling is 30/hour (measured 17 Aug 2026) and is
+  // genuinely reachable by a batch of ten plus resends. Past it the customer gets
+  // no account and no link, so the one thing shown to them must not be advice
+  // that cannot work.
+  it("does not blame the address when the project email limit is hit", async () => {
+    mocks.signInWithOtp.mockResolvedValue({
+      error: {
+        code: "over_email_send_rate_limit",
+        status: 429,
+        message: "email rate limit exceeded",
+      },
+    });
+    render(<SignupForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/create my account/i);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/few minutes/i);
+    expect(alert.textContent).not.toMatch(/check the address/i);
+  });
 });
 
 describe("LoginForm — the control", () => {
@@ -112,5 +132,21 @@ describe("LoginForm — the control", () => {
     expect(mocks.signInWithOtp.mock.calls[0][0]).toMatchObject({
       options: { shouldCreateUser: false },
     });
+  });
+
+  // The rate limit is per PROJECT, not per form, so a batch of customer signups
+  // can lock a staff member out of this door. Pinned here because the two forms
+  // must not drift back apart on this one message — /login is the surface where
+  // a colleague hunting a non-existent typo has no other way in.
+  it("gives the same blameless copy when the shared email limit is hit", async () => {
+    mocks.signInWithOtp.mockResolvedValue({
+      error: { code: "over_email_send_rate_limit", status: 429 },
+    });
+    render(<LoginForm url="https://p.supabase.co" anonKey="anon" />);
+    await submit(/email me a sign-in link/i);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/few minutes/i);
+    expect(alert.textContent).not.toMatch(/check the address/i);
   });
 });
