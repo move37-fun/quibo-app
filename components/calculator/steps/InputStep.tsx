@@ -129,6 +129,10 @@ function InputStep({
           <FieldLabel htmlFor="tax-region">Where's your main home?</FieldLabel>
           <Select
             value={region}
+            // Base UI resolves <SelectValue/> against `items`; without it the closed
+            // trigger renders the raw item value, so the subbie read "rest_of_uk".
+            // The tax-year select above needs none because its value IS its label.
+            items={TAX_REGION_OPTIONS}
             onValueChange={(value) => {
               // Base UI hands back `null` when a selection is cleared; ignore that
               // rather than widening the state to accept it — there is always a region.

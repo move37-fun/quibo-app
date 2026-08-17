@@ -83,6 +83,17 @@ describe("InputStep", () => {
     ).toBeTruthy();
   });
 
+  // Base UI's <Select.Value> renders the raw item VALUE unless Select.Root is given
+  // an `items` mapping — so without it the closed trigger read "rest_of_uk" to the
+  // subbie. The tax-year select above never showed the fault because its value and
+  // its label are the same string.
+  it("shows the region's label, not its raw value, on the closed trigger", () => {
+    render(<Harness />);
+    const trigger = screen.getByLabelText(/where's your main home/i);
+    expect(trigger.textContent).toContain("England, Wales or Northern Ireland");
+    expect(trigger.textContent).not.toContain("rest_of_uk");
+  });
+
   it("sizes the money fields for the flow, not base-nova's dense default", () => {
     render(<Harness />);
     // The hero figure goes beyond `lg` deliberately; the optional ones are plain lg.

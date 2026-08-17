@@ -122,9 +122,9 @@ export function HmrcBoxGuide({
         </span>
         <h2 className="mt-4 text-2xl font-bold">Which box gets which figure</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Filing your own {taxYear} return? Here&apos;s where each figure from
-          your estimate goes on the HMRC SA103S (self-employment, short) form.
-          Copy each one across — you stay in control and file it yourself.
+          Filing your own {taxYear} return? Here's where each figure from your
+          estimate goes on the HMRC SA103S (self-employment, short) form. Copy
+          each one across — you stay in control and file it yourself.
         </p>
       </div>
 

@@ -109,9 +109,9 @@ export function AuthorisationSummary({
             className="text-sm text-muted-foreground"
           >
             You told us you sold {formatPence(result.withheldDisposalPence)} of
-            tools or equipment. That counts as income, and it isn&apos;t in
-            these figures yet — we&apos;re confirming how it should be shown on
-            your return and will come back to you before anything is filed.
+            tools or equipment. That counts as income, and it isn't in these
+            figures yet — we're confirming how it should be shown on your return
+            and will come back to you before anything is filed.
           </p>
         )}
 
@@ -133,9 +133,9 @@ export function AuthorisationSummary({
               Your CIS statements show{" "}
               {formatPence(result.declaredCisMaterialsPence)} of materials. That
               is part of what you were paid, so it is in your turnover — but we
-              don&apos;t treat it as a cost, because the statement isn&apos;t
-              proof you paid for anything. Materials you actually bought are
-              claimed from your own receipts and payments instead.
+              don't treat it as a cost, because the statement isn't proof you
+              paid for anything. Materials you actually bought are claimed from
+              your own receipts and payments instead.
             </p>
           )}
 

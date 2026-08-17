@@ -684,8 +684,8 @@ function UseOfHomeHoursQuestion({
          */}
         <p className="text-sm text-muted-foreground">
           Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
-          flat-rate claim applies for use of home — that&apos;s fine, just tell
-          us the real number.
+          flat-rate claim applies for use of home — that's fine, just tell us
+          the real number.
         </p>
       </CardContent>
       <CardFooter className="justify-end">
@@ -1261,8 +1261,8 @@ function PlaceUnknownQuestion({
           What does {question.group.exampleDescription} sell?
         </CardTitle>
         <CardDescription>
-          {formatPence(question.group.totalPence)} total. We couldn&apos;t work
-          this one out from the statement alone.
+          {formatPence(question.group.totalPence)} total. We couldn't work this
+          one out from the statement alone.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
