@@ -48,6 +48,7 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
       box9: 30_000,
       box20: 5_000,
       box21: 25_000,
+      box25: null,
       box28: 25_000,
       box31: 25_000,
       box38: 6_000,
@@ -56,6 +57,8 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     overpaidPence: 276_820,
     withheldDisposalPence: null,
     declaredCisMaterialsPence: null,
+    capitalAllowancePence: 0,
+    capitalAllowances: [],
     ...over,
   };
 }
@@ -219,6 +222,86 @@ describe("AuthorisationSummary", () => {
       ).toBeNull();
       unmount();
     }
+  });
+
+  // Capital-allowance withheld reasons reach RecomputeResult but, before this
+  // fix, nothing rendered them — a subbie who bought a car in an earlier year
+  // got no figure, no explanation and no mention on the one screen whose job
+  // is explaining the figure.
+  it("names a car whose capital allowance is withheld because it wasn't bought this year", () => {
+    render(
+      <AuthorisationSummary
+        result={result({
+          capitalAllowances: [
+            {
+              vehicleId: "v1",
+              kind: "withheld",
+              reason: "capital_allowance_not_first_year",
+            },
+          ],
+        })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // Must not read as ineligible — it means a human needs to price it.
+    expect(screen.getByText(/capital allowance/i)).toBeTruthy();
+    expect(screen.queryByText(/can't claim/i)).toBeNull();
+  });
+
+  it("names a car whose capital allowance is outstanding pending CO2 or private-use answers", () => {
+    render(
+      <AuthorisationSummary
+        result={result({
+          capitalAllowances: [
+            {
+              vehicleId: "v1",
+              kind: "withheld",
+              reason: "capital_allowance_inputs_outstanding",
+            },
+          ],
+        })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/capital allowance/i)).toBeTruthy();
+  });
+
+  it("names a car whose capital allowance is withheld for an unsigned tax year", () => {
+    render(
+      <AuthorisationSummary
+        result={result({
+          capitalAllowances: [
+            {
+              vehicleId: "v1",
+              kind: "withheld",
+              reason: "capital_allowance_rates_not_signed_off",
+            },
+          ],
+        })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/capital allowance/i)).toBeTruthy();
+  });
+
+  it("shows nothing about capital allowances when there is no car at all", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result({ capitalAllowances: [] })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="capital-allowance-withheld"]'),
+    ).toBeNull();
   });
 
   it("shows a second-check flag when one is passed", () => {

@@ -179,12 +179,12 @@ describe("the in-memory store", () => {
     // The id is what the method lock is keyed on, so it is never accepted from
     // a request body — see LiveQuestionStore.createVehicle.
     const store = createInMemoryLiveQuestionStore();
-    const van = await store.createVehicle("p-1", "White Transit", "car_van");
-    await store.createVehicle("p-2", "Someone else's car", "car_van");
+    const van = await store.createVehicle("p-1", "White Transit", "van");
+    await store.createVehicle("p-2", "Someone else's car", "car");
 
     expect(van?.id).toBeTruthy();
     expect(await store.listVehicles("p-1")).toEqual([
-      { id: van?.id, label: "White Transit", kind: "car_van" },
+      { id: van?.id, label: "White Transit", kind: "van" },
     ]);
   });
 

@@ -17,6 +17,21 @@
  *  rule as CATEGORISE_LEAK_MARKERS and RECONCILIATION_LEAK_MARKERS, and sharper
  *  here, because a model that knows the tolerance writes an explanation shaped
  *  to pass it.
+ *
+ *  ⚠️ A CAR'S CAPITAL ALLOWANCE IS NOT COVERED BY ANY RULE HERE, and that is
+ *  correct BY CONSTRUCTION rather than an oversight: `runSecondCheck` operates
+ *  on `ExpenseComponents` and confirmed claims — box 20 — while a capital
+ *  allowance reaches box 25 and reduces box 28 instead (see
+ *  lib/recompute/capital-allowance.ts). None of `maxExpenseRatio`,
+ *  `maxSingleCategoryRatio` or `maxSingleClaimPence` ever sees it, because none
+ *  of them are computed over it. Worth stating plainly because a 100%
+ *  first-year allowance on an electric car can be the single largest deduction
+ *  this product ever produces — potentially larger than the whole of box 20 —
+ *  and whoever eventually flips `SECOND_CHECK_SIGNED_OFF` needs to know the
+ *  biggest number on the return sits entirely outside what these thresholds
+ *  examine. If a check on capital allowances is ever wanted, it needs its own
+ *  rule and its own threshold here, not an assumption that widening these three
+ *  would catch it.
  * ----------------------------------------------------------------------------
  */
 

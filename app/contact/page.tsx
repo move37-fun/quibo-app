@@ -4,6 +4,12 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 
+// Rendered per request, never prerendered. The Navbar's account link renders
+// behind CUSTOMER_DASHBOARD_ENABLED, a Worker var that does not exist during
+// `next build` — prerendering this page would bake the flag as false and drop
+// the only way into an account. See components/site/Navbar.tsx.
+export const dynamic = "force-dynamic";
+
 // Static route: a fixed `contact` segment, which takes precedence over the
 // dynamic `[slug]` trade pages, so there's no publish/notFound gate here.
 export const metadata: Metadata = {

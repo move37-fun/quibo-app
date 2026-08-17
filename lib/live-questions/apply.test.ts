@@ -33,8 +33,11 @@ const motor = proposal("shell", {
  * from a lock handed in beside it — see `methodsFromAnswers`. `applyWith` keeps
  * that plumbing out of each test so the assertions stay about what is claimed.
  */
-const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "car_van" };
-const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "car_van" };
+// Both are "van": this file tests the method-lock/mileage-vs-actuals split,
+// which treats car and van identically, so "van" preserves the original
+// fixture intent — the CAR/VAN names distinguish two vehicles, not two kinds.
+const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+const CAR: Vehicle = { id: "veh-car", label: "Blue Astra", kind: "van" };
 
 const actuals = "actuals" as const;
 const mileage = "mileage" as const;

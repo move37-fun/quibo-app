@@ -38,7 +38,7 @@ Two things to have to hand, neither of which lives in this document:
 > characters** and returns success — that is how the acceptance criteria were once lost from the task
 > note. The task keeps a short brief and points here; the narrative belongs in this file.
 >
-> **Last updated: 10 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
+> **Last updated: 17 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
 > was believed when a decision was taken.
 
 **Contact:** Sara Jusu-Sheriff, New Business Representative, UK & Europe — sjususheriff@plaid.com,
@@ -138,7 +138,49 @@ settled fact. If it has not, send anyway: the draft already tells Sara the point
 will report the answer either way, so she is on notice that the description may be refined and cannot
 later say it was withheld.
 
+**10 Aug 2026, 14:32 — the chase went the SAME DAY, superseding the Wednesday-12-Aug plan above.**
+Aaron answered at 11:43 that morning, which removed the only reason to wait: the email could report the
+accountant question as settled by a chartered accountant rather than pending one. It discharged that
+commitment, pressed the non-agency determination as the single blocking item, offered a call, re-raised
+history depth with option (c) foregrounded, re-listed the six commercial questions, and noted the
+security remediation is in hand. Delivered to Sara, threaded into "Hello from Plaid!".
+
+**12 Aug 2026 — the one piece of work that email left outstanding is finished.** It told Sara the
+payment-level drill-down was already shipped but that "the only outstanding work is to carry that same
+drill-down through to the final expenses total, which we are building". `AuthorisationSummary` landed
+that day (#251) and renders `GroupLines` against each confirmed claim, so the chain from an individual
+payment to the total the customer authorises is now inspectable end to end. Nothing we have told Plaid
+has been contradicted by a build since — checked deliberately, because a determination obtained on a
+description we then revise is worth nothing.
+
+**17 Aug 2026 — chased, and the week of silence has a mundane explanation: Sara was on leave.** The
+chase went at 12:54 and her auto-reply came back four seconds later — out of the office, "will return
+on 17th August", limited email access meanwhile. So the silence is annual leave rather than a stalled
+determination or disinterest, and the chase happens to have landed on her first day back. Precisely: no
+auto-reply fired on the 10 Aug email, so she was **at her desk when it arrived** and has most likely seen
+it; the leave began at some point after 10 Aug 14:32 and nothing dates its start more exactly than that.
+
+The chase was kept short: where does the non-agency determination stand, what is still needed from us,
+and — since it changes what we build — a request to hear a **no** with its reasoning rather than wait for
+one. It carried the 12 Aug drill-down completion as its only new fact, restated that the bank feed stays
+switched off in every environment until the answer is in writing, and repeated that option (c) on history
+depth is the easiest of the three to grant. **Next chase ~21 Aug** if nothing comes back; she has answered
+same-day twice when actually at her desk, so give her the week before pressing again.
+
+Worth stating plainly, because it bounds how urgent any of this is: **nothing has flowed through the
+pipeline on production.** As at 17 Aug 2026 quibo-live holds 31 leads and **zero** rows in
+`parsed_statements`, `categorise_proposals`, `live_question_answers`, `return_authorisations` and
+`bank_feed_transactions`. The customer-facing confirmation step is deployed and reachable
+(`CUSTOMER_DASHBOARD_ENABLED` is now `"true"` in **both** wrangler environments, production included),
+but no customer has yet been shown anything derived from their transactions, and no Open Banking data
+ever has or can be — `BANK_FEED_ENABLED` is unset in both environments.
+
 ### The open commitment that can invalidate the answer
+
+> ✅ **DISCHARGED 10 Aug 2026** — Aaron ruled, and the ruling did **not** require per-payment
+> confirmation, so the description Sara is ruling on never changed. Kept below because the coupling it
+> describes is the general rule, not a one-off: any build that changes what a customer sees must reach
+> her *before* she rules. See the 10 Aug 14:32 and 12 Aug entries above.
 
 The 15:38 email told Sara that whether merchant-group confirmation is sufficient — or whether **each
 payment must be shown individually** — is with our accountant, and that *"if his answer is that each

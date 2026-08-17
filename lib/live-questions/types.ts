@@ -63,7 +63,39 @@ export type QuestionKind =
    * statements plus the customer's declaration. A disposal is invisible to
    * every automated path in the product.
    */
-  | "disposal_proceeds";
+  | "disposal_proceeds"
+  /**
+   * What share of this vehicle is private, asked once per ACTUALS vehicle.
+   *
+   * Aaron, 2026-08-10: "any personal usage adjustments needs to apply to motor
+   * expenses and the capital allowance claim." One percentage per vehicle
+   * governs BOTH — the capital allowance on a car, and that vehicle's
+   * missing_vehicle_costs, which until now were claimed whole.
+   *
+   * Asked for a VAN as well as a car. A van earns no allowance under the cash
+   * basis, but its cash fuel and tax/MOT/insurance are just as apportionable.
+   */
+  | "vehicle_private_use"
+  /**
+   * Was this car bought during the tax year, and for how much.
+   *
+   * FIRST-YEAR ACQUISITIONS ONLY, and the boolean is what enforces it. A
+   * writing-down allowance is a percentage of the written-down value of the
+   * pool, which in the year of acquisition IS the cost — a figure the subbie
+   * knows. In any later year it is cost minus every prior allowance, which we
+   * do not hold and they may not either, so that case is withheld for a human
+   * rather than estimated.
+   */
+  | "vehicle_acquisition"
+  /**
+   * The car's CO2 figure, which picks the band and therefore the rate.
+   *
+   * Asked ONLY when acquisition says the car was bought this year, the same
+   * conditional shape as use_of_home_months on use_of_home_hours: if there is
+   * no allowance to compute, asking is pure friction on a question already
+   * answered "no".
+   */
+  | "vehicle_co2";
 
 /**
  * A question's stable identity.
@@ -112,6 +144,9 @@ export type Question =
   | { id: string; kind: "turnover_declared" }
   | { id: string; kind: "cis_materials_declared" }
   | { id: string; kind: "disposal_proceeds" }
+  | { id: string; kind: "vehicle_private_use"; vehicle: Vehicle }
+  | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
+  | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
   /**
    * Which vehicle this motor spend was for.
    *
@@ -262,7 +297,36 @@ export type Answer =
       category: ExpenseCategoryId | null;
       spentPence: Pence;
     }
-  | { questionId: string; kind: "apportionment"; privateUsePercent: number };
+  | { questionId: string; kind: "apportionment"; privateUsePercent: number }
+  /**
+   * PER VEHICLE. `privateUsePercent` rather than a business-use share, matching
+   * the existing `apportionment` answer, so the two can never be confused at a
+   * call site — inverting one of them silently claims the private share.
+   */
+  | {
+      questionId: string;
+      kind: "vehicle_private_use";
+      vehicleId: string;
+      privateUsePercent: number;
+    }
+  /**
+   * `costPence` is null exactly when `acquiredInTaxYear` is false — a car not
+   * bought this year has no cost to give. Carried in ONE answer rather than
+   * two so the second screen does not exist only to be skipped.
+   */
+  | {
+      questionId: string;
+      kind: "vehicle_acquisition";
+      vehicleId: string;
+      acquiredInTaxYear: boolean;
+      costPence: Pence | null;
+    }
+  | {
+      questionId: string;
+      kind: "vehicle_co2";
+      vehicleId: string;
+      co2GramsPerKm: number;
+    };
 
 /**
  * What the CLIENT posts for the roster question.

@@ -38,6 +38,7 @@ const authState = vi.hoisted(() => ({
     box9: number;
     box20: number;
     box38: number;
+    box25: number | null;
   } | null,
 }));
 vi.mock("@/lib/admin/session", () => ({
@@ -876,6 +877,9 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
       box9: 31_000,
       box20: 7_250,
       box38: 6_200,
+      // No car by default — most snapshots have none. Individual tests
+      // override this to prove box25 reaches box28.
+      box25: null,
       ...overrides,
     };
   }
@@ -906,6 +910,48 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     const boxes = await boxValues(res);
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
+  });
+
+  // Box 25 must feed box 28's subtraction AND appear as its own row: the
+  // return loses the allowance if it does neither, and fails to reconcile
+  // against itself if it does only the first — which is exactly the
+  // non-reconciling return this pair of tasks exists to prevent.
+  it("feeds the snapshot's box 25 into box 28's subtraction", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box25: 1_200 });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    // box21 = box9 (31,000) − box20 (7,250) = 23,750; box28 = box21 − box25.
+    expect((await boxValues(res))["28"]).toBe("22550");
+  });
+
+  it("hands box 25 itself over to the subbie to type in", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box25: 1_200 });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    const boxes = await boxValues(res);
+    expect(boxes["25"]).toBe("1200");
+    // Asserted alongside box 28 so the two can never drift apart on this surface.
+    expect(boxes["28"]).toBe("22550");
+  });
+
+  it("treats a null box 25 as no allowance, not a zero", async () => {
+    state.flag = true;
+    signedInWithAuthorisation({ box25: null });
+
+    const res = await POST(
+      boxesPost({ ...validBody(), authorisedCase: { leadId: LEAD } }),
+    );
+
+    // No car ⇒ box28 equals box21 unreduced.
+    expect((await boxValues(res))["28"]).toBe("23750");
   });
 
   // 404, not 403: the response must not confirm that someone else's lead exists.

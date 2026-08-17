@@ -360,9 +360,53 @@ export function buildQuestions(
     for (const vehicleId of vehiclesOnMethod(caseMethods, "actuals")) {
       const vehicle = roster.find((v) => v.id === vehicleId);
       if (!vehicle) continue;
-      const id = questionId("missing_vehicle_costs", vehicleId);
-      if (!answered.has(id))
-        questions.push({ id, kind: "missing_vehicle_costs", vehicle });
+
+      const costsId = questionId("missing_vehicle_costs", vehicleId);
+      if (!answered.has(costsId))
+        questions.push({ id: costsId, kind: "missing_vehicle_costs", vehicle });
+
+      // ONE private-use share per vehicle, car or van alike: it restricts a
+      // car's capital allowance AND apportions this vehicle's missing costs,
+      // which were previously claimed at 100%. Aaron required the adjustment on
+      // both (2026-08-10).
+      const privateUseId = questionId("vehicle_private_use", vehicleId);
+      if (!answered.has(privateUseId))
+        questions.push({
+          id: privateUseId,
+          kind: "vehicle_private_use",
+          vehicle,
+        });
+
+      // CARS ONLY. Under the cash basis a van's purchase is an ordinary expense
+      // in the year it is paid, so there is no allowance to compute and no
+      // acquisition to ask about. This is the whole reason VehicleKind was
+      // split — see method-lock.ts.
+      if (vehicle.kind !== "car") continue;
+
+      const acquisitionId = questionId("vehicle_acquisition", vehicleId);
+      if (!answered.has(acquisitionId)) {
+        questions.push({
+          id: acquisitionId,
+          kind: "vehicle_acquisition",
+          vehicle,
+        });
+        // The CO2 question below is conditional on this answer, so there is
+        // nothing to decide until it arrives.
+        continue;
+      }
+
+      // CO2 only for a car actually bought this year. Conditional for the same
+      // reason use_of_home_months is: with no allowance to compute, the
+      // question is friction on one already answered "no".
+      const acquisition = byId.get(acquisitionId);
+      if (
+        acquisition?.kind === "vehicle_acquisition" &&
+        acquisition.acquiredInTaxYear
+      ) {
+        const co2Id = questionId("vehicle_co2", vehicleId);
+        if (!answered.has(co2Id))
+          questions.push({ id: co2Id, kind: "vehicle_co2", vehicle });
+      }
     }
   }
 

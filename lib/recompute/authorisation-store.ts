@@ -55,6 +55,15 @@ export interface AuthorisedFigures {
   box20: number;
   /** Box 38 — CIS deducted. */
   box38: number;
+  /**
+   * Box 25 — capital allowances on a car on actual costs. Null means no car,
+   * and the box stays empty on the form.
+   *
+   * Snapshotted rather than re-derived because it feeds box 28: printing a box
+   * 28 reduced by an allowance the form does not show would be a return that
+   * fails to reconcile against itself.
+   */
+  box25: number | null;
 }
 
 export interface AuthorisationStore {
@@ -85,8 +94,14 @@ export interface AuthorisationStore {
   servedClientCount(): Promise<number | null>;
 }
 
-/** The row shape, split out so both implementations build it identically. */
-function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
+/**
+ * The row shape, split out so both implementations build it identically.
+ * Exported for authorisation-store.test.ts, which asserts on it directly —
+ * box25 in particular, where the only observable difference between "no car"
+ * and "a nil allowance nobody asserted" is null surviving as null rather than
+ * becoming 0.
+ */
+export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
   const { result } = input;
   return {
     lead_id: input.leadId,
@@ -96,6 +111,9 @@ function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
     box9: result.boxes.box9,
     box20: result.boxes.box20,
     box21: result.boxes.box21,
+    // Null means no car (or a nil allowance nobody asserted) and must reach the
+    // row as null, never 0 — see AuthorisedFigures.box25.
+    box25: result.boxes.box25,
     box28: result.boxes.box28,
     box31: result.boxes.box31,
     box38: result.boxes.box38,
@@ -119,7 +137,7 @@ function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
 function toAuthorisedFigures(
   row: Record<string, unknown>,
 ): AuthorisedFigures | null {
-  const { tax_year, tax_region, box9, box20, box38 } = row;
+  const { tax_year, tax_region, box9, box20, box38, box25 } = row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
     return null;
   }
@@ -130,6 +148,13 @@ function toAuthorisedFigures(
   ) {
     return null;
   }
+  // box25 is the one NULLABLE box here: a legitimate null means no car (or an
+  // authorisation that predates the column), so it fails the row only when
+  // it's neither a number nor null — anything else (a string, undefined from
+  // a missing key) is a corrupt record, same treatment as the boxes above.
+  if (typeof box25 !== "number" && box25 !== null) {
+    return null;
+  }
   return {
     taxYear: tax_year,
     // Narrowed by the caller, which holds the region vocabulary; the store
@@ -137,6 +162,7 @@ function toAuthorisedFigures(
     // wrote itself.
     taxRegion: tax_region as TaxRegion,
     box9,
+    box25,
     box20,
     box38,
   };
@@ -198,7 +224,7 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
   async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
     const { data, error } = await this.client
       .from("return_authorisations")
-      .select("tax_year, tax_region, box9, box20, box38")
+      .select("tax_year, tax_region, box9, box20, box38, box25")
       .eq("lead_id", leadId)
       .order("authorised_at", { ascending: false })
       .order("seq", { ascending: false })
