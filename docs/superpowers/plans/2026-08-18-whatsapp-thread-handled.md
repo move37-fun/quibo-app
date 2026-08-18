@@ -102,8 +102,8 @@ comment on column public.admin_audit_log.action is
 
 - [ ] **Step 2: Verify it is idempotent and self-consistent — do NOT apply it**
 
-Run: `rtk proxy grep -c "if not exists" supabase/migrations/20260818120000_whatsapp_thread_handled.sql`
-Expected: `3` (two columns + the index).
+Run: `rtk proxy grep -n "if not exists" supabase/migrations/20260818120000_whatsapp_thread_handled.sql`
+Expected: 3 DDL clauses (two column adds + the index). Use `grep -n`, not `grep -c`: the rationale comment quotes the phrase "if not exists" in prose, so a count returns 4 and reads as a defect that isn't one.
 
 Run: `rtk proxy grep -o "categorise_proposed | thread_handled" supabase/migrations/20260818120000_whatsapp_thread_handled.sql`
 Expected: one match — proof the new action was appended to the inherited list rather than replacing it.
