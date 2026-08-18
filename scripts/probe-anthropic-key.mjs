@@ -46,7 +46,9 @@
  * (18 Aug 2026: a healthy 404 from a staging.quibo.co.uk tab read as production being
  * proven), which is why the snippet now returns `host` alongside the status.
  *
- * KNOWN RESULTS: staging proven non-empty 18 Aug 2026 (404 not_found).
+ * KNOWN RESULTS: staging and production both proven non-empty 18 Aug 2026 (404
+ * not_found each), production confirmed with host: 'quibo.co.uk' in the result. Re-run
+ * after any secret put — that is the only event that can change the answer.
  *
  * ── OUTCOMES ─────────────────────────────────────────────────────────────────
  *   404 {"error":"not_found"}        → PROVEN NON-EMPTY. Past the credential check.
