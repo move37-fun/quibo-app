@@ -21,7 +21,7 @@ export interface ChainCall {
   methods: { name: string; args: unknown[] }[];
 }
 
-/** The builder methods the admin reads use. */
+/** The builder methods the admin reads use, plus `update` for the one write that is stubbed. */
 const METHODS = [
   "select",
   "order",
@@ -30,6 +30,7 @@ const METHODS = [
   "eq",
   "limit",
   "maybeSingle",
+  "update",
 ] as const;
 
 export function chainClient(queue: ChainResult[], calls: ChainCall[]) {

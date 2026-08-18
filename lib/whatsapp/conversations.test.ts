@@ -89,6 +89,13 @@ describe("newestMessages", () => {
     expect(String(select?.args[0])).not.toContain("*");
   });
 
+  it("projects handled_at, so the badge can tell a dismissed thread from a live one", async () => {
+    queue.push(ok([waRow()]));
+    await newestMessages();
+    const select = calls[0].methods.find((m) => m.name === "select");
+    expect(String(select?.args[0])).toContain("handled_at");
+  });
+
   it("returns [] on a query error instead of throwing", async () => {
     queue.push(failed());
     await expect(newestMessages()).resolves.toEqual([]);

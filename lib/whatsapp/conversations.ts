@@ -21,7 +21,7 @@ export * from "@/lib/whatsapp/thread";
  * `as unknown as WaMessage[]`, so TypeScript can't catch a mismatch either).
  */
 const MESSAGE_SELECT =
-  "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at";
+  "id, lead_id, direction, channel, from_number, to_number, body, status, sent_at, handled_at";
 
 /** Read every WhatsApp message (server). Small volume in v1; newest-first. */
 export async function getAllMessages(): Promise<WaMessage[]> {
