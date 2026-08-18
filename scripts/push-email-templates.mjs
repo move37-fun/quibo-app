@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI script: console output is the interface. */
 /**
- * Push the branded auth email templates (magic link, invite, email change,
- * reauthentication) to a Supabase project
+ * Push the branded auth email templates (signup confirmation, magic link, invite,
+ * email change, reauthentication) to a Supabase project
  * via the Management API (PATCH /v1/projects/{ref}/config/auth). Reads the rendered
  * HTML from supabase/email-templates/ — run `npm run render:emails` first if you
  * edited the templates.
@@ -69,6 +69,9 @@ async function main() {
 
   const projectRef = PROJECT_REFS[envName];
   const payload = {
+    mailer_subjects_confirmation:
+      "Confirm your email to finish signing up to Quibo",
+    mailer_templates_confirmation_content: readTemplate("confirmation"),
     mailer_subjects_magic_link: "Your Quibo sign-in link",
     mailer_templates_magic_link_content: readTemplate("magic-link"),
     mailer_subjects_invite: "You've been invited to Quibo",
@@ -81,7 +84,7 @@ async function main() {
 
   if (process.env.DRY_RUN === "1") {
     console.log(
-      `DRY_RUN=1 — would PATCH ${envName} (${projectRef}) with magic_link + invite + email_change + reauthentication templates. Not writing.`,
+      `DRY_RUN=1 — would PATCH ${envName} (${projectRef}) with confirmation + magic_link + invite + email_change + reauthentication templates. Not writing.`,
     );
     return;
   }
@@ -103,7 +106,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    `  ✓ pushed magic_link + invite + email_change + reauthentication templates to ${envName} (${projectRef})`,
+    `  ✓ pushed confirmation + magic_link + invite + email_change + reauthentication templates to ${envName} (${projectRef})`,
   );
 }
 

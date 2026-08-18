@@ -10,6 +10,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { render } from "@react-email/render";
+import Confirmation from "../emails/confirmation";
 import EmailChange from "../emails/email-change";
 import Invite from "../emails/invite";
 import MagicLink from "../emails/magic-link";
@@ -18,6 +19,8 @@ import Reauthentication from "../emails/reauthentication";
 const OUT_DIR = "supabase/email-templates";
 
 const templates = [
+  // Highest-volume email: every self-serve signup gets one.
+  { name: "confirmation", element: <Confirmation /> },
   { name: "magic-link", element: <MagicLink /> },
   { name: "invite", element: <Invite /> },
   { name: "email-change", element: <EmailChange /> },
