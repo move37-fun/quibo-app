@@ -39,20 +39,25 @@ afterEach(() => {
 });
 
 describe("AccountNavLink", () => {
-  it("says Sign in to a visitor with no session", async () => {
+  it("sends a visitor with no session to /signup, not /login", async () => {
+    // THE FUNNEL FIX. This is the only account link on every marketing and
+    // trade page, and it used to point a first-time subbie at /login — the one
+    // door that pins shouldCreateUser: false, so GoTrue answered with 422
+    // otp_disabled and the form blamed their address. /signup creates the
+    // account, and for an address that already exists it just emails the link.
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
     const link = await screen.findByRole("button", { name: "Sign in" });
-    expect(link.getAttribute("href")).toBe("/login");
+    expect(link.getAttribute("href")).toBe("/signup");
   });
 
-  it("says My account once a session is found", async () => {
+  it("says My account once a session is found, and keeps /login", async () => {
     state.session = { user: { id: "u1" } };
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
     const link = await screen.findByRole("button", { name: "My account" });
-    // The destination deliberately does NOT change: /login redirects an
-    // authenticated visitor to their own home per role, which the browser
+    // The signed-in destination deliberately does NOT change: /login redirects
+    // an authenticated visitor to their own home per role, which the browser
     // cannot decide (role is never a client claim).
     expect(link.getAttribute("href")).toBe("/login");
   });
@@ -65,7 +70,12 @@ describe("AccountNavLink", () => {
     state.session = { user: { id: "u1" } };
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    const first = screen.getByRole("button", { name: "Sign in" });
+    expect(first).toBeTruthy();
+    // The cached HTML therefore carries /signup, which is safe for a signed-in
+    // visitor who clicks before hydration: /signup redirects them through
+    // signedInHomePath exactly as /login does.
+    expect(first.getAttribute("href")).toBe("/signup");
     expect(
       await screen.findByRole("button", { name: "My account" }),
     ).toBeTruthy();

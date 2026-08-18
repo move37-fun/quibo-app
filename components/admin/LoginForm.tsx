@@ -33,7 +33,24 @@ import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
-export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
+export function LoginForm({
+  url,
+  anonKey,
+  accountsEnabled,
+}: {
+  url: string;
+  anonKey: string;
+  /**
+   * Whether self-serve sign-up exists in this environment. Evaluated SERVER-side
+   * in app/login/page.tsx (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly
+   * like DoneStep's own `accountsEnabled` — never read from client env.
+   *
+   * It decides only what an unknown address is TOLD: pointing someone at /signup
+   * where that route 404s is the dead end app/login/page.tsx already guards
+   * against when it hides its sign-up link.
+   */
+  accountsEnabled: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string | null>(null);
@@ -57,12 +74,24 @@ export function LoginForm({ url, anonKey }: { url: string; anonKey: string }) {
 
     if (error) {
       setStatus("error");
-      // Shares the signup copy deliberately: the email rate limit is per PROJECT,
+      // Shares the rate-limit copy deliberately: the email limit is per PROJECT,
       // so a batch of customer signups can lock a staff member out of this door
       // too — and "check the address" would send them hunting a typo that isn't
-      // there. A 429 says nothing about whether the address has access, so the
-      // audience-neutral, non-enumerating property of this form is preserved.
-      setMessage(otpSendErrorMessage(error));
+      // there.
+      //
+      // The other branch that matters here is `otp_disabled`, which on THIS form
+      // means the address has no account: shouldCreateUser is false, so GoTrue
+      // refuses rather than provisioning. It now says so and points at /signup
+      // instead of blaming a perfectly good address. That does confirm an
+      // account's absence — see otp-error.ts for why it was already observable
+      // from the two visibly different outcomes, and why shouldCreateUser: false
+      // is still the control doing the real work.
+      setMessage(
+        otpSendErrorMessage(error, {
+          surface: "signin",
+          canSignUp: accountsEnabled,
+        }),
+      );
       return;
     }
     setStatus("sent");

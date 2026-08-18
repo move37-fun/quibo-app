@@ -55,7 +55,9 @@ describe("Navbar", () => {
     flags.customerDashboard = true;
     render(<Navbar />);
     const link = screen.getByRole("button", { name: /sign in/i });
-    expect(link.getAttribute("href")).toBe("/login");
+    // /signup, not /login: a signed-out visitor is the case this navbar serves
+    // on every page, and /login cannot create an account for a first-time one.
+    expect(link.getAttribute("href")).toBe("/signup");
   });
 
   it("offers NO account link while the customer dashboard is dark", () => {
@@ -79,16 +81,20 @@ describe("Navbar", () => {
     }
   });
 
-  it("renders the same account wording whether or not Supabase is configured", () => {
+  it("renders the same account wording AND href whether or not Supabase is configured", () => {
     // This navbar is shared chrome on the ISR trade and town pages, so the
     // cached HTML has to be identical for every visitor. The session-aware
     // branch and the static fallback must therefore agree on the first paint;
     // only hydration may change the word.
+    //
+    // The href is part of that agreement, which is why the fallback moved to
+    // /signup too — a fallback still pointing at /login would reintroduce the
+    // dead end for exactly the visitors who cannot be identified.
     for (const configured of [true, false]) {
       flags.supabaseConfigured = configured;
       render(<Navbar />);
       const link = screen.getByRole("button", { name: /sign in/i });
-      expect(link.getAttribute("href")).toBe("/login");
+      expect(link.getAttribute("href")).toBe("/signup");
       cleanup();
     }
   });

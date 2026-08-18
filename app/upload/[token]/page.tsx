@@ -152,14 +152,21 @@ export default async function UploadPage({
 
           Shown only when accounts are lit, and only for a lead we resolved —
           a link to sign in is useless on an expired token where we cannot even
-          say whose case it is. Deliberately points at /login rather than
-          /signup: this subbie already exists as a lead, and the sign-in page
-          links onward to sign-up for anyone who needs it.
+          say whose case it is.
+
+          POINTS AT /signup, and used to point at /login on the reasoning that
+          "this subbie already exists as a lead". That conflated two different
+          records: a `leads` row is not an `auth.users` account, and this page's
+          audience is precisely the imported cohort that has never had one (28 of
+          31 live leads arrived from Meta or a CSV, so no account exists to sign
+          in to). /login therefore answered them with 422 otp_disabled. /signup
+          creates the account, and emails a plain sign-in link to anyone who
+          turns out to have one already, so it is correct for both.
         */}
         {CUSTOMER_DASHBOARD_ENABLED && progressLeadId && (
           <p className="text-muted-foreground mt-8 text-center text-sm">
             Want to follow your claim without this link?{" "}
-            <Link href="/login" className="text-foreground underline">
+            <Link href="/signup" className="text-foreground underline">
               Sign in
             </Link>{" "}
             with the email address you gave us.
