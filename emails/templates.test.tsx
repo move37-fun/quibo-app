@@ -1,6 +1,7 @@
 import { render } from "@react-email/render";
 import { describe, expect, it } from "vitest";
 import { QuiboEmailLayout } from "./components/QuiboEmailLayout";
+import Confirmation from "./confirmation";
 import EmailChange from "./email-change";
 import Invite from "./invite";
 import MagicLink from "./magic-link";
@@ -27,6 +28,11 @@ const templates = [
     name: "reauthentication",
     Component: Reauthentication,
     placeholder: "{{ .Token }}",
+  },
+  {
+    name: "confirmation",
+    Component: Confirmation,
+    placeholder: "{{ .ConfirmationURL }}",
   },
 ] as const;
 
@@ -85,5 +91,35 @@ describe("QuiboEmailLayout footer", () => {
     );
     expect(html).toContain("A different reason entirely.");
     expect(html).not.toContain("a sign-in was requested");
+  });
+});
+
+// This email is the only one that reaches a reader with no Quibo account, so
+// the two things that make it different from its four siblings are pinned here.
+describe("confirmation email", () => {
+  it("never claims an account that does not exist yet", async () => {
+    const html = await render(<Confirmation />);
+    expect(html).not.toContain("a sign-in was requested");
+    expect(html).toContain("used to sign up for Quibo");
+  });
+
+  // The deliverability half of the fix. Measured 17 Aug 2026, the stock email
+  // carried 123 characters of visible text around a single link and Outlook
+  // scored it SCL 5 on content alone. The link must therefore also appear as
+  // readable text, not only as a button href.
+  it("shows the link as visible text as well as a button", async () => {
+    const html = await render(<Confirmation />);
+    const occurrences = html.split("{{ .ConfirmationURL }}").length - 1;
+    expect(occurrences).toBeGreaterThanOrEqual(2);
+  });
+
+  it("carries substantially more visible text than the stock email's 123 characters", async () => {
+    const html = await render(<Confirmation />);
+    const visible = html
+      .replace(/<[^>]*>/g, " ")
+      .replace(/[​-‍﻿]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    expect(visible.length).toBeGreaterThan(300);
   });
 });
