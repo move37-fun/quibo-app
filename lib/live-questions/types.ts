@@ -39,6 +39,21 @@ export type QuestionKind =
   | "confirm_group"
   | "place_unknown"
   | "cash_withdrawal"
+  /**
+   * A merchant the classifier recognised as private or household spending.
+   *
+   * NOT named `confirm_personal`, deliberately. On the `confirm_*` kinds a
+   * `category: null` means "no override" and `effectiveCategory` falls back to
+   * the stored proposal — a documented trap (.claude/rules/document-intake.md),
+   * and no new row may be written that way. Here `null` means "not a business
+   * cost", which is the `place_unknown` reading and the opposite conclusion.
+   * Naming this into the confirm family would put two contradictory meanings on
+   * one field that moves real money in both directions.
+   *
+   * The expected answer is `null` — the screen defaults to leaving the spend
+   * out — with a category as the customer's route to say it really was for work.
+   */
+  | "personal_spend"
   | "apportionment"
   | "use_of_home_hours"
   | "use_of_home_months"
@@ -177,6 +192,13 @@ export type Question =
     }
   | {
       id: string;
+      kind: "personal_spend";
+      group: MerchantGroup;
+      /** The classifier's customer-safe sentence. Rendered, never regenerated. */
+      reason: string;
+    }
+  | {
+      id: string;
       kind: "apportionment";
       group: MerchantGroup;
       category: ExpenseCategoryId;
@@ -291,6 +313,15 @@ export type Answer =
       kind: "place_unknown";
       category: ExpenseCategoryId | null;
     }
+  /**
+   * `null` = leave it out (the expected answer, and what an untouched screen
+   * submits). A category = the customer overruled us and says it was for work.
+   */
+  | {
+      questionId: string;
+      kind: "personal_spend";
+      category: ExpenseCategoryId | null;
+    }
   | {
       questionId: string;
       kind: "cash_withdrawal";
@@ -361,6 +392,51 @@ export interface VehicleRosterDraft {
 export type AnswerDraft = Answer | VehicleRosterDraft;
 
 /**
+ * How a claim got from the bank's figure to the claimed one.
+ *
+ * WHY THIS IS CARRIED rather than recomputed at render time. The authorisation
+ * screen shows a group header (the claim) above the group's payment lines (the
+ * gross), and where a reduction applied those two legitimately disagree — a
+ * phone group of 12 × £32.50 = £390.00 claimed at £78.00 because the customer
+ * said 80% personal. Before this existed the reduction was applied and
+ * forgotten, so the screen whose entire purpose is that the figure is checkable
+ * showed an £78.00 header over £390.00 of lines with nothing to reconcile them.
+ * Aaron's standard is that the customer "needs to be able to see how each figure
+ * is made up... for them to reliably authorise them", and a mismatch they cannot
+ * explain from the screen fails it.
+ *
+ * NOT derivable from `claimablePence` and the group total: dividing one by the
+ * other cannot tell an apportionment from a cash portion, and `afterPrivateUse`
+ * rounds, so the percentage would be a guess on a regulated figure.
+ *
+ * TWO INDEPENDENT REDUCTIONS, each nullable, rather than a two-kind union —
+ * because a cash withdrawal routed to an apportionable category takes BOTH (see
+ * "apportions a cash withdrawal answered as an apportionable category" in
+ * apply.test.ts: £400 withdrawn, £300 declared as business spend, 20% private
+ * use, £240 claimed). A union would have made that case unrepresentable, and the
+ * screen would have explained only half of the gap.
+ */
+export interface ClaimBasis {
+  /**
+   * Σ the group's money-out lines — `group.totalPence`, which is exactly what
+   * `GroupLines` renders and therefore what the customer sums by hand.
+   */
+  grossPence: Pence;
+  /**
+   * Cash withdrawals only: the part the customer said was business spend. Null
+   * for every other claim, and that null is also how the screen knows to say
+   * "withdrawn" rather than "total".
+   */
+  declaredSpentPence: Pence | null;
+  /**
+   * The PRIVATE-use share the customer gave, null when the category needed none.
+   * Private, not business, matching the `apportionment` answer it comes from —
+   * see the warning on that variant. The screen renders `100 - privateUsePercent`.
+   */
+  privateUsePercent: number | null;
+}
+
+/**
  * A claim the customer actually made.
  *
  * The wrapper is not decoration. `category` MAY differ from the proposed one
@@ -373,6 +449,16 @@ export interface ConfirmedClaim {
   category: ExpenseCategoryId;
   claimablePence: Pence;
   evidence: Evidence;
+  /**
+   * Why `claimablePence` is not simply the sum of the lines — null when it IS,
+   * which is the common case and needs no explaining.
+   *
+   * REQUIRED, not optional, and required for the same compliance reason
+   * `GroupLines.category` is: an optional field lets a future call site mint a
+   * reduced claim with no explanation behind it, on the one screen whose job is
+   * making the figure checkable, and nothing would fail.
+   */
+  basis: ClaimBasis | null;
 }
 
 /**

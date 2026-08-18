@@ -210,4 +210,61 @@ describe("summariseProposals", () => {
         .attempted,
     ).toBe(true);
   });
+
+  it("rebuilds a stored personal row", () => {
+    const summary = summariseProposals(
+      [group("netflix com dd")],
+      [
+        row("netflix com dd", {
+          outcome: "personal",
+          category: null,
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+    );
+
+    expect(summary.missingMerchantKeys).toEqual([]);
+    expect(summary.proposals[0].outcome).toEqual({
+      kind: "personal",
+      confidence: "medium",
+      reason: "Streaming entertainment subscription.",
+    });
+  });
+
+  // Symmetric with the `proposed` branch: a row that cannot form a valid outcome
+  // is DROPPED into missingMerchantKeys, never coerced. A personal row with no
+  // reason would otherwise put an unexplained merchant on the exclusion screen.
+  it("drops a personal row with no reason", () => {
+    const summary = summariseProposals(
+      [group("netflix com dd")],
+      [
+        row("netflix com dd", {
+          outcome: "personal",
+          category: null,
+          reason: null,
+        }),
+      ],
+    );
+
+    expect(summary.proposals).toEqual([]);
+    expect(summary.missingMerchantKeys).toEqual(["netflix com dd"]);
+  });
+
+  it("drops a personal row whose confidence is not a known band", () => {
+    const summary = summariseProposals(
+      [group("netflix com dd")],
+      [
+        row("netflix com dd", {
+          outcome: "personal",
+          category: null,
+          confidence: "certain" as never,
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+    );
+
+    expect(summary.proposals).toEqual([]);
+    expect(summary.missingMerchantKeys).toEqual(["netflix com dd"]);
+  });
 });

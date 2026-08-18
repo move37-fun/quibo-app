@@ -14,8 +14,11 @@
  *
  *  Most of this stack is BUILT BUT DARK — and "dark" is not the same as "flag
  *  off". BILLING_ENABLED is now `true` (13 Aug 2026) while Stripe still receives
- *  nothing, because the customer dashboard is unreachable in production and every
- *  lead resolves to the free cohort; BANK_FEED_ENABLED still defaults false. So
+ *  nothing, because every lead resolves to the free cohort so no mandate form
+ *  ever renders (`payments` is 0 rows on quibo-live, re-verified 18 Aug 2026).
+ *  That is now the ONLY reason: the customer dashboard being unreachable used to
+ *  be given as a second one and is no longer true. BANK_FEED_ENABLED still
+ *  defaults false. So
  *  read the STATUS field, never a config flag, to know who actually receives
  *  data. The previous role-based list named "our payment processor"
  *  and "our FCA-regulated Open Banking provider" as CURRENT recipients anyway —
@@ -220,16 +223,29 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     // STILL "planned" even though BILLING_ENABLED became `true` on 13 Aug 2026,
     // and that is deliberate: the flag arms the rail, it does not make Stripe a
-    // recipient. No card can reach Stripe today — CUSTOMER_DASHBOARD_ENABLED is
-    // unset in production so the mandate form cannot render, and every lead
-    // resolves to the free cohort. Naming Stripe as a CURRENT recipient now would
-    // be the exact overstatement this file's header warns about.
+    // recipient. No card has reached Stripe — `payments` is 0 rows on quibo-live
+    // (re-verified 18 Aug 2026) — because every lead resolves to the free cohort,
+    // so `needsCard` is never true and the mandate form never renders. Naming
+    // Stripe as a CURRENT recipient now would be the exact overstatement this
+    // file's header warns about.
     //
-    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG. Flip it when the mandate form
-    // can actually render for a real customer — i.e. when CUSTOMER_DASHBOARD_ENABLED
-    // is set in production and a lead can resolve to PAID_COHORT. That is the same
-    // deploy that first sends card data to Stripe, so the disclosure has to land
-    // with it, not after.
+    // ⚠️ ONE OF THE TWO REASONS THIS COMMENT USED TO GIVE HAS LAPSED. It said
+    // CUSTOMER_DASHBOARD_ENABLED was unset in production so the mandate form
+    // could not render; it is `"true"` in both wrangler environments and on
+    // `main` (production in #306). The dashboard renders. Only the cohort holds.
+    //
+    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG, AND IT IS NO LONGER A DEPLOY.
+    // The old trigger — "when CUSTOMER_DASHBOARD_ENABLED is set in production and
+    // a lead can resolve to PAID_COHORT… that is the same deploy that first sends
+    // card data to Stripe" — is half spent and its premise is now wrong: the
+    // remaining condition is the served-client counter, and
+    // `cohortForServedCount` hands out PAID_COHORT BY ITSELF once 20 returns have
+    // been authorised. So the first customer whose card reaches Stripe can arrive
+    // with NO code change and NO deploy to hang this disclosure on, which means
+    // this entry can go stale silently — the failure mode the header calls a
+    // compliance gap. Flip to "active" when a lead first resolves to PAID_COHORT
+    // (watch `return_authorisations` approaching 20 distinct `lead_id`), not when
+    // some future deploy reminds you.
     status: "planned",
     registrationNumber: "08480771",
     confirmed: true,

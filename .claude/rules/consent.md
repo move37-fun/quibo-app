@@ -48,8 +48,14 @@ them suppressed: the site `Footer`, and
 because the banner rendering there was only half the promise — once dismissed there was
 no way back to it without navigating out to the marketing site, and withdrawal has to be
 as easy as consent. The whole site `Footer` is deliberately **not** used there (it carries
-marketing navigation into a signed-in tax surface); the layout mounts that one control and
-nothing else. If either mount ever lands on `/admin` or `/login` — or if `/dashboard` is
+marketing navigation into a signed-in tax surface); the layout holds **two** controls and
+nothing else — this one, and a **Sign out** form posting to `/auth/signout`, added 17 Aug
+2026 for the same reason in a different register. The customer surface had no sign-out at
+all (the app's only one is the admin sidebar's), which trapped a signed-in customer whose
+email matched no case: that card's only link is `/#trades`, and the navbar's "Sign in"
+redirects an authenticated visitor back to `/dashboard`. It sits on the shell rather than
+on that card because a customer *with* a case had no exit either. If either mount ever
+lands on `/admin` or `/login` — or if `/dashboard` is
 ever put back on the prefix list — `CookieSettingsLink` becomes a silently dead button and
 would then need the `suppressed` check; don't add it speculatively now, there's no such
 mount to protect yet.
@@ -88,17 +94,30 @@ mount to protect yet.
   resident, Meta's own automatic collection (button-click subscription, automatic advanced
   matching — both configured server-side in Events Manager) can send the current URL
   without any call from our code, and a gated `useEffect` cannot prevent that. The
-  load-bearing mitigation is that the soft-navigation precondition doesn't currently
-  exist: no public page contains a `<Link>` or `router.push` into `/admin` or `/login`
+  load-bearing mitigation **used to be** that the soft-navigation precondition did not
+  exist: no public page contained a `<Link>` or `router.push` into `/admin` or `/login`
   (`/dashboard` dropped out of this concern in Task 9 — it is no longer suppressed, so a
-  soft navigation there fires `PageView` normally, like any other customer page) — the
-  Navbar and Footer carry no sign-in link, and the only entry is a hard
-  navigation ([app/auth/callback/route.ts](../../app/auth/callback/route.ts)'s redirect
-  from an email link). **Adding any client-side link from a public page into an internal
-  route creates the residency path and would then require real teardown** — check for
-  this before adding one (e.g. a future "Staff login" footer link would quietly delete the
-  invariant this bullet relies on). This matches the layer's existing revoke policy
-  ("reload-to-clear; no runtime teardown") rather than inventing a second one.
+  soft navigation there fires `PageView` normally, like any other customer page), so the
+  only entry was a hard navigation
+  ([app/auth/callback/route.ts](../../app/auth/callback/route.ts)'s redirect from an email
+  link). **That is no longer true, and this bullet asserted it for three days after it
+  stopped being true.** `components/site/Navbar.tsx` is shared chrome on every public page
+  and has carried a client-side `<Link href="/login">` behind `CUSTOMER_DASHBOARD_ENABLED`
+  since #302 (14 Aug 2026); corrected here 17 Aug. A visitor who granted consent and then
+  clicks it soft-navigates into `/login` with `fbevents.js` resident, which is precisely
+  the residency path the sentence above says cannot happen.
+  - **What survives of the mitigation, and it is genuinely narrower:** the URL exposed
+    this way is the static `/login`, which carries no record identifier. The fault this
+    whole section exists for was `/admin/leads/<uuid>` telling Meta which customer a staff
+    member had open, and **`/admin` still has no client-side link from any public page.**
+    So the exposure is one fixed path rather than a customer id.
+  - **Teardown is still not built.** That is a decision to take deliberately, not to
+    infer from this correction; it matches the layer's existing revoke policy
+    ("reload-to-clear; no runtime teardown") rather than inventing a second one.
+  - **Before widening that link, price teardown first.** Pointing a signed-in visitor's
+    "My account" straight at `/dashboard`, or adding a "Staff login" footer link, each
+    enlarge what leaks. The 17 Aug session-aware label deliberately did **not** widen it:
+    `AccountNavLink` changes only the wording and keeps the href at `/login`.
 - **Hard limits on pixel events** (also in `config/consent.ts`): `PageView` and `Lead`
   only — no `CompleteRegistration`/`Purchase`/custom events, and never any monetary or tax
   figure as an event parameter. Both are bare events.

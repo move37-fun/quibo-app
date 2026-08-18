@@ -115,6 +115,20 @@ CIS parsing deliberately extracts **no identity fields** — no subcontractor UT
 
 **Three stages.** `groupMoneyOut` takes `Reconciled<ParsedBankStatement>[]` — so an unreconciled statement cannot reach this library, a compile error rather than a convention — and deterministically buckets every money-out line by normalised merchant key, largest spend first; no model involved. `buildCategorisePrompt`/`renderGroupsForPrompt` then ask a model which of the nine `config/expense-categories.ts` kinds each merchant represents, sending only the merchant key, one example narrative and a transaction count — never an amount, and never Aaron's allowability wording (that lives in each category's `rule` field, explicitly kept out of the prompt; the model sees only `hint`). `categoriseGroups` validates the response and applies `NEVER_ALLOWABLE` **before** honouring the model's answer, so no confidence level can talk spend past the deny list.
 
+**A fourth outcome: `personal`.** The classifier can say a merchant is private or
+household spending, which is neither a category nor an admission that it could not
+tell. It exists because the first real run (14 Aug 2026) returned `NETFLIX.COM DD`
+and `PUREGYM LEEDS CITY` as `other` — an allowable category — with reasons arguing
+the opposite: the model knew what they were and had nowhere to put them, since
+`unknown` means "I cannot tell what this sells" and every other option is a kind of
+business cost. `personal` is deliberately **not** an `ExpenseCategoryId`, so
+`expenseCategoryById` cannot resolve it and it cannot be filed into box 20. It is a
+proposal to EXCLUDE that the customer confirms (the `personal_spend` question,
+which defaults to leaving the spend out), never a ruling — contrast
+`never_allowable`, which is Aaron's signed-off deny list, is stated rather than
+asked, and still runs first. A `low`-confidence personal call degrades to
+`unplaceable` so the model's weakest judgements are asked about properly.
+
 **`Proposal`, never a claim.** Mirrors `Reconciled<T>`: `asProposal` is the only function that can produce a `Proposal`, and `Confirmed` — a proposal the customer has approved — is declared in `types.ts` but **unconstructible in this library**; nothing here returns one. Only the live-questions step (below) owns that constructor. That is what makes "no AI-suggested category reaches a return unconfirmed" a compile-time guarantee rather than a rule someone has to remember.
 
 > ⛔ **`NEVER_ALLOWABLE` is filled but deliberately NARROW — know what it does not catch.** Aaron confirmed the list on 5 Aug 2026 ("Never allowable list is correct") and [config/expense-categories.ts](../../config/expense-categories.ts) now carries it, with `EXPENSE_TAXONOMY_SIGNED_OFF` **`true`**. It covers fines and penalties, the trader's own drawings or wages, and their personal tax and NI. Entries are matched with `text.includes`, so they are specific multi-word strings chosen for **precision over coverage** — a bare `"fine"` would deny "Fine Foods", a bare `"drawings"` would deny the draughtsman supplier a subbie genuinely pays, and `"congestion charge"` would deny the base charge, which *is* allowable travel. A false positive here under-claims: the safe direction, but still a wrong return.
@@ -139,7 +153,7 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 
 | Module | Responsibility |
 | --- | --- |
-| [types.ts](../../lib/live-questions/types.ts) | `Question`/`Answer` (twelve kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
+| [types.ts](../../lib/live-questions/types.ts) | `Question`/`Answer` (eighteen kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
 | [questions.ts](../../lib/live-questions/questions.ts) | `buildQuestions` — the outstanding set, a pure function of `(proposals, answers, locks, knownVehicles)` |
 | [apply.ts](../../lib/live-questions/apply.ts) | `applyAnswers` — confirmed / excluded / outstanding, the three-bucket split that keeps "declined" distinct from "not asked yet" |
 | [cash.ts](../../lib/live-questions/cash.ts) | `isCashWithdrawal` — an amount-blind categoriser can't tell an ATM line from a merchant, so this gets its own question kind |
@@ -256,3 +270,28 @@ belongs to this area.
   written that way. If a "pick a different category" control is ever added to a confirm
   screen, it sends a different id through the same field; do not reintroduce `null` as
   "no override".
+
+- **Reading `personal_spend`'s `category: null` as "no override"** — it means
+  **"not a business cost"**, the `place_unknown` reading. The `confirm_*` kinds use
+  null for the opposite ("no override", falling back to the stored proposal), which
+  is why this question is deliberately NOT named `confirm_personal`. Getting the two
+  the wrong way round either claims spend the customer asked us to leave out, or
+  drops spend they rescued — and both render perfectly.
+
+- **Trusting the compiler to catch a new `QuestionKind` everywhere** — adding one
+  is FOUR edits (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
+  the producer `buildQuestions`, the renderer `QuestionRunner`, and the server
+  validator `isValidAnswer` in [app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)),
+  and only three of them are compiler-enforced. `SingleQuestion`'s `never`
+  exhaustiveness check catches a missing renderer case at build time, and the
+  `Question`/`Answer` unions catch a missing producer or type at the same time —
+  but `isValidAnswer` is a `switch (v.kind)` over an untyped request body
+  (`value: unknown`), so a missing case there is silent by construction: it falls
+  to `default: return false` and compiles clean. This is exactly what shipped with
+  `personal_spend` — every answer the new screen posted 400ed, and because
+  `buildSteps` places that sweep before every other question, one `personal`
+  merchant on a case made the ENTIRE remaining questionnaire unreachable, with
+  `tsc` and every other kind's tests green throughout. Do instead: when adding a
+  `QuestionKind`, grep `isValidAnswer` for the new kind's name and write its case
+  by hand before calling the union "wired everywhere" — a green `npm run typecheck`
+  proves nothing about this one file.

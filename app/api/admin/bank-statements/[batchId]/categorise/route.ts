@@ -124,6 +124,12 @@ export interface CategoriseReport {
   batchId: string;
   merchants: number;
   proposed: number;
+  /**
+   * Merchants the classifier read as private or household spending. Reviewed
+   * against the first real batch: this is the number that says whether the
+   * classifier is reaching for the exclusion sensibly or over-eagerly.
+   */
+  personal: number;
   unplaceable: number;
   neverAllowable: number;
   /**
@@ -423,6 +429,19 @@ export async function POST(
         matched: null,
       };
     }
+    if (outcome.kind === "personal") {
+      return {
+        ...common,
+        outcome: "personal" as const,
+        // No category: `personal` is deliberately not an ExpenseCategoryId.
+        category: null,
+        confidence: outcome.confidence,
+        reason: outcome.reason,
+        // No deny-list entry fired — this is the classifier's reading, and the
+        // customer confirms it. `matched` belongs to never_allowable alone.
+        matched: null,
+      };
+    }
     return {
       ...common,
       outcome: "never_allowable" as const,
@@ -439,6 +458,7 @@ export async function POST(
     batchId,
     merchants: groups.length,
     proposed: proposals.filter((p) => p.outcome.kind === "proposed").length,
+    personal: proposals.filter((p) => p.outcome.kind === "personal").length,
     unplaceable: proposals.filter((p) => p.outcome.kind === "unplaceable")
       .length,
     neverAllowable: proposals.filter(

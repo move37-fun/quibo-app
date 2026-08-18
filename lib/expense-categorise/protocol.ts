@@ -70,6 +70,11 @@ function renderCategoryMenu(): string {
  * part of the decision it is qualified to make. Whether the spend is claimable,
  * and in what proportion, is Aaron's rule set and the customer's private-use
  * percentage, applied later in code.
+ *
+ * That question now has one more legitimate answer than the taxonomy has
+ * categories. `personal` is descriptive — it says what KIND of spend this is,
+ * not whether it may be claimed — so it stays inside what this step is
+ * qualified to decide, and no allowability wording enters the prompt.
  */
 export function buildCategorisePrompt(): string {
   return [
@@ -82,11 +87,14 @@ export function buildCategorisePrompt(): string {
     "",
     'If you cannot tell what a merchant sells, use "unknown". A merchant marked "unknown" is expected and useful; a confident-looking answer for a merchant you did not recognise is a serious error.',
     "",
+    'If you can tell what a merchant sells and it is private or household spending — entertainment, streaming, gyms, holidays, personal shopping, ordinary groceries bought for home — use "personal". This is a different answer from "unknown": use it when you DO recognise the merchant and it simply has nothing to do with running a trade.',
+    "",
     "Rules you must not break:",
     "- Return exactly one entry for every merchantKey you were given, using that exact string.",
     "- Do not invent a merchantKey, and do not merge or split the merchants you were given.",
-    '- Use only the kind identifiers listed above, or "unknown". Never invent a new one.',
+    '- Use only the kind identifiers listed above, or "personal", or "unknown". Never invent a new one.',
     '- Judge only from the narrative in front of you. If it is ambiguous, that is "unknown".',
+    '- Use "other" only for a cost that is genuinely for the business. If a merchant does not sell anything a trade would buy, it is "personal", never "other".',
     "- Set confidence to high only when the narrative names a merchant whose trade you recognise unambiguously.",
     "- Keep each reason to one short sentence describing what the merchant sells.",
     "- Return ONE JSON object and nothing else: no prose, no explanation, no markdown fences.",
@@ -138,8 +146,13 @@ export const CATEGORISE_RESPONSE_SCHEMA = {
           merchantKey: { type: "string" },
           category: {
             type: "string",
+            // `personal` and `unknown` sit ALONGSIDE the taxonomy, never inside
+            // it: neither is an ExpenseCategoryId, so neither can be resolved by
+            // `expenseCategoryById` or filed as a claim. That is what makes a
+            // personal classification structurally incapable of reaching box 20.
             enum: [
               ...EXPENSE_CATEGORIES.map((category) => category.id),
+              "personal",
               "unknown",
             ],
           },
