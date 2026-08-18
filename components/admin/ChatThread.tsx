@@ -103,6 +103,16 @@ export function ChatThread({
   // Reusing `error` would optimistically revert the flag on a failed dismissal while showing
   // the staff member nothing. This renders in the header instead, which is unconditional.
   const [handledError, setHandledError] = React.useState<string | null>(null);
+  // In-flight guard for the dismiss/undo button, mirroring `sending` above: without it a
+  // real double-click sends `next` and then its negation as two concurrent POSTs, and
+  // whichever response lands last — not the click order — would decide the final state.
+  // `handledSending` drives the button's `disabled` prop for the UI; the actual
+  // re-entrancy check below reads `handledInFlight` (a ref), because React batches state
+  // updates — two clicks dispatched back-to-back, before the next render flushes, would
+  // both read the SAME (stale) `handledSending` value from their closures. A ref is
+  // mutated and read synchronously, so it can't race with itself that way.
+  const [handledSending, setHandledSending] = React.useState(false);
+  const handledInFlight = React.useRef(false);
   const newest = messages[messages.length - 1];
   const canDismiss = newest?.direction === "inbound";
   const isHandled = pendingHandled ?? Boolean(newest?.handled_at);
@@ -120,6 +130,12 @@ export function ChatThread({
     setMessages((shown) => mergeThreadMessages(initialMessages, shown));
     // Server truth supersedes the optimistic flag; keeping it would pin the button to a
     // stale value after an undo made elsewhere (or in another tab).
+    //
+    // This reset fires on EVERY AutoRefresh tick (initialMessages gets a new identity
+    // each poll, changed or not), so a tick landing between the click and the server
+    // commit can briefly show the button's pre-click state before the next server render
+    // corrects it. That flicker is expected and self-healing — do not remove this reset to
+    // "fix" it, which would instead pin the button to a stale value indefinitely.
     setPendingHandled(null);
   }, [initialMessages]);
   // Auto-scroll to the newest message. messages.length is an intentional trigger
@@ -185,17 +201,44 @@ export function ChatThread({
    * Mark the thread as needing no reply, or undo it. Optimistic: the button flips at
    * once and `router.refresh()` re-renders the page so the sidebar badge follows. A
    * failure puts the button back rather than leaving a lie on screen.
+   *
+   * Sends `expectedMessageId` — the id of the newest message THIS component actually
+   * rendered — so the server can refuse (409) if a new message has arrived since: without
+   * that compare-and-swap, the route would resolve "newest" fresh at write time and could
+   * stamp a message nobody has read, silently clearing the badge for a thread that still
+   * needs a reply.
    */
   async function setHandled(next: boolean) {
-    if (!contact) return;
+    // handledInFlight guards the in-flight window: a real double-click fires `next` and
+    // then its negation (isHandled flips synchronously off the optimistic value) as two
+    // concurrent POSTs whose winner would otherwise be whichever response lands last, not
+    // the user's intent. Checked via the ref (see its declaration above), not the
+    // `handledSending` state, so two clicks arriving before React re-renders still see
+    // each other.
+    if (!contact || !newest || handledInFlight.current) return;
+    const expectedMessageId = newest.id;
+    handledInFlight.current = true;
+    setHandledSending(true);
     setPendingHandled(next);
     setHandledError(null);
     try {
       const res = await fetch("/api/admin/whatsapp/handled", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ contact, handled: next }),
+        body: JSON.stringify({ contact, handled: next, expectedMessageId }),
       });
+      if (res.status === 409) {
+        // thread_moved_on: the server resolved a different message than the one this
+        // component rendered — a new message arrived. Nothing was written server-side, so
+        // revert the optimistic flag and pull the new message in via refresh() rather than
+        // silently retrying against a thread the staff member hasn't actually seen.
+        setPendingHandled(null);
+        setHandledError(
+          "A new message arrived — review it before marking this thread as needing no reply.",
+        );
+        router.refresh();
+        return;
+      }
       if (!res.ok) {
         setPendingHandled(null);
         setHandledError("Could not update this thread.");
@@ -205,6 +248,9 @@ export function ChatThread({
     } catch {
       setPendingHandled(null);
       setHandledError("Could not update this thread.");
+    } finally {
+      handledInFlight.current = false;
+      setHandledSending(false);
     }
   }
 
@@ -245,6 +291,7 @@ export function ChatThread({
           canDismiss={canDismiss}
           isHandled={isHandled}
           onSetHandled={setHandled}
+          handledSending={handledSending}
           handledError={handledError}
         />
       ) : null}
@@ -419,6 +466,7 @@ function ChatThreadHeader({
   canDismiss,
   isHandled,
   onSetHandled,
+  handledSending,
   handledError,
 }: {
   contact: string;
@@ -429,6 +477,9 @@ function ChatThreadHeader({
   canDismiss: boolean;
   isHandled: boolean;
   onSetHandled: (next: boolean) => void;
+  /** True while a dismiss/undo POST is in flight — disables the button so a double-click
+   * can't fire two concurrent, contradictory requests. */
+  handledSending: boolean;
   /**
    * Set when a dismissal/undo POST failed. Rendered here — unconditionally, alongside the
    * button — rather than inside the composer's `error`, because the composer's error text
@@ -491,6 +542,7 @@ function ChatThreadHeader({
               type="button"
               variant="outline"
               size="sm"
+              disabled={handledSending}
               aria-label={
                 isHandled
                   ? "Undo — this thread needs a reply after all"

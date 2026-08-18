@@ -308,7 +308,7 @@ describe("marking a thread as needing no reply", () => {
     ).toBeTruthy();
   });
 
-  it("posts the contact once and then offers undo", async () => {
+  it("posts the contact, the intended state AND the rendered newest message id, then offers undo", async () => {
     const calls = stubFetch();
     renderThread([msg({ id: "a" })]);
     screen.getByRole("button", { name: /no reply needed/i }).click();
@@ -316,9 +316,57 @@ describe("marking a thread as needing no reply", () => {
     expect(calls).toEqual([
       {
         url: "/api/admin/whatsapp/handled",
-        body: { contact: CONTACT, handled: true },
+        body: { contact: CONTACT, handled: true, expectedMessageId: "a" },
       },
     ]);
+  });
+
+  it("does not fire a second POST for a double-click while the first request is in flight", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    let resolveFirst: (() => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init?.body)) });
+        // Hold the first request open so a synchronous second click has a real window
+        // to race in — the bug this guards against is two concurrent POSTs whose winner
+        // is decided by response order, not by user intent.
+        await new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        });
+        return {
+          ok: true,
+          json: async () => ({ ok: true, handled: true }),
+        } as Response;
+      }),
+    );
+    renderThread([msg({ id: "a" })]);
+    const button = screen.getByRole("button", { name: /no reply needed/i });
+    button.click();
+    button.click();
+    resolveFirst?.();
+    await screen.findByRole("button", { name: /undo/i });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reverts the optimistic flag, refreshes, and explains itself on a 409 (a newer message arrived)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ error: "thread_moved_on" }),
+      })),
+    );
+    renderThread([msg({ id: "a" })]);
+    screen.getByRole("button", { name: /no reply needed/i }).click();
+    expect(await screen.findByText(/new message/i)).toBeTruthy();
+    // Reverted, not left flipped to Undo — the dismissal never happened server-side.
+    expect(
+      screen.getByRole("button", { name: /no reply needed/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
+    expect(refresh).toHaveBeenCalled();
   });
 
   // The brief's own wording for the handled-state button ("Undo no reply needed")
