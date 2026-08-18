@@ -41,6 +41,11 @@
  * lib/auth/otp-error.ts. Telling someone to check an address that is perfectly
  * fine, and to retry when retrying cannot work for an hour, is how a working
  * front door reads as broken.
+ *
+ * THE SENT CARD'S COOLDOWN IS NOT THAT LIMITER EITHER. The "Send it again"
+ * button is held shut for RESEND_COOLDOWN_SECONDS (lib/auth/use-resend-cooldown.ts)
+ * so it cannot invite GoTrue's per-address refusal, but that is client state and
+ * stops an honest second press, nothing more. Everything above still holds.
  */
 
 import { useState } from "react";
@@ -48,6 +53,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { otpSendErrorMessage } from "@/lib/auth/otp-error";
+import { resendLabel, useResendCooldown } from "@/lib/auth/use-resend-cooldown";
 import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
@@ -56,12 +62,16 @@ export function SignupForm({ url, anonKey }: { url: string; anonKey: string }) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const cooldown = useResendCooldown();
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setStatus("sending");
-    setMessage(null);
-
+  /**
+   * The one place this form asks GoTrue for a link — shared by the first send
+   * and the resend so `shouldCreateUser` is written once and cannot drift
+   * between them. Returns the message to show, or null when the link went out.
+   */
+  async function sendLink(): Promise<string | null> {
     const supabase = createAuthBrowserClient(url, anonKey);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
@@ -73,35 +83,92 @@ export function SignupForm({ url, anonKey }: { url: string; anonKey: string }) {
         shouldCreateUser: true,
       },
     });
+    if (!error) return null;
+    // A 429 gets different copy: the ceiling is project-wide, so the address
+    // is blameless and a retry cannot succeed until the hour rolls over — and a
+    // resend draws on that same pool, which is why it routes through here.
+    // "signup" surface: shouldCreateUser is already true here, so an
+    // otp_disabled can only mean the project has signups switched off — not
+    // "no such account", which would be a loop on this page.
+    return otpSendErrorMessage(error, { surface: "signup" });
+  }
 
-    if (error) {
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("sending");
+    setMessage(null);
+
+    const failure = await sendLink();
+
+    if (failure) {
       setStatus("error");
-      // A 429 gets different copy: the ceiling is project-wide, so the address
-      // is blameless and a retry cannot succeed until the hour rolls over.
-      // "signup" surface: shouldCreateUser is already true here, so an
-      // otp_disabled can only mean the project has signups switched off — not
-      // "no such account", which would be a loop on this page.
-      setMessage(otpSendErrorMessage(error, { surface: "signup" }));
+      setMessage(failure);
       return;
     }
+    // The email that just went out started GoTrue's per-address interval, so the
+    // resend begins its wait here rather than on the first press.
+    cooldown.start();
     setStatus("sent");
+  }
+
+  /**
+   * Sends another link to the address already held in state. On failure it shows
+   * the message and STAYS on the card: dropping back to the empty form would
+   * discard the address and restore the reload-and-retype dead end this button
+   * exists to remove.
+   */
+  async function onResend() {
+    setResending(true);
+    setResent(false);
+    setMessage(null);
+
+    const failure = await sendLink();
+    setResending(false);
+
+    if (failure) {
+      setMessage(failure);
+      return;
+    }
+    cooldown.start();
+    setResent(true);
   }
 
   if (status === "sent") {
     return (
-      <div className="space-y-2 text-sm text-muted-foreground" role="status">
-        <p className="font-medium text-foreground">Check your email</p>
-        <p>
-          We&apos;ve sent a link to{" "}
-          <span className="font-medium text-foreground">{email}</span>. Open it
-          on this device to finish setting up your account.
-        </p>
-        {/* Unlike LoginForm's "if that address has access" hedge, this can state
-            plainly that a link was sent: on this surface an unknown address is
-            the expected case rather than something to neither confirm nor deny,
-            so the vaguer wording would only be confusing. Existing-account
-            enumeration is unchanged either way — signInWithOtp returns the same
-            response whether or not the address was already known. */}
+      <div className="space-y-4 text-sm text-muted-foreground">
+        <div className="space-y-2" role="status">
+          <p className="font-medium text-foreground">Check your email</p>
+          <p>
+            We&apos;ve sent a link to{" "}
+            <span className="font-medium text-foreground">{email}</span>. Open
+            it on this device to finish setting up your account.
+          </p>
+          {/* Unlike LoginForm's "if that address has access" hedge, this can state
+              plainly that a link was sent: on this surface an unknown address is
+              the expected case rather than something to neither confirm nor deny,
+              so the vaguer wording would only be confusing. Existing-account
+              enumeration is unchanged either way — signInWithOtp returns the same
+              response whether or not the address was already known. */}
+          {resent ? <p>Sent again — it can take a minute to arrive.</p> : null}
+        </div>
+        {/* Named as the remedy for the actual failure mode: the link is sent and
+            silently junked (Outlook does this), so "check your junk folder" is
+            the first thing to try and the resend is the second. */}
+        <p>Not arrived? Check your junk folder, then try again.</p>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={onResend}
+          disabled={!cooldown.canResend || resending}
+        >
+          {resending ? "Sending…" : resendLabel(cooldown.secondsLeft)}
+        </Button>
+        {message ? (
+          <p className="text-sm text-destructive" role="alert">
+            {message}
+          </p>
+        ) : null}
       </div>
     );
   }
