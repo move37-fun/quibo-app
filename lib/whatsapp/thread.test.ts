@@ -211,3 +211,51 @@ describe("awaitingReply", () => {
     expect(alsoReplied.awaitingReply).toBe(false);
   });
 });
+
+describe("deterministic newest-message ordering", () => {
+  const NOW = Date.parse("2026-08-18T12:00:00.000Z");
+
+  it("ties on sent_at are broken by id, not by incidental insertion order", () => {
+    // Twilio's dateSent is only second-resolution, so an exact tie between an
+    // already-dismissed message and a genuinely new one is realistic. The two messages
+    // below share a sent_at; "zzzzzzzz" is the lexicographically greater id, so the id
+    // tiebreak must treat IT as the newest message regardless of which order the caller
+    // happens to hand the array in (that order tracks the DB read, which carries no
+    // ordering guarantee of its own once sent_at ties).
+    const tie = "2026-08-18T10:00:00.000Z";
+    const handled = msg({
+      id: "aaaaaaaa",
+      sent_at: tie,
+      handled_at: "2026-08-18T09:00:00.000Z",
+    });
+    const unhandled = msg({ id: "zzzzzzzz", sent_at: tie, handled_at: null });
+
+    const [byOneOrder] = buildConversations([unhandled, handled], NOW);
+    expect(byOneOrder.awaitingReply).toBe(true);
+
+    // Same two messages, reversed input order — the id tiebreak must give the SAME
+    // answer either way, unlike a plain stable sort on sent_at alone (which would keep
+    // whichever message is inserted last, wrongly making the answer depend on read order).
+    const [reversedOrder] = buildConversations([handled, unhandled], NOW);
+    expect(reversedOrder.awaitingReply).toBe(true);
+  });
+
+  it("a null sent_at message never wins the newest-message position", () => {
+    // Untimestamped row (Twilio never set dateSent) placed LAST in the array — it must
+    // sort OLDEST regardless, or a dismissed-but-untimestamped message could be mistaken
+    // for the newest and hide a real unanswered message from awaitingReply.
+    const [c] = buildConversations(
+      [
+        msg({
+          id: "a",
+          sent_at: "2026-08-17T10:00:00.000Z",
+          handled_at: null,
+        }),
+        msg({ id: "z", sent_at: null, handled_at: "2026-08-01T00:00:00.000Z" }),
+      ],
+      NOW,
+    );
+    expect(c.lastAt).toBe("2026-08-17T10:00:00.000Z");
+    expect(c.awaitingReply).toBe(true);
+  });
+});

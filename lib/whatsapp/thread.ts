@@ -63,11 +63,37 @@ export function isWindowOpen(
   return now - lastInbound <= hours * 60 * 60 * 1000;
 }
 
+/**
+ * Deterministic message ordering, oldest to newest: by `sent_at`, then by `id` as a
+ * stable tiebreak. Shared by threadFor and buildConversations so the two can never
+ * disagree about which message is newest — the property `awaitingReply` depends on.
+ *
+ * Two defects this replaces: (a) `Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? "")`
+ * had no secondary key, so two messages sharing a `sent_at` (Twilio's `dateSent`, which the
+ * backfill writes, is only second-resolution, so exact ties are realistic) sorted in
+ * whatever order they happened to arrive in — not a property of the messages themselves.
+ * (b) `Date.parse(null ?? "")` is NaN, and a comparator that can return NaN is not a valid
+ * ECMA-262 comparison function, making the sort's behaviour on a null `sent_at` unspecified.
+ *
+ * A null/unparseable `sent_at` sorts as OLDEST, never newest: we do not know when that
+ * message arrived, so it must never win the "newest message" position that `awaitingReply`
+ * reads to decide whether a thread still needs a reply.
+ */
+export function compareBySentAt(a: WaMessage, b: WaMessage): number {
+  const at = Date.parse(a.sent_at ?? "");
+  const bt = Date.parse(b.sent_at ?? "");
+  // NaN (missing/unparseable) becomes -Infinity, not 0 or the raw NaN — subtracting
+  // -Infinity from a finite number, or from another -Infinity (handled by the equality
+  // check below, so we never compute -Infinity - -Infinity), never yields NaN.
+  const aKey = Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+  const bKey = Number.isNaN(bt) ? Number.NEGATIVE_INFINITY : bt;
+  if (aKey !== bKey) return aKey - bKey;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 /** Messages for one contact, oldest-first. */
 export function threadFor(messages: WaMessage[], contact: string): WaMessage[] {
-  return messages
-    .filter((m) => contactOf(m) === contact)
-    .sort((a, b) => Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? ""));
+  return messages.filter((m) => contactOf(m) === contact).sort(compareBySentAt);
 }
 
 /**
@@ -120,9 +146,7 @@ export function buildConversations(
   }
   const convos: Conversation[] = [];
   for (const [contact, msgs] of byContact) {
-    const sorted = [...msgs].sort(
-      (a, b) => Date.parse(a.sent_at ?? "") - Date.parse(b.sent_at ?? ""),
-    );
+    const sorted = [...msgs].sort(compareBySentAt);
     const last = sorted[sorted.length - 1];
     convos.push({
       contact,

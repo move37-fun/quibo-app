@@ -28,7 +28,13 @@ export async function getAllMessages(): Promise<WaMessage[]> {
   const { data, error } = await getAdminSupabase()
     .from("whatsapp_messages")
     .select(MESSAGE_SELECT)
-    .order("sent_at", { ascending: false });
+    // `nullsFirst: false` + an `id` tiebreak: Postgres defaults a descending `order by`
+    // to NULLS FIRST, which would put an unparseable-timestamp row at the TOP of this
+    // newest-first read — backwards from the JS-side rule (compareBySentAt in thread.ts)
+    // that a null/unparseable sent_at must sort OLDEST. The id tiebreak mirrors that
+    // comparator's tiebreak for rows sharing a (second-resolution) Twilio timestamp.
+    .order("sent_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false });
   if (error) throw new Error(`getAllMessages failed: ${error.message}`);
   return (data ?? []) as unknown as WaMessage[];
 }
@@ -56,7 +62,12 @@ export async function newestMessages(): Promise<WaMessage[]> {
     const { data, error } = await getAdminSupabase()
       .from("whatsapp_messages")
       .select(MESSAGE_SELECT)
-      .order("sent_at", { ascending: false })
+      // Same nullsFirst/id-tiebreak reasoning as getAllMessages() — load-bearing here
+      // specifically, since this read is capped: a null-timestamp row sorting to the top
+      // of the window (Postgres's default for a descending order) would occupy a slot a
+      // genuinely newer message needs, undercounting awaitingReply.
+      .order("sent_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
       .range(0, DEFAULT_ROW_CAP - 1);
     if (error || !data) {
       if (error) {
