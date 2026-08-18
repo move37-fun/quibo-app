@@ -37,27 +37,45 @@
  * live Stripe keys are wired on production (both secrets set 12 Aug, the
  * publishable key merged 13 Aug in #277), so this is no longer inert config.
  *
- * WHAT THIS DOES NOT DO, and this is the important part: it does **not** start
- * charging anyone. `isBillingEligible` still requires `PAID_COHORT`, and
- * `resolveCohortForLead` hands out `FREE_COHORT` until `FREE_CLIENT_ALLOWANCE`
- * (20) clients have been served. On quibo-live that counter reads **0** — the
- * `return_authorisations` table does not exist there yet — so every lead
- * resolves to `first-20` and cannot be charged. Three independent things would
- * each still have to change before a real card is touched:
+ * WHAT THIS DOES NOT DO: it does **not** start charging anyone *today*.
+ * `isBillingEligible` still requires `PAID_COHORT`, and `resolveCohortForLead`
+ * hands out `FREE_COHORT` until `FREE_CLIENT_ALLOWANCE` (20) clients have been
+ * served. On quibo-live that counter reads **0** — `return_authorisations`
+ * exists there and holds 0 rows — so every lead resolves to `first-20` and
+ * cannot be charged (28 of 31 live leads carry `first-20`; the other 3 are NULL,
+ * which `isBillingEligible` also refuses). `payments` is 0 rows: no card has
+ * ever been saved and no charge attempted.
  *
- *   1. `CUSTOMER_DASHBOARD_ENABLED` is unset in BOTH wrangler environments, so
- *      /dashboard and /dashboard/questions 404 — the mandate form and the
- *      authorise route (where the charge fires) are unreachable in production.
- *   2. `leads.cohort` and `return_authorisations` are missing from quibo-live
- *      (develop→main has not been released since they were built). Until they
- *      exist, `servedClientCount()` errors, `resolveCohortForLead` returns null,
- *      and `isBillingEligible` refuses — it fails closed, by design.
- *   3. Twenty clients must actually be served before `cohortForServedCount`
- *      starts returning `PAID_COHORT` at all.
+ * ⚠️ THAT IS ONE MECHANISM NOW, NOT THREE. This comment used to list three
+ * independent brakes, and CLAUDE.md repeated them. Measured against quibo-live on
+ * **18 Aug 2026**, TWO OF THE THREE WERE ALREADY FALSE — do not reinstate them
+ * from memory, and do not infer them from the release history, which is what
+ * produced the wrong versions in the first place:
  *
- * So this flag being `true` is necessary for a charge and nowhere near
- * sufficient. Reverting it is still a one-line change, and nothing persisted
- * depends on it.
+ *   1. LAPSED. Said to be: `CUSTOMER_DASHBOARD_ENABLED` unset in BOTH wrangler
+ *      environments, 404-ing /dashboard and /dashboard/questions. It is in fact
+ *      `"true"` in both (wrangler.jsonc:104 production, :303 preview) and on
+ *      `main` — staging in #289, production in #306 — so the mandate form and
+ *      the authorise route, where the charge fires, ARE reachable in production.
+ *   2. LAPSED. Said to be: `leads.cohort` and `return_authorisations` missing
+ *      from quibo-live, so `servedClientCount()` errors, `resolveCohortForLead`
+ *      returns null and `isBillingEligible` refuses. Both exist on live now (the
+ *      12 Aug migrations shipped with release #305 on 14 Aug), so that
+ *      fail-closed path cannot trigger. It is still a real design property of
+ *      `resolveCohortForLead`; it is simply no longer what protects anyone.
+ *   3. HOLDS — and is doing the whole job on its own: twenty clients must
+ *      actually be served before `cohortForServedCount` returns `PAID_COHORT`.
+ *
+ * Read (3) as a countdown, not a wall. It is a COUNTER THAT OPENS BY ITSELF: no
+ * flag flip stands between here and a real charge, because `cohortForServedCount`
+ * hands out `PAID_COHORT` unaided once 20 returns have been authorised, so the
+ * first lead arriving after the 20th authorisation is chargeable. Write-once
+ * means nobody already assigned free is ever re-priced.
+ *
+ * So this flag being `true` is necessary but not sufficient — and what makes it
+ * insufficient is now a single served-count resolution plus `isBillingEligible`,
+ * exactly as HARD SAFETY RULE 1 above says. Treat both as money code. Reverting
+ * this flag is still a one-line change, and nothing persisted depends on it.
  */
 export const BILLING_ENABLED = true;
 

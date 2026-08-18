@@ -326,8 +326,9 @@ on **test** mode.
 The secrets are live immediately (each `put` publishes a version), but the **publishable
 key** from §4.4 is a `var` and only ships on the next production deploy. So the last action
 is a release. `BILLING_ENABLED` is now `true` (§8), so the keys wired here are live keys on
-an armed rail — what still stops a charge is the cohort gate and the unreachable customer
-dashboard, not this flag.
+an armed rail — and what still stops a charge is the **cohort gate alone**. The customer
+dashboard is no longer the second brake this line used to claim: `CUSTOMER_DASHBOARD_ENABLED`
+is `"true"` in both wrangler environments and on `main` (see §8).
 
 ## 6. Shared-account hygiene — Gabriel and Rich
 
@@ -391,26 +392,52 @@ eligible charge is £10 until that flag is turned off.
 
 ### The flag is necessary and nowhere near sufficient
 
-Flipping it did not start charging anyone, and it is worth being exact about why — three
-independent things would each still have to change first:
+Flipping it did not start charging anyone. This section used to say three independent things
+would each still have to change first; **re-measured against quibo-live on 18 Aug 2026, two
+of those three are already false.** One brake is left. The table below keeps the wrong claims
+visible on purpose, because they were repeated in `config/billing.ts` and CLAUDE.md and a
+reader who remembers them will otherwise assume defence-in-depth that is not there:
 
-| # | What still blocks a charge | Where |
-| --- | --- | --- |
-| 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404. The mandate form and the authorise route — where the charge fires — are unreachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
-| 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug, read-only). `servedClientCount()` therefore errors, `resolveCohortForLead` returns `null`, and `isBillingEligible` refuses. Fails closed by design. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
-| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. That counter is **0**. | [config/billing.ts](../config/billing.ts) |
+| # | Claimed brake | Status on 18 Aug 2026 | Where |
+| --- | --- | --- | --- |
+| 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404, putting the mandate form and the authorise route out of reach. | ❌ **LAPSED.** It is `"true"` in **both** environments ([wrangler.jsonc](../wrangler.jsonc):104 production, :303 preview) and on `main` — staging in #289, production in #306. The mandate form and the authorise route **are** reachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
+| 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug), so `servedClientCount()` errors, `resolveCohortForLead` returns `null` and `isBillingEligible` refuses — failing closed. | ❌ **LAPSED.** Both exist on live; the 12 Aug migrations shipped with release #305 on 14 Aug. `resolveCohortForLead` still fails closed **as a design property**, but that path can no longer trigger, so it is protecting nobody. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
+| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. | ✅ **HOLDS, and is doing the whole job alone.** That counter is **0** (0 rows in `return_authorisations`), so every lead resolves to free `first-20`: 28 of 31 live leads carry it, 3 are NULL, and `isBillingEligible` refuses both. | [config/billing.ts](../config/billing.ts) |
 
-`payments` on quibo-live is still **0 rows** (verified 13 Aug), so no card has ever been
-saved and no charge has ever been attempted.
+`payments` on quibo-live is still **0 rows** (re-verified 18 Aug), so no card has ever been
+saved and no charge has ever been attempted. Nothing here is an incident — it is a
+documentation defect on money code, which matters because these docs are what the next
+person reads before deciding something is safe to touch.
 
-### What to watch once the release lands
+### What to watch — the release has landed, so watch the counter
 
-The develop→main release carries the missing migrations *and* this flag together. After it,
-(2) resolves and the only remaining brake is the free-20 allowance in (3) plus the
-unreachable dashboard in (1). **The first real charge becomes possible the moment
-`CUSTOMER_DASHBOARD_ENABLED` is set in production AND twenty clients have authorised
-returns** — so treat setting that var as the second half of this go-live, not as a routine
-flag flip.
+The develop→main release the older version of this section was waiting for **has happened**
+(#305 on 14 Aug carried the migrations; #306 set the production dashboard var), so (1) and (2)
+are spent and there is no second half of this go-live left to perform. What protects the free
+cohort now is `isBillingEligible` plus the served-count resolution in
+[lib/billing/cohort.ts](../lib/billing/cohort.ts) — one mechanism, exactly as that file's
+HARD SAFETY RULE 1 warns.
+
+⚠️ **Read the remaining brake as a countdown, not a wall.** No flag flip stands between here
+and a real charge: `cohortForServedCount` hands out `PAID_COHORT` **by itself** once 20
+returns have been authorised, so the first lead arriving after the 20th authorisation is
+chargeable. Write-once means nobody already assigned free is ever re-priced. Whether crossing
+20 *should* require a deliberate flip rather than happening by counter is an open product
+question, not current behaviour.
+
+**Re-count rather than trusting this section** — every number above is a query, and the
+claims that went stale went stale because they were inferred from release history instead:
+
+```sql
+-- served clients (the counter), plus the two things that used to be the other brakes
+select (select count(distinct lead_id) from return_authorisations) as served,
+       (select count(*) from payments)                            as payments,
+       (select count(*) from leads where cohort = 'first-20')      as free_cohort,
+       (select count(*) from leads where cohort is null)           as null_cohort;
+```
+
+…against **quibo-live** (the read-only `supabase-live` MCP server), and
+`grep -n CUSTOMER_DASHBOARD_ENABLED wrangler.jsonc` for the dashboard var.
 
 Also outstanding, tracked in [docs/terms-fee-wording-draft.md](terms-fee-wording-draft.md):
 Aaron has not seen the reworded fee paragraph, and whether to add a floor (no charge on a
