@@ -25,6 +25,13 @@ changes nothing here, because there is no confirmation source to push.
 It pairs with the SendGrid link-branding task, and both want to be done before
 the Facebook batch (`UnqvrYCqjHQAJsSjacxXQD`, go/no-go item 2).
 
+> **Superseded 18 Aug 2026 — neither is a blocker for that batch any more.** Stage 1
+> shipped (PR #326), and the deliverability problem behind go/no-go item 2 was closed
+> by **disabling SendGrid click/open tracking**, which took Outlook from `SCL 5` to
+> `SCL 1`. The link-branding task was closed as **not needed** rather than done, and
+> Stage 2 (§4) is deprioritized to optional. Auth mail reaching the inbox is the thing
+> item 2 actually wanted, and it does.
+
 ---
 
 ## 1. The task's step 2 is not reachable, and that is why this doc exists
@@ -152,6 +159,25 @@ on staging with a real address and read the email** → `-- --live`. Test first,
 as the script's own header says.
 
 ## 4. Stage 2 — the Send Email Hook (default-closed)
+
+> **⏸ OPTIONAL — DEPRIORITIZED 18 Aug 2026. Stage 1 shipped and closed the problem.**
+>
+> Everything in this section is still technically correct; what changed is the
+> reason for building it. Outlook's `SCL 5` junking was caused by **SendGrid
+> click/open tracking** rewriting every auth link to the shared
+> `u111324503.ct.sendgrid.net` redirector. Turning that off moved the score to
+> **SCL 1 (Inbox)** with no code and no DNS.
+>
+> So the `text/plain` argument below is now a tidiness argument, not a
+> deliverability one: §1's finding (a template physically cannot add the part)
+> still holds, but nothing observed is attributable to the part being absent —
+> and the one experiment aimed at the content theory was negative (PR #326 grew
+> the visible body 7.4× and the score did not move).
+>
+> Weigh that against §4.2's cost: the hook is on the critical path of every
+> sign-in, with 5s × 3 attempts before it **fails the auth request**, and it
+> cannot be enabled per template. See the plan's status banner for the full
+> evidence trail.
 
 Supabase's Send Email Hook hands the whole send to us: Supabase POSTs the user
 and the token to an endpoint we own, and sends nothing itself. That is what
