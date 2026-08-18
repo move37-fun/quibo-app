@@ -30,8 +30,11 @@ export async function setThreadHandled(
   handled: boolean,
   adminId: string | null,
 ): Promise<SetHandledResult> {
-  const db = getAdminSupabase();
   try {
+    // getAdminSupabase() throws synchronously when Supabase is unconfigured, so it must
+    // sit INSIDE the try — mirroring newestMessages()/leadNamesFor() in conversations.ts,
+    // which both acquire the client inside their own try block for the same reason.
+    const db = getAdminSupabase();
     const { data, error } = await db
       .from("whatsapp_messages")
       .select("id")

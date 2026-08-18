@@ -418,6 +418,12 @@ describe("setThreadHandled", () => {
       ["direction", "inbound"],
       ["from_number", CONTACT],
     ]);
+    // NEWEST first is the whole correctness property — without this assertion, deleting
+    // the .order(...) from the implementation leaves every test passing.
+    expect(read.methods.find((m) => m.name === "order")?.args).toEqual([
+      "sent_at",
+      { ascending: false },
+    ]);
     expect(read.methods.find((m) => m.name === "limit")?.args).toEqual([1]);
 
     // Write: the timestamp and the actor, scoped to that one row.
@@ -561,8 +567,11 @@ export async function setThreadHandled(
   handled: boolean,
   adminId: string | null,
 ): Promise<SetHandledResult> {
-  const db = getAdminSupabase();
   try {
+    // INSIDE the try: getAdminSupabase() throws synchronously when Supabase is
+    // unconfigured (lib/admin/data.ts), and this helper must never throw. Same placement
+    // as newestMessages() and leadNamesFor() in lib/whatsapp/conversations.ts.
+    const db = getAdminSupabase();
     const { data, error } = await db
       .from("whatsapp_messages")
       .select("id")

@@ -56,6 +56,13 @@ describe("setThreadHandled", () => {
       ["from_number", CONTACT],
     ]);
     expect(read.methods.find((m) => m.name === "limit")?.args).toEqual([1]);
+    // Newest-first is the whole correctness property of this helper: without it, ANY
+    // inbound message could be resolved, and a stale tab could stamp an older one while a
+    // genuinely newer, unanswered message stays uncounted-as-handled.
+    expect(read.methods.find((m) => m.name === "order")?.args).toEqual([
+      "sent_at",
+      { ascending: false },
+    ]);
 
     // Write: the timestamp and the actor, scoped to that one row.
     const write = calls[1];
