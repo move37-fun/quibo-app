@@ -98,6 +98,28 @@ export type ProposalOutcome =
       reason: string;
     }
   | { kind: "unplaceable"; reason: string }
+  /**
+   * Spend the classifier recognised as PRIVATE OR HOUSEHOLD, not a trade cost.
+   *
+   * Exists because the classifier previously had nowhere to put a merchant it
+   * knew was personal: `unknown` means "I cannot tell what this sells", and
+   * every other option is a kind of business cost — so Netflix and a gym came
+   * back as `other`, an allowable category, with reasons that argued the
+   * opposite ("Gym membership, not a trade supply.").
+   *
+   * NOT A RULING THAT THE SPEND IS DISALLOWED. This is a proposal to EXCLUDE,
+   * and the customer confirms it exactly as they confirm a proposal to include
+   * — the `personal_spend` question defaults to leaving it out, with a route
+   * back in. Contrast `never_allowable`, which is Aaron's signed-off deny list
+   * and is stated to the customer rather than asked.
+   *
+   * `confidence` is carried for AUDIT, not for the claim: it is how the first
+   * real batch gets reviewed for how often the classifier reaches for this. In
+   * practice only `high` and `medium` ever reach here — `categoriseGroups`
+   * degrades a `low` call to `unplaceable` so the weakest judgements are asked
+   * about properly rather than skimmed past.
+   */
+  | { kind: "personal"; confidence: ConfidenceBand; reason: string }
   | {
       kind: "never_allowable";
       /** The deny-list entry that matched. */

@@ -193,6 +193,41 @@ export function buildQuestions(
     // Regulated deny-list hits are stated elsewhere, never asked.
     if (outcome.kind === "never_allowable") continue;
 
+    // A merchant the classifier read as private or household spending. Unlike
+    // never_allowable — Aaron's deny list, which is stated and not negotiable —
+    // this is a proposal to EXCLUDE that the customer confirms, so it is asked.
+    if (outcome.kind === "personal") {
+      const id = questionId("personal_spend", group.merchantKey);
+      if (!answered.has(id)) {
+        questions.push({
+          id,
+          kind: "personal_spend",
+          group,
+          reason: outcome.reason,
+        });
+        continue;
+      }
+
+      // Answered. `null` means they agreed to leave it out — nothing more to
+      // ask. A category means they overruled us, and that claim needs exactly
+      // the same follow-ups as a rescued cash withdrawal or unknown merchant.
+      const category = effectiveCategory(
+        outcome,
+        decidingAnswer(proposal, byId),
+      );
+      if (category === null) continue;
+      if (category === "motor_and_fuel") {
+        const disposition = dispositionFor(group.merchantKey);
+        if (disposition === "drop") continue;
+        if (disposition === "unattributed") {
+          pushAttribution(group);
+          continue;
+        }
+      }
+      pushApportionment(questions, answered, group, category);
+      continue;
+    }
+
     if (outcome.kind === "unplaceable") {
       const kind = isCashWithdrawal(group)
         ? "cash_withdrawal"

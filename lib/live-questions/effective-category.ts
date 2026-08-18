@@ -37,6 +37,10 @@ export function decidingAnswer(
     );
   }
 
+  if (outcome.kind === "personal") {
+    return byId.get(questionId("personal_spend", group.merchantKey));
+  }
+
   if (outcome.kind === "proposed") {
     return byId.get(
       questionId(
@@ -63,6 +67,8 @@ export function decidingAnswer(
  *  - on `place_unknown`/`cash_withdrawal` it means "not a business cost", and
  *    there is no proposed category behind an `unplaceable` outcome to fall
  *    back to, so it stays null.
+ *  - on `personal_spend` it means "not a business cost", like place_unknown —
+ *    the whole point of the question is that leaving it out is the default.
  */
 export function effectiveCategory(
   outcome: Proposal["outcome"],
@@ -74,6 +80,13 @@ export function effectiveCategory(
     return answer.category ?? proposed;
   }
   if (answer?.kind === "place_unknown" || answer?.kind === "cash_withdrawal") {
+    return answer.category;
+  }
+  if (answer?.kind === "personal_spend") {
+    // Their answer decides outright: null excludes, a category rescues. There is
+    // no proposed category behind a `personal` outcome to fall back to, which is
+    // also why an UNANSWERED personal proposal returns null below and claims
+    // nothing.
     return answer.category;
   }
   return proposed;

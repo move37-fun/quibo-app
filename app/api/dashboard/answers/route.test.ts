@@ -495,6 +495,39 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("accepts a personal_spend answer left untouched (category: null means 'not a business cost')", async () => {
+    // Unlike confirm_batch/confirm_group, `null` here is the EXPECTED answer —
+    // the sweep's default, "leave it out" — not "no override". Regression test
+    // for the missing switch case that 400ed every answer this screen posted.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "personal_spend:x",
+          kind: "personal_spend",
+          category: null,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a personal_spend answer with a real category (the customer rescues it as business)", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "personal_spend:x",
+          kind: "personal_spend",
+          category: "materials",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a fractional Pence amount — this table is append-only, so a malformed figure can never be corrected", async () => {
     const res = await POST(
       post({
