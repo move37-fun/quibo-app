@@ -247,15 +247,17 @@ for it**. The fee lives in config, **never in Supabase**; only Stripe id referen
 data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
 handover** — when the customer authorises their figure.
 
-**What stops a charge is now ONE gate, and it is a counter that opens BY ITSELF** — the three "nothing can be
-charged yet" reasons older notes give have all lapsed, so verify before repeating any of them.
+**What stops a charge is now ONE gate, and it is a counter that opens BY ITSELF** — of the three "nothing can
+be charged yet" reasons older notes give, **two have lapsed and only the served-count one survives**, so verify
+before repeating any of them.
 `CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc)
 :104 production, :303 preview) and is on `main`, so `/dashboard` renders and the mandate form with it;
-`leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (checked 17 Aug 2026 — the 12 Aug
+`leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (re-counted 18 Aug 2026 — the 12 Aug
 migrations landed with release #305 on 14 Aug, so the "develop→main has never merged" premise those notes rest
 on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
 `return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
-cohort and `isBillingEligible` refuses it. `payments` on quibo-live is still 0 rows. **Read that as a
+cohort and `isBillingEligible` refuses it (28 of 31 live leads carry `first-20`, 3 are NULL — also refused).
+`payments` on quibo-live is still 0 rows. **Read that as a
 countdown, not a wall:** no flag flip stands between here and a real charge, because
 `cohortForServedCount` hands out `PAID_COHORT` on its own once 20 returns have been authorised — the first
 lead arriving after the 20th authorisation is chargeable, and write-once means nobody already assigned free
