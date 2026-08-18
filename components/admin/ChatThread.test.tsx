@@ -14,12 +14,17 @@
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 // Element.prototype.scrollIntoView — the thread auto-scrolls to the newest message on mount
 // and on every arrival, and jsdom doesn't implement it.
 import "../../test/dom-stubs";
 import { type ChatMessage, ChatThread } from "@/components/admin/ChatThread";
 import { LOCAL_ID_PREFIX } from "@/lib/whatsapp/thread";
+
+// ChatThread's dismissal action calls router.refresh() so the sidebar badge follows a
+// successful POST — same mocking pattern as CategoriseButton/StatementParseRunner.
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const CONTACT = "+447911123456";
 
@@ -30,6 +35,7 @@ function msg(over: Partial<ChatMessage> & { id: string }): ChatMessage {
     body: "hello",
     status: null,
     sent_at: "2026-07-28T10:00:00.000Z",
+    handled_at: null,
     ...over,
   };
 }
@@ -258,5 +264,89 @@ describe("thread header", () => {
       />,
     );
     expect(screen.getAllByText("Tue 28 Jul")).toHaveLength(1);
+  });
+});
+
+describe("marking a thread as needing no reply", () => {
+  /** Minimal fetch stub that records the request and returns the route's success body. */
+  function stubFetch() {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init?.body)) });
+        return {
+          ok: true,
+          json: async () => ({ ok: true, handled: true }),
+        } as Response;
+      }),
+    );
+    return calls;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the dismissal when the customer spoke last", () => {
+    renderThread([msg({ id: "a" })]);
+    expect(
+      screen.getByRole("button", { name: /no reply needed/i }),
+    ).toBeTruthy();
+  });
+
+  it("stays available when the 24h window is closed — that is the whole point", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={false}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /no reply needed/i }),
+    ).toBeTruthy();
+  });
+
+  it("posts the contact once and then offers undo", async () => {
+    const calls = stubFetch();
+    renderThread([msg({ id: "a" })]);
+    screen.getByRole("button", { name: /no reply needed/i }).click();
+    await screen.findByRole("button", { name: /undo/i });
+    expect(calls).toEqual([
+      {
+        url: "/api/admin/whatsapp/handled",
+        body: { contact: CONTACT, handled: true },
+      },
+    ]);
+  });
+
+  // The brief's own wording for the handled-state button ("Undo no reply needed")
+  // would itself match /no reply needed/i, making the second assertion below
+  // unsatisfiable — so the button reads plain "Undo" (aria-label carries the
+  // longer explanation) and the "No reply needed" text lives in a separate,
+  // non-interactive Badge instead. Both are asserted here.
+  it("offers undo — not a second dismissal — for an already-handled thread", () => {
+    renderThread([msg({ id: "a", handled_at: "2026-08-18T09:00:00.000Z" })]);
+    expect(screen.getByRole("button", { name: /undo/i })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /no reply needed/i }),
+    ).toBeNull();
+    expect(screen.getByText("No reply needed")).toBeTruthy();
+  });
+
+  it("offers nothing when we spoke last — there is no dismissal to make", () => {
+    renderThread([
+      msg({ id: "a", sent_at: "2026-08-16T10:00:00.000Z" }),
+      msg({
+        id: "b",
+        direction: "outbound",
+        sent_at: "2026-08-17T10:00:00.000Z",
+      }),
+    ]);
+    expect(
+      screen.queryByRole("button", { name: /no reply needed/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
   });
 });

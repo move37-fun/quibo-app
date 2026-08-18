@@ -613,6 +613,7 @@ export default async function LeadDetailPage({
                   body: (m.body as string) ?? null,
                   status: (m.status as string) ?? null,
                   sent_at: (m.sent_at as string) ?? null,
+                  handled_at: (m.handled_at as string) ?? null,
                 }))}
               />
             </div>

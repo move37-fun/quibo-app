@@ -52,13 +52,12 @@ export default async function WhatsAppPage({
             count: c.count,
             windowOpen: c.windowOpen,
             leadId: c.leadId,
-            // Same PER-CONTACT rule the sidebar badge counts (lastDirection ===
-            // "inbound"), so a dot and the badge can't disagree about one contact. Not
-            // the same READ, though: dots come from getAllMessages() (uncapped, this
-            // page's own read), while the badge comes from newestMessages() (capped at
-            // DEFAULT_ROW_CAP) — so past that many messages the badge can undercount
-            // while a dot still shows for a contact outside its window.
-            awaitingReply: c.lastDirection === "inbound",
+            // The ONE rule (Conversation.awaitingReply), not a restatement of it, so a dot
+            // and the sidebar badge cannot disagree about a thread. Not the same READ,
+            // though: dots come from getAllMessages() (uncapped, this page's own read),
+            // while the badge comes from newestMessages() (capped at DEFAULT_ROW_CAP) — so
+            // past that many messages the badge can undercount while a dot still shows.
+            awaitingReply: c.awaitingReply,
           }))}
           selected={selected}
         />
@@ -82,6 +81,7 @@ export default async function WhatsAppPage({
                 body: m.body,
                 status: m.status,
                 sent_at: m.sent_at,
+                handled_at: m.handled_at,
               }))}
             />
           ) : (
