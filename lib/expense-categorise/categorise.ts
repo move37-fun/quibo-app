@@ -27,9 +27,10 @@ import { asProposal } from "./types";
  * Longest `reason` accepted from the model.
  *
  * `ProposalOutcome.reason` is annotated "One short sentence, safe to show a
- * customer", and BOTH the `proposed` and `unplaceable` outcomes carry the
- * model's string through verbatim — so this bound is the only thing standing
- * between unvalidated model output and a subbie's screen. The prompt does ask
+ * customer", and all THREE outcomes that carry one — `proposed`,
+ * `unplaceable`, and `personal` — carry the model's string through verbatim —
+ * so this bound is the only thing standing between unvalidated model output
+ * and a subbie's screen. The prompt does ask
  * for one short sentence ("Keep each reason to one short sentence describing
  * what the merchant sells"), but the prompt is never the gate: a model that
  * returns a paragraph, or claiming language like "fully deductible, claim the
@@ -179,6 +180,36 @@ export function categoriseGroups(
         asProposal({
           group,
           outcome: { kind: "never_allowable", matched: denied },
+        }),
+      );
+      continue;
+    }
+
+    // Ordered AFTER the deny list so Aaron's regulated list still wins, and
+    // BEFORE the category lookup because `personal` is deliberately not an
+    // ExpenseCategoryId and would otherwise fall through as unrecognised.
+    if (assignment.category === "personal") {
+      // Fail toward asking on the model's weakest calls. A shaky "probably
+      // personal" that silently defaults to excluded is an under-claim the
+      // customer cannot see, so it becomes a real question instead. Same move
+      // this function already makes for an out-of-config category below.
+      if (assignment.confidence === "low") {
+        proposals.push(
+          asProposal({
+            group,
+            outcome: { kind: "unplaceable", reason: assignment.reason },
+          }),
+        );
+        continue;
+      }
+      proposals.push(
+        asProposal({
+          group,
+          outcome: {
+            kind: "personal",
+            confidence: assignment.confidence,
+            reason: assignment.reason,
+          },
         }),
       );
       continue;

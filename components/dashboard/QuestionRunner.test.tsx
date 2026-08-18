@@ -1029,3 +1029,107 @@ describe("LiveQuestionsFlow", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("personal_spend", () => {
+  const personalQuestion: Question = {
+    id: "personal_spend:netflix com dd",
+    kind: "personal_spend",
+    group: {
+      merchantKey: "netflix com dd",
+      exampleDescription: "NETFLIX.COM DD",
+      lines: threeLines,
+      totalPence: 10_000,
+    },
+    reason: "Streaming entertainment subscription.",
+  };
+
+  it("shows personal merchants on one screen, left out by default", async () => {
+    const onAnswer = vi.fn().mockResolvedValue(true);
+    render(
+      <QuestionRunner questions={[personalQuestion]} onAnswer={onAnswer} />,
+    );
+
+    expect(screen.getByText("NETFLIX.COM DD")).toBeTruthy();
+
+    // Untouched screen submits the exclusion — skimming is the safe direction,
+    // and that is the entire point of this screen.
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: personalQuestion.id,
+      kind: "personal_spend",
+      category: null,
+    });
+  });
+
+  it("defaults EVERY row to left out on a multi-merchant sweep, not just the first", async () => {
+    // The single-question fixture above proves the default for one row; the
+    // headline behaviour of this branch is that it holds for every row on a
+    // real sweep, so this needs at least two.
+    const secondPersonalQuestion: Question = {
+      id: "personal_spend:gymbox ltd",
+      kind: "personal_spend",
+      group: {
+        merchantKey: "gymbox ltd",
+        exampleDescription: "GYMBOX LTD",
+        lines: threeLines,
+        totalPence: 10_000,
+      },
+      reason: "Gym membership.",
+    };
+    const onAnswer = vi.fn().mockResolvedValue(true);
+    render(
+      <QuestionRunner
+        questions={[personalQuestion, secondPersonalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+
+    // Untouched screen, both rows: submit without changing either select.
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: personalQuestion.id,
+      kind: "personal_spend",
+      category: null,
+    });
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: secondPersonalQuestion.id,
+      kind: "personal_spend",
+      category: null,
+    });
+  });
+
+  it("lets the customer rescue a merchant into a category", async () => {
+    const onAnswer = vi.fn().mockResolvedValue(true);
+    render(
+      <QuestionRunner questions={[personalQuestion]} onAnswer={onAnswer} />,
+    );
+
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "tools_and_equipment" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: personalQuestion.id,
+      kind: "personal_spend",
+      category: "tools_and_equipment",
+    });
+  });
+
+  // use_of_home is claimed from declared HOURS, never from a transaction, so it
+  // must not be offered here any more than on place_unknown — TRANSACTION_CATEGORIES
+  // is what enforces that, and this test is what stops a hand-rolled list creeping in.
+  it("does not offer use of home as a rescue category", () => {
+    const onAnswer = vi.fn().mockResolvedValue(true);
+    render(
+      <QuestionRunner questions={[personalQuestion]} onAnswer={onAnswer} />,
+    );
+
+    expect(screen.queryByRole("option", { name: /use of home/i })).toBeNull();
+  });
+});

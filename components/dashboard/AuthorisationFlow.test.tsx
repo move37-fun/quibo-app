@@ -46,6 +46,9 @@ function claim(claimablePence: number): ConfirmedClaim {
     category: "materials",
     claimablePence,
     evidence: "document",
+    // Nothing reduced: this flow's tests are about the authorise round trip, and
+    // the basis note is asserted in AuthorisationSummary.test.tsx.
+    basis: null,
   };
 }
 

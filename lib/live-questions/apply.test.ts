@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
-import type { Answer } from "./types";
+import { type Answer, questionId } from "./types";
 
 function proposal(
   merchantKey: string,
@@ -156,6 +156,15 @@ describe("applyAnswers", () => {
       actuals,
     );
     expect(applied.confirmed[0]?.claimablePence).toBe(9_000);
+    // The reduction is RECORDED, not just applied — this is the only place that
+    // knows why £10,000 of phone bills became a £9,000 claim, so it is the only
+    // place that can tell the authorisation screen. Without it the screen showed
+    // a £90.00 header over £100.00 of lines with nothing to reconcile them.
+    expect(applied.confirmed[0]?.basis).toEqual({
+      grossPence: 10_000,
+      declaredSpentPence: null,
+      privateUsePercent: 10,
+    });
   });
 
   it("marks cash as an assertion, never as a document", () => {
@@ -178,6 +187,14 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed[0]?.evidence).toBe("customer_assertion");
     expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
+    // The SAME silent mismatch as apportionment, one question away: £400 of
+    // withdrawals on screen, £300 claimed in the header. `grossPence` is the
+    // group total, never the declared portion.
+    expect(applied.confirmed[0]?.basis).toEqual({
+      grossPence: 40_000,
+      declaredSpentPence: 30_000,
+      privateUsePercent: null,
+    });
   });
 
   it("claims a big plant purchase IN FULL — the cash basis, not a set-aside", () => {
@@ -249,6 +266,10 @@ describe("applyAnswers", () => {
     expect(applied.confirmed[0]?.category).toBe("tools_and_equipment");
     expect(applied.confirmed[0]?.claimablePence).toBe(5_000);
     expect(applied.confirmed[0]?.evidence).toBe("document");
+    // NULL, because the claim is the sum of the group's own lines. A basis here
+    // would put a note on the authorisation screen explaining a reduction that
+    // never happened.
+    expect(applied.confirmed[0]?.basis).toBeNull();
   });
 
   it("excludes a never_allowable outcome without asking about it", () => {
@@ -539,6 +560,14 @@ describe("applyAnswers", () => {
       actuals,
     );
     expect(applied.confirmed[0]?.claimablePence).toBe(24_000);
+    // BOTH reductions on one claim, which is why the basis carries two nullable
+    // fields rather than a two-kind union: a union would have made this case
+    // unrepresentable and the screen would have explained only half the gap.
+    expect(applied.confirmed[0]?.basis).toEqual({
+      grossPence: 40_000,
+      declaredSpentPence: 30_000,
+      privateUsePercent: 20,
+    });
   });
 
   it("ignores an apportionment answer once the category no longer needs one", () => {
@@ -574,6 +603,10 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed[0]?.category).toBe("materials");
     expect(applied.confirmed[0]?.claimablePence).toBe(10_000);
+    // And the basis follows the same gate: a stale percentage that no longer
+    // applies must not be EXPLAINED either. A basis here would tell the customer
+    // a share was taken off a figure that was claimed in full.
+    expect(applied.confirmed[0]?.basis).toBeNull();
   });
 
   it("refuses to claim a group whose effective category is use of home, with an explanation", () => {
@@ -667,6 +700,82 @@ describe("applyAnswers", () => {
     );
     expect(applied.confirmed).toHaveLength(1);
     expect(applied.confirmed[0]?.claimablePence).toBe(30_000);
+  });
+
+  it("excludes a personal merchant the customer left out", () => {
+    const netflix = proposal("netflix com dd", {
+      kind: "personal",
+      confidence: "medium",
+      reason: "Streaming entertainment subscription.",
+    });
+    const result = applyAnswers(
+      [netflix],
+      [
+        {
+          questionId: questionId("personal_spend", "netflix com dd"),
+          kind: "personal_spend",
+          category: null,
+        },
+      ],
+    );
+
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toEqual([
+      {
+        group: netflix.group,
+        reason: "You told us this was personal spending.",
+      },
+    ]);
+  });
+
+  // Outstanding, NOT excluded. Collapsing the two would make an unasked question
+  // read as a declined claim — the three-bucket rule this file exists for.
+  it("leaves an unanswered personal merchant outstanding", () => {
+    const result = applyAnswers(
+      [
+        proposal("netflix com dd", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+      [],
+    );
+
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toEqual([]);
+    expect(result.outstanding.some((q) => q.kind === "personal_spend")).toBe(
+      true,
+    );
+  });
+
+  // The classification rests on the customer contradicting our reading of the
+  // merchant, so it is an assertion even though a bank line exists.
+  it("claims a rescued personal merchant as a customer assertion", () => {
+    const result = applyAnswers(
+      [
+        proposal("amazon", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "General online retailer.",
+        }),
+      ],
+      [
+        {
+          questionId: questionId("personal_spend", "amazon"),
+          kind: "personal_spend",
+          category: "tools_and_equipment",
+        },
+      ],
+    );
+
+    expect(result.excluded).toEqual([]);
+    expect(result.confirmed).toHaveLength(1);
+    expect(result.confirmed[0]).toMatchObject({
+      category: "tools_and_equipment",
+      claimablePence: 10_000,
+      evidence: "customer_assertion",
+    });
   });
 });
 

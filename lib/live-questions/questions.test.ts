@@ -725,3 +725,73 @@ describe("capital-allowance questions — actuals only, cars only", () => {
     expect(ids).toContain(questionId("vehicle_acquisition", "v2"));
   });
 });
+
+describe("personal spend questions", () => {
+  it("asks about a personal merchant", () => {
+    const questions = buildQuestions(
+      [
+        proposal("netflix com dd", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+      [],
+    );
+
+    expect(questions.find((q) => q.kind === "personal_spend")).toMatchObject({
+      kind: "personal_spend",
+      reason: "Streaming entertainment subscription.",
+    });
+  });
+
+  it("stops asking once the customer has left it out", () => {
+    const questions = buildQuestions(
+      [
+        proposal("netflix com dd", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        }),
+      ],
+      [
+        {
+          questionId: questionId("personal_spend", "netflix com dd"),
+          kind: "personal_spend",
+          category: null,
+        },
+      ],
+    );
+
+    expect(questions.some((q) => q.kind === "personal_spend")).toBe(false);
+    // And nothing follows it: leaving spend out asks nothing further.
+    expect(questions.some((q) => q.kind === "apportionment")).toBe(false);
+  });
+
+  // A rescued merchant is a claim like any other, so it inherits the same
+  // apportionment tail. Skipping it would confirm the group at 100% business.
+  it("asks for apportionment on a rescued personal merchant", () => {
+    const questions = buildQuestions(
+      [
+        proposal("bt broadband", {
+          kind: "personal",
+          confidence: "medium",
+          reason: "Household broadband.",
+        }),
+      ],
+      [
+        {
+          questionId: questionId("personal_spend", "bt broadband"),
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      ],
+    );
+
+    expect(
+      questions.some(
+        (q) => q.id === questionId("apportionment", "bt broadband"),
+      ),
+    ).toBe(true);
+  });
+});

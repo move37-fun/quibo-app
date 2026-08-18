@@ -252,6 +252,78 @@ describe("categoriseGroups", () => {
     expect(result.error).not.toContain("claim the whole amount");
     expect(result.error).not.toContain("SECRET");
   });
+
+  it("returns a personal outcome when the model classifies a merchant as personal", () => {
+    const result = categoriseGroups(
+      [group("netflix com dd")],
+      response([
+        {
+          merchantKey: "netflix com dd",
+          category: "personal",
+          confidence: "medium",
+          reason: "Streaming entertainment subscription.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toEqual({
+      kind: "personal",
+      confidence: "medium",
+      reason: "Streaming entertainment subscription.",
+    });
+  });
+
+  // The model's weakest calls must still be ASKED, not quietly dropped. Same
+  // "fail toward asking" move the function already makes for an out-of-config
+  // category — a shaky "probably personal" that defaults to excluded is a silent
+  // under-claim on a screen designed to be skimmed.
+  it("degrades a low-confidence personal call to unplaceable", () => {
+    const result = categoriseGroups(
+      [group("amazon")],
+      response([
+        {
+          merchantKey: "amazon",
+          category: "personal",
+          confidence: "low",
+          reason: "General online retailer.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toEqual({
+      kind: "unplaceable",
+      reason: "General online retailer.",
+    });
+  });
+
+  // The deny list is Aaron's regulated content and outranks the model. A group
+  // that matches it must come back never_allowable even when the model says
+  // personal — both exclude, but only one records WHICH rule fired.
+  it("keeps the deny list ahead of a personal classification", () => {
+    const key = normaliseNarrative("PARKING FINE NOTTINGHAM");
+    const result = categoriseGroups(
+      [group(key, "PARKING FINE NOTTINGHAM")],
+      response([
+        {
+          merchantKey: key,
+          category: "personal",
+          confidence: "high",
+          reason: "Municipal charge.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toEqual({
+      kind: "never_allowable",
+      matched: "parking fine",
+    });
+  });
 });
 
 describe("the deny list", () => {

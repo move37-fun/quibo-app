@@ -44,6 +44,7 @@ interface CategoriseReport {
   batchId: string;
   merchants: number;
   proposed: number;
+  personal: number;
   unplaceable: number;
   neverAllowable: number;
   /** False means the narratives WERE transmitted but nothing persisted — see the route. */
@@ -206,8 +207,8 @@ export function CategoriseButton({
         <p className="text-xs text-muted-foreground">
           {state.report.merchants} merchant
           {state.report.merchants === 1 ? "" : "s"} — {state.report.proposed}{" "}
-          proposed, {state.report.unplaceable} unplaceable,{" "}
-          {state.report.neverAllowable} never allowable.
+          proposed, {state.report.personal} personal, {state.report.unplaceable}{" "}
+          unplaceable, {state.report.neverAllowable} never allowable.
           {!state.report.stored ? " Not recorded — retry." : ""}
         </p>
       ) : null}

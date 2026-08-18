@@ -27,6 +27,9 @@ function claim(
     category,
     claimablePence,
     evidence: "document",
+    // The second check tests the claimed figure against thresholds; how the
+    // figure was reduced is the authorisation screen's concern, not its own.
+    basis: null,
   };
 }
 

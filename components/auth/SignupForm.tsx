@@ -35,12 +35,19 @@
  * shared state. The durable answer is a Cloudflare WAF rate-limiting rule on
  * this path, which is console work — tracked as its own task rather than faked
  * in code here.
+ *
+ * That limit is real and reachable — measured at 30 auth emails per hour for the
+ * whole project on 17 Aug 2026 — so when it fires it gets its OWN copy, via
+ * lib/auth/otp-error.ts. Telling someone to check an address that is perfectly
+ * fine, and to retry when retrying cannot work for an hour, is how a working
+ * front door reads as broken.
  */
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { otpSendErrorMessage } from "@/lib/auth/otp-error";
 import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
@@ -69,7 +76,12 @@ export function SignupForm({ url, anonKey }: { url: string; anonKey: string }) {
 
     if (error) {
       setStatus("error");
-      setMessage("Could not send the link. Check the address and try again.");
+      // A 429 gets different copy: the ceiling is project-wide, so the address
+      // is blameless and a retry cannot succeed until the hour rolls over.
+      // "signup" surface: shouldCreateUser is already true here, so an
+      // otp_disabled can only mean the project has signups switched off — not
+      // "no such account", which would be a loop on this page.
+      setMessage(otpSendErrorMessage(error, { surface: "signup" }));
       return;
     }
     setStatus("sent");

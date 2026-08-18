@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { EXPENSE_CATEGORIES } from "@/config/expense-categories";
+import {
+  EXPENSE_CATEGORIES,
+  expenseCategoryById,
+} from "@/config/expense-categories";
 import * as protocol from "./protocol";
 import {
   buildCategorisePrompt,
@@ -57,6 +60,22 @@ describe("buildCategorisePrompt", () => {
 
   it("asks for one entry per merchant key it was given", () => {
     expect(prompt).toContain("merchantKey");
+  });
+
+  it("offers a personal classification and restricts other to business costs", () => {
+    const prompt = buildCategorisePrompt();
+    expect(prompt).toContain("personal");
+    // The model was previously forced into `other` for a merchant it knew was
+    // personal, because `other`'s only description called it a business cost and
+    // `unknown` means "I cannot tell". Both halves have to be present.
+    expect(prompt).toMatch(/household/i);
+  });
+
+  // `personal` must stay OUT of the taxonomy: that is what keeps it out of
+  // ExpenseCategoryId and therefore out of box 20.
+  it("does not add personal to the signed-off category list", () => {
+    expect(EXPENSE_CATEGORIES.map((c) => c.id)).not.toContain("personal");
+    expect(expenseCategoryById("personal")).toBeUndefined();
   });
 });
 
@@ -135,7 +154,7 @@ describe("renderGroupsForPrompt", () => {
 });
 
 describe("CATEGORISE_RESPONSE_SCHEMA", () => {
-  it("constrains category to the nine ids plus unknown", () => {
+  it("constrains category to the nine ids plus personal and unknown", () => {
     // Cast through `unknown`: the schema is `as const`, so a direct cast to a
     // mutable shape is rejected as a possible mistake.
     const schema = CATEGORISE_RESPONSE_SCHEMA as unknown as {
@@ -150,6 +169,7 @@ describe("CATEGORISE_RESPONSE_SCHEMA", () => {
 
     expect(allowed).toEqual([
       ...EXPENSE_CATEGORIES.map((c) => c.id),
+      "personal",
       "unknown",
     ]);
   });
