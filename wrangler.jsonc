@@ -167,6 +167,12 @@
         // `… < value.txt`) and re-probe after ~90s. Non-empty is still NOT valid — a
         // wrong key fails later, at the model call. See CLAUDE.md's corrections list.
         //
+        // STATE AS OF 18 Aug 2026: proven on STAGING only (404 not_found). THIS
+        // environment is still UNPROVEN. The secret is per-environment, so the staging
+        // pass transfers nothing here — and the browser-console shortcut uses a RELATIVE
+        // path, so it answers about whatever host the tab is on. A staging tab returning
+        // the healthy 404 has already been misread as clearing production.
+        //
         // The earlier note here said production waited on (a) an effort sweep against a
         // real corpus and (b) zero data retention confirmed on the Anthropic account.
         // (a) cannot happen yet — quibo-live holds zero bank-statement batches. (b) is
