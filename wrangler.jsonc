@@ -167,6 +167,18 @@
         // `… < value.txt`) and re-probe after ~90s. Non-empty is still NOT valid — a
         // wrong key fails later, at the model call. See CLAUDE.md's corrections list.
         //
+        // STATE AS OF 18 Aug 2026: PROVEN NON-EMPTY HERE — the probe returned 404
+        // not_found from a quibo.co.uk tab, with the host echoed in the result. Staging
+        // was proven separately the same day; it had to be, because the secret is
+        // per-environment and the staging pass transferred nothing. Re-prove after any
+        // secret put. Careful with the browser-console shortcut: its path is RELATIVE,
+        // so it answers about whatever host the tab is on, and a staging tab returning
+        // the healthy 404 was already misread once as clearing production.
+        //
+        // LENGTH IS ALL THAT IS PROVEN. Nothing has yet called Anthropic with this key,
+        // so a wrong-but-non-empty value would still surface at the FIRST REAL PARSE, as
+        // an auth failure against a customer's file rather than a clean 503.
+        //
         // The earlier note here said production waited on (a) an effort sweep against a
         // real corpus and (b) zero data retention confirmed on the Anthropic account.
         // (a) cannot happen yet — quibo-live holds zero bank-statement batches. (b) is

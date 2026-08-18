@@ -39,7 +39,16 @@
  * stops short of that; it answers the cheap question that blocks the launch.
  *
  * It also says nothing about the OTHER environment. The secret is per-environment, so a
- * pass against production says nothing about staging, or the reverse.
+ * pass against production says nothing about staging, or the reverse. THIS SCRIPT is
+ * safe on that count — it builds an absolute URL from --base-url and prints the host it
+ * probed. The browser-console alternative is NOT: its path is relative, so it answers
+ * about whichever origin the tab is on. That has already produced a false all-clear
+ * (18 Aug 2026: a healthy 404 from a staging.quibo.co.uk tab read as production being
+ * proven), which is why the snippet now returns `host` alongside the status.
+ *
+ * KNOWN RESULTS: staging and production both proven non-empty 18 Aug 2026 (404
+ * not_found each), production confirmed with host: 'quibo.co.uk' in the result. Re-run
+ * after any secret put — that is the only event that can change the answer.
  *
  * ── OUTCOMES ─────────────────────────────────────────────────────────────────
  *   404 {"error":"not_found"}        → PROVEN NON-EMPTY. Past the credential check.
@@ -179,10 +188,16 @@ function printConsoleSnippet(baseUrl) {
       "    method: 'POST',",
       "    headers: { 'content-type': 'application/json' },",
       "    body: JSON.stringify({ index: 0 }),",
-      "  }).then(async r => ({ status: r.status, body: await r.text() }))",
+      "  }).then(async r => ({ host: location.host, status: r.status, body: await r.text() }))",
       "",
-      '  → { status: 404, body: \'{"error":"not_found"}\' }      KEY IS NON-EMPTY',
-      '  → { status: 503, body: \'{"error":"not_configured"}\' }  KEY IS EMPTY',
+      `  → { host: '${new URL(baseUrl).host}', status: 404, … not_found }      KEY IS NON-EMPTY`,
+      `  → { host: '${new URL(baseUrl).host}', status: 503, … not_configured }  KEY IS EMPTY`,
+      "",
+      "⚠️ CHECK THE `host` IN THE RESULT. The fetch path is RELATIVE, so it probes",
+      "whichever origin the tab is on — a staging tab answers about the STAGING",
+      `secret, which says nothing about ${new URL(baseUrl).host}. The two are separate`,
+      "secrets. This has already been misread once: a healthy 404 from",
+      "staging.quibo.co.uk was reported as production being proven.",
       "",
       "This writes nothing and transmits nothing — see the header of this script.",
       "",
