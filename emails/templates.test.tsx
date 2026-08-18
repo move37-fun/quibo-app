@@ -1,10 +1,10 @@
 import { render } from "@react-email/render";
 import { describe, expect, it } from "vitest";
+import { QuiboEmailLayout } from "./components/QuiboEmailLayout";
 import EmailChange from "./email-change";
 import Invite from "./invite";
 import MagicLink from "./magic-link";
 import Reauthentication from "./reauthentication";
-import { QuiboEmailLayout } from "./components/QuiboEmailLayout";
 
 // Contract each branded template must satisfy: its Supabase placeholder survives
 // rendering verbatim, the brand amber + hosted logo are present, the forbidden

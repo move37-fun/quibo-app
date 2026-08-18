@@ -76,7 +76,8 @@ export const codeBlockStyle = {
 /**
  * Shared branded shell for Quibo auth emails: cream canvas, centered logo, a white
  * card holding the heading + body, and a muted footer. Light-only (the marketing/auth
- * surface is never dark). Templates pass their own heading, preview text, and body.
+ * surface is never dark). Templates pass their own heading, preview text, body, and
+ * optional footer reason line (defaults to the sign-in wording).
  */
 export function QuiboEmailLayout({
   preview,
