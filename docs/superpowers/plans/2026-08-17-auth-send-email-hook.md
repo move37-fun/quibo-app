@@ -18,7 +18,7 @@
 - **Fail-closed on configuration.** A missing secret or API key is a 503 and **never** a send — matching the three audit-gated admin routes and `app/api/twilio/incoming/route.ts`.
 - **Never trust the request body before verifying the signature.** Read the raw text, verify, then parse.
 - **`text/plain` must come before `text/html`** in the SendGrid `content` array. RFC 2046 makes the *last* part the preferred one; reversing them hides the branded HTML.
-- **The four Stage 1 templates and their committed HTML must not change.** `git diff --exit-code supabase/email-templates/` stays clean throughout.
+- **The five Stage 1 templates and their committed HTML must not change.** `git diff --exit-code supabase/email-templates/` stays clean throughout.
 - **Runtime is workerd**, not Node. No `node:crypto`, no SMTP, no Buffer. Use SubtleCrypto and `fetch`, as `lib/whatsapp/incoming.ts` does for Twilio's HMAC.
 - **Never commit on `develop` or `main`**; `npm test` and `npm run typecheck` green before every commit; `npm run lint` is Biome, never `next lint`.
 - **Set Worker secrets in a real terminal.** With no TTY, `wrangler secret put` reads stdin and uploads an empty string while printing success. An empty secret produces the *unconfigured* branch (503), a wrong one produces auth failure (403) — that difference is how you tell them apart.

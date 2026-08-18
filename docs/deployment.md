@@ -188,7 +188,7 @@ To update an email:
 # 1. Edit the templates in emails/ (preview live with: npx react-email dev)
 # 2. Re-render to committed HTML
 npm run render:emails
-# 3. Push to TEST, send yourself a magic link, check it renders in real clients
+# 3. Push to TEST, sign up (or send yourself a magic link), check it renders in real clients
 npm run push:email-templates -- --test
 # 4. When happy, push to LIVE
 npm run push:email-templates -- --live
