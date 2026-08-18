@@ -16,12 +16,29 @@
  * it is a deliberate trade rather than an oversight — do not "fix" it by moving
  * the check to the server.
  *
- * THE HREF DOES NOT CHANGE, and that is the whole point. `/login` already
- * redirects an authenticated visitor to their own home via `signedInHomePath`,
- * so the destination was correct all along and only the wording lied. Pointing
- * "My account" straight at `/dashboard` instead would mean deciding the role in
- * the browser, and role is read through the service-role client and never from
- * a client claim — an admin would be sent to the customer dashboard.
+ * THE SIGNED-IN HREF DOES NOT CHANGE. `/login` already redirects an
+ * authenticated visitor to their own home via `signedInHomePath`, so the
+ * destination is correct and only the wording ever lied. Pointing "My account"
+ * straight at `/dashboard` instead would mean deciding the role in the browser,
+ * and role is read through the service-role client and never from a client
+ * claim — an admin would be sent to the customer dashboard.
+ *
+ * THE SIGNED-OUT HREF IS `/signup`, and this used to be `/login` for both. That
+ * made the navbar — the only account affordance on every marketing and trade
+ * page — hand every new subbie the one door that cannot create an account:
+ * LoginForm pins `shouldCreateUser: false`, so GoTrue answered a first-time
+ * address with `422 otp_disabled` and the form blamed the address. /signup is
+ * strictly the more capable door for a visitor with no session, which is why
+ * "Sign in" is still honest wording for it: `shouldCreateUser: true` provisions
+ * a first-time address, and for an address that already exists GoTrue simply
+ * emails the sign-in link, exactly as /login would. A returning customer is
+ * therefore never stranded, and finds "Already have an account? Sign in" there
+ * regardless.
+ *
+ * BOTH DESTINATIONS REDIRECT AN AUTHENTICATED VISITOR, so the pre-hydration
+ * paint is safe: /signup bounces a signed-in visitor through `signedInHomePath`
+ * just as /login does. Whoever clicks before the cookie is read lands correctly
+ * either way — the browser is still not deciding the role.
  *
  * The anon key reaches this component as a prop and therefore sits in the
  * cached HTML of every marketing page. That is fine and already true of
@@ -54,7 +71,9 @@ export function AccountNavLink({
       })
       .catch(() => {
         // A missing or malformed cookie is not worth surfacing in the navbar.
-        // "Sign in" is the safe wording, and /login serves both cases anyway.
+        // Staying signed-out is safe: /signup emails a link to an existing
+        // account just as readily as it creates a new one, so an expired
+        // session still gets its owner back in.
       });
 
     return () => {
@@ -66,7 +85,7 @@ export function AccountNavLink({
     <Button
       variant="ghost"
       className="rounded-full px-3 font-semibold sm:px-4"
-      render={<Link href="/login" />}
+      render={<Link href={signedIn ? "/login" : "/signup"} />}
     >
       {signedIn ? "My account" : "Sign in"}
     </Button>

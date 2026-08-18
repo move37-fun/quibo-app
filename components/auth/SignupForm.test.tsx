@@ -125,7 +125,13 @@ describe("LoginForm — the control", () => {
   // becomes an account-creation endpoint, which is exactly what the split of
   // these two components exists to prevent.
   it("still refuses to create an account from the shared sign-in door", async () => {
-    render(<LoginForm url="https://p.supabase.co" anonKey="anon" />);
+    render(
+      <LoginForm
+        url="https://p.supabase.co"
+        anonKey="anon"
+        accountsEnabled={true}
+      />,
+    );
     await submit(/email me a sign-in link/i);
 
     await waitFor(() => expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1));
@@ -142,11 +148,63 @@ describe("LoginForm — the control", () => {
     mocks.signInWithOtp.mockResolvedValue({
       error: { code: "over_email_send_rate_limit", status: 429 },
     });
-    render(<LoginForm url="https://p.supabase.co" anonKey="anon" />);
+    render(
+      <LoginForm
+        url="https://p.supabase.co"
+        anonKey="anon"
+        accountsEnabled={true}
+      />,
+    );
     await submit(/email me a sign-in link/i);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/few minutes/i);
     expect(alert.textContent).not.toMatch(/check the address/i);
+  });
+
+  // The reported failure, end to end through the component. shouldCreateUser is
+  // false here, so a first-time address comes back 422 otp_disabled — and the
+  // form used to answer that with "check the address", which is wrong twice
+  // over: the address is fine, and no retry from this form can ever work.
+  it("tells an unknown address to create an account instead of blaming it", async () => {
+    mocks.signInWithOtp.mockResolvedValue({
+      error: {
+        code: "otp_disabled",
+        status: 422,
+        message: "Signups not allowed for otp",
+      },
+    });
+    render(
+      <LoginForm
+        url="https://p.supabase.co"
+        anonKey="anon"
+        accountsEnabled={true}
+      />,
+    );
+    await submit(/email me a sign-in link/i);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/couldn't find an account/i);
+    expect(alert.textContent).not.toMatch(/check the address/i);
+  });
+
+  // Admin-only environment: /signup 404s, so the copy must ask for an invite
+  // rather than send a colleague to a dead route.
+  it("asks for an invite when sign-up does not exist in this environment", async () => {
+    mocks.signInWithOtp.mockResolvedValue({
+      error: { code: "otp_disabled", status: 422 },
+    });
+    render(
+      <LoginForm
+        url="https://p.supabase.co"
+        anonKey="anon"
+        accountsEnabled={false}
+      />,
+    );
+    await submit(/email me a sign-in link/i);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/invite/i);
+    expect(alert.textContent).not.toMatch(/create an account/i);
   });
 });

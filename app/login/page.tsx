@@ -85,7 +85,15 @@ export default async function LoginPage() {
           </div>
           {cfg ? (
             <div className="space-y-6">
-              <LoginForm url={cfg.url} anonKey={cfg.anonKey} />
+              {/* accountsEnabled gates only the wording an unknown address
+                  gets: the same flag that decides whether the sign-up link
+                  below renders, so the error copy can never point at a /signup
+                  that 404s in an admin-only environment. */}
+              <LoginForm
+                url={cfg.url}
+                anonKey={cfg.anonKey}
+                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+              />
 
               {GOOGLE_AUTH_ENABLED ? (
                 <>

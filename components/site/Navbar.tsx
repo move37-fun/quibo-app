@@ -41,9 +41,13 @@ export function Navbar() {
          * branches render the same initial markup, so the cached HTML is
          * identical either way.
          *
-         * The href stays /login in both states on purpose: it already redirects
-         * an authenticated visitor to their own home per role, which is a
-         * decision the browser must not make (see AccountNavLink's doc).
+         * The href now DIFFERS by session state: /signup for a visitor, /login
+         * once a session is found. Both redirect an authenticated visitor to
+         * their own home per role, so that decision still belongs to the server
+         * and never to the browser (see AccountNavLink's doc). Sending a
+         * signed-out visitor to /login was the funnel bug — that door pins
+         * shouldCreateUser: false, so a first-time address got a 422 and copy
+         * blaming the address, from the only account link on every page here.
          *
          * Gated on CUSTOMER_DASHBOARD_ENABLED rather than AUTH_SURFACE_ENABLED:
          * this is a customer surface, and when the customer dashboard is dark
@@ -54,12 +58,14 @@ export function Navbar() {
             <AccountNavLink url={supabase.url} anonKey={supabase.anonKey} />
           ) : (
             // Supabase unconfigured (local dev without .dev.vars, or a build-time
-            // render): no cookie can be read, so the static wording is the honest
-            // one and /login still handles whoever clicks it.
+            // render): no cookie can be read, so the signed-out wording is the
+            // honest one. Its href must MATCH AccountNavLink's own signed-out
+            // branch — the two must agree on the first paint, which is what
+            // Navbar.test.tsx pins, so this is /signup for the same reason.
             <Button
               variant="ghost"
               className="rounded-full px-3 font-semibold sm:px-4"
-              render={<Link href="/login" />}
+              render={<Link href="/signup" />}
             >
               Sign in
             </Button>

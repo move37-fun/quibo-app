@@ -78,7 +78,10 @@ export function SignupForm({ url, anonKey }: { url: string; anonKey: string }) {
       setStatus("error");
       // A 429 gets different copy: the ceiling is project-wide, so the address
       // is blameless and a retry cannot succeed until the hour rolls over.
-      setMessage(otpSendErrorMessage(error));
+      // "signup" surface: shouldCreateUser is already true here, so an
+      // otp_disabled can only mean the project has signups switched off — not
+      // "no such account", which would be a loop on this page.
+      setMessage(otpSendErrorMessage(error, { surface: "signup" }));
       return;
     }
     setStatus("sent");
