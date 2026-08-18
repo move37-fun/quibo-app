@@ -277,3 +277,21 @@ belongs to this area.
   is why this question is deliberately NOT named `confirm_personal`. Getting the two
   the wrong way round either claims spend the customer asked us to leave out, or
   drops spend they rescued — and both render perfectly.
+
+- **Trusting the compiler to catch a new `QuestionKind` everywhere** — adding one
+  is FOUR edits (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
+  the producer `buildQuestions`, the renderer `QuestionRunner`, and the server
+  validator `isValidAnswer` in [app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)),
+  and only three of them are compiler-enforced. `SingleQuestion`'s `never`
+  exhaustiveness check catches a missing renderer case at build time, and the
+  `Question`/`Answer` unions catch a missing producer or type at the same time —
+  but `isValidAnswer` is a `switch (v.kind)` over an untyped request body
+  (`value: unknown`), so a missing case there is silent by construction: it falls
+  to `default: return false` and compiles clean. This is exactly what shipped with
+  `personal_spend` — every answer the new screen posted 400ed, and because
+  `buildSteps` places that sweep before every other question, one `personal`
+  merchant on a case made the ENTIRE remaining questionnaire unreachable, with
+  `tsc` and every other kind's tests green throughout. Do instead: when adding a
+  `QuestionKind`, grep `isValidAnswer` for the new kind's name and write its case
+  by hand before calling the union "wired everywhere" — a green `npm run typecheck`
+  proves nothing about this one file.

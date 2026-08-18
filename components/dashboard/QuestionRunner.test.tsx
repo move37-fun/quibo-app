@@ -1062,6 +1062,47 @@ describe("personal_spend", () => {
     });
   });
 
+  it("defaults EVERY row to left out on a multi-merchant sweep, not just the first", async () => {
+    // The single-question fixture above proves the default for one row; the
+    // headline behaviour of this branch is that it holds for every row on a
+    // real sweep, so this needs at least two.
+    const secondPersonalQuestion: Question = {
+      id: "personal_spend:gymbox ltd",
+      kind: "personal_spend",
+      group: {
+        merchantKey: "gymbox ltd",
+        exampleDescription: "GYMBOX LTD",
+        lines: threeLines,
+        totalPence: 10_000,
+      },
+      reason: "Gym membership.",
+    };
+    const onAnswer = vi.fn().mockResolvedValue(true);
+    render(
+      <QuestionRunner
+        questions={[personalQuestion, secondPersonalQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+
+    // Untouched screen, both rows: submit without changing either select.
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: personalQuestion.id,
+      kind: "personal_spend",
+      category: null,
+    });
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: secondPersonalQuestion.id,
+      kind: "personal_spend",
+      category: null,
+    });
+  });
+
   it("lets the customer rescue a merchant into a category", async () => {
     const onAnswer = vi.fn().mockResolvedValue(true);
     render(

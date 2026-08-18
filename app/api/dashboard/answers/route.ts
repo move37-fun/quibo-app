@@ -18,8 +18,9 @@
  * between that function and case enumeration.
  *
  * `answer` is likewise untrusted input — `isValidAnswer` below checks its shape
- * against every one of the nine QuestionKinds before it ever reaches the store,
- * including that a supplied category is one of the real nine expense categories.
+ * against every one of the eighteen QuestionKinds before it ever reaches the
+ * store, including that a supplied category is one of the real nine expense
+ * categories.
  */
 
 import { NextResponse } from "next/server";
@@ -88,7 +89,7 @@ function isValidCategory(v: unknown): v is ExpenseCategoryId | null {
 }
 
 /**
- * Shape-check an untrusted request body against the nine `Answer` kinds.
+ * Shape-check an untrusted request body against the eighteen `Answer` kinds.
  *
  * A type-predicate cast in the same spirit as `asProposal`/`asConfirmed` —
  * trusted once this returns true, checked exhaustively (one branch per
@@ -162,6 +163,10 @@ function isValidAnswer(value: unknown): value is Answer {
     case "confirm_group":
       return typeof v.accepted === "boolean" && isValidCategory(v.category);
     case "place_unknown":
+      return isValidCategory(v.category);
+    // `null` means "not a business cost" here, not "no override" — see the
+    // question kind's doc in lib/live-questions/types.ts.
+    case "personal_spend":
       return isValidCategory(v.category);
     case "cash_withdrawal":
       return isValidCategory(v.category) && isNonNegativeInteger(v.spentPence);

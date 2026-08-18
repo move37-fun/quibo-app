@@ -27,9 +27,10 @@ import { asProposal } from "./types";
  * Longest `reason` accepted from the model.
  *
  * `ProposalOutcome.reason` is annotated "One short sentence, safe to show a
- * customer", and BOTH the `proposed` and `unplaceable` outcomes carry the
- * model's string through verbatim — so this bound is the only thing standing
- * between unvalidated model output and a subbie's screen. The prompt does ask
+ * customer", and all THREE outcomes that carry one — `proposed`,
+ * `unplaceable`, and `personal` — carry the model's string through verbatim —
+ * so this bound is the only thing standing between unvalidated model output
+ * and a subbie's screen. The prompt does ask
  * for one short sentence ("Keep each reason to one short sentence describing
  * what the merchant sells"), but the prompt is never the gate: a model that
  * returns a paragraph, or claiming language like "fully deductible, claim the

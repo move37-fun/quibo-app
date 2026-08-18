@@ -2046,6 +2046,14 @@ function PersonalSweep({
               <select
                 className={nativeSelectClass}
                 value={choice[q.id] ?? NOT_BUSINESS}
+                // One select per merchant with no visible label of its own (the
+                // merchant name sits in the paragraph above, not associated with
+                // the control) — fine with a single trigger, ambiguous here where
+                // several rows each carry one. Same fix as GroupLines' trigger
+                // aria-label: a screen-reader user hearing N identical "combobox,
+                // Leave it out" controls otherwise has no way to tell them apart
+                // on the one screen where the wrong choice moves real money.
+                aria-label={`How should we treat ${q.group.exampleDescription}?`}
                 onChange={(e) =>
                   setChoice((prev) => ({
                     ...prev,
