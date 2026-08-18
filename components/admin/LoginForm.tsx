@@ -22,6 +22,15 @@
  * account", and as a prop it becomes a call-site detail one refactor away from
  * being flipped here by accident. components/auth/SignupForm.test.tsx pins both
  * directions, with this form as the control.
+ *
+ * THE SENT CARD IS NOT A DEAD END. It offers a resend, held shut for
+ * RESEND_COOLDOWN_SECONDS after each send so it cannot invite GoTrue's
+ * per-address refusal. Only the countdown is shared with SignupForm
+ * (lib/auth/use-resend-cooldown.ts, which holds a number and nothing else) —
+ * this form still makes its own signInWithOtp call, for the reason above.
+ * components/auth/magic-link-resend.test.tsx pins the resend's option too, since
+ * a regression that flipped it on the SECOND press only would survive a review
+ * of the first.
  */
 
 import { useState } from "react";
@@ -29,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { otpSendErrorMessage } from "@/lib/auth/otp-error";
+import { resendLabel, useResendCooldown } from "@/lib/auth/use-resend-cooldown";
 import { createAuthBrowserClient } from "@/lib/supabase/auth-browser";
 
 type Status = "idle" | "sending" | "sent" | "error";
@@ -54,12 +64,16 @@ export function LoginForm({
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const cooldown = useResendCooldown();
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setStatus("sending");
-    setMessage(null);
-
+  /**
+   * The one place this form asks GoTrue for a link — shared by the first send
+   * and the resend so they cannot drift, in particular on `shouldCreateUser`.
+   * Returns the message to show, or null when the link went out.
+   */
+  async function sendLink(): Promise<string | null> {
     const supabase = createAuthBrowserClient(url, anonKey);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
@@ -71,40 +85,99 @@ export function LoginForm({
         shouldCreateUser: false,
       },
     });
+    if (!error) return null;
+    // Shares the rate-limit copy deliberately: the email limit is per PROJECT,
+    // so a batch of customer signups can lock a staff member out of this door
+    // too — and "check the address" would send them hunting a typo that isn't
+    // there. A resend draws on that same pool, which is why it routes through
+    // here rather than rendering a message of its own.
+    //
+    // The other branch that matters here is `otp_disabled`, which on THIS form
+    // means the address has no account: shouldCreateUser is false, so GoTrue
+    // refuses rather than provisioning. It now says so and points at /signup
+    // instead of blaming a perfectly good address. That does confirm an
+    // account's absence — see otp-error.ts for why it was already observable
+    // from the two visibly different outcomes, and why shouldCreateUser: false
+    // is still the control doing the real work. It cannot reach the resend: a
+    // card is only shown after a link went out, so the account exists by then.
+    return otpSendErrorMessage(error, {
+      surface: "signin",
+      canSignUp: accountsEnabled,
+    });
+  }
 
-    if (error) {
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("sending");
+    setMessage(null);
+
+    const failure = await sendLink();
+
+    if (failure) {
       setStatus("error");
-      // Shares the rate-limit copy deliberately: the email limit is per PROJECT,
-      // so a batch of customer signups can lock a staff member out of this door
-      // too — and "check the address" would send them hunting a typo that isn't
-      // there.
-      //
-      // The other branch that matters here is `otp_disabled`, which on THIS form
-      // means the address has no account: shouldCreateUser is false, so GoTrue
-      // refuses rather than provisioning. It now says so and points at /signup
-      // instead of blaming a perfectly good address. That does confirm an
-      // account's absence — see otp-error.ts for why it was already observable
-      // from the two visibly different outcomes, and why shouldCreateUser: false
-      // is still the control doing the real work.
-      setMessage(
-        otpSendErrorMessage(error, {
-          surface: "signin",
-          canSignUp: accountsEnabled,
-        }),
-      );
+      setMessage(failure);
       return;
     }
+    // The email that just went out started GoTrue's per-address interval, so the
+    // resend begins its wait here rather than on the first press.
+    cooldown.start();
     setStatus("sent");
+  }
+
+  /**
+   * Sends another link to the address already held in state. On failure it shows
+   * the message and STAYS on the card: dropping back to the empty form would
+   * discard the address and restore the reload-and-retype dead end this button
+   * exists to remove.
+   */
+  async function onResend() {
+    setResending(true);
+    setResent(false);
+    setMessage(null);
+
+    const failure = await sendLink();
+    setResending(false);
+
+    if (failure) {
+      setMessage(failure);
+      return;
+    }
+    cooldown.start();
+    setResent(true);
   }
 
   if (status === "sent") {
     return (
-      <div className="space-y-2 text-sm text-muted-foreground" role="status">
-        <p className="font-medium text-foreground">Check your email</p>
-        <p>
-          If <span className="font-medium text-foreground">{email}</span> has
-          access, a sign-in link is on its way. Open it on this device.
-        </p>
+      <div className="space-y-4 text-sm text-muted-foreground">
+        <div className="space-y-2" role="status">
+          <p className="font-medium text-foreground">Check your email</p>
+          <p>
+            If <span className="font-medium text-foreground">{email}</span> has
+            access, a sign-in link is on its way. Open it on this device.
+          </p>
+          {/* The acknowledgement stays inside the live region, and stays as
+              non-committal as the sentence above it: it reports that another
+              email was attempted, never that the address has access. */}
+          {resent ? <p>Sent again — it can take a minute to arrive.</p> : null}
+        </div>
+        {/* Named as the remedy for the actual failure mode: the link is sent and
+            silently junked (Outlook does this), so "check your junk folder" is
+            the first thing to try and the resend is the second. */}
+        <p>Not arrived? Check your junk folder, then try again.</p>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={onResend}
+          disabled={!cooldown.canResend || resending}
+        >
+          {resending ? "Sending…" : resendLabel(cooldown.secondsLeft)}
+        </Button>
+        {message ? (
+          <p className="text-sm text-destructive" role="alert">
+            {message}
+          </p>
+        ) : null}
       </div>
     );
   }
