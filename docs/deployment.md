@@ -176,7 +176,7 @@ confirm the row landed in the **test** Supabase project), then promote to produc
 
 ## Auth email templates (branded)
 
-The admin dashboard's auth emails (magic link, invite, email change,
+The auth emails (signup confirmation, magic link, invite, email change,
 reauthentication) are branded HTML authored with react-email in [emails/](../emails/). They live in **Supabase config**, not the app
 runtime — updating them touches no Worker code. The rendered HTML is committed under
 [supabase/email-templates/](../supabase/email-templates/) and pushed via the Management
@@ -188,7 +188,7 @@ To update an email:
 # 1. Edit the templates in emails/ (preview live with: npx react-email dev)
 # 2. Re-render to committed HTML
 npm run render:emails
-# 3. Push to TEST, send yourself a magic link, check it renders in real clients
+# 3. Push to TEST, sign up (or send yourself a magic link), check it renders in real clients
 npm run push:email-templates -- --test
 # 4. When happy, push to LIVE
 npm run push:email-templates -- --live
