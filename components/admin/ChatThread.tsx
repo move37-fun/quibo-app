@@ -97,6 +97,12 @@ export function ChatThread({
   const [pendingHandled, setPendingHandled] = React.useState<boolean | null>(
     null,
   );
+  // Deliberately separate from the composer's `error`: that state only ever renders inside
+  // the `canSendOnChannel` branch of the composer, which is FALSE exactly when the WhatsApp
+  // window is closed and SMS isn't configured — precisely the state this button exists for.
+  // Reusing `error` would optimistically revert the flag on a failed dismissal while showing
+  // the staff member nothing. This renders in the header instead, which is unconditional.
+  const [handledError, setHandledError] = React.useState<string | null>(null);
   const newest = messages[messages.length - 1];
   const canDismiss = newest?.direction === "inbound";
   const isHandled = pendingHandled ?? Boolean(newest?.handled_at);
@@ -183,7 +189,7 @@ export function ChatThread({
   async function setHandled(next: boolean) {
     if (!contact) return;
     setPendingHandled(next);
-    setError(null);
+    setHandledError(null);
     try {
       const res = await fetch("/api/admin/whatsapp/handled", {
         method: "POST",
@@ -192,13 +198,13 @@ export function ChatThread({
       });
       if (!res.ok) {
         setPendingHandled(null);
-        setError("Could not update this thread.");
+        setHandledError("Could not update this thread.");
         return;
       }
       router.refresh();
     } catch {
       setPendingHandled(null);
-      setError("Could not update this thread.");
+      setHandledError("Could not update this thread.");
     }
   }
 
@@ -239,6 +245,7 @@ export function ChatThread({
           canDismiss={canDismiss}
           isHandled={isHandled}
           onSetHandled={setHandled}
+          handledError={handledError}
         />
       ) : null}
 
@@ -412,6 +419,7 @@ function ChatThreadHeader({
   canDismiss,
   isHandled,
   onSetHandled,
+  handledError,
 }: {
   contact: string;
   leadName?: string | null;
@@ -421,6 +429,13 @@ function ChatThreadHeader({
   canDismiss: boolean;
   isHandled: boolean;
   onSetHandled: (next: boolean) => void;
+  /**
+   * Set when a dismissal/undo POST failed. Rendered here — unconditionally, alongside the
+   * button — rather than inside the composer's `error`, because the composer's error text
+   * only renders when `canSendOnChannel` is true, which is false exactly when the window is
+   * closed and SMS isn't configured: the one state this whole button exists to handle.
+   */
+  handledError: string | null;
 }) {
   // The person, or the number when the thread isn't matched to a lead.
   const headerLabel = conversationLabel({ leadName, contact });
@@ -465,25 +480,34 @@ function ChatThreadHeader({
           "Undo" — a label containing "no reply needed" would also match a test looking
           for the OFFER to dismiss, making the two states indistinguishable by role name. */}
       {canDismiss ? (
-        <div className="flex shrink-0 items-center gap-2">
-          {isHandled ? (
-            <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              No reply needed
-            </Badge>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            {isHandled ? (
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                No reply needed
+              </Badge>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={
+                isHandled
+                  ? "Undo — this thread needs a reply after all"
+                  : undefined
+              }
+              onClick={() => onSetHandled(!isHandled)}
+            >
+              {isHandled ? "Undo" : "No reply needed"}
+            </Button>
+          </div>
+          {/* Always reachable whenever the button is, unlike the composer's own `error` —
+              see the handledError prop doc above for why that distinction matters here. */}
+          {handledError ? (
+            <p className="text-xs text-destructive" role="alert">
+              {handledError}
+            </p>
           ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={
-              isHandled
-                ? "Undo — this thread needs a reply after all"
-                : undefined
-            }
-            onClick={() => onSetHandled(!isHandled)}
-          >
-            {isHandled ? "Undo" : "No reply needed"}
-          </Button>
         </div>
       ) : null}
       {leadHref ? (

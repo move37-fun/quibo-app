@@ -349,4 +349,35 @@ describe("marking a thread as needing no reply", () => {
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
   });
+
+  // Regression for a review finding: a failed dismissal reverted the optimistic flag
+  // correctly but showed the staff member NOTHING, because the error was rendered inside
+  // the composer's `canSendOnChannel` subtree — which is exactly false when the WhatsApp
+  // window is closed and SMS isn't configured, the one state this button exists for.
+  // windowOpen={false} + no smsConfigured reproduces that exact branch.
+  it("reverts the button and surfaces an error when the dismissal POST fails, even with the window closed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        json: async () => ({ error: "no_inbound" }),
+      })),
+    );
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={false}
+      />,
+    );
+    screen.getByRole("button", { name: /no reply needed/i }).click();
+    expect(
+      await screen.findByText(/could not update this thread/i),
+    ).toBeTruthy();
+    // Reverted, not left flipped to Undo.
+    expect(
+      screen.getByRole("button", { name: /no reply needed/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
+  });
 });
