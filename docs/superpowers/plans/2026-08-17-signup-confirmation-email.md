@@ -372,14 +372,16 @@ Now verify the generated file, and that the other four still did not move:
 
 ```bash
 grep -c "{{ .ConfirmationURL }}" supabase/email-templates/confirmation.html
-grep -c "used to sign up for Quibo" supabase/email-templates/confirmation.html
+# The renderer pretty-prints, so the footer wraps across lines and a line-oriented
+# grep cannot see it. Normalise whitespace before checking that phrase.
+python3 -c "import re,sys; t=re.sub(r'\s+',' ',open('supabase/email-templates/confirmation.html').read()); print('used to sign up for Quibo' in t)"
 git diff --exit-code supabase/email-templates/magic-link.html \
   supabase/email-templates/invite.html \
   supabase/email-templates/email-change.html \
   supabase/email-templates/reauthentication.html
 ```
 
-Expected: `2` (button href plus the visible paste-me line), then `1`, then an exit code of 0 with no diff output.
+Expected: `2` (button href plus the visible paste-me line), then `True`, then an exit code of 0 with no diff output.
 
 - [ ] **Step 3: Add to the push script**
 
