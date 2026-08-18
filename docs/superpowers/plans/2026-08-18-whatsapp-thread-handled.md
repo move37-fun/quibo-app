@@ -860,6 +860,8 @@ Add near the other `useState` declarations:
   // there is nothing extra to keep in step. `pendingHandled` holds the optimistic value
   // between the click and the next server render.
   const [pendingHandled, setPendingHandled] = React.useState<boolean | null>(null);
+  // Separate from the composer's `error` — see setHandled below for why.
+  const [handledError, setHandledError] = React.useState<string | null>(null);
   const newest = messages[messages.length - 1];
   const canDismiss = newest?.direction === "inbound";
   const isHandled = pendingHandled ?? Boolean(newest?.handled_at);
@@ -876,7 +878,11 @@ Add the action, beside `send()`:
   async function setHandled(next: boolean) {
     if (!contact) return;
     setPendingHandled(next);
-    setError(null);
+    // A DEDICATED error state, not the composer's `error`: that one renders only inside
+    // the `canSendOnChannel` branch, which is false exactly when the window is closed and
+    // SMS is unconfigured — the case this control exists for. Reusing it would revert the
+    // button on failure and show the staff member nothing.
+    setHandledError(null);
     try {
       const res = await fetch("/api/admin/whatsapp/handled", {
         method: "POST",
@@ -885,13 +891,13 @@ Add the action, beside `send()`:
       });
       if (!res.ok) {
         setPendingHandled(null);
-        setError("Could not update this thread.");
+        setHandledError("Could not update this thread.");
         return;
       }
       router.refresh();
     } catch {
       setPendingHandled(null);
-      setError("Could not update this thread.");
+      setHandledError("Could not update this thread.");
     }
   }
 ```
