@@ -17,6 +17,11 @@ export interface WaMessage {
   body: string | null;
   status: string | null;
   sent_at: string | null;
+  /**
+   * Set when staff marked this INBOUND message as needing no reply. Read only on the
+   * newest message of a thread (see awaitingReply below); meaningless on an outbound row.
+   */
+  handled_at: string | null;
 }
 
 export interface Conversation {
@@ -25,6 +30,13 @@ export interface Conversation {
   lastBody: string | null;
   lastAt: string | null;
   lastDirection: "inbound" | "outbound";
+  /**
+   * Whether this thread is work: the customer spoke last AND nobody has marked that
+   * message as needing no reply. THE one rule behind the sidebar badge, the overview's
+   * unanswered group and the inbox row dots — read this rather than restating it, so the
+   * three surfaces cannot disagree about a single thread.
+   */
+  awaitingReply: boolean;
   count: number;
   /** True when the last inbound message is within Twilio's 24h free-form window. */
   windowOpen: boolean;
@@ -118,6 +130,9 @@ export function buildConversations(
       lastBody: last.body,
       lastAt: last.sent_at,
       lastDirection: last.direction,
+      // `last` is the newest message, so a dismissal is scoped to it: the next inbound
+      // message arrives with handled_at null and re-raises the thread by itself.
+      awaitingReply: last.direction === "inbound" && !last.handled_at,
       count: msgs.length,
       windowOpen: isWindowOpen(sorted, now),
     });

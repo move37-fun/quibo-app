@@ -22,6 +22,7 @@ function msg(over: Partial<WaMessage>): WaMessage {
     body: "hi",
     status: null,
     sent_at: "2026-07-22T11:00:00Z",
+    handled_at: null,
     ...over,
   };
 }
@@ -151,5 +152,62 @@ describe("mergeThreadMessages", () => {
     expect(mergeThreadMessages([], [local]).map((m) => m.id)).toEqual([
       `${LOCAL_ID_PREFIX}only`,
     ]);
+  });
+});
+
+describe("awaitingReply", () => {
+  const NOW = Date.parse("2026-08-18T12:00:00.000Z");
+
+  it("is true when the customer spoke last and nobody handled it", () => {
+    const [c] = buildConversations([msg({ id: "a" })], NOW);
+    expect(c.awaitingReply).toBe(true);
+  });
+
+  it("is false once that inbound message is marked handled", () => {
+    const [c] = buildConversations(
+      [msg({ id: "a", handled_at: "2026-08-18T09:00:00.000Z" })],
+      NOW,
+    );
+    expect(c.awaitingReply).toBe(false);
+    // The thread state is unchanged — only the action on it is.
+    expect(c.lastDirection).toBe("inbound");
+  });
+
+  it("is true again when a NEWER inbound message arrives after a dismissal", () => {
+    const [c] = buildConversations(
+      [
+        msg({
+          id: "a",
+          sent_at: "2026-08-01T10:00:00.000Z",
+          handled_at: "2026-08-01T11:00:00.000Z",
+        }),
+        msg({ id: "b", sent_at: "2026-08-17T10:00:00.000Z" }),
+      ],
+      NOW,
+    );
+    expect(c.awaitingReply).toBe(true);
+  });
+
+  it("is false when we spoke last, handled or not", () => {
+    const outbound = msg({
+      id: "b",
+      direction: "outbound",
+      to_number: "+447111111111",
+      sent_at: "2026-08-17T10:00:00.000Z",
+    });
+    const [replied] = buildConversations(
+      [msg({ id: "a", sent_at: "2026-08-16T10:00:00.000Z" }), outbound],
+      NOW,
+    );
+    expect(replied.awaitingReply).toBe(false);
+    // handled_at on an OUTBOUND row means nothing and must not change the answer.
+    const [alsoReplied] = buildConversations(
+      [
+        msg({ id: "a", sent_at: "2026-08-16T10:00:00.000Z" }),
+        { ...outbound, handled_at: "2026-08-17T11:00:00.000Z" },
+      ],
+      NOW,
+    );
+    expect(alsoReplied.awaitingReply).toBe(false);
   });
 });
