@@ -82,10 +82,16 @@ export function QuiboEmailLayout({
   preview,
   heading,
   children,
+  // Why the reason line is a prop: the default asserts an existing account,
+  // which is false for a first-time signup confirmation. Defaulted so the four
+  // sign-in-shaped templates stay byte-identical and their committed HTML does
+  // not churn.
+  footerNote = "You received this because a sign-in was requested for your Quibo account.",
 }: {
   preview: string;
   heading: string;
   children: ReactNode;
+  footerNote?: string;
 }) {
   return (
     <Html lang="en">
@@ -147,8 +153,7 @@ export function QuiboEmailLayout({
           >
             Quibo — CIS tax refunds for UK subcontractors.
             <br />
-            You received this because a sign-in was requested for your Quibo
-            account.
+            {footerNote}
           </Text>
         </Container>
       </Body>

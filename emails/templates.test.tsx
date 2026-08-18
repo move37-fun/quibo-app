@@ -4,6 +4,7 @@ import EmailChange from "./email-change";
 import Invite from "./invite";
 import MagicLink from "./magic-link";
 import Reauthentication from "./reauthentication";
+import { QuiboEmailLayout } from "./components/QuiboEmailLayout";
 
 // Contract each branded template must satisfy: its Supabase placeholder survives
 // rendering verbatim, the brand amber + hosted logo are present, the forbidden
@@ -53,4 +54,36 @@ describe.each(templates)("$name email", ({ Component, placeholder }) => {
 it("reauthentication has no confirmation URL", async () => {
   const html = await render(<Reauthentication />);
   expect(html).not.toContain("{{ .ConfirmationURL }}");
+});
+
+// The footer is shared by every template, and its default wording asserts an
+// existing account. That is true for the four sign-in-shaped emails and false
+// for a first-time signup, so the layout takes an override. The default is
+// pinned here because changing it would silently rewrite four committed HTML
+// files (see the render-drift check in Task 3).
+describe("QuiboEmailLayout footer", () => {
+  it("keeps the sign-in wording when no override is given", async () => {
+    const html = await render(
+      <QuiboEmailLayout preview="Preview" heading="Heading">
+        <span>Body</span>
+      </QuiboEmailLayout>,
+    );
+    expect(html).toContain(
+      "You received this because a sign-in was requested for your Quibo account.",
+    );
+  });
+
+  it("renders a caller-supplied footer note instead of the default", async () => {
+    const html = await render(
+      <QuiboEmailLayout
+        preview="Preview"
+        heading="Heading"
+        footerNote="A different reason entirely."
+      >
+        <span>Body</span>
+      </QuiboEmailLayout>,
+    );
+    expect(html).toContain("A different reason entirely.");
+    expect(html).not.toContain("a sign-in was requested");
+  });
 });
