@@ -272,8 +272,11 @@ on a row count. Hold both, because each alone reads misleadingly:
 - **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
   "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
   `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
-  absence of a saved mandate. **The ~28 live `first-20` leads are chargeable**, so the next customer to reach the
-  authorise step saves a card — which is why `config/subprocessors.ts` flipped Stripe to `active`.
+  absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
+  19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
+  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 3 `internal`,
+  both refused. The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
+  is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
 - Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
   **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
   wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
@@ -292,7 +295,7 @@ APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and
 were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
 `INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
 cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
-the write; the 28 Meta rows were untouched — though those 28 are being moved to `first-20-free`, see below). This landed with hours to spare rather than by luck: NULL was
+the write; the 28 Meta rows were untouched then, and have since moved to `first-20-free` — see below). This landed with hours to spare rather than by luck: NULL was
 **not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
 that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
 save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
@@ -309,8 +312,12 @@ them a free check; charging the July 28 might be charging on a promise we made a
 them is not recoverable). The split makes that unanswerable question moot rather than betting a charge on it.
 Gabriel, 19 Aug 2026: those 28 are a month old with 0 authorisations and will "probably never reply" — the leads
 that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, which counts authorised returns,
-not cohort rows. **The code has shipped; the live row move is a PENDING hand-run** — see
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8, and re-count rather than trusting this paragraph.
+not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026 and
+verified: **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**. That last reading holds only
+until the first new lead arrives, which will be assigned `first-20` and IS chargeable at £10 — intended, not
+drift. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
+paragraph — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
