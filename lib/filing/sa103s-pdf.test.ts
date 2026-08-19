@@ -480,6 +480,14 @@ describe("comb placements match the template's own cell grid (drift-proof)", () 
     // it because the two are adjacent rows in the same block, and a coordinate that
     // drifted onto the wrong one of them would still find six real comb cells.
     expect(SA103S_BOX_COMBS.zeroEmissionCarAllowance.cellXs).toHaveLength(6);
+    // Box 10 has FIVE pound cells, like box 9 and unlike everything else — the
+    // income rows are narrower than the expense rows below them. Asserted because a
+    // sixth cell would let placeCombChars accept one digit too many and print it on
+    // top of the pre-printed £.
+    expect(SA103S_BOX_COMBS.otherBusinessIncome.cellXs).toHaveLength(5);
+    // ...and it is NOT box 10.1's row, which has four cells and would put box 28 on
+    // the form's alternative formula.
+    expect(SA103S_BOX_COMBS.otherBusinessIncome.baselineY).toBe(335.0);
     expect(SA103S_BOX_COMBS.zeroEmissionCarAllowance.cellXs).toEqual(
       SA103S_BOX_COMBS.capitalAllowances.cellXs,
     );

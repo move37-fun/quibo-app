@@ -39,6 +39,7 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
     },
     boxes: {
       box9: 30_000,
+      box10: null,
       box20,
       box21: 30_000 - box20,
       box25,

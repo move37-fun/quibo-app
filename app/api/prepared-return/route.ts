@@ -715,6 +715,10 @@ export async function POST(request: Request) {
     cisDeducted,
     capitalAllowances,
     zeroEmissionCarAllowance,
+    // Box 10 is NOT part of an authorised snapshot yet, so the paper return carries
+    // none. A snapshot predating the column reads the same way, and 0 is right for
+    // the calculator path, which never asks about selling kit.
+    otherBusinessIncome: 0,
   };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the

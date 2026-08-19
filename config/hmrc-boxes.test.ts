@@ -51,7 +51,7 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 24.1, 25, 28, 31, 38 in reading order", () => {
+  it("maps exactly Aaron's confirmed boxes 9, 10, 20, 21, 24.1, 25, 28, 31, 38 in reading order", () => {
     // Boxes 24.1 and 25 sit between 21 and 28 because that is where the form prints
     // them — the capital-allowances block comes after the net profit and before the
     // taxable-profit calculation that subtracts it.
@@ -61,6 +61,7 @@ describe("SA103S_BOX_MAP", () => {
     // zero-emission car allowance; box 25 for the normal writing-down allowances").
     expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
       "9",
+      "10",
       "20",
       "21",
       "24.1",
@@ -71,6 +72,7 @@ describe("SA103S_BOX_MAP", () => {
     ]);
     expect(SA103S_BOX_MAP.map((b) => b.key)).toEqual([
       "turnover",
+      "otherBusinessIncome",
       "totalAllowableExpenses",
       "netProfit",
       "zeroEmissionCarAllowance",
@@ -126,6 +128,7 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
     // describe block still pins.
     capitalAllowances: 0,
     zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("sets box 28 = box 21 and box 31 = box 28", () => {
@@ -176,6 +179,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
     cisDeducted: 8_400.5,
     capitalAllowances: 0,
     zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("rounds turnover DOWN — income never inflated", () => {
@@ -207,6 +211,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       cisDeducted: 8_400,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_000);
@@ -222,6 +227,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       cisDeducted: 8_400.1,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_001);
@@ -413,6 +419,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
     totalAllowableExpenses: 10_000,
     cisDeducted: 8_000,
     zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("leaves box 25 EMPTY when there is no capital allowance", () => {
@@ -436,6 +443,63 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
     expect(b.box25).toBe(1_201);
   });
 
+  // THE REGRESSION FOR BOX 10, and it is the same shape as the box-24.1 one below:
+  // the form states the sum, and omitting a term produces a figure that agrees with
+  // everything computed FROM it. SES 1 prints "21 Net profit … (if box 9 + box 10
+  // minus box 20 is positive)".
+  it("includes box 10 in net profit, as the form's own formula does", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 2_000,
+    });
+    expect(b.box10).toBe(2_000);
+    // 40,000 + 2,000 − 10,000. Without box 10 as a term this is 30,000, and boxes
+    // 28 and 31 would follow it down consistently.
+    expect(b.box21).toBe(32_000);
+    expect(b.box28).toBe(32_000);
+    expect(b.box31).toBe(32_000);
+  });
+
+  it("leaves box 10 EMPTY rather than printing a 0", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box10).toBeNull();
+    expect(b.box21).toBe(30_000);
+  });
+
+  it("rounds box 10 DOWN, because it is INCOME", () => {
+    // The opposite direction from every allowance box. Income down, costs up — the
+    // taxpayer's favour, and the rule printed on the form. Rounding this one up
+    // would tax £1 of income that was never received.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 2_000.9,
+    });
+    expect(b.box10).toBe(2_000);
+  });
+
+  it("carries box 10 THROUGH the allowance subtraction, not around it", () => {
+    // Both ends of the form's arithmetic at once: box 10 adds at box 21, the two
+    // allowance boxes subtract at box 28. 40,000 + 2,000 − 10,000 = 32,000, less
+    // 1,200 and 8,000 = 22,800.
+    const b = computeSa103sBoxes({
+      ...base,
+      otherBusinessIncome: 2_000,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 8_000,
+    });
+    expect(b.box21).toBe(32_000);
+    expect(b.box28).toBe(22_800);
+  });
+
   // THE REGRESSION FOR BOX 24.1. The form's printed term is "(boxes 22 to 25.2)",
   // which INCLUDES 24.1 — so subtracting only box 25 over-states profit by the whole
   // zero-emission allowance while still reconciling against box 21. Nothing on the
@@ -445,6 +509,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
       ...base,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 30_000,
+      otherBusinessIncome: 0,
     });
     expect(b.box21).toBe(30_000);
     expect(b.box24_1).toBe(30_000);
@@ -458,6 +523,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
       ...base,
       capitalAllowances: 1_200,
       zeroEmissionCarAllowance: 8_000,
+      otherBusinessIncome: 0,
     });
     expect(b.box21).toBe(30_000);
     expect(b.box24_1).toBe(8_000);
@@ -473,6 +539,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
       ...base,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box24_1).toBeNull();
   });
@@ -495,6 +562,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
       cisDeducted: 9_600,
       capitalAllowances: 1_200,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box21).toBe(36_000);
     expect(b.box25).toBe(1_200);

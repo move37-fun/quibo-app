@@ -35,6 +35,7 @@ function fixture(
       cisDeducted: 8_400,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     },
     personal: {
       // The default route: we print every identifier the subbie gave us.
@@ -132,6 +133,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           cisDeducted: 8_400,
           capitalAllowances: 0,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );
@@ -149,6 +151,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           cisDeducted: 8_399.5,
           capitalAllowances: 0,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );
@@ -399,6 +402,7 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
         cisDeducted: 7_592,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
       personal: {
         identifiers: "handwritten",
@@ -540,6 +544,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
       cisDeducted: number;
       capitalAllowances: number;
       zeroEmissionCarAllowance: number;
+      otherBusinessIncome: number;
     };
   }[] = [
     {
@@ -550,6 +555,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         cisDeducted: 8_400,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
     },
     {
@@ -560,6 +566,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         cisDeducted: 4_000,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
     },
     {
@@ -570,6 +577,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         cisDeducted: 2_400,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
     },
     {
@@ -580,6 +588,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         cisDeducted: 6_000,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
     },
     {
@@ -590,6 +599,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         cisDeducted: 17_999,
         capitalAllowances: 0,
         zeroEmissionCarAllowance: 0,
+        otherBusinessIncome: 0,
       },
     },
   ];
@@ -693,6 +703,7 @@ describe("prepareSa103sReturn — box 25", () => {
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );
@@ -718,6 +729,7 @@ describe("prepareSa103sReturn — box 25", () => {
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );
@@ -750,6 +762,7 @@ describe("prepareSa103sReturn — the layout invariant", () => {
       cisDeducted: 8_400,
       capitalAllowances: 1_200,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     },
   });
 
@@ -819,6 +832,7 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );
@@ -845,6 +859,7 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
           cisDeducted: 8_400,
           capitalAllowances: 33_000, // >= box21, so box28/31 are null
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         },
       }),
     );

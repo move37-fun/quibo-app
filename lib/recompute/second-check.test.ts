@@ -66,6 +66,7 @@ function result(
       box21: box9 - box20,
       box25: null,
       box24_1: null,
+      box10: null,
       box28: box9 - box20,
       box31: box9 - box20,
       box38: 0,

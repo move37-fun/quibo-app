@@ -184,6 +184,26 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
     baselineY: 322.5,
     cellXs: [81.5, 97.1, 112.7, 128.3, 143.9],
   },
+  // box 10 — any other business income not included in box 9 (SES 1, RIGHT column, in the
+  // "Business income" block beside box 9): FIVE pound cells (£ cell 324.8 excluded, pence
+  // 425.4/441); measured cell bottom 330.6.
+  //
+  // FIVE, NOT SIX — do not assume it matches the expense boxes below it, and note the x-grid
+  // differs too: the income rows start at 324.8 while the expense rows start at 324.3.
+  //
+  // IDENTIFIED BY CROSS-REFERENCE, like boxes 24.1 and 25. The printed label "10 Any other
+  // business income not included in box 9" sits at baseline ~351.5, and THIS row carries that
+  // label's own pre-printed £ and 0 0 marks — both read out of the page content stream.
+  //
+  // ⚠️ THE NEIGHBOUR THAT MATTERS IS BOX 10.1, one row below at 295.8 with only FOUR pound
+  // cells: the trading income allowance. It is not merely a different box — completing it puts
+  // box 28 on the form's ALTERNATIVE formula ("box 21 + box 26 + box 27 minus box 10.1"), so a
+  // figure landing there would silently rewrite the sum rather than just sit in the wrong cell.
+  otherBusinessIncome: {
+    page: 0,
+    baselineY: 335.0,
+    cellXs: [340.4, 356, 371.6, 387.2, 402.8],
+  },
   // box 20 — total allowable expenses (SES 1, right column, foot): 6 pound cells (£ cell
   // 324.3 excluded), bottom 37.3. NB this column's x-grid is ~0.5pt left of box 38's on
   // SES 2 — measured per box, not shared.
@@ -288,6 +308,7 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
  */
 export const SA103S_LAYOUT_SIGNED_OFF_BOXES: readonly Sa103sBoxKey[] = [
   "turnover",
+  "otherBusinessIncome",
   "totalAllowableExpenses",
   "netProfit",
   "capitalAllowances",

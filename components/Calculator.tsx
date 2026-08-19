@@ -562,6 +562,7 @@ export function Calculator({
               // a real nil, not a stand-in for a figure we hold.
               capitalAllowances: 0,
               zeroEmissionCarAllowance: 0,
+              otherBusinessIncome: 0,
             }}
             taxYear={taxYear}
             // Carried ONLY so a TR2 refusal can be attributed to this lead — a

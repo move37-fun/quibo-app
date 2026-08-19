@@ -651,6 +651,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     // entirely rather than printing a 0 the subbie never asserted.
     capitalAllowances: boxes.box25,
     zeroEmissionCarAllowance: boxes.box24_1,
+    otherBusinessIncome: boxes.box10,
     netBusinessProfit: boxes.box28,
     totalTaxableProfits: boxes.box31,
     cisDeducted: boxes.box38,
