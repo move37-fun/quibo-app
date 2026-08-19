@@ -77,14 +77,34 @@ On the last campaign's own pace — 30 leads in under two weeks — £100 of spe
 roughly four to five days, so this is not a claim that completion is impossible in the
 window. It is that the chain contains a once-daily human step *and* depends on the customer
 uploading their statements, which is historically the step that stalls: 29 of the 30 leaked
-after the click. A denominator of ten and a numerator of nought or one supports no
-conclusion in either direction.
+after the click.
 
-So the stop is right and the definition is right, but read together at the instant spend
-crosses £100 they will look like failure whatever the truth. Stop at £100 as instructed,
-then judge "paid" once the batch has had time to traverse the pipeline, and read the
-intermediate steps — leads, accounts, uploads, authorisations — in the meantime, since those
-are what actually distinguish a bad ad from a stalled hand-off.
+### How long to wait — settled 19 Aug 2026
+
+**Rich, 19 Aug, and this bounds the whole question:** *"In all honesty I think most people
+dont come back, I would be surprised if people come back to do, if we remind them a couple
+times, its 2-3 days or they will never come back??"* Gabriel agreed.
+
+So "wait until the batch has had time to finish" is **two to three days per lead, with a
+couple of reminders** — not an open-ended wait. After that window a lead is lost, and counting
+it as still-pending only flatters the numbers.
+
+**That makes the £100 stop more informative than the paragraph above implies, and the earlier
+framing here was too pessimistic.** Leads arrive spread across the four to five days of spend,
+and each one's window is two to three days, so at the moment spend crosses £100 the leads from
+the first day or two have already run their full course while the last arrivals have not.
+Roughly the earlier half of the batch has resolved. That is a real read — enough to see
+whether *anyone* converts — provided it is reported as "n of the ten have had their full
+window" rather than as a flat conversion rate over all ten.
+
+**Two consequences worth being explicit about.** The reminders are now part of the batch
+design rather than a nicety: Rich's two-to-three-day window assumes them, so if nobody sends
+them the window closes without the test having actually been run. And the reminder path runs
+through the same unanswered-WhatsApp bottleneck as go/no-go item 1, which makes that item
+load-bearing for *measurement* now, not only for conversion.
+
+Read the intermediate steps throughout — details given, account created, statements uploaded,
+figure approved — since those are what distinguish a bad ad from a stalled hand-off.
 
 ## Go / no-go before any spend — all of these, not most
 
@@ -125,23 +145,28 @@ production had never produced a statement batch or a categorise proposal, so the
 customer through is genuinely the first and the production path cannot be rehearsed without
 consuming a real slot. Rehearse on staging; treat customer one as supervised.
 
-## Date — **currently 2026-08-24, and it contradicts the reasoning below**
+## Date — **DECIDED: Monday 2026-08-24**
 
-The date moved twice: 24 Aug → **31 Aug** on 17 Aug, then 31 Aug → **24 Aug** on 18 Aug
-during launch-week scheduling. The task's own start and deadline fields, and the Growth &
-acquisition project note, both read **2026-08-24**, so that is the standing date.
+Gabriel, 19 Aug 2026: *"I will start running the campaign on Monday, so August 24"*. That
+settles a date that had moved twice — 24 Aug → **31 Aug** on 17 Aug, then back to **24 Aug** on
+18 Aug — and which the note truncation had left reading 31 Aug, because the write recording the
+second move was one of the log entries the cap ate.
 
-**Nothing in the record reconciles that with why it was moved to 31 Aug in the first place.**
-The 17 Aug move existed so the batch would not run while Gabriel was in Martinique (15–26
-Aug, four hours behind, reduced hours), and two decisions were taken *on that basis* — item
-3's "keep the parse pass manual, run by Gabriel" and item 1's "a 31 Aug start puts Gabriel
-back in UK hours". A 24 Aug start puts both back where they were, because 24 Aug is inside
-the Martinique window and 31 Aug is not.
+**One consequence, recorded because two go/no-go items rest on the assumption it removes.**
+The 17 Aug move to 31 Aug existed so the batch would not run while Gabriel was in Martinique
+(15–26 Aug, four hours behind, reduced hours), and two items were settled *on that basis*:
 
-So the 18 Aug reschedule either accepted running the batch from Martinique or overlooked
-those two entries. **Resolve this before the batch, and do not treat either date as settled
-by this file.** The choice is Rich's — the 24-versus-31 question was put to him on 14 Aug and
-the move is Quibo-side readiness, so confirm rather than assume he has seen it.
+- **Item 3** — "keep the parse pass manual, a fixed daily pass run by Gabriel, with the batch
+  moved to 31 Aug so it never runs from Martinique".
+- **Item 1** — "a 31 Aug start puts Gabriel back in UK hours, so 'it cannot be him by default'
+  no longer follows from the dates".
+
+24 Aug is inside the Martinique window, so both revert to their earlier, harder form: the
+once-daily parse pass runs from four hours behind on reduced hours, and the twenty-four-hour
+WhatsApp window — the single item most likely to sink the batch — is back to needing a named
+answerer rather than being solved by the calendar. **The decision is taken and is not
+re-litigated here**; what this section exists to prevent is someone reading items 1 and 3 and
+believing their stated justification still holds.
 
 **Operating window** — this is what dates the task, not engineering readiness. Run on
 business days and pause Friday through the weekend: WhatsApp only permits a free-form reply
