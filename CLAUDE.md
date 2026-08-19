@@ -292,12 +292,25 @@ APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and
 were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
 `INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
 cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
-the write; the 28 Meta rows were untouched). This landed with hours to spare rather than by luck: NULL was
+the write; the 28 Meta rows were untouched — though those 28 are being moved to `first-20-free`, see below). This landed with hours to spare rather than by luck: NULL was
 **not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
 that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
 save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
 is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
 is the only record. **Re-count rather than trusting this paragraph** — same §8.
+
+⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
+`resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly
+meant both "acquired in July under a launch offer we cannot reconstruct" and "new lead who pays £10". The 28
+July Meta leads are therefore split out into **`LEGACY_FREE_COHORT` (`"first-20-free"`)**, never chargeable,
+leaving `first-20` as the £10 cohort for new leads. Charging a new lead £10 is uncontroversial — nobody promised
+them a free check; charging the July 28 might be charging on a promise we made and **cannot produce**
+(`lead_import_batches.consent_statement` is NULL, source `not_captured`, and its note says the wording shown to
+them is not recoverable). The split makes that unanswerable question moot rather than betting a charge on it.
+Gabriel, 19 Aug 2026: those 28 are a month old with 0 authorisations and will "probably never reply" — the leads
+that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, which counts authorised returns,
+not cohort rows. **The code has shipped; the live row move is a PENDING hand-run** — see
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8, and re-count rather than trusting this paragraph.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
