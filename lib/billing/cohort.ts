@@ -3,8 +3,13 @@
  * and therefore the thing that decides whether someone can be charged at all.
  *
  * THE POLICY. Gabriel, 12 Aug 2026: "we only charge once we've surpassed the first
- * 20 clients." So a lead with no cohort yet gets the free one while fewer than
- * `FREE_CLIENT_ALLOWANCE` clients have been served, and the paid one after that.
+ * 20 clients." So a lead with no cohort yet gets the LAUNCH cohort while fewer than
+ * `LAUNCH_COHORT_ALLOWANCE` clients have been served, and the paid one after that.
+ *
+ * ⚠️ THAT IS A PRICE BOUNDARY, NOT A FREE/PAID ONE — changed 19 Aug 2026. Both
+ * cohorts are chargeable now: the launch cohort pays the £10 review price, the paid
+ * cohort pays the published £49/£99 bands. So what this function decides is HOW MUCH
+ * a lead is charged, not WHETHER they can be. See config/billing.ts.
  *
  * WHAT "SERVED" MEANS, and it is an interpretation: a distinct lead in
  * `return_authorisations` — a client whose return we have authorised and handed
@@ -18,7 +23,9 @@
  * they authorised is the amount we charge (see lib/billing/charge.ts).
  *
  * FAILS CLOSED. If the served count cannot be established, this returns null rather
- * than falling through to the paid cohort: an outage must not start charging people.
+ * than falling through to the paid cohort — which `isBillingEligible` refuses
+ * outright, so an outage cannot charge anyone, and in particular cannot charge a
+ * launch-cohort customer the £99 band by defaulting to the wrong cohort.
  * Nothing here can charge anyone on its own — `BILLING_ENABLED` is still the outer
  * gate, and the resolved cohort still has to pass `isBillingEligible`.
  */

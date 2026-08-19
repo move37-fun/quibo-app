@@ -7,8 +7,9 @@
  * figure re-derived from config here. One-off only.
  *
  * Contract (important):
- *  - Double-gated: `isBillingEligible(cohort)` must pass (BILLING_ENABLED AND the
- *    paid cohort) — the free First-20 can never be charged.
+ *  - Double-gated: `isBillingEligible(cohort)` must pass (BILLING_ENABLED AND a
+ *    chargeable cohort — the launch cohort at £10, or the paid cohort at its band).
+ *    An absent or unrecognised cohort can never be charged.
  *  - Idempotent: uses a stable idempotency key (`filing-fee-<paymentId>`) so a
  *    retry can't double-charge.
  *  - NEVER throws on a declined card — a decline returns { status: "failed" } for
@@ -63,7 +64,9 @@ export async function chargeFilingFee(
   // Safety gate on the cohort STORED against this payment — the one resolved from
   // the lead when the mandate was created, not anything the caller passes. So the
   // charge is checked against the same value the customer's mandate was created
-  // under, and no request can talk a First-20 payment onto the charge path.
+  // under, and no request can talk an unpriced cohort onto the charge path. The
+  // AMOUNT likewise comes off the record below, so the price the customer
+  // authorised is the price charged even if config has moved since.
   if (!isBillingEligible(record.cohort)) {
     return { status: "skipped" };
   }

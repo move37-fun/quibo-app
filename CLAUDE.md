@@ -239,32 +239,38 @@ above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/hmrc-sandbox.md](.claude/rules/hmrc-sandbox.md) — loaded automatically when you work in these files.
 
-## Billing (Stripe) — paid "test 2" cohort only
+## Billing (Stripe) — TWO prices, one per cohort
 
-A **flat one-off fee** charged when the subbie files, via a saved-card mandate. Live keys are wired on
-production, and **`BILLING_ENABLED` is now `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026) —
-so the "it's all dark anyway" reassurance no longer applies, and `isBillingEligible(cohort)` is now the
-**only** gate between a real card and a real charge: **First-20 stays free and the charge path can never fire
-for it**. The fee lives in config, **never in Supabase**; only Stripe id references are persisted, never card
-data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
-handover** — when the customer authorises their figure.
+A **one-off fee** charged when we hand the return over, via a saved-card mandate. Live keys are wired on
+production and **`BILLING_ENABLED` is `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026). The fee
+lives in config, **never in Supabase**; only Stripe id references are persisted, never card data. The mandate
+form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at handover** — when
+the customer authorises their figure.
 
-**What stops a charge is now ONE gate, and it is a counter that opens BY ITSELF** — of the three "nothing can
-be charged yet" reasons older notes give, **two have lapsed and only the served-count one survives**, so verify
-before repeating any of them.
-`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc)
-:104 production, :303 preview) and is on `main`, so `/dashboard` renders and the mandate form with it;
-`leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (re-counted 18 Aug 2026 — the 12 Aug
-migrations landed with release #305 on 14 Aug, so the "develop→main has never merged" premise those notes rest
-on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
-`return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
-cohort and `isBillingEligible` refuses it (28 of 31 live leads carry `first-20`, 3 are NULL — also refused).
-`payments` on quibo-live is still 0 rows. **Read that as a
-countdown, not a wall:** no flag flip stands between here and a real charge, because
-`cohortForServedCount` hands out `PAID_COHORT` on its own once 20 returns have been authorised — the first
-lead arriving after the 20th authorisation is chargeable, and write-once means nobody already assigned free
-is ever re-priced. **Re-count rather than trusting this paragraph** — see
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
+⛔ **"First-20 stays free" IS NO LONGER TRUE — corrected 19 Aug 2026, and it is the claim most likely to be
+repeated from memory.** Rich priced that cohort at **£10** on 12 Aug 2026 ("We give them the discount as long
+as they do us video review"), so there are now **two prices and both cohorts are chargeable**:
+
+| Cohort | Price | Where it comes from |
+| --- | --- | --- |
+| `first-20` (`LAUNCH_COHORT`) | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
+| `test-2` (`PAID_COHORT`) | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
+
+**Those two were INVERTED in code until this fix**, and both halves read as deliberate: `feeToChargePence`
+returned £10 for *every* cohort and discarded the band it had just computed, while `isBillingEligible` admitted
+`PAID_COHORT` **alone**. So the group Rich agreed should pay £10 could not be charged at all, and the group
+whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
+0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
+
+**What stops a charge now** — the served-count counter is NOT one of them any more: it decides **how much**, not
+**whether**. `isBillingEligible` refuses NULL and any cohort we have not priced (3 of 31 live leads are NULL —
+still refused); `INTRODUCTORY_PRICING_ACTIVE` is the one-line rollback to a free first-20, because the launch
+cohort is chargeable **only** through the introductory price and never through the bands; and no card means no
+charge. **The ~28 live `first-20` leads are now chargeable**, so the next customer to reach the authorise step
+saves a card — which is why `config/subprocessors.ts` flipped Stripe to `active` in the same change.
+`cohortForServedCount` still hands out `PAID_COHORT` on its own once 20 returns have been authorised, moving a
+*new* lead's price from £10 to the bands with no flag flip and no deploy; write-once means nobody is re-priced.
+**Re-count rather than trusting this paragraph** — see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

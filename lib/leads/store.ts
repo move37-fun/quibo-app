@@ -30,11 +30,12 @@ export interface Lead {
   campaign?: string;
   /**
    * Billing cohort — the value `isBillingEligible` gates on, so it decides whether
-   * this person can ever be charged. Server-determined and NEVER read from a
-   * request body, for the same reason as `campaign` and `consentMethod` above, only
-   * with money at stake: a caller able to name its own cohort could put a First-20
-   * lead we promised a free check onto the charge path. Absent means not chargeable,
-   * which is the default for every lead — only the paid flow sets it deliberately.
+   * this person can be charged AND HOW MUCH (£10 for the launch cohort, the £49/£99
+   * bands for the paid one). Server-determined and NEVER read from a request body,
+   * for the same reason as `campaign` and `consentMethod` above, only with money at
+   * stake: a caller able to name its own cohort would be choosing its own price.
+   * Absent means not chargeable — `isBillingEligible` refuses NULL — and it is
+   * assigned on first use by `resolveCohortForLead`, never by a client.
    */
   cohort?: string;
   name: string;

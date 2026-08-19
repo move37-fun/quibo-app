@@ -140,9 +140,10 @@ export default async function QuestionsPage({
       // server-side, and only at the point they are actually about to authorise —
       // which is also where their cohort is first assigned, so their price is
       // fixed the moment they reach this step rather than drifting with the
-      // served-client count afterwards. Anyone not billing-eligible (the free
-      // cohort, or billing switched off) gets `false` and sees exactly the screen
-      // they saw before.
+      // served-client count afterwards. Anyone not billing-eligible (billing
+      // switched off, or a cohort we have not priced) gets `false` and sees the
+      // no-card screen. Since 19 Aug 2026 the launch cohort IS eligible, at £10, so
+      // this is where a first-20 customer is first asked for a card.
       const cohort = await resolveCohortForLead(selectedCase.leadId);
       const needsCard =
         isBillingEligible(cohort) &&
