@@ -66,17 +66,25 @@ Three limits on that, all verified in code on 19 Aug 2026:
 
 ### Known timing trap in the £100 rule
 
-**At £100 of spend, "paid" will almost certainly read zero even on a healthy campaign**, and
-that is a property of the pipeline rather than of the ads. At the last campaign's ~£10 per
-lead, £100 buys about ten leads. For any one of them to be *paid* they must click, work the
-calculator, capture, create an account, upload statements, wait for an **admin-triggered**
-parse and categorise pass, answer the live questions, authorise, and be charged. That chain
-contains a human step run once a day, and spend reaches £100 in a day or two.
+**At £100 of spend, "paid" will be too small a number to judge a campaign by** — most likely
+zero or one — and that is a property of the pipeline rather than of the ads. At the last
+campaign's ~£10 per lead, £100 buys about ten leads. For any one of them to be *paid* they
+must click, work the calculator, capture, create an account, upload statements, wait for an
+**admin-triggered** parse and categorise pass, answer the live questions, authorise, and be
+charged.
 
-So the stop is right and the definition is right, but read together at the moment spend
-crosses £100 they will report total failure of a campaign that may be working. Stop at £100
-as instructed, then judge "paid" once the batch has had time to traverse the pipeline, and
-read the intermediate steps in the meantime.
+On the last campaign's own pace — 30 leads in under two weeks — £100 of spend is reached in
+roughly four to five days, so this is not a claim that completion is impossible in the
+window. It is that the chain contains a once-daily human step *and* depends on the customer
+uploading their statements, which is historically the step that stalls: 29 of the 30 leaked
+after the click. A denominator of ten and a numerator of nought or one supports no
+conclusion in either direction.
+
+So the stop is right and the definition is right, but read together at the instant spend
+crosses £100 they will look like failure whatever the truth. Stop at £100 as instructed,
+then judge "paid" once the batch has had time to traverse the pipeline, and read the
+intermediate steps — leads, accounts, uploads, authorisations — in the meantime, since those
+are what actually distinguish a bad ad from a stalled hand-off.
 
 ## Go / no-go before any spend — all of these, not most
 
