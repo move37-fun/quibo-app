@@ -42,6 +42,13 @@ function inputWithFirstYearCar(opts: {
   costPence: number;
   co2: number;
   privateUsePercent: number;
+  /**
+   * Only meaningful for a zero-emission car, where it selects between the 100%
+   * first-year allowance (box 24.1) and the main pool (box 25). Defaults to `true`
+   * so the existing cases keep testing what they were written to test; production
+   * has no such default and withholds instead.
+   */
+  newAndUnused?: boolean;
 }): RecomputeInput {
   return input({
     answers: [
@@ -75,6 +82,16 @@ function inputWithFirstYearCar(opts: {
         kind: "vehicle_co2",
         vehicleId: "v1",
         co2GramsPerKm: opts.co2,
+      },
+      // A ZERO-EMISSION car needs this answer or the allowance is withheld (Aaron,
+      // 2026-08-18 — the 100% is for new and unused cars only). Included
+      // unconditionally rather than only for `co2 === 0`, so the fixture reads the
+      // same for every case and a non-zero-emission car simply ignores it.
+      {
+        questionId: "vehicle_new_and_unused:v1",
+        kind: "vehicle_new_and_unused",
+        vehicleId: "v1",
+        newAndUnused: opts.newAndUnused ?? true,
       },
     ],
   });

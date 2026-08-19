@@ -12,6 +12,7 @@
  * cannot know), and outstanding CO2 or private-use answers.
  */
 import {
+  allowanceTreatment,
   capitalAllowancePence,
   capitalAllowanceRatesSignedOff,
   co2Band,
@@ -115,17 +116,54 @@ export function computeCapitalAllowances(
       continue;
     }
 
-    const band = co2Band(co2Answer.co2GramsPerKm);
+    // NEW AND UNUSED, and REQUIRED ONLY FOR A ZERO-EMISSION CAR. That is the only
+    // case where the answer changes anything — Aaron, 2026-08-18: "The 100%
+    // allowance is for a qualifying new and unused zero-emission/electric car. A
+    // second-hand electric car goes into the main pool at 18%." A main-rate or
+    // special-rate car takes a writing-down allowance whether new or used, so
+    // withholding one for a missing answer it cannot use would deny a claim for no
+    // reason.
+    //
+    // Where it IS required and missing we WITHHOLD rather than default. `true`
+    // over-claims (£30,000 instead of £5,400 on his own example) and `false`
+    // under-claims a legitimate first-year allowance; both print a figure that
+    // reconciles against every other box on the form.
+    const isZeroEmission = co2Band(co2Answer.co2GramsPerKm) === "zero_emission";
+    const newAndUnusedAnswer = vehicleAnswer(
+      answers,
+      "vehicle_new_and_unused",
+      vehicle.id,
+    );
+    if (
+      isZeroEmission &&
+      newAndUnusedAnswer?.kind !== "vehicle_new_and_unused"
+    ) {
+      perVehicle.push({
+        vehicleId: vehicle.id,
+        kind: "withheld",
+        reason: "capital_allowance_inputs_outstanding",
+      });
+      continue;
+    }
+    // For a non-zero-emission car this value cannot affect the treatment, so the
+    // fallback is inert rather than an assumption about the vehicle.
+    const newAndUnused =
+      newAndUnusedAnswer?.kind === "vehicle_new_and_unused"
+        ? newAndUnusedAnswer.newAndUnused
+        : false;
+
+    const treatment = allowanceTreatment(co2Answer.co2GramsPerKm, newAndUnused);
     const allowancePence = capitalAllowancePence(
       acquisition.costPence,
       co2Answer.co2GramsPerKm,
       privateUseAnswer.privateUsePercent,
       taxYear,
+      newAndUnused,
     );
     // Both null-checks are the same condition in practice; keeping them
-    // separate means a future band change cannot silently produce an allowance
-    // with no band to name it.
-    if (band === null || allowancePence === null) {
+    // separate means a future treatment change cannot silently produce an
+    // allowance with no treatment to route it to a box.
+    if (treatment === null || allowancePence === null) {
       perVehicle.push({
         vehicleId: vehicle.id,
         kind: "withheld",
@@ -138,14 +176,31 @@ export function computeCapitalAllowances(
       vehicleId: vehicle.id,
       kind: "allowed",
       allowancePence,
-      band,
+      treatment,
     });
   }
 
-  const totalPence = perVehicle.reduce(
-    (sum, v) => (v.kind === "allowed" ? sum + v.allowancePence : sum),
+  // TWO TOTALS, ROUTED BY TREATMENT — box 24.1 takes the 100% first-year
+  // zero-emission allowance, box 25 the writing-down allowances (Aaron,
+  // 2026-08-18). There is deliberately NO combined `totalPence`: box 28 subtracts
+  // the sum of both, so a lingering total would be one careless `+` away from
+  // relieving the same car twice, and that arithmetic reconciles perfectly on the
+  // page. Callers that want the whole relief add the two themselves, at which
+  // point the double-count is visible in the expression.
+  const zeroEmissionPence = perVehicle.reduce(
+    (sum, v) =>
+      v.kind === "allowed" && v.treatment === "first_year_zero_emission"
+        ? sum + v.allowancePence
+        : sum,
+    0,
+  );
+  const otherPence = perVehicle.reduce(
+    (sum, v) =>
+      v.kind === "allowed" && v.treatment !== "first_year_zero_emission"
+        ? sum + v.allowancePence
+        : sum,
     0,
   );
 
-  return { totalPence, perVehicle };
+  return { zeroEmissionPence, otherPence, perVehicle };
 }

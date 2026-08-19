@@ -51,14 +51,19 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 25, 28, 31, 38 in reading order", () => {
-    // Box 25 sits between 21 and 28 because that is where the form prints it — the
-    // capital-allowances block comes after the net profit and before the taxable-profit
-    // calculation that subtracts it.
+  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 24.1, 25, 28, 31, 38 in reading order", () => {
+    // Boxes 24.1 and 25 sit between 21 and 28 because that is where the form prints
+    // them — the capital-allowances block comes after the net profit and before the
+    // taxable-profit calculation that subtracts it.
+    //
+    // 24.1 BEFORE 25, matching the template: SES 2's left column prints 23, 24, 24.1
+    // then 25 downward. Aaron added 24.1 on 2026-08-18 ("box 24.1 for the 100%
+    // zero-emission car allowance; box 25 for the normal writing-down allowances").
     expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
       "9",
       "20",
       "21",
+      "24.1",
       "25",
       "28",
       "31",
@@ -68,6 +73,7 @@ describe("SA103S_BOX_MAP", () => {
       "turnover",
       "totalAllowableExpenses",
       "netProfit",
+      "zeroEmissionCarAllowance",
       "capitalAllowances",
       "netBusinessProfit",
       "totalTaxableProfits",
@@ -119,6 +125,7 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
     // No car on actuals in this fixture set — the pre-box-25 behaviour this
     // describe block still pins.
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
   };
 
   it("sets box 28 = box 21 and box 31 = box 28", () => {
@@ -168,6 +175,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
     totalAllowableExpenses: 9_000.5,
     cisDeducted: 8_400.5,
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
   };
 
   it("rounds turnover DOWN — income never inflated", () => {
@@ -198,6 +206,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
       capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_000);
@@ -212,6 +221,7 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       totalAllowableExpenses: 9_000.1,
       cisDeducted: 8_400.1,
       capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_001);
@@ -402,6 +412,7 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
     turnover: 40_000,
     totalAllowableExpenses: 10_000,
     cisDeducted: 8_000,
+    zeroEmissionCarAllowance: 0,
   };
 
   it("leaves box 25 EMPTY when there is no capital allowance", () => {
@@ -423,6 +434,72 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
   it("rounds a capital allowance UP, in the taxpayer's favour", () => {
     const b = computeSa103sBoxes({ ...base, capitalAllowances: 1_200.01 });
     expect(b.box25).toBe(1_201);
+  });
+
+  // THE REGRESSION FOR BOX 24.1. The form's printed term is "(boxes 22 to 25.2)",
+  // which INCLUDES 24.1 — so subtracting only box 25 over-states profit by the whole
+  // zero-emission allowance while still reconciling against box 21. Nothing on the
+  // page would reveal it, which is the same trap box 25 was added under.
+  it("subtracts box 24.1 from box 28 as well as box 25", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 30_000,
+    });
+    expect(b.box21).toBe(30_000);
+    expect(b.box24_1).toBe(30_000);
+    expect(b.box25).toBeNull();
+    expect(b.box28).toBeNull(); // the allowance exactly wipes the profit out
+  });
+
+  it("subtracts BOTH allowance boxes when a subbie has one of each", () => {
+    // Two cars: one new EV on the 100%, one 120 g/km car on the special rate.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 8_000,
+    });
+    expect(b.box21).toBe(30_000);
+    expect(b.box24_1).toBe(8_000);
+    expect(b.box25).toBe(1_200);
+    expect(b.box28).toBe(20_800);
+    expect(b.box31).toBe(20_800);
+  });
+
+  it("leaves box 24.1 EMPTY rather than printing a 0", () => {
+    // A printed 0 asserts a nil allowance nobody made; the filler's "absent => skip"
+    // branch needs null to leave the comb alone.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+    });
+    expect(b.box24_1).toBeNull();
+  });
+
+  it("rounds box 24.1 UP, in the taxpayer's favour, like every other cost", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 8_000.01,
+    });
+    expect(b.box24_1).toBe(8_001);
+  });
+
+  it("keeps Aaron's signed-off box 25 example untouched by box 24.1's arrival", () => {
+    // £20,000 car at 120 g/km -> £1,200 in box 25, and he confirmed box 28 at
+    // £34,800 on 2026-08-18. Adding a second allowance box must not move it.
+    const b = computeSa103sBoxes({
+      turnover: 48_000,
+      totalAllowableExpenses: 12_000,
+      cisDeducted: 9_600,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 0,
+    });
+    expect(b.box21).toBe(36_000);
+    expect(b.box25).toBe(1_200);
+    expect(b.box24_1).toBeNull();
+    expect(b.box28).toBe(34_800);
   });
 
   it("keeps boxes 28 and 31 blank when the allowance wipes out the profit", () => {

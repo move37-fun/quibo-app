@@ -88,6 +88,7 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
       box20: 5_000,
       box21: 25_000,
       box25: null,
+      box24_1: null,
       box28: 25_000,
       box31: 25_000,
       box38: 6_000,

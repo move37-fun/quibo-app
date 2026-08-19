@@ -620,6 +620,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     // Box 25 — null when there is no vehicle claim, so the box drops out of the return
     // entirely rather than printing a 0 the subbie never asserted.
     capitalAllowances: boxes.box25,
+    zeroEmissionCarAllowance: boxes.box24_1,
     netBusinessProfit: boxes.box28,
     totalTaxableProfits: boxes.box31,
     cisDeducted: boxes.box38,

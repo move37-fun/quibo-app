@@ -289,6 +289,10 @@ function SingleQuestion({
       );
     case "vehicle_co2":
       return <VehicleCo2Question question={question} onAnswer={onAnswer} />;
+    case "vehicle_new_and_unused":
+      return (
+        <VehicleNewAndUnusedQuestion question={question} onAnswer={onAnswer} />
+      );
     default: {
       // Exhaustiveness check: a new QuestionKind added to types.ts without a
       // case here is a compile error, not a silently-blank screen.
@@ -1767,6 +1771,60 @@ function VehicleCo2Question({
         >
           Continue
         </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Was the car new and unused when bought — the condition on the 100% first-year
+ * zero-emission allowance.
+ *
+ * Aaron, 2026-08-18: "The 100% allowance is for a qualifying new and unused
+ * zero-emission/electric car. A second-hand electric car goes into the main pool
+ * at 18% for this 2025/26 return."
+ *
+ * ONLY REACHED FOR A ZERO-EMISSION CAR (see questionsFor), because it is the only
+ * case where the answer changes the figure — and there it changes it by 5.5x.
+ *
+ * TWO EXPLICIT BUTTONS, NO DEFAULT SELECTION, and no "not sure" option. An
+ * unanswered question is already represented by this question still being
+ * outstanding, which withholds the allowance; offering a third choice would give
+ * the same state two encodings, and the one that looks like an answer would
+ * eventually be treated as a decided No.
+ */
+function VehicleNewAndUnusedQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_new_and_unused" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const answer = (newAndUnused: boolean) =>
+    onAnswer({
+      questionId: question.id,
+      kind: "vehicle_new_and_unused",
+      vehicleId: question.vehicle.id,
+      newAndUnused,
+    });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          Was the {question.vehicle.label} new and unused when you bought it?
+        </CardTitle>
+        <CardDescription>
+          The full 100% allowance for an electric car is only for cars bought
+          new and unused. A second-hand electric car still gets relief, just a
+          smaller amount spread over time.
+        </CardDescription>
+      </CardHeader>
+      <CardFooter className="justify-end gap-2">
+        <Button variant="outline" onClick={() => answer(false)}>
+          It was second-hand
+        </Button>
+        <Button onClick={() => answer(true)}>It was brand new</Button>
       </CardFooter>
     </Card>
   );

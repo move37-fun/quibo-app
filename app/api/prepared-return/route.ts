@@ -703,12 +703,18 @@ export async function POST(request: Request) {
   // turns "no car" into "a nil allowance" upstream — `authorised.box25` itself
   // stays `number | null` all the way from the row.
   const capitalAllowances = authorised ? (authorised.box25 ?? 0) : 0;
+  // Box 24.1 comes from the snapshot too, never recomputed here — same reason as
+  // box 25: the figure must be the one the customer authorised, not one derived
+  // from a request body. Zero when there is no authorisation, which is the
+  // calculator path, where nothing about a vehicle is ever asked.
+  const zeroEmissionCarAllowance = authorised ? (authorised.box24_1 ?? 0) : 0;
 
   const figures: FilingFigures = {
     turnover,
     totalAllowableExpenses,
     cisDeducted,
     capitalAllowances,
+    zeroEmissionCarAllowance,
   };
 
   // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the

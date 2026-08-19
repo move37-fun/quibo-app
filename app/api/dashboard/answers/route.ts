@@ -209,6 +209,15 @@ function isValidAnswer(value: unknown): value is Answer {
         Number.isFinite(v.co2GramsPerKm) &&
         v.co2GramsPerKm >= 0
       );
+    case "vehicle_new_and_unused":
+      // A strict boolean, never a truthy value. This is the condition on a 100%
+      // first-year allowance (Aaron, 2026-08-18), so coercing `"false"` or `0`
+      // here would decide the largest deduction on the return from a client
+      // typo — and an absent answer already has a correct meaning (withhold),
+      // so there is nothing to gain by accepting a loose one.
+      return (
+        isNonEmptyString(v.vehicleId) && typeof v.newAndUnused === "boolean"
+      );
     // No `capital_item` case: the outcome was deleted with Aaron's cash-basis
     // ruling (7 Aug 2026), so plant is claimed as an ordinary expense through
     // the confirm_* kinds. A stale client still posting that kind falls to
@@ -418,7 +427,8 @@ export async function POST(request: Request) {
         answer.kind === "missing_vehicle_costs" ||
         answer.kind === "vehicle_private_use" ||
         answer.kind === "vehicle_acquisition" ||
-        answer.kind === "vehicle_co2") &&
+        answer.kind === "vehicle_co2" ||
+        answer.kind === "vehicle_new_and_unused") &&
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });

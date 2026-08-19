@@ -24,6 +24,7 @@ export const SAMPLE_RETURN_INPUT = {
     cisDeducted: 9_600,
     // No car on actuals in this worked example.
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
   },
   personal: {
     // Printed, because the whole point of the staging preview is to show Aaron the SA100
