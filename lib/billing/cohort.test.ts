@@ -14,6 +14,7 @@ import {
   LAUNCH_COHORT,
   LAUNCH_COHORT_ALLOWANCE,
   PAID_COHORT,
+  PAID_COHORT_ASSIGNMENT_ENABLED,
 } from "@/config/billing";
 import { resolveCohortForLead } from "./cohort";
 
@@ -54,13 +55,32 @@ describe("resolveCohortForLead", () => {
     );
   });
 
-  it("assigns the paid cohort once the allowance is surpassed", async () => {
+  // Crossing the allowance is permission, not the trigger: the promotion also needs
+  // PAID_COHORT_ASSIGNMENT_ENABLED. Expressed against the live flag rather than
+  // behind an `if`, so this keeps asserting something in both states — and inverts
+  // by itself on the day that flag is flipped.
+  it("assigns the paid cohort past the allowance only when the gate is open", async () => {
+    const expected = PAID_COHORT_ASSIGNMENT_ENABLED
+      ? PAID_COHORT
+      : LAUNCH_COHORT;
     h.authStore.servedClientCount.mockResolvedValue(LAUNCH_COHORT_ALLOWANCE);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(PAID_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(expected);
     expect(h.leadStore.assignCohortIfUnset).toHaveBeenCalledWith(
       "lead_1",
-      PAID_COHORT,
+      expected,
     );
+  });
+
+  // The point of the gate — though note what it does and does NOT buy, now that the
+  // launch cohort is priced: it stops the £49/£99 BANDS being handed out on a row
+  // count. It no longer means "no served count reaches a charge", because the launch
+  // cohort it keeps assigning is itself chargeable at £10.
+  it("never assigns the paid cohort while the gate is shut, however many are served", async () => {
+    if (PAID_COHORT_ASSIGNMENT_ENABLED) return;
+    for (const served of [LAUNCH_COHORT_ALLOWANCE, 9_999]) {
+      h.authStore.servedClientCount.mockResolvedValue(served);
+      await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
+    }
   });
 
   it("assigns the launch cohort on an empty ledger — nobody served means nobody pays the bands", async () => {

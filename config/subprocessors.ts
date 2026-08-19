@@ -234,12 +234,23 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // first: no flag, no counter, no deploy.
     //
     // So this deploy IS the one that makes Stripe a recipient, and it is the LAST
-    // deploy able to say so. The previous comment spelled out exactly this hazard —
+    // deploy able to say so. The comment before it spelled out exactly this hazard —
     // "the first customer whose card reaches Stripe can arrive with NO code change
     // and NO deploy to hang this disclosure on, which means this entry can go stale
     // silently" — and its stated trigger ("watch `return_authorisations` approaching
     // 20") is now wrong, because reaching the paid cohort is no longer what makes
     // someone chargeable.
+    //
+    // ⚠️ AND A COMPETING ARGUMENT FOR KEEPING THIS "planned" DID NOT SURVIVE, which
+    // is worth recording because it is the more careful-sounding of the two. Landing
+    // the same day (#335), it reasoned: `PAID_COHORT_ASSIGNMENT_ENABLED` means the
+    // paid cohort cannot be assigned without a human flipping a line, so there is
+    // "once again a reviewable change to publish this disclosure alongside" — flip to
+    // "active" in that PR, not before. That holds ONLY while PAID_COHORT is the sole
+    // route to Stripe. It no longer is: the LAUNCH cohort is chargeable at £10, needs
+    // no flag flipped, and is what every live lead already resolves to. Waiting for
+    // the paid-cohort gate would mean disclosing after the ~28 first-20 leads had
+    // already handed over cards.
     //
     // Yes, `payments` was 0 rows on quibo-live when this flipped, so for a short
     // while this names a recipient before the first card actually arrives. That is
@@ -247,8 +258,9 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // wrong for a PAYMENT PROCESSOR the customer is about to be asked to pay: the
     // alternative is a privacy page that understates who receives card data at the
     // moment it starts receiving it, which is the compliance gap. Do not flip this
-    // back to "planned" to make it tidy — only if the charge path is closed again
-    // (INTRODUCTORY_PRICING_ACTIVE false AND no paid-cohort lead reachable).
+    // back to "planned" to make it tidy — only if the charge path is genuinely closed
+    // again, which now takes BOTH `INTRODUCTORY_PRICING_ACTIVE` false (shutting the
+    // launch cohort out) AND `PAID_COHORT_ASSIGNMENT_ENABLED` false.
     status: "active",
     registrationNumber: "08480771",
     confirmed: true,

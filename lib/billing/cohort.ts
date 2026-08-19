@@ -17,6 +17,17 @@
  * the natural counter. `leads.status` is NOT usable: every row on production still
  * reads 'new', including the one client already served, so it counts nothing.
  *
+ * CROSSING 20 IS NOT THE TRIGGER. The count decides when the BANDS may start
+ * applying; `PAID_COHORT_ASSIGNMENT_ENABLED` decides that they do. While that flag is
+ * shut this function keeps handing out the launch cohort however many clients have
+ * been served — see config/billing.ts for why a row count was not fit to decide it.
+ *
+ * ⚠️ "NOT FIT TO START TAKING MONEY" IS NOT WHAT THAT GATE BUYS ANY MORE, and the two
+ * changes that say so landed the same day (19 Aug 2026). The launch cohort is priced
+ * at £10, so the cohort this function keeps assigning IS chargeable — money moves
+ * without that flag ever being flipped. What the flag prevents is a row count moving
+ * a customer from £10 to £49/£99.
+ *
  * WRITE-ONCE, deliberately. Once a lead has a cohort it is never re-decided, even
  * if the count later crosses the threshold. Otherwise a customer's price could
  * change because OTHER clients were served after they signed up — and the amount
@@ -31,7 +42,11 @@
  */
 
 import "server-only";
-import { cohortForServedCount } from "@/config/billing";
+import {
+  cohortForServedCount,
+  LAUNCH_COHORT_ALLOWANCE,
+  PAID_COHORT_ASSIGNMENT_ENABLED,
+} from "@/config/billing";
 import { getLeadStore } from "@/lib/leads/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 
@@ -56,7 +71,20 @@ export async function resolveCohortForLead(
     return null;
   }
 
+  // Nothing else watches the ledger, so say so here or the day we became free to
+  // charge the BANDS passes unremarked — that silence was half the argument for
+  // gating the promotion in the first place. Logged per assignment rather than once,
+  // because a Worker isolate keeps no state we could dedupe against.
+  if (served >= LAUNCH_COHORT_ALLOWANCE && !PAID_COHORT_ASSIGNMENT_ENABLED) {
+    console.warn(
+      `[billing] ${served} clients served (allowance ${LAUNCH_COHORT_ALLOWANCE}); still assigning the launch cohort (£10) because PAID_COHORT_ASSIGNMENT_ENABLED is false`,
+    );
+  }
+
   // Conditional write, so a concurrent request cannot produce two different
   // answers: the store returns whatever actually stuck, and that is what we use.
-  return await leads.assignCohortIfUnset(leadId, cohortForServedCount(served));
+  return await leads.assignCohortIfUnset(
+    leadId,
+    cohortForServedCount(served, PAID_COHORT_ASSIGNMENT_ENABLED),
+  );
 }

@@ -65,22 +65,50 @@
  * infer a brake from the release history, which is what produced the wrong
  * version of this comment twice before.
  *
- * WHAT ACTUALLY STOPS A CHARGE NOW, in full:
+ * WHAT ACTUALLY STOPS A £10 CHARGE NOW, in full:
  *   1. This flag. It is `true`.
- *   2. `isBillingEligible` — refuses NULL and any cohort that is not one of the
- *      two chargeable ones. The 3 NULL-cohort live leads are still refused.
+ *   2. `isBillingEligible` — refuses any cohort we have not priced, NULL included.
+ *      That is what keeps `INTERNAL_COHORT` (our own three walk-through rows)
+ *      unchargeable.
  *   3. `INTRODUCTORY_PRICING_ACTIVE` — the one-line way back to a free first-20.
  *   4. A saved mandate. No card, no charge: `payments` was 0 rows on quibo-live at
  *      18 Aug 2026, so the first mandate is still ahead of us, not behind.
  *
- * The served-client counter is NO LONGER a brake on *whether* anyone is charged —
- * only on *how much*. It decides which of the two prices a new lead gets, and it
- * still opens by itself: `cohortForServedCount` hands out `PAID_COHORT` unaided
- * once 20 returns have been authorised, moving the price from £10 to the bands
- * with no flag flip and no deploy. Write-once means nobody is ever re-priced.
+ * TWO OLDER "NOTHING CAN BE CHARGED YET" REASONS HAVE LAPSED — do not reinstate
+ * them from memory, and do not infer them from the release history, which is what
+ * produced the wrong version of this comment twice:
+ *   • LAPSED. `CUSTOMER_DASHBOARD_ENABLED` was said to be unset in BOTH wrangler
+ *     environments, 404-ing /dashboard and /dashboard/questions. It is `"true"` in
+ *     both (wrangler.jsonc:104 production, :303 preview) and on `main` — staging in
+ *     #289, production in #306 — so the mandate form and the authorise route, where
+ *     the charge fires, ARE reachable in production.
+ *   • LAPSED. `leads.cohort` and `return_authorisations` were said to be missing
+ *     from quibo-live, so `servedClientCount()` errored, `resolveCohortForLead`
+ *     returned null and the gate refused. Both exist on live (the 12 Aug migrations
+ *     shipped with release #305 on 14 Aug), so that fail-closed path cannot
+ *     trigger. It is still a real design property; it protects nobody today.
  *
- * Reverting this flag is still a one-line change, and nothing persisted depends
- * on it.
+ * ⚠️ AND THE SERVED-CLIENT COUNTER IS NOT A BRAKE ON *WHETHER* ANYONE IS CHARGED —
+ * it never was one again after the launch cohort was priced, and as of 19 Aug 2026
+ * it no longer opens by itself either. Two changes landed the same day and they
+ * point in opposite directions, so hold both:
+ *   • The launch cohort became chargeable at £10, so crossing 20 no longer decides
+ *     whether money moves — only WHICH of the two prices a new lead gets.
+ *   • `PAID_COHORT_ASSIGNMENT_ENABLED` (`false`) now gates the promotion, so
+ *     `cohortForServedCount` no longer hands out `PAID_COHORT` on a row count with
+ *     no human in the loop.
+ *
+ * NET EFFECT, and it is the single most useful fact in this file: **£10 is the only
+ * price that can currently be charged.** Every lead resolves to the launch cohort
+ * whatever the served count, so the £49/£99 bands are unreachable until someone
+ * deliberately flips `PAID_COHORT_ASSIGNMENT_ENABLED`. Write-once means nobody
+ * already assigned is ever re-priced.
+ *
+ * So this flag being `true` is necessary but not sufficient, exactly as HARD SAFETY
+ * RULE 1 above says. Treat `isBillingEligible`, `feeToChargePence`,
+ * `resolveCohortForLead` and `PAID_COHORT_ASSIGNMENT_ENABLED` as money code.
+ * Reverting this flag is still a one-line change, and nothing persisted depends on
+ * it.
  */
 export const BILLING_ENABLED = true;
 
@@ -267,9 +295,36 @@ export const PAID_COHORT = "test-2" as const;
 export const LAUNCH_COHORT = "first-20" as const;
 
 /**
+ * Rows that are OURS, not a customer's — staff and accountant walk-throughs of the
+ * live flow. Never chargeable, and that is now load-bearing rather than incidental:
+ * `isBillingEligible` enumerates the priced cohorts and this is not one, so labelling
+ * a row `internal` is what keeps it out of the charge path.
+ *
+ * ⚠️ ITS ORIGINAL JUSTIFICATION HAS SHARPENED, not weakened. It was written as
+ * "deliberately NOT the free cohort, because `FREE_CLIENT_ALLOWANCE` is a promise
+ * about how many real subbies we serve free, so parking our own test rows there would
+ * spend the allowance on ourselves." The launch cohort is no longer free — it is
+ * priced at £10 — so filing a staff row there would now also mean **trying to charge
+ * ourselves £10**, on top of spending a launch place. Both reasons point the same way.
+ *
+ * On quibo-live this labels the three 31 Jul 2026 `plumber-tax-calculator` leads —
+ * two Aaron (aaron@ablm.co.uk, the accountant) and one Gabriel, submitted within
+ * three and a half minutes of each other with no documents and no follow-through.
+ * They are the only rows the 20260812130000_leads_cohort backfill left NULL, because
+ * it keyed on the Meta import campaign and these came through the web form.
+ *
+ * WHY LABEL THEM AT ALL, when NULL is refused too: `resolveCohortForLead` ASSIGNS a
+ * cohort to any lead that lacks one, from the served count at that moment. So NULL
+ * is not a resting state — it is "undecided, and will be decided later by whatever
+ * the count happens to say". Naming them closes that, and closing it matters more
+ * now: an unlabelled staff row would be assigned the launch cohort and priced at £10.
+ */
+export const INTERNAL_COHORT = "internal" as const;
+
+/**
  * The cohorts that have a price, and so can be charged. `isBillingEligible`
- * narrows to this, and `feeToChargePence` requires it — anything else (NULL, an
- * unknown string) has no price and no route to a charge.
+ * narrows to this, and `feeToChargePence` requires it — anything else (NULL,
+ * `INTERNAL_COHORT`, an unknown string) has no price and no route to a charge.
  */
 export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
 
@@ -296,13 +351,75 @@ export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
 export const LAUNCH_COHORT_ALLOWANCE = 20;
 
 /**
- * The cohort a NEW lead should get, given how many clients we have already served.
- * Pure; the counting and the persistence live in lib/billing/cohort.ts.
+ * Whether the paid cohort may be handed out at all. While `false`, crossing
+ * `LAUNCH_COHORT_ALLOWANCE` promotes nobody — every new lead still gets the launch
+ * cohort — so the served count decides WHEN the BANDS may start applying, never THAT
+ * they do.
+ *
+ * Same shape as `SECOND_CHECK_SIGNED_OFF`, `RATES_SIGNED_OFF` and `BANK_FEED_ENABLED`:
+ * the dangerous path stays closed by default and opens as a deliberate, reviewable
+ * one-line change.
+ *
+ * ⚠️ WHAT THIS FLAG STOPS, PRECISELY — and it is LESS than the version of this
+ * comment written hours earlier on 19 Aug 2026 claimed. That version said it "is the
+ * reason no card can be charged today", which was true when written and false by the
+ * end of the same day: the launch cohort was priced at £10 in the same release, so
+ * cards CAN be charged today, at £10, and this flag does not stand in their way. What
+ * it stops is the £49/£99 BANDS being handed to anyone. Both statements were correct
+ * in sequence, which is exactly how this file has gone stale before — so state the
+ * scope, not the reassurance.
+ *
+ * It was added because `cohortForServedCount` was the ONLY consequential transition
+ * in this repo that opened itself — every other one (tax bands, the SA110 pages, the
+ * SA103S overlay, the expense taxonomy, second-check flags, the bank feed, billing
+ * itself) requires a human to flip a line. Three things were wrong with letting a row
+ * count be the trigger, and all three still hold for the promotion to the bands:
+ *
+ *   1. The count is an INTERPRETATION, and a known-imperfect one. "Served" means a
+ *      distinct `lead_id` in `return_authorisations`, and that table did not exist
+ *      when the first Facebook client was served, so he is missing from it (see
+ *      `LAUNCH_COHORT_ALLOWANCE`). An approximation is fine for deciding how much
+ *      discounted work we have done; it is not fine as the trigger that moves a
+ *      customer from £10 to £99.
+ *   2. Nothing WATCHES it. There is no alert on the 20th authorisation, so the first
+ *      real charge would have been discovered afterwards, in Stripe.
+ *   3. Charging is not only a counting question. The money-back guarantee the
+ *      marketing copy implies is still NOT BUILT (see the note at the foot of this
+ *      file), and the charge appears on a statement as MOVE37 before QUIBO on a
+ *      shared account. A counter knows none of that.
+ *
+ * WHICH WAY THIS FAILS. Forgetting to flip it means new leads keep being assigned
+ * the free cohort, and because that assignment is write-once they stay free even
+ * after it opens — real revenue, permanently forgone. That is the direction this
+ * codebase has already chosen twice in as many files: `FREE_CLIENT_ALLOWANCE` says
+ * "undercounting hands out more free work, it never charges someone who should be
+ * free", and `resolveCohortForLead` fails closed for the same reason. Charging a
+ * subbie who believed the check was free costs trust and invites a chargeback
+ * against an unrecognisable descriptor; not charging one costs £10.
+ *
+ * TO OPEN IT: confirm the served count against quibo-live by hand rather than
+ * trusting this comment (docs/stripe-go-live.md §8), then flip this line in a PR —
+ * so the day Quibo started charging is a reviewable commit and not a row count.
+ */
+export const PAID_COHORT_ASSIGNMENT_ENABLED = false;
+
+/**
+ * The cohort a NEW lead should get, given how many clients we have already served
+ * and whether the paid cohort is open. Pure, with the gate passed IN rather than
+ * read from the module, so the threshold arithmetic stays asserted in both states
+ * while the real gate is shut — the same reason `evaluateSecondCheck` takes its
+ * thresholds as an argument. `resolveCohortForLead` is the one door that supplies
+ * the real `PAID_COHORT_ASSIGNMENT_ENABLED`.
  *
  * Strictly `<`, so the allowance is inclusive: with 20 served we have "surpassed the
- * first 20" and the next client pays the bands.
+ * first 20" and the next client pays the BANDS instead of the £10 — if
+ * `paidCohortOpen` says so. While it is shut, everyone stays on the launch price.
  */
-export function cohortForServedCount(clientsServed: number): ChargeableCohort {
+export function cohortForServedCount(
+  clientsServed: number,
+  paidCohortOpen: boolean,
+): ChargeableCohort {
+  if (!paidCohortOpen) return LAUNCH_COHORT;
   return clientsServed < LAUNCH_COHORT_ALLOWANCE ? LAUNCH_COHORT : PAID_COHORT;
 }
 

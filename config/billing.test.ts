@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   BILLING_ENABLED,
   bandedFeePence,
+  cohortForServedCount,
   FEE_BAND_BOUNDARY_PENCE,
   feeToChargePence,
+  INTERNAL_COHORT,
   INTRODUCTORY_FEE_AMOUNT,
   INTRODUCTORY_PRICING_ACTIVE,
   isBillingEligible,
   LAUNCH_COHORT,
+  LAUNCH_COHORT_ALLOWANCE,
   PAID_COHORT,
+  PAID_COHORT_ASSIGNMENT_ENABLED,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
   QUIBO_FEE_LOWER_BAND_AMOUNT,
@@ -17,10 +21,19 @@ import {
 describe("billing eligibility gate", () => {
   it("refuses an absent or unrecognised cohort, always", () => {
     // Default-closed on anything we do not recognise. The chargeable cohorts are
-    // enumerated below; null is NOT one of them — it is what
-    // `resolveCohortForLead` returns when the served count cannot be read, and
-    // what 3 of the 31 live leads carry.
-    for (const cohort of ["", "other", "test-3", undefined, null]) {
+    // enumerated below, and `internal` is deliberately NOT one of them — our own
+    // three walk-through rows must never be charged, which matters more now the
+    // launch cohort is priced: an unlabelled staff row would be assigned it.
+    // `null` is refused too — it is what `resolveCohortForLead` returns when the
+    // served count cannot be read.
+    for (const cohort of [
+      INTERNAL_COHORT,
+      "",
+      "other",
+      "test-3",
+      undefined,
+      null,
+    ]) {
       expect(isBillingEligible(cohort as string | undefined | null)).toBe(
         false,
       );
@@ -77,6 +90,74 @@ describe("billing eligibility gate", () => {
     expect(Number.isInteger(QUIBO_FEE_AMOUNT)).toBe(true);
     expect(QUIBO_FEE_AMOUNT).toBeGreaterThan(0);
     expect(QUIBO_FEE_CURRENCY).toBe("gbp");
+  });
+});
+
+describe("cohort constants", () => {
+  // The internal cohort must not BE the launch one. That mattered when the launch
+  // cohort was free — LAUNCH_COHORT_ALLOWANCE is a promise about how many real
+  // subbies we serve at the launch price, so filing our own walk-through rows under
+  // it would spend that allowance on us — and it matters MORE now that the launch
+  // cohort is chargeable at £10: the internal rows would be billable too.
+  it("keeps the internal cohort distinct from the launch and paid ones, and unchargeable", () => {
+    expect(INTERNAL_COHORT).not.toBe(LAUNCH_COHORT);
+    expect(INTERNAL_COHORT).not.toBe(PAID_COHORT);
+    expect(isBillingEligible(INTERNAL_COHORT)).toBe(false);
+  });
+});
+
+describe("cohortForServedCount", () => {
+  // Asserted in BOTH gate states by passing the gate in, so the threshold
+  // arithmetic stays covered while the real flag is shut — same reason
+  // evaluateSecondCheck takes its thresholds as an argument.
+  it("promotes nobody while the paid cohort is shut, at any count", () => {
+    for (const served of [
+      0,
+      LAUNCH_COHORT_ALLOWANCE - 1,
+      LAUNCH_COHORT_ALLOWANCE,
+      LAUNCH_COHORT_ALLOWANCE + 1,
+      9_999,
+    ]) {
+      expect(cohortForServedCount(served, false)).toBe(LAUNCH_COHORT);
+    }
+  });
+
+  it("promotes at the allowance, inclusively, once the paid cohort is open", () => {
+    expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE - 1, true)).toBe(
+      LAUNCH_COHORT,
+    );
+    expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE, true)).toBe(
+      PAID_COHORT,
+    );
+    expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE + 1, true)).toBe(
+      PAID_COHORT,
+    );
+  });
+
+  it("puts an empty ledger on the launch price, not the bands", () => {
+    expect(cohortForServedCount(0, true)).toBe(LAUNCH_COHORT);
+  });
+
+  // Pinned so a "tidy-up" cannot quietly change how many clients get the launch
+  // price, and so the gate's default is asserted rather than assumed above.
+  it("keeps the allowance at 20 and the promotion gate shut", () => {
+    expect(LAUNCH_COHORT_ALLOWANCE).toBe(20);
+    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(false);
+  });
+
+  // ⚠️ THE NET EFFECT OF THE TWO CHANGES THAT LANDED ON 19 AUG 2026, which point in
+  // opposite directions and are easy to reason about separately and get wrong
+  // together: pricing the launch cohort at £10 made money movable, while gating the
+  // promotion stopped the bands being handed out. Asserted end to end here because
+  // no single constant states it — the only price currently reachable is £10.
+  it("makes £10 the ONLY price a real lead can be charged today", () => {
+    const assigned = cohortForServedCount(
+      9_999,
+      PAID_COHORT_ASSIGNMENT_ENABLED,
+    );
+    expect(assigned).toBe(LAUNCH_COHORT);
+    expect(isBillingEligible(assigned)).toBe(true);
+    expect(feeToChargePence(assigned, 250_000)).toBe(INTRODUCTORY_FEE_AMOUNT);
   });
 });
 

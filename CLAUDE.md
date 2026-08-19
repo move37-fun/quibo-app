@@ -262,15 +262,40 @@ returned £10 for *every* cohort and discarded the band it had just computed, wh
 whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
 0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
 
-**What stops a charge now** — the served-count counter is NOT one of them any more: it decides **how much**, not
-**whether**. `isBillingEligible` refuses NULL and any cohort we have not priced (3 of 31 live leads are NULL —
-still refused); `INTRODUCTORY_PRICING_ACTIVE` is the one-line rollback to a free first-20, because the launch
-cohort is chargeable **only** through the introductory price and never through the bands; and no card means no
-charge. **The ~28 live `first-20` leads are now chargeable**, so the next customer to reach the authorise step
-saves a card — which is why `config/subprocessors.ts` flipped Stripe to `active` in the same change.
-`cohortForServedCount` still hands out `PAID_COHORT` on its own once 20 returns have been authorised, moving a
-*new* lead's price from £10 to the bands with no flag flip and no deploy; write-once means nobody is re-priced.
-**Re-count rather than trusting this paragraph** — see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
+**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
+the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
+on a row count. Hold both, because each alone reads misleadingly:
+
+- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
+  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
+  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
+- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
+  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
+  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
+  absence of a saved mandate. **The ~28 live `first-20` leads are chargeable**, so the next customer to reach the
+  authorise step saves a card — which is why `config/subprocessors.ts` flipped Stripe to `active`.
+- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
+  **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
+  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
+  shut keeps it for good, since the cohort is write-once.
+
+Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
+`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
+production, :303 preview) and on `main`, so `/dashboard` renders and the mandate form with it; `leads.cohort`
+**and** `return_authorisations` **both exist on quibo-live** (the 12 Aug migrations landed with release #305 on
+14 Aug, so the "develop→main has never merged" premise those notes rest on is itself stale). `payments` was 0
+rows at 18 Aug 2026.
+
+⚠️ **The 3 NULL-cohort live leads are internal, not customers — and the backfill labelling them is STILL NOT
+APPLIED, which now costs more than it did.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no
+follow-through; they are NULL because the `leads_cohort` backfill keyed on the Meta import campaign.
+`INTERNAL_COHORT` (`"internal"`) exists in code and is unchargeable, but **NULL is not a resting state**:
+`resolveCohortForLead` assigns a cohort to any lead lacking one, and that cohort is now the **£10 launch cohort**.
+So until the statement is hand-run, one of those three coming back through the flow would be asked to save a card
+and charged £10 — where before this change they were merely mislabelled. The `supabase-live` MCP is `--read-only`,
+so it needs a hand-run statement: see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8. **Re-count rather than
+trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
