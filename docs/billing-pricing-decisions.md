@@ -31,7 +31,7 @@ here, only a signpost.
 | Cohort (`leads.cohort`) | Price | Status |
 | --- | --- | --- |
 | `first-20` (`LAUNCH_COHORT`) | £10 flat (`INTRODUCTORY_FEE_AMOUNT`) | **Chargeable.** The only price currently reachable. |
-| `first-20-free` (`LEGACY_FREE_COHORT`) | unchargeable by construction | PR #343, open. For the 28 July Meta leads only. |
+| `first-20-free` (`LEGACY_FREE_COHORT`) | unchargeable by construction | **Done** — PR #343 merged, and the 28 July Meta leads moved. For those leads only. |
 | `test-2` (`PAID_COHORT`) | £49 under a £999 claim, £99 at or above (`FEE_BAND_BOUNDARY_PENCE`) | Gated shut by `PAID_COHORT_ASSIGNMENT_ENABLED = false`. |
 | `internal` (`INTERNAL_COHORT`) | unchargeable | Our own three walk-through rows. |
 
@@ -214,6 +214,8 @@ redirect method cannot be charged off-session later anyway. Pinned to `allow_red
 - **Rich's preference on the "usually £99" anchor** — copy, not code.
 - **Whether the four-year uplift sits on top of the band** — needed before four-years-back is
   built.
-- **The hand-run statement moving the 28 July leads to `first-20-free`** — `supabase-live` is
-  read-only, so it needs running by hand. Statement and re-count queries: [stripe-go-live.md](stripe-go-live.md) §8.
+- ~~The hand-run statement moving the 28 July leads to `first-20-free`.~~ **Done 19 Aug 2026**
+  — verified against quibo-live, whose census now reads exactly the predicted 28
+  `first-20-free` + 3 `internal` + 0 `first-20`. So no live lead is chargeable today: the next
+  new web-form lead will be the first to carry `first-20` and its £10.
 - **The refund guarantee** is not built and both its gates above still stand.
