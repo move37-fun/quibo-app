@@ -402,7 +402,7 @@ reader who remembers them will otherwise assume defence-in-depth that is not the
 | --- | --- | --- | --- |
 | 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404, putting the mandate form and the authorise route out of reach. | ❌ **LAPSED.** It is `"true"` in **both** environments ([wrangler.jsonc](../wrangler.jsonc):104 production, :303 preview) and on `main` — staging in #289, production in #306. The mandate form and the authorise route **are** reachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
 | 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug), so `servedClientCount()` errors, `resolveCohortForLead` returns `null` and `isBillingEligible` refuses — failing closed. | ❌ **LAPSED.** Both exist on live; the 12 Aug migrations shipped with release #305 on 14 Aug. `resolveCohortForLead` still fails closed **as a design property**, but that path can no longer trigger, so it is protecting nobody. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
-| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. | ✅ **HOLDS.** That counter is **0** (0 rows in `return_authorisations`), so every lead resolves to free `first-20`: 28 of 31 live leads carry it, 3 are NULL, and `isBillingEligible` refuses both. | [config/billing.ts](../config/billing.ts) |
+| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. | ✅ **HOLDS.** That counter is **0** (0 rows in `return_authorisations`), so every lead resolves to free `first-20`. Census re-counted 19 Aug 2026: 28 of 31 carry `first-20`, 3 carry `internal`, none are NULL — `isBillingEligible` refuses all three values. | [config/billing.ts](../config/billing.ts) |
 | 4 | `PAID_COHORT_ASSIGNMENT_ENABLED` must be `true` before the paid cohort is handed out at all, whatever (3) counts. | ✅ **HOLDS — added 19 Aug 2026**, closing the open question the previous version of this section flagged. Crossing 20 is now permission, not the trigger; see below. | [config/billing.ts](../config/billing.ts) |
 
 `payments` on quibo-live is still **0 rows** (re-verified 18 Aug), so no card has ever been
@@ -455,28 +455,32 @@ trust and invites a chargeback against an unrecognisable descriptor; not chargin
 in the **same PR** that moves Stripe to `"active"` in [config/subprocessors.ts](../config/subprocessors.ts),
 since that flip is once again the deploy this disclosure can hang on.
 
-### The 3 NULL-cohort leads are ours, and want labelling
+### The 3 formerly NULL-cohort leads were ours — labelled `internal` on 19 Aug 2026
 
-They are **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+They were **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
 Gabriel, all three `plumber-tax-calculator` submissions on 31 Jul 2026 within three and a half
-minutes, with no documents and no follow-through. They are the only rows the
+minutes, with no documents and no follow-through. They were the only rows the
 `20260812130000_leads_cohort` backfill left NULL, because it keyed on `campaign =
 'Quibo_UK_First20_Leads'` and these came through the web form.
 
-NULL is refused by `isBillingEligible`, so nothing is chargeable today — but NULL is **not a
-resting state**: `resolveCohortForLead` assigns a cohort to any lead that lacks one, from the
-count at that moment. So leaving them NULL means their cohort gets decided later by whatever
-the ledger happens to say.
+Nothing was chargeable while they were NULL — `isBillingEligible` refuses NULL. The reason to
+label them anyway is that NULL is **not a resting state**: `resolveCohortForLead` *assigns* a
+cohort to any lead that lacks one, from the count at that moment. Left alone, their cohort would
+have been decided later by whatever the ledger happened to say.
 
-Label them `internal` (`INTERNAL_COHORT`, added 19 Aug 2026) — **not** `first-20`, which would
-spend the free-client allowance on ourselves and make three staff rows look like real free
-clients. **This is not applied**: the `supabase-live` MCP server is `--read-only` by design, so
-run it by hand against quibo-live:
+They carry `internal` (`INTERNAL_COHORT`) — **not** `first-20`, which would have spent the
+free-client allowance on ourselves and made three staff rows look like real free clients.
+
+✅ **APPLIED 19 Aug 2026.** Verified afterwards against quibo-live: those 3 ids carry `internal`,
+the 28 Meta `first-20` rows were untouched, and **no lead is NULL**. Run by hand in the Supabase
+SQL editor, **not** as a migration — the `supabase-live` MCP server is `--read-only` by design,
+and a one-off correction to three staff rows is not schema. Recorded here because that means it
+exists in no migration history:
 
 ```sql
--- The 3 internal walk-through rows. Scoped by campaign IS NULL so it can never
--- touch a Meta First-20 lead, and by date so a future real web-form lead with a
--- NULL cohort is not swept up. Expect exactly 3 rows.
+-- Scoped by campaign IS NULL so it could never touch a Meta First-20 lead, and by
+-- date so a future real web-form lead with a NULL cohort would not be swept up.
+-- Verified as a SELECT first: matched exactly 3 rows, exactly the 3 expected ids.
 update public.leads
    set cohort = 'internal'
  where cohort is null
@@ -485,6 +489,10 @@ update public.leads
    and created_at::date = '2026-07-31'
 returning id, email, cohort;
 ```
+
+⚠️ **This is now a no-op** — it matches nothing, because `cohort is null` no longer holds for any
+row. Kept as the record of what was run. If a future web-form lead somehow lands with a NULL
+cohort, that is a **different** situation and wants its own look, not a re-run of this.
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:

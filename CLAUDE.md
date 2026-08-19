@@ -257,7 +257,8 @@ be charged yet" reasons older notes give, **two have lapsed**, so verify before 
 migrations landed with release #305 on 14 Aug, so the "develop→main has never merged" premise those notes rest
 on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
 `return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
-cohort and `isBillingEligible` refuses it (28 of 31 live leads carry `first-20`, 3 are NULL — also refused).
+cohort and `isBillingEligible` refuses it (re-counted 19 Aug 2026: 28 of 31 live leads carry `first-20` and 3
+carry `internal`, and **no lead is NULL any more**).
 `payments` on quibo-live is still 0 rows. **That counter is no longer the trigger.** Until 19 Aug 2026 it was,
 and it was the only consequential transition in this repo that opened itself: `cohortForServedCount` promoted
 the first lead arriving after the 20th authorisation with no human in the loop, so the day Quibo first charged
@@ -270,14 +271,15 @@ on the money-back wording that is still **not built**. It fails toward lost reve
 the gate is shut stays free for good, since the cohort is write-once — which is the direction
 `FREE_CLIENT_ALLOWANCE` and `resolveCohortForLead` already choose. Reopening it is one line plus a re-count.
 
-The **3 NULL-cohort live leads are internal, not customers**: two Aaron (`aaron@ablm.co.uk`, the accountant)
-and one Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no
-follow-through. They are NULL because the `leads_cohort` backfill keyed on the Meta import campaign. NULL is
-refused today, but it is **not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking
-one — so they should carry the new `INTERNAL_COHORT` (`"internal"`, unchargeable, deliberately **not**
-`first-20`, which would spend the free allowance on ourselves). **The backfill is not applied**: the
-`supabase-live` MCP is `--read-only`, so it needs a hand-run statement — see
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8. **Re-count rather than trusting this paragraph** — same §8.
+The three formerly NULL-cohort live leads were **internal, not customers**: two Aaron (`aaron@ablm.co.uk`,
+the accountant) and one Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes,
+no documents, no follow-through. They were NULL because the `leads_cohort` backfill keyed on the Meta import
+campaign. **Backfilled to `INTERNAL_COHORT` (`"internal"`) on 19 Aug 2026** — unchargeable, and deliberately
+**not** `first-20`, which would have spent the free-client allowance on ourselves and made three staff rows
+look like real free clients. Applied by hand, not by migration, because `supabase-live` is `--read-only`; the
+statement is in [docs/stripe-go-live.md](docs/stripe-go-live.md) §8. So **no live lead is NULL** — the reason
+to label them was that NULL is *not* a resting state: `resolveCohortForLead` assigns a cohort to any lead
+lacking one, from the count at that moment. **Re-count rather than trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

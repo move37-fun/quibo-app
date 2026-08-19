@@ -42,9 +42,10 @@
  * hands out `FREE_COHORT` until `FREE_CLIENT_ALLOWANCE` (20) clients have been
  * served. On quibo-live that counter reads **0** — `return_authorisations`
  * exists there and holds 0 rows — so every lead resolves to `first-20` and
- * cannot be charged (28 of 31 live leads carry `first-20`; the other 3 are NULL,
- * which `isBillingEligible` also refuses). `payments` is 0 rows: no card has
- * ever been saved and no charge attempted.
+ * cannot be charged. Re-counted 19 Aug 2026: of 31 live leads, 28 carry `first-20`
+ * and 3 carry `internal` — **no NULL cohorts remain**, so "NULL is refused too" is
+ * now a property of the gate rather than a description of any live row. `payments`
+ * is 0 rows: no card has ever been saved and no charge attempted.
  *
  * ⚠️ THAT IS ONE MECHANISM NOW, NOT THREE. This comment used to list three
  * independent brakes, and CLAUDE.md repeated them. Measured against quibo-live on
@@ -229,8 +230,13 @@ export const FREE_COHORT = "first-20" as const;
  * On quibo-live this labels the three 31 Jul 2026 `plumber-tax-calculator` leads —
  * two Aaron (aaron@ablm.co.uk, the accountant) and one Gabriel, submitted within
  * three and a half minutes of each other with no documents and no follow-through.
- * They are the only rows the 20260812130000_leads_cohort backfill left NULL, because
+ * They were the only rows the 20260812130000_leads_cohort backfill left NULL, because
  * it keyed on the Meta import campaign and these came through the web form.
+ *
+ * APPLIED 19 Aug 2026 — those three rows carry `internal` on quibo-live and no lead
+ * is NULL any more. Not a migration: it was a hand-run statement, because the
+ * `supabase-live` MCP is `--read-only` by design. The statement, and why it is scoped
+ * the way it is, are in docs/stripe-go-live.md §8.
  *
  * WHY LABEL THEM AT ALL, when NULL is refused too: `resolveCohortForLead` ASSIGNS a
  * cohort to any lead that lacks one, from the served count at that moment. So NULL
