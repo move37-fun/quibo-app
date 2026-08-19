@@ -44,6 +44,7 @@ const figures: FilingFigures = {
   cisDeducted: 8_400,
   capitalAllowances: 0,
   zeroEmissionCarAllowance: 0,
+  otherBusinessIncome: 0,
 };
 
 /**

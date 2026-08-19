@@ -144,10 +144,16 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
   // THE single definition of the box arithmetic. Never re-derive box 21 here —
   // a second copy would drift from the one the PDF filler uses.
   const boxes = computeSa103sBoxes({
-    // Disposal proceeds are added to TURNOVER, per Aaron's "count as trading
-    // income" — but only once the box is signed off. Until then
-    // `includedDisposalPence` is null and this is the CIS turnover alone.
-    turnover: penceToPounds(input.turnoverPence + (includedDisposalPence ?? 0)),
+    // ⚠️ TURNOVER IS CIS SALES ALONE. Disposal proceeds used to be added here, on
+    // Aaron's earlier "count as trading income" — he settled it on 2026-08-18: "Put
+    // the proceeds into other business income rather than turnover… Don't add it to
+    // the CIS sales/turnover figure." Box 9 is customer-declared and never derived,
+    // so folding anything else into it also misstates the one figure they asserted.
+    turnover: penceToPounds(input.turnoverPence),
+    // Box 10. Still reaches box 21 — the form's sum is box 9 + box 10 − box 20 — so
+    // the tax is unchanged by the move; what changes is the composition, which is
+    // the whole of what he ruled on.
+    otherBusinessIncome: penceToPounds(includedDisposalPence ?? 0),
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
     // TWO BOXES, NOT ONE TOTAL (Aaron, 2026-08-18). Box 25 takes the writing-down

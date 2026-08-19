@@ -202,6 +202,7 @@ export const SA103S_SHORT_FORM_TURNOVER_LIMIT = 90_000;
  */
 export type Sa103sBoxKey =
   | "turnover" // box 9
+  | "otherBusinessIncome" // box 10 — disposal proceeds; NOT part of CIS turnover
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
   | "netProfit" // box 21 — box 9 − box 20
   | "capitalAllowances" // box 25 — writing-down allowances on a car on actual costs
@@ -261,6 +262,18 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     label:
       "Your turnover — the total takings, fees, sales or money earned by your business",
     hint: "The total you were paid before CIS tax was deducted, including materials.",
+  },
+  {
+    box: "10",
+    key: "otherBusinessIncome",
+    // The form's own printed heading, read off the 2025-26 template: SES 1 prints
+    // "10 Any other business income not included in box 9", in the right column
+    // beside box 9.
+    label: "Any other business income not included in box 9",
+    // Same hazard as box 25's hint — never invite the subbie to supply their own
+    // figure — and here it is sharper, because on the estimate-based guide nothing
+    // about a disposal is ever asked, so this box is always `notApplicable` there.
+    hint: "Money from your business that isn't in your CIS turnover — for example selling tools or equipment you'd already claimed as an expense. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
   },
   {
     box: "20",
@@ -459,6 +472,18 @@ export interface Sa103sBoxValue {
 export interface Sa103sFigures {
   /** Turnover (→ box 9) — gross, includes labour + materials (£). */
   turnover: number;
+  /**
+   * Other business income (→ box 10), in POUNDS. Today this is the sale proceeds
+   * of kit the subbie previously expensed.
+   *
+   * Aaron, 2026-08-18: "Put the proceeds into other business income rather than
+   * turnover. Keep it separate from the normal CIS turnover figure… Don't add it
+   * to the CIS sales/turnover figure."
+   *
+   * REQUIRED, never optional with a default, on the same reasoning as
+   * `capitalAllowances`: every call site states its figure and `0` is a real nil.
+   */
+  otherBusinessIncome: number;
   /** Total allowable expenses (→ box 20) — single figure, the subbie's REAL expenses (£). */
   totalAllowableExpenses: number;
   /** CIS tax deducted (→ box 38) (£). */
@@ -493,9 +518,14 @@ export interface Sa103sFigures {
 export interface Sa103sBoxFigures {
   /** Box 9 — turnover. */
   box9: number;
+  /**
+   * Box 10 — any other business income not included in box 9. `null` when nil, so
+   * the comb stays untouched rather than printing a 0 nobody asserted.
+   */
+  box10: number | null;
   /** Box 20 — total allowable expenses. */
   box20: number;
-  /** Box 21 — net profit (box 9 − box 20). */
+  /** Box 21 — net profit. THE FORM'S OWN SUM: box 9 + box 10 − box 20. */
   box21: number;
   /**
    * Box 24.1 — the 100% first-year allowance on a NEW AND UNUSED zero-emission
@@ -590,11 +620,34 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // 2026-08-10 ("A is correct"): round in the taxpayer's favour every time.
   // Income DOWN, expenses and tax paid UP. See roundIncomeDown / roundCostUp.
   const box9 = roundIncomeDown(figures.turnover);
+  // BOX 10 IS INCOME, so it rounds DOWN like box 9 — never up. Null rather than 0
+  // when nil, so the filler's "absent => skip" branch leaves the comb alone.
+  const box10 =
+    figures.otherBusinessIncome > 0
+      ? roundIncomeDown(figures.otherBusinessIncome)
+      : null;
   const box20 = roundCostUp(figures.totalAllowableExpenses);
   const box38 = roundCostUp(figures.cisDeducted);
-  // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
-  // not read from any pre-computed profit. Both integers already, so this reconciles.
-  const box21 = box9 - box20;
+  // Net profit, computed as THE FORM'S OWN PRINTED SUM — not summed from expense
+  // lines, not read from any pre-computed profit. All integers already, so this
+  // reconciles.
+  //
+  // ⚠️ BOX 10 IS A TERM HERE, and leaving it out is invisible. SES 1 prints "21 Net
+  // profit – if your business income is more than your expenses (if box 9 + box 10
+  // minus box 20 is positive)". Filling box 10 while computing box 21 as box 9 −
+  // box 20 would understate profit by exactly the other income, and every figure
+  // BELOW box 21 — boxes 28, 31, the tax — would follow it consistently. Nothing on
+  // the page would look wrong.
+  const box21 = box9 + (box10 ?? 0) - box20;
+
+  // BOX 10.1 IS NOT WRITTEN BY ANYTHING HERE, and the form gives box 28 a SECOND
+  // formula when it is completed: "Or if you've completed box 10.1 (box 21 + box 26
+  // + box 27 minus box 10.1)". The trading income allowance is an alternative to
+  // deducting expenses at all, so it cannot coexist with the box 20 figure this
+  // route always produces — which is why we never populate it and the branch below
+  // implements only the primary sum. Named rather than left as an unexplained
+  // absence, because a subbie CAN write 10.1 on a printed return by hand, and doing
+  // so puts their box 28 on the other formula.
 
   // BOX 25 — capital allowances on a car claimed on actual costs. The ONE
   // exception to the cash basis's otherwise-empty capital-allowance block:
@@ -643,7 +696,7 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   const box28 = netForTax > 0 ? netForTax : null;
   const box31 = box28;
 
-  return { box9, box20, box21, box24_1, box25, box28, box31, box38 };
+  return { box9, box10, box20, box21, box24_1, box25, box28, box31, box38 };
 }
 
 /**
@@ -689,6 +742,9 @@ export function deriveSa103sValues(
     turnover: b.totalPaidBeforeDeductions,
     totalAllowableExpenses: b.totalPaidBeforeDeductions - b.profit,
     cisDeducted: b.cisDeducted,
+    // The estimate asks nothing about selling kit, so it can never yield other
+    // business income either — a real nil, like the two allowance figures below.
+    otherBusinessIncome: 0,
     // The estimate has no vehicle, method or acquisition question at all, so it
     // can never yield a capital allowance — this is a real nil, not a stand-in.
     capitalAllowances: 0,
@@ -710,6 +766,7 @@ export function deriveSa103sValues(
       totalTaxableProfits: withheld,
       cisDeducted: { value: boxes.box38 },
       capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+      otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,
       zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
     };
   }
@@ -730,6 +787,7 @@ export function deriveSa103sValues(
     totalTaxableProfits: ifPositive(boxes.box31),
     cisDeducted: { value: boxes.box38 },
     capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+    otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,
     zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
   };
 }

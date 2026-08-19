@@ -49,6 +49,7 @@ const PROFIT = {
   cisDeducted: 8_400,
   capitalAllowances: 0,
   zeroEmissionCarAllowance: 0,
+  otherBusinessIncome: 0,
 };
 
 function handover(figures = PROFIT, who: FilingPersonalDetails = personal()) {
@@ -96,6 +97,7 @@ describe("onlineHandoverFrom — the figure rows", () => {
       cisDeducted: 8_400,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     }).figures;
     expect(rows.find((r) => r.box === "28")?.hint).toBeTruthy();
   });
@@ -111,6 +113,7 @@ describe("onlineHandoverFrom — the figure rows", () => {
       cisDeducted: 8_400,
       capitalAllowances: 1_200,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     }).figures;
     expect(rows.find((r) => r.box === "25")?.action).toEqual({
       kind: "copy",
@@ -149,6 +152,7 @@ describe("onlineHandoverFrom — the figure rows", () => {
       cisDeducted: 8_400,
       capitalAllowances: 0,
       zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     }).figures;
     const box28 = rows.find((r) => r.box === "28");
     const box31 = rows.find((r) => r.box === "31");

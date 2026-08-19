@@ -102,6 +102,7 @@ export function HmrcBoxGuide({
           // question at all — a real nil, not a stand-in for a held figure.
           capitalAllowances: 0,
           zeroEmissionCarAllowance: 0,
+          otherBusinessIncome: 0,
         })
       : null;
 
