@@ -7,15 +7,22 @@
  * folding it into `ExpenseComponents` would put it one careless `+` away from
  * understating profit in a way that reconciles against every figure on the page.
  *
- * WITHHOLDS RATHER THAN ESTIMATES on all three of: a tax year we hold no
- * signed-off rates for, a car not bought this year (whose pool balance we
- * cannot know), and outstanding CO2 or private-use answers.
+ * WITHHOLDS RATHER THAN ESTIMATES on: a tax year we hold no signed-off rates for,
+ * a car not bought this year (whose pool balance we cannot know), outstanding CO2,
+ * private-use or new-and-unused answers, and a finance agreement that needs a human
+ * (PCP or "not sure").
+ *
+ * ONE CASE IS A DECIDED NIL RATHER THAN A WITHHOLDING, and the difference is
+ * visible to the customer: a LEASED car earns no allowance on its value at all, so
+ * it produces no entry — not an entry saying we held something back. Its payments
+ * are relieved as ordinary motor expenses through categorisation instead.
  */
 import {
   allowanceTreatment,
   capitalAllowancePence,
   capitalAllowanceRatesSignedOff,
   co2Band,
+  financeTypeAllowsAllowance,
 } from "@/config/capital-allowances";
 import {
   methodsFromAnswers,
@@ -69,6 +76,40 @@ export function computeCapitalAllowances(
         kind: "withheld",
         reason: "capital_allowance_rates_not_signed_off",
       });
+      continue;
+    }
+
+    // HOW IT WAS FINANCED decides whether there is an allowance to compute at all
+    // (Aaron, 2026-08-18). Checked BEFORE acquisition and CO2 because a lease earns
+    // none whatever those say, and PCP/"not sure" are held for a human — computing
+    // a figure first and discarding it would leave the withheld reason depending on
+    // which check happened to run first.
+    const finance = vehicleAnswer(answers, "vehicle_finance_type", vehicle.id);
+    if (finance?.kind !== "vehicle_finance_type") {
+      perVehicle.push({
+        vehicleId: vehicle.id,
+        kind: "withheld",
+        reason: "capital_allowance_inputs_outstanding",
+      });
+      continue;
+    }
+    const allows = financeTypeAllowsAllowance(finance.financeType);
+    if (allows === "review") {
+      perVehicle.push({
+        vehicleId: vehicle.id,
+        kind: "withheld",
+        reason: "capital_allowance_finance_type_for_review",
+      });
+      continue;
+    }
+    if (allows === "no") {
+      // A LEASE, and this is a NIL rather than a withholding: there is no allowance
+      // on a leased car's value, full stop, so nothing is being held back. The
+      // allowable business share of the payments is relieved as an ordinary expense
+      // instead — it arrives through categorisation as motor spend, apportioned for
+      // private use like any other motor cost, so the customer loses nothing here.
+      // Pushing no entry at all keeps it out of both totals and off the withheld
+      // list, which is what "decided nil" looks like everywhere else in this module.
       continue;
     }
 

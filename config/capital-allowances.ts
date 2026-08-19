@@ -78,6 +78,66 @@ export type AllowanceTreatment =
   /** Special-rate writing-down allowance, 6%. Box 25. */
   | "special_rate";
 
+/**
+ * How the subbie paid for the car.
+ *
+ * ⚠️ AARON REJECTED THE OBVIOUS TEST. Asked whether we should simply require
+ * outright ownership, he answered (2026-08-18): "I wouldn't make 'do you own it
+ * outright?' the test because that would be too restrictive. Hire purchase can
+ * qualify for capital allowances even though legal ownership has not yet passed."
+ * So this is a five-way question, not a boolean — a yes/no cannot express the
+ * difference between HP (can qualify) and PCP (needs looking at).
+ */
+export type VehicleFinanceType =
+  /** Bought outright. Normal capital-allowance calculation. */
+  | "outright"
+  /** HP or finance under which they will or may become the owner. Can qualify. */
+  | "hire_purchase"
+  /** Personal Contract Purchase. Held for review — see below. */
+  | "pcp"
+  /** Lease or contract hire. No allowance on the car's value. */
+  | "lease"
+  /** They do not know. Held for review, exactly like PCP. */
+  | "not_sure";
+
+/**
+ * Whether a finance type can produce a capital allowance — yes, no, or "someone
+ * has to look at this".
+ *
+ * THREE OUTCOMES RATHER THAN A BOOLEAN, because Aaron asked for a holding pen and
+ * a hold is not a refusal. On PCP: "I don't want us automatically treating every
+ * agreement the same way based just on the customer calling it PCP. Capture those
+ * separately for review until we're satisfied the questions establish the actual
+ * nature of the agreement." A `false` here would quietly decide those cases as
+ * "no allowance", which is a decision he explicitly declined to make.
+ *
+ * A LEASE IS A REDIRECT, NOT A DEAD END, and that matters to the customer's
+ * figure: "the allowable business element of the lease payments is dealt with as
+ * an expense instead". Those payments already reach the expense total through
+ * categorisation — a monthly lease direct debit is ordinary `motor_and_fuel` bank
+ * spend, apportioned for private use like any other motor cost — so this function
+ * withholding the ALLOWANCE does not lose the relief. Nothing extra is needed to
+ * "move" them; they were never in the allowance to begin with.
+ */
+export function financeTypeAllowsAllowance(
+  financeType: VehicleFinanceType,
+): "yes" | "no" | "review" {
+  switch (financeType) {
+    case "outright":
+      return "yes";
+    // Aaron: HP "can also potentially get capital allowances, but we shouldn't
+    // include the finance/interest element as the cost of the car" — which is why
+    // the cost question asks for the CASH PRICE.
+    case "hire_purchase":
+      return "yes";
+    case "lease":
+      return "no";
+    case "pcp":
+    case "not_sure":
+      return "review";
+  }
+}
+
 export interface CapitalAllowanceRates {
   /** 0 g/km, new and unused — a 100% first-year allowance, so the whole cost in year one. */
   zeroEmission: number;

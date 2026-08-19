@@ -68,6 +68,11 @@ const CAPITAL_ALLOWANCE_WITHHELD_TEXT: Record<
     "Your car wasn't bought this tax year, so working out its capital allowance needs someone to check your records by hand. It isn't included in this total yet.",
   capital_allowance_inputs_outstanding:
     "Tell us your car's CO2 figure and how much you use it privately, and we'll work out its capital allowance and add it to this total.",
+  // PCP or "not sure". Says a person will look, and does NOT say no — Aaron
+  // declined to decide these from the customer's own label for the agreement, so
+  // this copy must not imply the answer in either direction.
+  capital_allowance_finance_type_for_review:
+    "We need to check your car finance agreement before we can work out its capital allowance. One of us will look at it — it isn't included in this total yet.",
 };
 
 /**

@@ -204,7 +204,19 @@ export type CapitalAllowanceWithheldReason =
    */
   | "capital_allowance_not_first_year"
   /** CO2 or private use still outstanding. Waiting on them, not a nil claim. */
-  | "capital_allowance_inputs_outstanding";
+  | "capital_allowance_inputs_outstanding"
+  /**
+   * The finance agreement needs a human. PCP or "not sure" — Aaron, 2026-08-18: "I
+   * don't want us automatically treating every agreement the same way based just on
+   * the customer calling it PCP. Capture those separately for review until we're
+   * satisfied the questions establish the actual nature of the agreement."
+   *
+   * ITS OWN REASON RATHER THAN REUSING inputs_outstanding, because these are NOT
+   * outstanding: the customer answered, and we are deliberately not acting on the
+   * answer. Staff need to be able to find exactly these cases, and the condition for
+   * lifting the hold is a judgement, not a missing field.
+   */
+  | "capital_allowance_finance_type_for_review";
 
 /** One car's outcome. Withheld cars are carried so they are visible, not lost. */
 export type VehicleCapitalAllowance =

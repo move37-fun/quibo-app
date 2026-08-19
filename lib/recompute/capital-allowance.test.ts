@@ -41,6 +41,21 @@ const acquisition = (
   costPence,
 });
 
+const finance = (
+  vehicleId: string,
+  financeType:
+    | "outright"
+    | "hire_purchase"
+    | "pcp"
+    | "lease"
+    | "not_sure" = "outright",
+): Answer => ({
+  questionId: `vehicle_finance_type:${vehicleId}`,
+  kind: "vehicle_finance_type",
+  vehicleId,
+  financeType,
+});
+
 const newAndUnused = (vehicleId: string, isNew: boolean): Answer => ({
   questionId: `vehicle_new_and_unused:${vehicleId}`,
   kind: "vehicle_new_and_unused",
@@ -63,6 +78,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 25),
         acquisition("v1", true, 2_000_000),
         co2("v1", 120),
@@ -90,6 +106,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 0),
         acquisition("v1", true, 3_000_000),
         co2("v1", 0),
@@ -113,6 +130,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 0),
         acquisition("v1", true, 3_000_000),
         co2("v1", 0),
@@ -136,6 +154,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 0),
         acquisition("v1", true, 3_000_000),
         co2("v1", 0),
@@ -157,6 +176,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 0),
         acquisition("v1", true, 2_000_000),
         co2("v1", 120),
@@ -174,6 +194,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 25),
         acquisition("v1", false, null),
       ],
@@ -194,6 +215,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         acquisition("v1", true, 2_000_000),
       ],
       "2025/26",
@@ -212,6 +234,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster(CAR),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 0),
         acquisition("v1", true, 2_000_000),
         co2("v1", 120),
@@ -246,6 +269,7 @@ describe("computeCapitalAllowances", () => {
       [
         roster([{ id: "v1", label: "Transit", kind: "van" }]),
         method("v1", "actuals"),
+        finance("v1"),
         privateUse("v1", 10),
       ],
       "2025/26",
@@ -261,7 +285,9 @@ describe("computeCapitalAllowances", () => {
           { id: "v2", label: "Corsa", kind: "car" },
         ]),
         method("v1", "actuals"),
+        finance("v1"),
         method("v2", "actuals"),
+        finance("v2"),
         privateUse("v1", 0),
         acquisition("v1", true, 1_000_000),
         co2("v1", 120),
@@ -277,5 +303,127 @@ describe("computeCapitalAllowances", () => {
       kind: "withheld",
       reason: "capital_allowance_not_first_year",
     });
+  });
+});
+
+describe("how the car was financed", () => {
+  // Aaron, 2026-08-18, rejecting the fix that was put to him: "I wouldn't make 'do
+  // you own it outright?' the test because that would be too restrictive. Hire
+  // purchase can qualify for capital allowances even though legal ownership has not
+  // yet passed."
+  const withFinance = (financeType: Parameters<typeof finance>[1]) =>
+    computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        finance("v1", financeType),
+        privateUse("v1", 0),
+        acquisition("v1", true, 2_000_000),
+        co2("v1", 120),
+      ],
+      "2025/26",
+    );
+
+  it("allows an outright purchase — the normal calculation", () => {
+    const out = withFinance("outright");
+    expect(out.otherPence).toBe(120_000);
+    expect(out.perVehicle[0]).toMatchObject({ kind: "allowed" });
+  });
+
+  it("allows HIRE PURCHASE, which is the case the rejected boolean would have denied", () => {
+    // The whole reason the question is five-way. A "do you own it outright?" test
+    // would have refused this claim outright.
+    const out = withFinance("hire_purchase");
+    expect(out.otherPence).toBe(120_000);
+    expect(out.perVehicle[0]).toMatchObject({ kind: "allowed" });
+  });
+
+  it("gives a LEASE no allowance, and records it as a decided nil not a withholding", () => {
+    // "A straightforward lease/contract hire should not generate a capital
+    // allowance on the value of the car; the allowable business element of the lease
+    // payments is dealt with as an expense instead."
+    //
+    // No perVehicle entry at all: there is nothing being held back, so a withheld
+    // reason would tell the customer we owed them a figure we do not. The payments
+    // reach box 20 through categorisation as ordinary motor spend.
+    const out = withFinance("lease");
+    expect(out.otherPence).toBe(0);
+    expect(out.zeroEmissionPence).toBe(0);
+    expect(out.perVehicle).toEqual([]);
+  });
+
+  it("HOLDS pcp and not_sure for review rather than deciding either way", () => {
+    // "I don't want us automatically treating every agreement the same way based
+    // just on the customer calling it PCP. Capture those separately for review until
+    // we're satisfied the questions establish the actual nature of the agreement."
+    //
+    // Its OWN reason, not inputs_outstanding: the customer answered, and we are
+    // deliberately not acting on the answer. Staff have to be able to find these.
+    for (const financeType of ["pcp", "not_sure"] as const) {
+      const out = withFinance(financeType);
+      expect(out.otherPence, financeType).toBe(0);
+      expect(out.perVehicle[0], financeType).toEqual({
+        vehicleId: "v1",
+        kind: "withheld",
+        reason: "capital_allowance_finance_type_for_review",
+      });
+    }
+  });
+
+  it("withholds when the finance question has not been answered at all", () => {
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        privateUse("v1", 0),
+        acquisition("v1", true, 2_000_000),
+        co2("v1", 120),
+      ],
+      "2025/26",
+    );
+    expect(out.otherPence).toBe(0);
+    expect(out.perVehicle[0]).toMatchObject({
+      kind: "withheld",
+      reason: "capital_allowance_inputs_outstanding",
+    });
+  });
+
+  it("holds a PCP car before asking for its CO2 or private-use figures", () => {
+    // The finance check runs FIRST, so the withheld reason names the real blocker
+    // rather than whichever question happens to be missing as well. Otherwise a PCP
+    // customer who had not yet given their CO2 figure would be reported as
+    // "inputs outstanding" and chased for a number nobody can use yet.
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        finance("v1", "pcp"),
+        acquisition("v1", true, 2_000_000),
+      ],
+      "2025/26",
+    );
+    expect(out.perVehicle[0]).toMatchObject({
+      reason: "capital_allowance_finance_type_for_review",
+    });
+  });
+
+  it("gives a LEASED electric car no allowance either, new or not", () => {
+    // The finance type outranks the treatment: a leased zero-emission car must not
+    // reach box 24.1, which is where the largest deduction the product can produce
+    // would otherwise land.
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        finance("v1", "lease"),
+        privateUse("v1", 0),
+        acquisition("v1", true, 3_000_000),
+        co2("v1", 0),
+        newAndUnused("v1", true),
+      ],
+      "2025/26",
+    );
+    expect(out.zeroEmissionPence).toBe(0);
+    expect(out.otherPence).toBe(0);
   });
 });
