@@ -6,12 +6,16 @@ not do any of the entity, bank or card work here — see [Boundaries](#boundarie
 
 The code side is built and, as of 13 Aug 2026, **armed**: `BILLING_ENABLED` in
 [config/billing.ts](../config/billing.ts) is `true`. ⛔ **As of 19 Aug 2026 the cohort gate no
-longer holds anything back:** `isBillingEligible(cohort)` admits `first-20` as well as
-`test-2`, because Rich priced the launch cohort at **£10** rather than free. So the ~28 live
-`first-20` leads **are chargeable**, and the next customer to reach the authorise step saves a
-card. The older reassurance here — "the free First-20 can never be charged … nothing can be
-charged at all yet" — is gone. See
-[§8](#8-go-live-gate--gabriel--flipped-13-aug-2026) for what is actually left.
+longer holds anything back for NEW leads:** `isBillingEligible(cohort)` admits `first-20` as
+well as `test-2`, because Rich priced the launch cohort at **£10** rather than free, and
+`resolveCohortForLead` assigns `first-20` to every new lead. So the next new customer to reach
+the authorise step saves a card. The older reassurance here — "the free First-20 can never be
+charged … nothing can be charged at all yet" — is gone.
+
+**The 28 July 2026 Meta leads are NOT that population**, and an earlier version of this
+paragraph wrongly said they were. They were moved to `first-20-free` on 19 Aug 2026 and are
+unchargeable — see [§8](#8-go-live-gate--gabriel--flipped-13-aug-2026), which is also where to
+find what is actually left.
 
 Design behind this document:
 [docs/superpowers/specs/2026-08-11-stripe-account-go-live-design.md](superpowers/specs/2026-08-11-stripe-account-go-live-design.md).
@@ -512,7 +516,7 @@ returning id, email, cohort;
 row. Kept as the record of what was run. A future web-form lead landing with a NULL cohort is a
 **different** situation and wants its own look, not a re-run of this.
 
-### Splitting the 28 July Meta leads out of the £10 launch cohort — CODE SHIPPED, ROW MOVE PENDING
+### Splitting the 28 July Meta leads out of the £10 launch cohort — DONE 19 Aug 2026
 
 **The problem.** #336 priced `LAUNCH_COHORT` (`"first-20"`) at £10. But `resolveCohortForLead`
 assigns that **same** cohort to every NEW lead — the served count is 0, so `cohortForServedCount`
@@ -540,9 +544,11 @@ It does **not** interact with `LAUNCH_COHORT_ALLOWANCE`: that counts authorised 
 `return_authorisations`, not rows in any cohort, so moving these 28 frees no launch place and
 consumes none. If one of them ever does come back and is served, they are served free.
 
-⏳ **PENDING — run this by hand against quibo-live** (the `supabase-live` MCP is `--read-only`).
-Verified as a SELECT on 19 Aug 2026: matches **exactly 28 rows**, all one `consent_method`, spanning
-11–20 Jul 2026.
+✅ **APPLIED 19 Aug 2026.** Run by hand against quibo-live in the Supabase SQL editor, because the
+`supabase-live` MCP is `--read-only` — so, like the `internal` backfill above, it exists in **no
+migration history** and this section is the only record of it. Verified as a SELECT beforehand
+(exactly 28 rows, one `consent_method`, 11–20 Jul 2026) and re-counted afterwards: the census now
+reads **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**.
 
 ```sql
 -- Keyed on the import campaign, so it can only ever touch the July Meta cohort:
@@ -554,19 +560,25 @@ update public.leads
 returning id, email, cohort;
 ```
 
-Afterwards the census should read **28 `first-20-free` + 3 `internal`, and 0 `first-20`** until the
-first new lead arrives. Re-count with the queries at the end of this section, and update the census
-lines in CLAUDE.md and `.claude/rules/billing.md` — they currently say the move is pending.
+⚠️ **This is now a no-op too** — no row carries `first-20` any more, so it matches nothing. Kept as
+the record of what was run. The `0 first-20` reading holds only **until the first new lead arrives**:
+new leads are assigned `first-20` and are chargeable at £10, which is the intended behaviour, not
+drift. Re-count with the queries below before drawing any conclusion from a census in prose.
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
 
 ```sql
 -- served clients (the counter), plus the two things that used to be the other brakes
-select (select count(distinct lead_id) from return_authorisations) as served,
-       (select count(*) from payments)                            as payments,
-       (select count(*) from leads where cohort = 'first-20')      as launch_cohort,
-       (select count(*) from leads where cohort is null)           as null_cohort;
+select (select count(distinct lead_id) from return_authorisations)      as served,
+       (select count(*) from payments)                                  as payments,
+       -- chargeable at £10; expected to be 0 until the first NEW lead arrives
+       (select count(*) from leads where cohort = 'first-20')            as launch_cohort,
+       -- the 28 July Meta leads, never chargeable
+       (select count(*) from leads where cohort = 'first-20-free')       as legacy_free,
+       -- our own walk-through rows, never chargeable
+       (select count(*) from leads where cohort = 'internal')            as internal_rows,
+       (select count(*) from leads where cohort is null)                 as null_cohort;
 ```
 
 …against **quibo-live** (the read-only `supabase-live` MCP server), and
