@@ -5,22 +5,44 @@ import {
 } from "./second-check";
 
 describe("second-check sign-off", () => {
-  it("is CLOSED until Aaron sets the thresholds", () => {
-    // Design §7.2: the thresholds are his to set. Until he answers, no flag may
-    // reach a customer. Flipping this to true without his reply is exactly the
-    // change this assertion exists to force a conversation about.
-    expect(SECOND_CHECK_SIGNED_OFF).toBe(false);
+  it("is OPEN, on Aaron's figures of 2026-08-18", () => {
+    // He set them: "a) Total expenses — 30% of turnover… c) Any single
+    // payment/expense — £5,000. d) If one fires — yes, ask them to double-check
+    // and confirm it."
+    expect(SECOND_CHECK_SIGNED_OFF).toBe(true);
+  });
+
+  it("carries HIS numbers, not the placeholders he was offered", () => {
+    // 30%, not the 60% put to him — he halved it, so this is materially stricter
+    // than the placeholder and will flag far more cases.
+    expect(SECOND_CHECK_THRESHOLDS.maxExpenseRatio).toBe(0.3);
+    expect(SECOND_CHECK_THRESHOLDS.maxSingleClaimPence).toBe(500_000);
+  });
+
+  it("has NO per-category threshold, because he declined that rule", () => {
+    // "Any single expense category — Don't need this one." Deleted from the type
+    // rather than sentinelled, so putting it back is a visible type change.
+    expect(SECOND_CHECK_THRESHOLDS).not.toHaveProperty(
+      "maxSingleCategoryRatio",
+    );
+  });
+
+  it("leaves the materials tolerance UNSET, because he was never asked for it", () => {
+    // The RULE is his (2026-08-13); the ratio never was. Opening the gate on a
+    // number we invented is the exact failure this gate exists to prevent — so the
+    // rule cannot fire until he supplies one.
+    //
+    // ⚠️ This suppression runs AGAINST the customer, unlike every other withholding
+    // here: it is the one flag pointing at money they are owed. That is why it is
+    // the first question in the reply and not a footnote.
+    expect(SECOND_CHECK_THRESHOLDS.minMaterialsClaimedRatio).toBeNull();
   });
 
   it("holds ratios as fractions, not percentages", () => {
-    // A 60 here instead of 0.6 would make every ratio check unreachable, and
+    // A 30 here instead of 0.3 would make every ratio check unreachable, and
     // silently — no flag would ever fire and nothing would look wrong.
     expect(SECOND_CHECK_THRESHOLDS.maxExpenseRatio).toBeGreaterThan(0);
     expect(SECOND_CHECK_THRESHOLDS.maxExpenseRatio).toBeLessThanOrEqual(1);
-    expect(SECOND_CHECK_THRESHOLDS.maxSingleCategoryRatio).toBeGreaterThan(0);
-    expect(SECOND_CHECK_THRESHOLDS.maxSingleCategoryRatio).toBeLessThanOrEqual(
-      1,
-    );
   });
 
   it("holds the single-claim ceiling in PENCE", () => {

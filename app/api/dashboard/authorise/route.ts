@@ -28,6 +28,38 @@ import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
 
+/**
+ * Does the request acknowledge EXACTLY the flags that fired on this request?
+ *
+ * ⚠️ THE WHOLE POINT IS THAT THIS IS NOT A BOOLEAN. Aaron's ruling (2026-08-18) is
+ * that a flag asks the customer to "double-check and confirm it" — but a plain
+ * `reconfirmed: true` in the body would make the entire check bypassable by a direct
+ * POST, which is precisely the hole the route's old comment worried about. So the
+ * body must NAME the codes, and they are compared against the flags recomputed on
+ * THIS request.
+ *
+ * A STALE SET IS REJECTED TOO, not just a missing one. If the figures moved between
+ * the screen the customer confirmed and this request — a new answer, a changed
+ * threshold — then what they confirmed is not what is being committed, and the
+ * honest thing is to show them the current set again.
+ *
+ * Compared as SETS: order is a rendering detail and must never decide whether a tax
+ * return may be filed. Duplicates in the body are ignored for the same reason.
+ */
+function acknowledgesExactly(
+  flags: readonly { code: string }[],
+  body: { acknowledgedFlagCodes?: unknown },
+): boolean {
+  const raw = body.acknowledgedFlagCodes;
+  if (!Array.isArray(raw)) return false;
+  if (!raw.every((c) => typeof c === "string")) return false;
+  const acknowledged = new Set(raw as string[]);
+  const fired = new Set(flags.map((f) => f.code));
+  if (acknowledged.size !== fired.size) return false;
+  for (const code of fired) if (!acknowledged.has(code)) return false;
+  return true;
+}
+
 export async function POST(request: Request) {
   // Both gates first, before the session is read — same posture as the answers
   // route, and a 404 for both so this route does not confirm it exists while
@@ -41,7 +73,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  let body: { leadId?: unknown };
+  let body: { leadId?: unknown; acknowledgedFlagCodes?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -116,19 +148,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: outcome.refusal }, { status: 409 });
   }
 
-  // The auto second check GATES the authorisation rather than annotating it. A
-  // check that blocks nothing is decorative, and what it catches is a total that
-  // looks aggressive — precisely the figure that must not be committable in one
-  // click. The flags are returned so the client can say which points to look at.
+  // The auto second check GATES the authorisation rather than annotating it — but
+  // as a RE-CONFIRMATION, not a wall. Aaron, 2026-08-18: "If one fires — yes, ask
+  // them to double-check and confirm it", which is his option (a) rather than (b),
+  // halt for a human. PR #265 implemented the stricter reading, so the outright
+  // block is now a 409 the customer can answer.
   //
-  // `SECOND_CHECK_SIGNED_OFF` is false, so `runSecondCheck` returns nothing
-  // whatever the rules would say and this branch is unreachable today. It is
-  // written now so that opening that gate does not also require changing the one
-  // route that decides whether a figure may be committed — the flags would
-  // otherwise start appearing on screen while remaining trivially bypassable by
-  // a direct POST.
+  // THE GATE IS OPEN as of 2026-08-19 (his thresholds), so this branch is live and
+  // reachable by real customers rather than dormant.
+  //
+  // NOTE WHAT SOFTENING THIS UNBLOCKS: billing fires at authorisation, a few lines
+  // below. A flagged case previously could not authorise and therefore could not be
+  // charged; now it can, once the customer has confirmed. That follows from his
+  // ruling and is not a side effect anyone should have to discover later.
   const flags = runSecondCheck(outcome.result, applied.confirmed);
-  if (flags.length > 0) {
+  if (flags.length > 0 && !acknowledgesExactly(flags, body)) {
     return NextResponse.json(
       { error: "second_check_flags", flags },
       { status: 409 },
@@ -142,6 +176,7 @@ export async function POST(request: Request) {
     taxRegion: built.input.region,
     result: outcome.result,
     claimCount: applied.confirmed.length,
+    acknowledgedFlagCodes: flags.map((f) => f.code),
   });
 
   if (!saved) {

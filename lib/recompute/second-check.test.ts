@@ -8,9 +8,13 @@ import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import { evaluateSecondCheck, runSecondCheck } from "./second-check";
 import type { RecomputeResult } from "./types";
 
+// Deliberately NOT the live figures: `evaluateSecondCheck` takes its thresholds as
+// an argument precisely so the arithmetic is asserted independently of whatever is
+// signed off. The live values are pinned in config/second-check.test.ts, and the
+// materials tolerance is set HERE so the rule stays tested while it is inert in
+// production.
 const THRESHOLDS: SecondCheckThresholds = {
   maxExpenseRatio: 0.6,
-  maxSingleCategoryRatio: 0.4,
   maxSingleClaimPence: 500_000,
   minMaterialsClaimedRatio: 0.5,
 };
@@ -102,33 +106,20 @@ describe("evaluateSecondCheck", () => {
     expect(flags.map((f) => f.code)).toContain("expense_ratio_high");
   });
 
-  it("flags one category taking an implausible share of turnover", () => {
-    // £15,000 of motor on £30,000 turnover = 0.5 > 0.4
+  it("does NOT flag one category dominating the total — Aaron declined that rule", () => {
+    // £15,000 of motor on £30,000 turnover is half the turnover in one category,
+    // and used to raise `category_share_high`. Aaron, 2026-08-18: "Any single
+    // expense category — Don't need this one." The rule and its code are gone, and
+    // this test is what stops them being reinstated without asking him again.
+    //
+    // The expense RATIO rule still catches this case (£15,000/£30,000 = 0.5 > 0.3
+    // live), which is part of why he judged the per-category one redundant.
     const flags = evaluateSecondCheck(
       result(30_000, 15_000),
       [claim("motor_and_fuel", 1_500_000, "bp")],
-      THRESHOLDS,
+      { ...THRESHOLDS, maxExpenseRatio: 0.9, maxSingleClaimPence: 10_000_000 },
     );
-    const flag = flags.find((f) => f.code === "category_share_high");
-    expect(flag).toBeDefined();
-    // The message names the customer-facing label, never the raw id.
-    expect(flag?.message).toContain("Motor & fuel");
-  });
-
-  it("sums a category across merchants rather than judging each alone", () => {
-    // Three £6,000 motor claims are the same risk as one £18,000 claim, and only
-    // the total reveals it — each alone is 0.15 of turnover, well under the 0.4
-    // per-category ratio, while together they are 0.45 and breach it.
-    const flags = evaluateSecondCheck(
-      result(40_000, 18_000),
-      [
-        claim("motor_and_fuel", 600_000, "bp"),
-        claim("motor_and_fuel", 600_000, "shell"),
-        claim("motor_and_fuel", 600_000, "esso"),
-      ],
-      { ...THRESHOLDS, maxSingleClaimPence: 10_000_000 },
-    );
-    expect(flags.map((f) => f.code)).toContain("category_share_high");
+    expect(flags).toEqual([]);
   });
 
   it("flags a single claim over the ceiling and names its merchant", () => {
@@ -222,14 +213,37 @@ describe("evaluateSecondCheck", () => {
   });
 });
 
-describe("runSecondCheck", () => {
-  it("returns NOTHING while the gate is closed", () => {
-    // Guards the LIVE behaviour: whatever the rules would say, a closed gate
-    // means no flag reaches a customer.
+describe("runSecondCheck — the LIVE door", () => {
+  it("now lets a flag through, on Aaron's thresholds", () => {
+    // The gate opened on 2026-08-19. £20,000 of expenses on £30,000 turnover is
+    // 0.67, well past his 30%.
+    expect(SECOND_CHECK_SIGNED_OFF).toBe(true);
     const flags = runSecondCheck(result(30_000, 20_000), [
       claim("materials", 2_000_000, "screwfix"),
     ]);
-    expect(SECOND_CHECK_SIGNED_OFF).toBe(false);
-    expect(flags).toEqual([]);
+    expect(flags.map((f) => f.code)).toContain("expense_ratio_high");
+  });
+
+  it("fires the expense-ratio rule at HIS 30%, not the old 60%", () => {
+    // £12,000 on £30,000 is 0.4 — under the placeholder, over his figure. This is
+    // the case that changed behaviour, and the reason flag volume needs checking
+    // against real data before this is relied on.
+    const flags = runSecondCheck(result(30_000, 12_000), [
+      claim("materials", 1_200_000, "screwfix"),
+    ]);
+    expect(flags.map((f) => f.code)).toContain("expense_ratio_high");
+  });
+
+  it("still fires NO materials flag, because that tolerance is not his", () => {
+    // Declared £5,000 of materials on the statements, claimed nothing. Under a 0.5
+    // tolerance this would flag — and it deliberately does not, because the live
+    // tolerance is null. Asserted through the LIVE door on purpose: the rule being
+    // tested elsewhere with a tolerance passed in must not be mistaken for the rule
+    // being active in production.
+    const flags = runSecondCheck(
+      { ...result(30_000, 3_000), declaredCisMaterialsPence: 500_000 },
+      [],
+    );
+    expect(flags.map((f) => f.code)).not.toContain("materials_claimed_low");
   });
 });

@@ -5,10 +5,7 @@
  * live-questions flow, because only that step can produce `Confirmed`, and that
  * is what stops an automated adjustment landing on a return unconfirmed.
  */
-import {
-  type ExpenseCategoryId,
-  expenseCategoryById,
-} from "@/config/expense-categories";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
   SECOND_CHECK_SIGNED_OFF,
   SECOND_CHECK_THRESHOLDS,
@@ -20,7 +17,11 @@ import type { RecomputeResult } from "./types";
 
 export type SecondCheckCode =
   | "expense_ratio_high"
-  | "category_share_high"
+  // NO `category_share_high`. Aaron declined the per-category rule outright on
+  // 2026-08-18 — "Any single expense category — Don't need this one" — so the code
+  // and its rule are DELETED rather than left unreachable behind a null threshold.
+  // Reinstating it should require putting it back to him, which a missing union
+  // member forces and a dormant constant would not.
   | "single_claim_large"
   /**
    * They said their CIS statements showed materials, but claimed far less at
@@ -86,18 +87,6 @@ export function evaluateSecondCheck(
       (byCategory.get(c.category) ?? 0) + c.claimablePence,
     );
   }
-  for (const [category, pence] of byCategory) {
-    if (pence / 100 / turnover > thresholds.maxSingleCategoryRatio) {
-      // The customer-facing label, never the raw id — this string is shown.
-      const label = expenseCategoryById(category)?.label ?? "This category";
-      flags.push({
-        code: "category_share_high",
-        message: `${label} makes up a large share of your total. Please check these payments before you authorise them.`,
-        merchantKey: null,
-      });
-    }
-  }
-
   // Declared CIS materials vs materials actually claimed from merchant records.
   //
   // Deliberately compares against the CLAIMS, not against a parsed CIS
@@ -109,13 +98,20 @@ export function evaluateSecondCheck(
   // Skipped entirely when they declared nothing (null) or declared zero: there
   // is no shortfall to be short of, and dividing by zero would flag every
   // customer whose statements showed no materials at all.
+  //
+  // ⚠️ ALSO SKIPPED ENTIRELY WHEN NO TOLERANCE IS SET, which is the case today. The
+  // rule is Aaron's but the ratio never was, so `minMaterialsClaimedRatio` is null
+  // and this cannot fire — see config/second-check.ts for why that errs against the
+  // customer rather than against HMRC, and why it is the first thing to ask him.
+  const materialsTolerance = thresholds.minMaterialsClaimedRatio;
   const declaredMaterials = result.declaredCisMaterialsPence;
-  if (declaredMaterials !== null && declaredMaterials > 0) {
+  if (
+    materialsTolerance !== null &&
+    declaredMaterials !== null &&
+    declaredMaterials > 0
+  ) {
     const claimedMaterialsPence = byCategory.get("materials") ?? 0;
-    if (
-      claimedMaterialsPence / declaredMaterials <
-      thresholds.minMaterialsClaimedRatio
-    ) {
+    if (claimedMaterialsPence / declaredMaterials < materialsTolerance) {
       flags.push({
         code: "materials_claimed_low",
         // Says what to DO about it. The shortfall is usually innocent, so the
@@ -144,8 +140,10 @@ export function evaluateSecondCheck(
 /**
  * The gated door — the ONE way a flag reaches a customer.
  *
- * While `SECOND_CHECK_SIGNED_OFF` is false this returns nothing, whatever the
- * rules would say, because the thresholds are still ours rather than Aaron's.
+ * OPEN since 2026-08-19: the thresholds below it are Aaron's (2026-08-18), so flags
+ * now reach real customers. This stays the single door regardless — every flag a
+ * customer sees passes through here, and the materials rule is still inert inside
+ * it because its tolerance is ours rather than his.
  */
 export function runSecondCheck(
   result: RecomputeResult,

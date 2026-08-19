@@ -33,6 +33,17 @@ export interface SaveAuthorisationInput {
   result: RecomputeResult;
   /** How many confirmed claims made up box 20. */
   claimCount: number;
+  /**
+   * The second-check warnings this customer was shown and confirmed, or an empty
+   * list when none fired.
+   *
+   * EVIDENCE, not a flag. Aaron's ruling (2026-08-18) is that a flag asks them to
+   * "double-check and confirm it", and a confirmation nobody recorded is not
+   * evidence of anything — so what they were told travels with the figures they
+   * authorised. Never re-derived on read: the thresholds behind these codes can
+   * change, and this must stay a record of what was actually on screen.
+   */
+  acknowledgedFlagCodes: readonly string[];
 }
 
 /**
@@ -126,6 +137,12 @@ export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
     // row as null, never 0 — see AuthorisedFigures.box25.
     box25: result.boxes.box25,
     box24_1: result.boxes.box24_1,
+    // Null rather than an empty array when nothing fired — see the migration on
+    // why the two are kept distinct.
+    acknowledged_flag_codes:
+      input.acknowledgedFlagCodes.length > 0
+        ? [...input.acknowledgedFlagCodes]
+        : null,
     box28: result.boxes.box28,
     box31: result.boxes.box31,
     box38: result.boxes.box38,
