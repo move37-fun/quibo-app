@@ -1103,7 +1103,16 @@ describe("POST /api/prepared-return — recording a TR2 refusal", () => {
     const res = await POST(post(blockedBody({ employment: true })));
 
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatch(/pages we don't prepare yet/i);
+    // Aaron's reviewed wording as of 2026-08-18. What matters here is that the
+    // refusal is BYTE-IDENTICAL whether or not the analytics write succeeded, so
+    // this asserts the message is the real one rather than a fallback — the exact
+    // phrasing is pinned in lib/filing/sa103s-return.test.ts.
+    const { error } = (await res.json()) as { error: string };
+    expect(error).toMatch(/standard CIS service doesn't currently cover/i);
+    // Still names the blocking answer. Aaron's wording does not, so this is the
+    // sentence we add to it — without it the subbie cannot tell anyone what the
+    // actual problem is.
+    expect(error).toMatch(/because of your answer to: Employment/);
   });
 
   it("records NOTHING when the return is preparable", async () => {
