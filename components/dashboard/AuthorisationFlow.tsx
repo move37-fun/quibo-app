@@ -9,7 +9,10 @@ import {
   QUIBO_STATEMENT_DESCRIPTOR_SUFFIX,
 } from "@/config/billing";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
-import type { SecondCheckFlag } from "@/lib/recompute/second-check";
+import type {
+  SecondCheckCode,
+  SecondCheckFlag,
+} from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
 import { AuthorisationSummary } from "./AuthorisationSummary";
@@ -67,8 +70,19 @@ export function AuthorisationFlow({
    */
   needsCard?: boolean;
 }) {
-  const [state, setState] = useState<"idle" | "saving" | "done" | "failed">(
-    "idle",
+  const [state, setState] = useState<
+    "idle" | "saving" | "flagged" | "done" | "failed"
+  >("idle");
+  /**
+   * The flags the SERVER said fired, when it refused a first attempt.
+   *
+   * Held separately from the `flags` prop even though they are usually the same
+   * list. The prop is what the page rendered; this is what the route recomputed at
+   * the moment of the attempt, and it is the set the customer is being asked to
+   * confirm. If they ever differ, the customer must be shown the server's.
+   */
+  const [serverFlags, setServerFlags] = useState<readonly SecondCheckFlag[]>(
+    [],
   );
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
@@ -78,15 +92,40 @@ export function AuthorisationFlow({
   // (the route had already committed it), so this must never downgrade `done`.
   const [outcome, setOutcome] = useState<AuthoriseOutcome | null>(null);
 
-  async function authorise() {
+  /**
+   * Authorise, optionally confirming the second-check warnings just shown.
+   *
+   * `acknowledgedFlagCodes` NAMES the codes rather than being a boolean, because the
+   * route validates them against the flags it recomputes on the request — see
+   * `acknowledgesExactly`. Passing the codes the customer actually saw is what makes
+   * their confirmation about THESE figures.
+   */
+  async function authorise(acknowledgedFlagCodes?: readonly SecondCheckCode[]) {
     setState("saving");
     try {
       const res = await fetch("/api/dashboard/authorise", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId }),
+        body: JSON.stringify({ leadId, acknowledgedFlagCodes }),
       });
       if (!res.ok) {
+        // A second check fired. Aaron's ruling is that this ASKS rather than
+        // refuses, so show the customer what was flagged and let them confirm —
+        // this is the one non-failure way this request can come back not-ok.
+        const refusal = (await res.json().catch(() => null)) as {
+          error?: string;
+          flags?: readonly SecondCheckFlag[];
+        } | null;
+        if (
+          res.status === 409 &&
+          refusal?.error === "second_check_flags" &&
+          refusal.flags &&
+          refusal.flags.length > 0
+        ) {
+          setServerFlags(refusal.flags);
+          setState("flagged");
+          return;
+        }
         setState("failed");
         return;
       }
@@ -183,6 +222,48 @@ export function AuthorisationFlow({
     );
   }
 
+  // A second check fired and the customer has not confirmed it yet. Aaron,
+  // 2026-08-18: "If one fires — yes, ask them to double-check and confirm it."
+  //
+  // THE COPY MUST NOT NARROW WHAT THEY ARE APPROVING. He has made that point twice
+  // — most recently "the wording on the screen should also make clear that they are
+  // still approving the whole return, not just the items we have highlighted" — so
+  // highlighting some figures must not read as approving only those.
+  if (state === "flagged") {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          data-slot="second-check-prompt"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"
+        >
+          <p className="font-medium">
+            Please double-check these before you confirm
+          </p>
+          <ul className="mt-2 flex list-disc flex-col gap-2 pl-5">
+            {serverFlags.map((f) => (
+              <li key={`${f.code}:${f.merchantKey ?? "case"}`}>{f.message}</li>
+            ))}
+          </ul>
+          <p className="mt-3">
+            These are our own review prompts, not HMRC limits — being over one
+            does not mean anything is wrong. You are still approving the{" "}
+            <strong>whole return</strong>, not only the points we have
+            highlighted here.
+          </p>
+        </div>
+        <Button
+          // No in-flight guard needed here, unlike the idle button below: clicking
+          // moves state to "saving", which unmounts this whole branch.
+          onClick={() => authorise(serverFlags.map((f) => f.code))}
+          size="block"
+        >
+          I&apos;ve checked these — authorise my return
+        </Button>
+        <AuthorisationSummary result={result} applied={applied} flags={flags} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {state === "failed" && (
@@ -199,7 +280,12 @@ export function AuthorisationFlow({
         // button entirely (that is the provisional signal), so the guard is
         // inside `authorise` instead: a second click while saving re-POSTs,
         // and the table is append-only, so it would write a duplicate row.
-        onAuthorise={state === "saving" ? () => {} : authorise}
+        // WRAPPED, never passed bare. `onAuthorise` is wired straight to a
+        // Button's onClick, so React would supply the click EVENT as the first
+        // argument — which `authorise` would read as `acknowledgedFlagCodes` and
+        // then try to JSON.stringify, throwing on the event's circular structure
+        // and reporting a failure the server never saw.
+        onAuthorise={state === "saving" ? () => {} : () => authorise()}
       />
     </div>
   );

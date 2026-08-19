@@ -65,6 +65,7 @@ function save(leadId: string, box20: number) {
     taxRegion: "rest_of_uk",
     result: result(box20),
     claimCount: 3,
+    acknowledgedFlagCodes: [],
   });
 }
 
@@ -98,6 +99,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     expect(row.box25).toBe(1_200);
 
@@ -108,6 +110,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     const latest = await getAuthorisationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
@@ -121,6 +124,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, null),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     expect(row.box25).toBeNull();
 
@@ -131,6 +135,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, null),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     const latest = await getAuthorisationStore().latestForLead("lead-6");
     expect(latest?.box25).toBeNull();

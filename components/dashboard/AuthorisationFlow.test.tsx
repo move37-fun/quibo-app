@@ -260,3 +260,153 @@ describe("AuthorisationFlow", () => {
     ).toBeNull();
   });
 });
+
+describe("AuthorisationFlow — a second check that ASKS rather than refuses", () => {
+  // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
+  // it." His option (a), not (b) halt-for-a-human. PR #265 had implemented the
+  // stricter reading, so a 409 is now answerable on screen instead of terminal.
+  const FLAGS = [
+    {
+      code: "expense_ratio_high",
+      message: "Your expenses are high compared with what you were paid.",
+      merchantKey: null,
+    },
+  ];
+
+  /** 409 with flags on the first POST, success on the second. */
+  function stubFlaggedThenOk() {
+    let call = 0;
+    // Params are DECLARED so `mock.calls[1]` is indexable — a no-arg vi.fn infers a
+    // zero-length tuple and every assertion on the second request fails to compile
+    // rather than failing to pass. Same reason the refusal-store mock in
+    // app/api/prepared-return/route.test.ts spells its input out.
+    const fetchMock = vi.fn(async (_url?: unknown, _init?: RequestInit) => {
+      call += 1;
+      return call === 1
+        ? new Response(
+            JSON.stringify({ error: "second_check_flags", flags: FLAGS }),
+            { status: 409 },
+          )
+        : new Response(
+            JSON.stringify({ ok: true, charge: "none", feePence: null }),
+            { status: 201 },
+          );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  /**
+   * The first attempt. Deliberately NOT the file's `authorise()` helper, which
+   * waits for the success screen — the whole point here is that it does not appear.
+   */
+  async function attemptAuthorise() {
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Authorise this figure$/i }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(/double-check these before you confirm/i),
+      ).toBeTruthy(),
+    );
+  }
+
+  async function reconfirm() {
+    fireEvent.click(
+      screen.getByRole("button", { name: /I've checked these/i }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(/we've recorded that you're happy/i),
+      ).toBeTruthy(),
+    );
+  }
+
+  it("shows the flagged points instead of a bare failure", async () => {
+    // The screen a customer sees is the one that has to be trustworthy: a total the
+    // rules think looks aggressive must not read as "something went wrong".
+    stubFlaggedThenOk();
+    const { container } = renderFlow();
+    await attemptAuthorise();
+
+    expect(
+      container.querySelector('[data-slot="second-check-prompt"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-slot="authorise-error"]')).toBeNull();
+    expect(
+      screen.getByText(/expenses are high compared with what you were paid/i),
+    ).toBeTruthy();
+  });
+
+  it("says they are approving the WHOLE return, not only the flagged points", async () => {
+    // Aaron has made this point TWICE — 2026-08-13 ("so long as that doesn't then
+    // imply the rest of the information doesn't need their approval") and again on
+    // 2026-08-18. It is the thing he cares most about here, and exactly the framing
+    // that erodes as screens get tightened, so it is pinned.
+    stubFlaggedThenOk();
+    renderFlow();
+    await attemptAuthorise();
+
+    expect(screen.getByText(/whole return/i)).toBeTruthy();
+  });
+
+  it("does not present the threshold as an HMRC limit", async () => {
+    // His framing is part of the sign-off: "These are review prompts only, not HMRC
+    // limits or an indication that anything below them is automatically correct."
+    stubFlaggedThenOk();
+    renderFlow();
+    await attemptAuthorise();
+
+    expect(screen.getByText(/not HMRC limits/i)).toBeTruthy();
+  });
+
+  it("re-POSTs naming the flag codes the customer was shown", async () => {
+    // The codes, not a boolean: the route checks them against the flags it
+    // recomputes, which is what stops a direct POST waving the check through.
+    const fetchMock = stubFlaggedThenOk();
+    renderFlow();
+    await attemptAuthorise();
+    await reconfirm();
+
+    const init = fetchMock.mock.calls[1]?.[1];
+    expect(JSON.parse(String(init?.body))).toEqual({
+      leadId: "lead-1",
+      acknowledgedFlagCodes: ["expense_ratio_high"],
+    });
+  });
+
+  it("confirms the authorisation after the customer re-confirms", async () => {
+    stubFlaggedThenOk();
+    const { container } = renderFlow();
+    await attemptAuthorise();
+    await reconfirm();
+
+    expect(
+      container.querySelector('[data-slot="authorised-notice"]'),
+    ).not.toBeNull();
+  });
+
+  it("still shows a plain failure for a real error, not the flag prompt", async () => {
+    // A 500 — or a 409 that is not a second check — must not be dressed up as
+    // something the customer can simply click past.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "not_saved" }), { status: 500 }),
+      ),
+    );
+    const { container } = renderFlow();
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Authorise this figure$/i }),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-slot="authorise-error"]'),
+      ).not.toBeNull(),
+    );
+    expect(
+      container.querySelector('[data-slot="second-check-prompt"]'),
+    ).toBeNull();
+  });
+});

@@ -70,9 +70,9 @@ const state = vi.hoisted(() => ({
     },
   ] as unknown[],
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
-  // Empty by default, which is what the real `runSecondCheck` returns while
-  // SECOND_CHECK_SIGNED_OFF is false — so every other test here sees today's
-  // behaviour, and only the blocking test opts into a flag.
+  // Empty by default so every other test here exercises the unflagged path. Note
+  // `runSecondCheck` is MOCKED in this file, so these are not the live thresholds —
+  // the gate opening on 2026-08-19 does not change what these fixtures mean.
   secondCheckFlags: [] as unknown[],
   saveResult: true,
 }));
@@ -326,10 +326,10 @@ describe("POST /api/dashboard/authorise", () => {
     expect(saveAuthorisation).not.toHaveBeenCalled();
   });
 
-  it("BLOCKS authorisation while a second-check flag stands, and writes nothing", async () => {
-    // The gate is the point: a flagged total is one the rules think looks
-    // aggressive, so it must not be committable in one click. The screen hides
-    // the control, but the screen can be bypassed — this is the boundary.
+  it("does not commit a flagged figure until the customer confirms it", async () => {
+    // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
+    // it." So the FIRST attempt still 409s — a flagged total must not be committable
+    // in one click — but the refusal is now answerable rather than final.
     state.secondCheckFlags = [
       {
         code: "expense_ratio_high",
@@ -346,6 +346,101 @@ describe("POST /api/dashboard/authorise", () => {
     // showing a bare failure on the one screen that has to be trustworthy.
     expect(body.flags).toHaveLength(1);
     expect(saveAuthorisation).not.toHaveBeenCalled();
+  });
+
+  it("authorises once the acknowledgement names the flags that fired", async () => {
+    state.secondCheckFlags = [
+      {
+        code: "expense_ratio_high",
+        message: "Your expenses are high compared with what you were paid.",
+        merchantKey: null,
+      },
+    ];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        acknowledgedFlagCodes: ["expense_ratio_high"],
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveAuthorisation).toHaveBeenCalledTimes(1);
+  });
+
+  it("RECORDS what was acknowledged, because a confirmation nobody stored is not evidence", async () => {
+    state.secondCheckFlags = [
+      { code: "expense_ratio_high", message: "m", merchantKey: null },
+      { code: "single_claim_large", message: "m", merchantKey: "screwfix" },
+    ];
+    await POST(
+      post({
+        leadId: "lead-1",
+        acknowledgedFlagCodes: ["single_claim_large", "expense_ratio_high"],
+      }),
+    );
+    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+      acknowledgedFlagCodes: readonly string[];
+    };
+    expect([...input.acknowledgedFlagCodes].sort()).toEqual([
+      "expense_ratio_high",
+      "single_claim_large",
+    ]);
+  });
+
+  it("REFUSES an acknowledgement that does not name every flag now firing", async () => {
+    // THE BYPASS THIS GUARD EXISTS FOR. Two flags fired and the body confirms one,
+    // so what the customer confirmed is not what is about to be committed. A bare
+    // `reconfirmed: true` would have the same shape as this and must fail the same
+    // way — the check is worthless if a direct POST can wave it through.
+    state.secondCheckFlags = [
+      { code: "expense_ratio_high", message: "m", merchantKey: null },
+      { code: "single_claim_large", message: "m", merchantKey: "screwfix" },
+    ];
+    const res = await POST(
+      post({ leadId: "lead-1", acknowledgedFlagCodes: ["expense_ratio_high"] }),
+    );
+    expect(res.status).toBe(409);
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+  });
+
+  it("REFUSES an acknowledgement naming a flag that is NOT firing", async () => {
+    // The stale direction: the customer confirmed a set from an earlier render and
+    // the figures have since moved. Their confirmation was about different numbers.
+    state.secondCheckFlags = [
+      { code: "expense_ratio_high", message: "m", merchantKey: null },
+    ];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        acknowledgedFlagCodes: ["expense_ratio_high", "single_claim_large"],
+      }),
+    );
+    expect(res.status).toBe(409);
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+  });
+
+  it("ignores a non-array acknowledgement rather than trusting it", async () => {
+    state.secondCheckFlags = [
+      { code: "expense_ratio_high", message: "m", merchantKey: null },
+    ];
+    for (const bogus of [true, "expense_ratio_high", 1, {}, null]) {
+      saveAuthorisation.mockClear();
+      const res = await POST(
+        post({ leadId: "lead-1", acknowledgedFlagCodes: bogus }),
+      );
+      expect(res.status, JSON.stringify(bogus)).toBe(409);
+      expect(saveAuthorisation).not.toHaveBeenCalled();
+    }
+  });
+
+  it("records an EMPTY acknowledgement list when nothing fired", async () => {
+    // The ordinary path. The column distinguishes "no check fired" from "a warning
+    // was accepted", so an unflagged authorisation must not claim the latter.
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+      acknowledgedFlagCodes: readonly string[];
+    };
+    expect(input.acknowledgedFlagCodes).toEqual([]);
   });
 
   it("refuses a lead with no tax year rather than defaulting one", async () => {
