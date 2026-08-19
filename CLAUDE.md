@@ -249,9 +249,8 @@ for it**. The fee lives in config, **never in Supabase**; only Stripe id referen
 data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
 handover** — when the customer authorises their figure.
 
-**What stops a charge is now ONE gate, and it is a counter that opens BY ITSELF** — of the three "nothing can
-be charged yet" reasons older notes give, **two have lapsed and only the served-count one survives**, so verify
-before repeating any of them.
+**What stops a charge is now TWO conditions, and neither opens by itself** — but of the three "nothing can
+be charged yet" reasons older notes give, **two have lapsed**, so verify before repeating any of them.
 `CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc)
 :104 production, :303 preview) and is on `main`, so `/dashboard` renders and the mandate form with it;
 `leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (re-counted 18 Aug 2026 — the 12 Aug
@@ -259,12 +258,26 @@ migrations landed with release #305 on 14 Aug, so the "develop→main has never 
 on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
 `return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
 cohort and `isBillingEligible` refuses it (28 of 31 live leads carry `first-20`, 3 are NULL — also refused).
-`payments` on quibo-live is still 0 rows. **Read that as a
-countdown, not a wall:** no flag flip stands between here and a real charge, because
-`cohortForServedCount` hands out `PAID_COHORT` on its own once 20 returns have been authorised — the first
-lead arriving after the 20th authorisation is chargeable, and write-once means nobody already assigned free
-is ever re-priced. **Re-count rather than trusting this paragraph** — see
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
+`payments` on quibo-live is still 0 rows. **That counter is no longer the trigger.** Until 19 Aug 2026 it was,
+and it was the only consequential transition in this repo that opened itself: `cohortForServedCount` promoted
+the first lead arriving after the 20th authorisation with no human in the loop, so the day Quibo first charged
+a real card would have been decided by a row count. `PAID_COHORT_ASSIGNMENT_ENABLED`
+([config/billing.ts](config/billing.ts)) is now `false` and is passed into `cohortForServedCount` by
+`resolveCohortForLead` — the one door — so **crossing 20 promotes nobody until someone flips that line in a
+PR**. Three reasons it is a flag and not a counter, all on the flag itself: the served count is a documented
+**interpretation** with a known undercount, **nothing watches** the 20th authorisation, and charging also waits
+on the money-back wording that is still **not built**. It fails toward lost revenue — a lead assigned free while
+the gate is shut stays free for good, since the cohort is write-once — which is the direction
+`FREE_CLIENT_ALLOWANCE` and `resolveCohortForLead` already choose. Reopening it is one line plus a re-count.
+
+The **3 NULL-cohort live leads are internal, not customers**: two Aaron (`aaron@ablm.co.uk`, the accountant)
+and one Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no
+follow-through. They are NULL because the `leads_cohort` backfill keyed on the Meta import campaign. NULL is
+refused today, but it is **not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking
+one — so they should carry the new `INTERNAL_COHORT` (`"internal"`, unchargeable, deliberately **not**
+`first-20`, which would spend the free allowance on ourselves). **The backfill is not applied**: the
+`supabase-live` MCP is `--read-only`, so it needs a hand-run statement — see
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8. **Re-count rather than trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

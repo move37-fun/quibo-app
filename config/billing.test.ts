@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   BILLING_ENABLED,
   bandedFeePence,
+  cohortForServedCount,
   FEE_BAND_BOUNDARY_PENCE,
+  FREE_CLIENT_ALLOWANCE,
+  FREE_COHORT,
   feeToChargePence,
+  INTERNAL_COHORT,
   INTRODUCTORY_FEE_AMOUNT,
   INTRODUCTORY_PRICING_ACTIVE,
   isBillingEligible,
   PAID_COHORT,
+  PAID_COHORT_ASSIGNMENT_ENABLED,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
   QUIBO_FEE_LOWER_BAND_AMOUNT,
@@ -16,8 +21,16 @@ import {
 describe("billing eligibility gate", () => {
   it("refuses any non-paid cohort, always (First-20 safety)", () => {
     // The hard rule: only the paid cohort is ever eligible. Nothing else — not the
-    // free First-20, not an empty/undefined cohort — may ever return true.
-    for (const cohort of ["first-20", "", "other", undefined, null]) {
+    // free First-20, not our own internal rows, not an empty/undefined cohort — may
+    // ever return true.
+    for (const cohort of [
+      "first-20",
+      "internal",
+      "",
+      "other",
+      undefined,
+      null,
+    ]) {
       expect(isBillingEligible(cohort as string | undefined | null)).toBe(
         false,
       );
@@ -43,6 +56,55 @@ describe("billing eligibility gate", () => {
     expect(Number.isInteger(QUIBO_FEE_AMOUNT)).toBe(true);
     expect(QUIBO_FEE_AMOUNT).toBeGreaterThan(0);
     expect(QUIBO_FEE_CURRENCY).toBe("gbp");
+  });
+});
+
+describe("cohort constants", () => {
+  // The internal cohort must not BE the free one. Both are unchargeable, but
+  // FREE_CLIENT_ALLOWANCE is a promise about how many real subbies we serve free,
+  // so filing our own walk-through rows under it would spend that allowance on us.
+  it("keeps the internal cohort distinct from the free and paid ones", () => {
+    expect(INTERNAL_COHORT).not.toBe(FREE_COHORT);
+    expect(INTERNAL_COHORT).not.toBe(PAID_COHORT);
+    expect(isBillingEligible(INTERNAL_COHORT)).toBe(false);
+  });
+});
+
+describe("cohortForServedCount", () => {
+  // Asserted in BOTH gate states by passing the gate in, so the threshold
+  // arithmetic stays covered while the real flag is shut — same reason
+  // evaluateSecondCheck takes its thresholds as an argument.
+  it("promotes nobody while the paid cohort is shut, at any count", () => {
+    for (const served of [
+      0,
+      FREE_CLIENT_ALLOWANCE - 1,
+      FREE_CLIENT_ALLOWANCE,
+      FREE_CLIENT_ALLOWANCE + 1,
+      9_999,
+    ]) {
+      expect(cohortForServedCount(served, false)).toBe(FREE_COHORT);
+    }
+  });
+
+  it("promotes at the allowance, inclusively, once the paid cohort is open", () => {
+    expect(cohortForServedCount(FREE_CLIENT_ALLOWANCE - 1, true)).toBe(
+      FREE_COHORT,
+    );
+    expect(cohortForServedCount(FREE_CLIENT_ALLOWANCE, true)).toBe(PAID_COHORT);
+    expect(cohortForServedCount(FREE_CLIENT_ALLOWANCE + 1, true)).toBe(
+      PAID_COHORT,
+    );
+  });
+
+  it("serves nobody free-then-paid on an empty ledger", () => {
+    expect(cohortForServedCount(0, true)).toBe(FREE_COHORT);
+  });
+
+  // Pinned so a "tidy-up" cannot quietly change how many clients are served free,
+  // and so the gate's default is asserted rather than assumed by the tests above.
+  it("keeps the allowance at 20 and the promotion gate shut", () => {
+    expect(FREE_CLIENT_ALLOWANCE).toBe(20);
+    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(false);
   });
 });
 
