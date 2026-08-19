@@ -65,8 +65,9 @@ export type CreateMandateResult =
 /**
  * Create the Customer + SetupIntent and persist a mandate record.
  *
- * Double-gated: refuses unless billing is enabled AND the cohort is the paid
- * cohort (the free First-20 can never create a mandate). Returns the SetupIntent
+ * Double-gated: refuses unless billing is enabled AND the lead's cohort is one of
+ * the two chargeable ones — the launch cohort (£10) or the paid cohort (the £49/£99
+ * bands). An absent or unrecognised cohort gets no mandate. Returns the SetupIntent
  * client secret + customer id (the return contract), plus our payment id and the
  * publishable key the client needs.
  */
@@ -74,8 +75,9 @@ export async function createMandate(
   input: CreateMandateInput,
 ): Promise<CreateMandateResult> {
   // Resolve the cohort from the LEAD, never from the caller. This is the whole
-  // safety property: a request naming the paid cohort for a First-20 lead gets
-  // nothing, because the value the gate sees comes out of our own database. Same
+  // safety property, and it now decides the PRICE as well as eligibility: a
+  // request naming the paid cohort for a launch-cohort lead cannot talk itself
+  // into the £99 band, because the value used comes out of our own database. Same
   // reasoning as `campaign` and `consentMethod` in lib/leads/store.ts, with money
   // at stake instead of attribution. An unknown lead resolves to null, which the
   // gate refuses.
@@ -83,7 +85,10 @@ export async function createMandate(
   // see lib/billing/cohort.ts for the policy and why it is write-once.
   const cohort = await resolveCohortForLead(input.leadId);
 
-  // Safety gate — First-20, an absent cohort, and any non-paid cohort get no mandate.
+  // Safety gate — an absent or unrecognised cohort gets no mandate. Passing it
+  // also NARROWS `cohort` to `ChargeableCohort`, which is what lets it be handed
+  // to `feeToChargePence` below: the type system will not let this function price
+  // a claim it has not gated first.
   if (!isBillingEligible(cohort)) {
     return { ok: false, error: "Billing is not enabled for this flow." };
   }
@@ -96,11 +101,14 @@ export async function createMandate(
 
   // Resolve the price ONCE, here, and persist it — this is the figure the subbie
   // authorises, and chargeFilingFee later charges the stored value rather than
-  // re-deriving it. Throws on an invalid claim, which the route has already
-  // rejected; caught below and reported as a client-safe refusal.
+  // re-deriving it. The price comes from the RESOLVED cohort (£10 for the launch
+  // cohort, the band for the paid one), so a customer's price is fixed the moment
+  // they save a card and cannot drift with the served-client count afterwards.
+  // Throws on an invalid claim, which the route has already rejected; caught below
+  // and reported as a client-safe refusal.
   let amountPence: number;
   try {
-    amountPence = feeToChargePence(input.claimPence);
+    amountPence = feeToChargePence(cohort, input.claimPence);
   } catch {
     return { ok: false, error: "Could not price this claim." };
   }

@@ -11,8 +11,8 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
 }));
 
 import {
-  FREE_CLIENT_ALLOWANCE,
-  FREE_COHORT,
+  LAUNCH_COHORT,
+  LAUNCH_COHORT_ALLOWANCE,
   PAID_COHORT,
   PAID_COHORT_ASSIGNMENT_ENABLED,
 } from "@/config/billing";
@@ -37,19 +37,21 @@ describe("resolveCohortForLead", () => {
     expect(h.leadStore.assignCohortIfUnset).not.toHaveBeenCalled();
   });
 
-  it("never re-decides a First-20 lead, whatever the count says", async () => {
-    h.leadStore.cohortFor.mockResolvedValue(FREE_COHORT);
+  it("never re-decides a launch-cohort lead, whatever the count says", async () => {
+    h.leadStore.cohortFor.mockResolvedValue(LAUNCH_COHORT);
     h.authStore.servedClientCount.mockResolvedValue(9_999);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(FREE_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
     expect(h.leadStore.assignCohortIfUnset).not.toHaveBeenCalled();
   });
 
-  it("assigns the free cohort while fewer than the allowance have been served", async () => {
-    h.authStore.servedClientCount.mockResolvedValue(FREE_CLIENT_ALLOWANCE - 1);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(FREE_COHORT);
+  it("assigns the launch cohort while fewer than the allowance have been served", async () => {
+    h.authStore.servedClientCount.mockResolvedValue(
+      LAUNCH_COHORT_ALLOWANCE - 1,
+    );
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
     expect(h.leadStore.assignCohortIfUnset).toHaveBeenCalledWith(
       "lead_1",
-      FREE_COHORT,
+      LAUNCH_COHORT,
     );
   });
 
@@ -58,8 +60,10 @@ describe("resolveCohortForLead", () => {
   // behind an `if`, so this keeps asserting something in both states — and inverts
   // by itself on the day that flag is flipped.
   it("assigns the paid cohort past the allowance only when the gate is open", async () => {
-    const expected = PAID_COHORT_ASSIGNMENT_ENABLED ? PAID_COHORT : FREE_COHORT;
-    h.authStore.servedClientCount.mockResolvedValue(FREE_CLIENT_ALLOWANCE);
+    const expected = PAID_COHORT_ASSIGNMENT_ENABLED
+      ? PAID_COHORT
+      : LAUNCH_COHORT;
+    h.authStore.servedClientCount.mockResolvedValue(LAUNCH_COHORT_ALLOWANCE);
     await expect(resolveCohortForLead("lead_1")).resolves.toBe(expected);
     expect(h.leadStore.assignCohortIfUnset).toHaveBeenCalledWith(
       "lead_1",
@@ -67,27 +71,30 @@ describe("resolveCohortForLead", () => {
     );
   });
 
-  // The whole point of the gate: no served count reaches a charge on its own.
+  // The point of the gate — though note what it does and does NOT buy, now that the
+  // launch cohort is priced: it stops the £49/£99 BANDS being handed out on a row
+  // count. It no longer means "no served count reaches a charge", because the launch
+  // cohort it keeps assigning is itself chargeable at £10.
   it("never assigns the paid cohort while the gate is shut, however many are served", async () => {
     if (PAID_COHORT_ASSIGNMENT_ENABLED) return;
-    for (const served of [FREE_CLIENT_ALLOWANCE, 9_999]) {
+    for (const served of [LAUNCH_COHORT_ALLOWANCE, 9_999]) {
       h.authStore.servedClientCount.mockResolvedValue(served);
-      await expect(resolveCohortForLead("lead_1")).resolves.toBe(FREE_COHORT);
+      await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
     }
   });
 
-  it("assigns free on an empty ledger — nobody served means nobody charged", async () => {
+  it("assigns the launch cohort on an empty ledger — nobody served means nobody pays the bands", async () => {
     h.authStore.servedClientCount.mockResolvedValue(0);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(FREE_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
   });
 
   // A concurrent request may have assigned first. The store's write is
   // conditional, so it returns whatever actually stuck — and that is what we use,
   // rather than the value this request computed.
   it("uses the value the store actually persisted, not the one it computed", async () => {
-    h.authStore.servedClientCount.mockResolvedValue(FREE_CLIENT_ALLOWANCE);
-    h.leadStore.assignCohortIfUnset.mockResolvedValue(FREE_COHORT);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(FREE_COHORT);
+    h.authStore.servedClientCount.mockResolvedValue(LAUNCH_COHORT_ALLOWANCE);
+    h.leadStore.assignCohortIfUnset.mockResolvedValue(LAUNCH_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
   });
 
   it("returns null when the count cannot be established, rather than guessing", async () => {

@@ -10,9 +10,10 @@
  * successful charge showed no receipt and a DECLINED card showed the plain
  * success screen.
  *
- * The free-cohort case is the regression guard, and it matters more than the
- * paid ones: First-20 must keep seeing exactly the screen it saw, with no
- * mention of a card.
+ * The no-mandate case is the regression guard, and it matters more than the
+ * charged ones: a customer with no card saved must see no mention of a fee. That
+ * case is no longer "the launch cohort" — since 19 Aug 2026 they are priced at £10
+ * and do save a card — it is billing being off, or a cohort we have not priced.
  */
 import {
   cleanup,
@@ -181,10 +182,10 @@ describe("AuthorisationFlow", () => {
     expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
   });
 
-  it("says NOTHING about a card for the free cohort", async () => {
-    // charge: "none" is the everyday case — no mandate to charge. This is the
-    // regression guard: First-20 is promised a free check, so any mention of a
-    // fee here would be a false claim on the majority of real journeys.
+  it("says NOTHING about a card when there is no mandate", async () => {
+    // charge: "none" — no mandate to charge, so nothing was taken. The regression
+    // guard: any mention of a fee here would tell someone who paid nothing that
+    // they were charged, which is the one claim we can never make by accident.
     stubAuthorise({ ok: true, charge: "none", feePence: null });
     const { container } = renderFlow();
     await authorise();

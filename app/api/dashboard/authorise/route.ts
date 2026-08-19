@@ -164,8 +164,9 @@ export async function POST(request: Request) {
   // `paymentId` in the body: that would let one customer name another's mandate
   // and charge their card. `chargeFilingFee` re-checks the stored cohort and
   // never throws on a decline, so `charge` below is an outcome, not an error path.
-  // No mandate (the common case — First-20, or billing off) means no charge and
-  // nothing to report.
+  // No mandate (billing off, or a cohort we have not priced) means no charge and
+  // nothing to report. It is no longer the common case for the launch cohort: they
+  // are priced at £10, so they reach this line with a mandate like anyone else.
   const payment = await getPaymentStore().latestMandateForLead(
     selectedCase.leadId,
   );
