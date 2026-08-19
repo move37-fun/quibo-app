@@ -291,11 +291,50 @@ export const PAID_COHORT = "test-2" as const;
  * ⚠️ RENAMED FROM `FREE_COHORT` on 19 Aug 2026, because that name became a lie
  * about money code the moment Rich priced this cohort at £10. The STRING VALUE is
  * unchanged and must stay `"first-20"`: it is persisted in `leads.cohort` on
- * quibo-live (28 of 31 rows) and stored on `payments`, so changing it would
- * orphan every existing lead into an unrecognised — and therefore unchargeable —
- * cohort.
+ * quibo-live and stored on `payments`, so changing it would orphan every existing
+ * lead into an unrecognised — and therefore unchargeable — cohort.
+ *
+ * ⚠️ THIS NOW MEANS NEW LEADS ONLY. The 28 July 2026 Meta leads that used to carry
+ * it were moved to `LEGACY_FREE_COHORT` on 19 Aug 2026 — read that constant before
+ * assuming anything about who is in here, because the two populations were promised
+ * different things and briefly shared this one string.
  */
 export const LAUNCH_COHORT = "first-20" as const;
+
+/**
+ * The 28 leads acquired through the July 2026 Meta campaign `Quibo_UK_First20_Leads`,
+ * held apart from `LAUNCH_COHORT` and NEVER chargeable.
+ *
+ * WHY THIS EXISTS. `LAUNCH_COHORT` was priced at £10 by #336, and
+ * `resolveCohortForLead` assigns that same cohort to every NEW lead (the served count
+ * is 0, so `cohortForServedCount` returns it). That left one string meaning two
+ * different things: "acquired in July under a launch offer we can no longer
+ * reconstruct" and "new lead who pays £10". Charging the second group is uncontroversial
+ * — nobody promised them a free check. Charging the first group might be charging on a
+ * promise we made and cannot produce.
+ *
+ * ⚠️ AND WE CANNOT CHECK WHAT THEY WERE PROMISED, which is the whole reason this is a
+ * separate, unchargeable cohort rather than a resolved question.
+ * `lead_import_batches` on quibo-live records `consent_statement` NULL and
+ * `consent_statement_source` `'not_captured'`, and its note says the export carried no
+ * consent, privacy or terms column and the Meta form was already superseded with no
+ * version history — so "the verbatim wording shown to these leads is not recoverable
+ * from what we hold". Two readings of Rich's messages coexist in the task log: "the £10
+ * for first 20 customers" (11 Aug) against a review-conditional discount that left the
+ * existing cohort free (12 Aug). This constant makes the disagreement moot instead of
+ * betting a real charge on the winner.
+ *
+ * Gabriel, 19 Aug 2026, on why this is the cheap move rather than a question for Rich:
+ * those 28 are a month old with 0 authorisations and will "probably never reply", and
+ * the leads that matter are the new ones — which keep `LAUNCH_COHORT` and its £10.
+ *
+ * NOT in `ChargeableCohort`, so `isBillingEligible` refuses it by construction and
+ * `feeToChargePence` will not type-check against it. It does NOT interact with
+ * `LAUNCH_COHORT_ALLOWANCE`: that counts authorised returns in `return_authorisations`,
+ * not rows in any cohort, so moving these 28 frees no launch place and consumes none.
+ * If one of them ever does come back and is served, they are served free.
+ */
+export const LEGACY_FREE_COHORT = "first-20-free" as const;
 
 /**
  * Rows that are OURS, not a customer's — staff and accountant walk-throughs of the
@@ -333,7 +372,8 @@ export const INTERNAL_COHORT = "internal" as const;
 /**
  * The cohorts that have a price, and so can be charged. `isBillingEligible`
  * narrows to this, and `feeToChargePence` requires it — anything else (NULL,
- * `INTERNAL_COHORT`, an unknown string) has no price and no route to a charge.
+ * `INTERNAL_COHORT`, `LEGACY_FREE_COHORT`, an unknown string) has no price and no
+ * route to a charge.
  */
 export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
 

@@ -11,6 +11,7 @@ import {
   isBillingEligible,
   LAUNCH_COHORT,
   LAUNCH_COHORT_ALLOWANCE,
+  LEGACY_FREE_COHORT,
   PAID_COHORT,
   PAID_COHORT_ASSIGNMENT_ENABLED,
   QUIBO_FEE_AMOUNT,
@@ -28,6 +29,7 @@ describe("billing eligibility gate", () => {
     // served count cannot be read.
     for (const cohort of [
       INTERNAL_COHORT,
+      LEGACY_FREE_COHORT,
       "",
       "other",
       "test-3",
@@ -103,6 +105,25 @@ describe("cohort constants", () => {
     expect(INTERNAL_COHORT).not.toBe(LAUNCH_COHORT);
     expect(INTERNAL_COHORT).not.toBe(PAID_COHORT);
     expect(isBillingEligible(INTERNAL_COHORT)).toBe(false);
+  });
+
+  // The July 2026 Meta cohort is held apart from the launch cohort precisely BECAUSE
+  // the launch cohort is now chargeable at £10 and `resolveCohortForLead` hands it to
+  // every new lead. One string cannot mean both "promised something in July we cannot
+  // reconstruct" and "new lead who pays £10", so this asserts the separation rather
+  // than trusting the string to stay distinct through a later rename.
+  it("keeps the legacy free cohort distinct from every other cohort, and unchargeable", () => {
+    expect(LEGACY_FREE_COHORT).not.toBe(LAUNCH_COHORT);
+    expect(LEGACY_FREE_COHORT).not.toBe(PAID_COHORT);
+    expect(LEGACY_FREE_COHORT).not.toBe(INTERNAL_COHORT);
+    expect(isBillingEligible(LEGACY_FREE_COHORT)).toBe(false);
+  });
+
+  // Pinned by value as well as by eligibility. A typo in the constant would leave the
+  // live rows carrying a string the code no longer names — still refused, so the
+  // assertion above would pass while nothing could reason about those 28 any more.
+  it("pins the legacy free cohort's stored value, which 28 live rows carry", () => {
+    expect(LEGACY_FREE_COHORT).toBe("first-20-free");
   });
 });
 
