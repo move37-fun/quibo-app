@@ -471,28 +471,34 @@ invites a chargeback against an unrecognisable descriptor; under-charging one co
 in the **same PR** that moves Stripe to `"active"` in [config/subprocessors.ts](../config/subprocessors.ts),
 since that flip is once again the deploy this disclosure can hang on.
 
-### The 3 NULL-cohort leads are ours, and want labelling
+### The 3 formerly NULL-cohort leads were ours — labelled `internal` on 19 Aug 2026
 
-They are **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+They were **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
 Gabriel, all three `plumber-tax-calculator` submissions on 31 Jul 2026 within three and a half
-minutes, with no documents and no follow-through. They are the only rows the
+minutes, with no documents and no follow-through. They were the only rows the
 `20260812130000_leads_cohort` backfill left NULL, because it keyed on `campaign =
 'Quibo_UK_First20_Leads'` and these came through the web form.
 
-NULL is refused by `isBillingEligible`, so nothing is chargeable today — but NULL is **not a
-resting state**: `resolveCohortForLead` assigns a cohort to any lead that lacks one, from the
-count at that moment. So leaving them NULL means their cohort gets decided later by whatever
-the ledger happens to say.
+They carry `internal` (`INTERNAL_COHORT`) rather than `first-20`, and pricing the launch cohort
+at £10 turned that from tidiness into money: `first-20` would have spent a launch place on
+ourselves **and** tried to charge us £10. `isBillingEligible` enumerates the priced cohorts, so
+`internal` has no route to a charge.
 
-Label them `internal` (`INTERNAL_COHORT`, added 19 Aug 2026) — **not** `first-20`, which would
-spend the free-client allowance on ourselves and make three staff rows look like real free
-clients. **This is not applied**: the `supabase-live` MCP server is `--read-only` by design, so
-run it by hand against quibo-live:
+Labelling them was not cosmetic. NULL is refused by `isBillingEligible`, but NULL is **not a
+resting state**: `resolveCohortForLead` *assigns* a cohort to any lead that lacks one, from the
+count at that moment — and after #336 that cohort is the £10 launch cohort. Left NULL, one of
+those three re-entering the flow would have been asked to save a card.
+
+✅ **APPLIED 19 Aug 2026**, and verified afterwards against quibo-live: those 3 ids carry
+`internal`, the 28 Meta `first-20` rows were untouched, and **no lead is NULL**. Run by hand in
+the Supabase SQL editor, **not** as a migration — the `supabase-live` MCP server is
+`--read-only` by design, and a one-off correction to three staff rows is not schema. Recorded
+here because that means it exists in no migration history:
 
 ```sql
--- The 3 internal walk-through rows. Scoped by campaign IS NULL so it can never
--- touch a Meta First-20 lead, and by date so a future real web-form lead with a
--- NULL cohort is not swept up. Expect exactly 3 rows.
+-- Scoped by campaign IS NULL so it could never touch a Meta First-20 lead, and by
+-- date so a future real web-form lead with a NULL cohort would not be swept up.
+-- Verified as a SELECT first: matched exactly 3 rows, exactly the 3 expected ids.
 update public.leads
    set cohort = 'internal'
  where cohort is null
@@ -501,6 +507,10 @@ update public.leads
    and created_at::date = '2026-07-31'
 returning id, email, cohort;
 ```
+
+⚠️ **This is now a no-op** — it matches nothing, because `cohort is null` no longer holds for any
+row. Kept as the record of what was run. A future web-form lead landing with a NULL cohort is a
+**different** situation and wants its own look, not a re-run of this.
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
