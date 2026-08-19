@@ -125,12 +125,23 @@ production had never produced a statement batch or a categorise proposal, so the
 customer through is genuinely the first and the production path cannot be rehearsed without
 consuming a real slot. Rehearse on staging; treat customer one as supervised.
 
-## Date
+## Date — **currently 2026-08-24, and it contradicts the reasoning below**
 
-Moved to 2026-08-31 on 17 Aug; it was 24 Aug. The operating window needs a Monday start with
-somebody able to reply the same day, and 24 Aug fell while Gabriel was still in Martinique.
-The choice is Rich's — the 24-versus-31 question was put to him on 14 Aug and the move is
-Quibo-side readiness, so confirm rather than assume he has seen it.
+The date moved twice: 24 Aug → **31 Aug** on 17 Aug, then 31 Aug → **24 Aug** on 18 Aug
+during launch-week scheduling. The task's own start and deadline fields, and the Growth &
+acquisition project note, both read **2026-08-24**, so that is the standing date.
+
+**Nothing in the record reconciles that with why it was moved to 31 Aug in the first place.**
+The 17 Aug move existed so the batch would not run while Gabriel was in Martinique (15–26
+Aug, four hours behind, reduced hours), and two decisions were taken *on that basis* — item
+3's "keep the parse pass manual, run by Gabriel" and item 1's "a 31 Aug start puts Gabriel
+back in UK hours". A 24 Aug start puts both back where they were, because 24 Aug is inside
+the Martinique window and 31 Aug is not.
+
+So the 18 Aug reschedule either accepted running the batch from Martinique or overlooked
+those two entries. **Resolve this before the batch, and do not treat either date as settled
+by this file.** The choice is Rich's — the 24-versus-31 question was put to him on 14 Aug and
+the move is Quibo-side readiness, so confirm rather than assume he has seen it.
 
 **Operating window** — this is what dates the task, not engineering readiness. Run on
 business days and pause Friday through the weekend: WhatsApp only permits a free-form reply
