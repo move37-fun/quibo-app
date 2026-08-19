@@ -2,6 +2,8 @@
  * Domain types for the live-questions step, and the ONE constructor that turns
  * a categoriser Proposal into a customer-Confirmed claim.
  */
+
+import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type {
   Confirmed,
@@ -126,7 +128,21 @@ export type QuestionKind =
    * (£30,000 instead of £5,400 on Aaron's own example) and `false` under-claims a
    * legitimate first-year allowance, and both print a figure that reconciles.
    */
-  | "vehicle_new_and_unused";
+  | "vehicle_new_and_unused"
+  /**
+   * How the car was paid for — outright, HP, PCP, lease, or don't know.
+   *
+   * Aaron REJECTED the boolean this replaced (2026-08-18): "I wouldn't make 'do you
+   * own it outright?' the test because that would be too restrictive. Hire purchase
+   * can qualify for capital allowances even though legal ownership has not yet
+   * passed." Two of the five answers are neither a yes nor a no — PCP and "not
+   * sure" are HELD for a human, because he declined to decide them from the
+   * customer's own label for the agreement.
+   *
+   * Asked before CO2, because a finance type that cannot produce an allowance makes
+   * the CO2 question pointless friction.
+   */
+  | "vehicle_finance_type";
 
 /**
  * A question's stable identity.
@@ -179,6 +195,7 @@ export type Question =
   | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_new_and_unused"; vehicle: Vehicle }
+  | { id: string; kind: "vehicle_finance_type"; vehicle: Vehicle }
   /**
    * Which vehicle this motor spend was for.
    *
@@ -389,6 +406,17 @@ export type Answer =
       kind: "vehicle_new_and_unused";
       vehicleId: string;
       newAndUnused: boolean;
+    }
+  /**
+   * How the car was financed. See `financeTypeAllowsAllowance` in
+   * config/capital-allowances.ts for what each value means for the claim — the rule
+   * lives there so this stays a plain record of what the customer said.
+   */
+  | {
+      questionId: string;
+      kind: "vehicle_finance_type";
+      vehicleId: string;
+      financeType: VehicleFinanceType;
     };
 
 /**

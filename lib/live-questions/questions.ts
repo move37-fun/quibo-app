@@ -16,7 +16,10 @@
  * (under-claim). Neither shows on screen.
  */
 
-import { co2Band } from "@/config/capital-allowances";
+import {
+  co2Band,
+  financeTypeAllowsAllowance,
+} from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
   expenseCategoryById,
@@ -439,6 +442,31 @@ export function buildQuestions(
         acquisition?.kind === "vehicle_acquisition" &&
         acquisition.acquiredInTaxYear
       ) {
+        // HOW IT WAS FINANCED, asked BEFORE the CO2 figure. A lease produces no
+        // allowance on the car's value at all, and PCP/"not sure" are held for a
+        // human (Aaron, 2026-08-18) — so asking a leaseholder to go and read their
+        // V5C would be friction on a question that cannot change their figure.
+        const financeId = questionId("vehicle_finance_type", vehicleId);
+        if (!answered.has(financeId)) {
+          questions.push({
+            id: financeId,
+            kind: "vehicle_finance_type",
+            vehicle,
+          });
+          continue;
+        }
+
+        // Only the finance types that CAN yield an allowance go on to CO2. `review`
+        // stops here too: until a person has looked at the agreement we do not know
+        // whether a rate will ever be applied, so the CO2 answer would sit unused.
+        const finance = byId.get(financeId);
+        if (
+          finance?.kind !== "vehicle_finance_type" ||
+          financeTypeAllowsAllowance(finance.financeType) !== "yes"
+        ) {
+          continue;
+        }
+
         const co2Id = questionId("vehicle_co2", vehicleId);
         if (!answered.has(co2Id)) {
           questions.push({ id: co2Id, kind: "vehicle_co2", vehicle });

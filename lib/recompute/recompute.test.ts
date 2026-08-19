@@ -71,6 +71,14 @@ function inputWithFirstYearCar(opts: {
         privateUsePercent: opts.privateUsePercent,
       },
       {
+        questionId: "vehicle_finance_type:v1",
+        kind: "vehicle_finance_type",
+        vehicleId: "v1",
+        // Bought outright — the ordinary case. A lease or PCP would yield no
+        // allowance at all (Aaron, 2026-08-18), which these tests are not about.
+        financeType: "outright",
+      },
+      {
         questionId: "vehicle_acquisition:v1",
         kind: "vehicle_acquisition",
         vehicleId: "v1",
@@ -112,6 +120,12 @@ function inputWithOlderCar(): RecomputeInput {
         vehicleId: "v1",
         method: "actuals",
         businessMiles: null,
+      },
+      {
+        questionId: "vehicle_finance_type:v1",
+        kind: "vehicle_finance_type",
+        vehicleId: "v1",
+        financeType: "outright",
       },
       {
         questionId: "vehicle_acquisition:v1",

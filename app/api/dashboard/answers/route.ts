@@ -209,6 +209,19 @@ function isValidAnswer(value: unknown): value is Answer {
         Number.isFinite(v.co2GramsPerKm) &&
         v.co2GramsPerKm >= 0
       );
+    case "vehicle_finance_type":
+      // An allow-list, never a free string: two of the five values route to a
+      // human review queue and one suppresses the allowance entirely, so an
+      // unrecognised value must be rejected rather than stored and later read as
+      // whichever branch a switch happens to fall through to.
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        (v.financeType === "outright" ||
+          v.financeType === "hire_purchase" ||
+          v.financeType === "pcp" ||
+          v.financeType === "lease" ||
+          v.financeType === "not_sure")
+      );
     case "vehicle_new_and_unused":
       // A strict boolean, never a truthy value. This is the condition on a 100%
       // first-year allowance (Aaron, 2026-08-18), so coercing `"false"` or `0`
@@ -428,7 +441,8 @@ export async function POST(request: Request) {
         answer.kind === "vehicle_private_use" ||
         answer.kind === "vehicle_acquisition" ||
         answer.kind === "vehicle_co2" ||
-        answer.kind === "vehicle_new_and_unused") &&
+        answer.kind === "vehicle_new_and_unused" ||
+        answer.kind === "vehicle_finance_type") &&
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });
