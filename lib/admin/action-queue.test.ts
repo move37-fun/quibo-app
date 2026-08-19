@@ -42,6 +42,7 @@ function msg(over: Partial<WaMessage> & { id: string }): WaMessage {
     body: "hello",
     status: "received",
     sent_at: daysAgo(1),
+    handled_at: null,
     ...over,
   };
 }
@@ -442,5 +443,42 @@ describe("awaitingReplyCount", () => {
 
   it("is 0 for no messages at all", () => {
     expect(awaitingReplyCount([], NOW)).toBe(0);
+  });
+
+  it("does not count a thread whose newest inbound message is handled", () => {
+    const handled = [
+      msg({
+        id: "1",
+        from_number: "+4477001",
+        sent_at: daysAgo(2),
+        handled_at: daysAgo(1),
+      }),
+    ];
+    expect(awaitingReplyCount(handled, NOW)).toBe(0);
+    // The badge and the overview's queue must agree, always.
+    const queue = buildActionQueue(queueInput(handled));
+    expect(queue.groups.find((g) => g.key === "unanswered")).toBeUndefined();
+  });
+
+  it("counts it again once a newer inbound message arrives", () => {
+    const reopened = [
+      msg({
+        id: "1",
+        from_number: "+4477001",
+        sent_at: daysAgo(30),
+        handled_at: daysAgo(29),
+      }),
+      msg({ id: "2", from_number: "+4477001", sent_at: daysAgo(1) }),
+    ];
+    expect(awaitingReplyCount(reopened, NOW)).toBe(1);
+  });
+
+  it("still counts a closed-window thread that nobody has handled", () => {
+    // The whole point: a 41-day-old unanswered message is unanswerable on WhatsApp but
+    // is still work, so only an explicit dismissal may clear it.
+    const stale = [
+      msg({ id: "1", from_number: "+4477001", sent_at: daysAgo(41) }),
+    ];
+    expect(awaitingReplyCount(stale, NOW)).toBe(1);
   });
 });

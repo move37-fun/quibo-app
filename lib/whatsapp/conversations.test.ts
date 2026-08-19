@@ -28,7 +28,7 @@ vi.mock("@/lib/admin/data", async () => {
   };
 });
 
-import { getInbox, newestMessages } from "./conversations";
+import { getAllMessages, getInbox, newestMessages } from "./conversations";
 
 const queue = h.queue as ChainResult[];
 const calls = h.calls as ChainCall[];
@@ -72,9 +72,16 @@ describe("newestMessages", () => {
     queue.push(ok([]));
     await newestMessages();
     expect(calls[0].table).toBe("whatsapp_messages");
-    expect(calls[0].methods.find((m) => m.name === "order")?.args).toEqual([
-      "sent_at",
-      { ascending: false },
+    // Two order() calls: sent_at desc with nulls LAST (Postgres defaults to NULLS FIRST
+    // on a descending order, which would put an unparseable-timestamp row at the top of
+    // this capped, newest-first window), then id desc as a deterministic tiebreak for
+    // rows sharing a (second-resolution) Twilio timestamp.
+    const orderCalls = calls[0].methods
+      .filter((m) => m.name === "order")
+      .map((m) => m.args);
+    expect(orderCalls).toEqual([
+      ["sent_at", { ascending: false, nullsFirst: false }],
+      ["id", { ascending: false }],
     ]);
     // range is inclusive, so the last index is cap - 1.
     expect(calls[0].methods.find((m) => m.name === "range")?.args).toEqual([
@@ -89,6 +96,13 @@ describe("newestMessages", () => {
     expect(String(select?.args[0])).not.toContain("*");
   });
 
+  it("projects handled_at, so the badge can tell a dismissed thread from a live one", async () => {
+    queue.push(ok([waRow()]));
+    await newestMessages();
+    const select = calls[0].methods.find((m) => m.name === "select");
+    expect(String(select?.args[0])).toContain("handled_at");
+  });
+
   it("returns [] on a query error instead of throwing", async () => {
     queue.push(failed());
     await expect(newestMessages()).resolves.toEqual([]);
@@ -97,6 +111,21 @@ describe("newestMessages", () => {
   it("returns [] when the client itself throws", async () => {
     queue.push({ data: null, error: null, throws: true });
     await expect(newestMessages()).resolves.toEqual([]);
+  });
+});
+
+describe("getAllMessages", () => {
+  it("reads whatsapp_messages newest-first with a nulls-last, id-tiebreak order", async () => {
+    queue.push(ok([]));
+    await getAllMessages();
+    expect(calls[0].table).toBe("whatsapp_messages");
+    const orderCalls = calls[0].methods
+      .filter((m) => m.name === "order")
+      .map((m) => m.args);
+    expect(orderCalls).toEqual([
+      ["sent_at", { ascending: false, nullsFirst: false }],
+      ["id", { ascending: false }],
+    ]);
   });
 });
 
