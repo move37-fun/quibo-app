@@ -63,19 +63,20 @@
  *      12 Aug migrations shipped with release #305 on 14 Aug), so that
  *      fail-closed path cannot trigger. It is still a real design property of
  *      `resolveCohortForLead`; it is simply no longer what protects anyone.
- *   3. HOLDS — and is doing the whole job on its own: twenty clients must
- *      actually be served before `cohortForServedCount` returns `PAID_COHORT`.
+ *   3. HOLDS — twenty clients must actually be served before the paid cohort is
+ *      handed out at all.
  *
- * Read (3) as a countdown, not a wall. It is a COUNTER THAT OPENS BY ITSELF: no
- * flag flip stands between here and a real charge, because `cohortForServedCount`
- * hands out `PAID_COHORT` unaided once 20 returns have been authorised, so the
- * first lead arriving after the 20th authorisation is chargeable. Write-once
- * means nobody already assigned free is ever re-priced.
+ * (3) USED TO BE A COUNTER THAT OPENED BY ITSELF, and that was the defect closed
+ * on 19 Aug 2026. `cohortForServedCount` promoted the first lead arriving after
+ * the 20th authorisation with no human in the loop, so the day Quibo first
+ * charged a real card would have been decided by a row count. It is now TWO
+ * conditions — the count AND `PAID_COHORT_ASSIGNMENT_ENABLED`, which is `false`.
+ * See that flag for why a served count was never fit to be the trigger on its own.
  *
- * So this flag being `true` is necessary but not sufficient — and what makes it
- * insufficient is now a single served-count resolution plus `isBillingEligible`,
- * exactly as HARD SAFETY RULE 1 above says. Treat both as money code. Reverting
- * this flag is still a one-line change, and nothing persisted depends on it.
+ * So this flag being `true` is necessary but not sufficient, exactly as HARD
+ * SAFETY RULE 1 above says. Treat `isBillingEligible`, `resolveCohortForLead` and
+ * `PAID_COHORT_ASSIGNMENT_ENABLED` as money code. Reverting this flag is still a
+ * one-line change, and nothing persisted depends on it.
  */
 export const BILLING_ENABLED = true;
 
@@ -218,6 +219,27 @@ export const PAID_COHORT = "test-2" as const;
 export const FREE_COHORT = "first-20" as const;
 
 /**
+ * Rows that are OURS, not a customer's — staff and accountant walk-throughs of the
+ * live flow. Never chargeable (`isBillingEligible` admits only `PAID_COHORT`), and
+ * deliberately NOT `FREE_COHORT`, because these are not First-20 clients and must
+ * not be counted as one: `FREE_CLIENT_ALLOWANCE` is a promise about how many real
+ * subbies we serve free, so parking our own test rows in that cohort would spend
+ * the allowance on ourselves.
+ *
+ * On quibo-live this labels the three 31 Jul 2026 `plumber-tax-calculator` leads —
+ * two Aaron (aaron@ablm.co.uk, the accountant) and one Gabriel, submitted within
+ * three and a half minutes of each other with no documents and no follow-through.
+ * They are the only rows the 20260812130000_leads_cohort backfill left NULL, because
+ * it keyed on the Meta import campaign and these came through the web form.
+ *
+ * WHY LABEL THEM AT ALL, when NULL is refused too: `resolveCohortForLead` ASSIGNS a
+ * cohort to any lead that lacks one, from the served count at that moment. So NULL
+ * is not a resting state — it is "undecided, and will be decided later by whatever
+ * the count happens to say". Naming them closes that.
+ */
+export const INTERNAL_COHORT = "internal" as const;
+
+/**
  * How many clients we serve free before anyone is charged. Gabriel, 12 Aug 2026:
  * "we only charge once we've surpassed the first 20 clients."
  *
@@ -235,15 +257,64 @@ export const FREE_COHORT = "first-20" as const;
 export const FREE_CLIENT_ALLOWANCE = 20;
 
 /**
- * The cohort a NEW lead should get, given how many clients we have already served.
- * Pure; the counting and the persistence live in lib/billing/cohort.ts.
+ * Whether the paid cohort may be handed out at all. While `false`, crossing
+ * `FREE_CLIENT_ALLOWANCE` promotes nobody — every new lead still gets the free
+ * cohort — so the served count decides WHEN we MAY start charging, never THAT we do.
+ *
+ * Same shape as `SECOND_CHECK_SIGNED_OFF`, `RATES_SIGNED_OFF` and `BANK_FEED_ENABLED`:
+ * the dangerous path stays closed by default and opens as a deliberate, reviewable
+ * one-line change.
+ *
+ * ⚠️ CLOSED, and it is the reason no card can be charged today. Added 19 Aug 2026
+ * because `cohortForServedCount` was the ONLY consequential transition in this repo
+ * that opened itself — every other one (tax bands, the SA110 pages, the SA103S
+ * overlay, the expense taxonomy, second-check flags, the bank feed, billing itself)
+ * requires a human to flip a line. Three things were wrong with letting a row count
+ * be the trigger:
+ *
+ *   1. The count is an INTERPRETATION, and a known-imperfect one. "Served" means a
+ *      distinct `lead_id` in `return_authorisations`, and that table did not exist
+ *      when the first Facebook client was served, so he is missing from it (see
+ *      `FREE_CLIENT_ALLOWANCE`). An approximation is fine for deciding how much free
+ *      work we have done; it is not fine as the trigger that starts taking money.
+ *   2. Nothing WATCHES it. There is no alert on the 20th authorisation, so the first
+ *      real charge would have been discovered afterwards, in Stripe.
+ *   3. Charging is not only a counting question. The money-back guarantee the
+ *      marketing copy implies is still NOT BUILT (see the note at the foot of this
+ *      file), and the charge appears on a statement as MOVE37 before QUIBO on a
+ *      shared account. A counter knows none of that.
+ *
+ * WHICH WAY THIS FAILS. Forgetting to flip it means new leads keep being assigned
+ * the free cohort, and because that assignment is write-once they stay free even
+ * after it opens — real revenue, permanently forgone. That is the direction this
+ * codebase has already chosen twice in as many files: `FREE_CLIENT_ALLOWANCE` says
+ * "undercounting hands out more free work, it never charges someone who should be
+ * free", and `resolveCohortForLead` fails closed for the same reason. Charging a
+ * subbie who believed the check was free costs trust and invites a chargeback
+ * against an unrecognisable descriptor; not charging one costs £10.
+ *
+ * TO OPEN IT: confirm the served count against quibo-live by hand rather than
+ * trusting this comment (docs/stripe-go-live.md §8), then flip this line in a PR —
+ * so the day Quibo started charging is a reviewable commit and not a row count.
+ */
+export const PAID_COHORT_ASSIGNMENT_ENABLED = false;
+
+/**
+ * The cohort a NEW lead should get, given how many clients we have already served
+ * and whether the paid cohort is open. Pure, with the gate passed IN rather than
+ * read from the module, so the threshold arithmetic stays asserted in both states
+ * while the real gate is shut — the same reason `evaluateSecondCheck` takes its
+ * thresholds as an argument. `resolveCohortForLead` is the one door that supplies
+ * the real `PAID_COHORT_ASSIGNMENT_ENABLED`.
  *
  * Strictly `<`, so the allowance is inclusive: with 20 served we have "surpassed the
- * first 20" and the next client is chargeable.
+ * first 20" and the next client MAY be charged — if `paidCohortOpen` says so.
  */
 export function cohortForServedCount(
   clientsServed: number,
+  paidCohortOpen: boolean,
 ): typeof FREE_COHORT | typeof PAID_COHORT {
+  if (!paidCohortOpen) return FREE_COHORT;
   return clientsServed < FREE_CLIENT_ALLOWANCE ? FREE_COHORT : PAID_COHORT;
 }
 

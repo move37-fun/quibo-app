@@ -234,18 +234,17 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // could not render; it is `"true"` in both wrangler environments and on
     // `main` (production in #306). The dashboard renders. Only the cohort holds.
     //
-    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG, AND IT IS NO LONGER A DEPLOY.
-    // The old trigger — "when CUSTOMER_DASHBOARD_ENABLED is set in production and
-    // a lead can resolve to PAID_COHORT… that is the same deploy that first sends
-    // card data to Stripe" — is half spent and its premise is now wrong: the
-    // remaining condition is the served-client counter, and
-    // `cohortForServedCount` hands out PAID_COHORT BY ITSELF once 20 returns have
-    // been authorised. So the first customer whose card reaches Stripe can arrive
-    // with NO code change and NO deploy to hang this disclosure on, which means
-    // this entry can go stale silently — the failure mode the header calls a
-    // compliance gap. Flip to "active" when a lead first resolves to PAID_COHORT
-    // (watch `return_authorisations` approaching 20 distinct `lead_id`), not when
-    // some future deploy reminds you.
+    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG, BUT IT IS A DEPLOY AGAIN.
+    // Between 12 and 19 Aug 2026 it was not, and this comment recorded the danger:
+    // the remaining condition was the served-client counter, which handed out
+    // PAID_COHORT by itself, so the first customer whose card reached Stripe could
+    // arrive with no code change and no deploy to hang this disclosure on — leaving
+    // this entry to go stale silently, the failure mode the header calls a
+    // compliance gap. `PAID_COHORT_ASSIGNMENT_ENABLED` (config/billing.ts, 19 Aug
+    // 2026) closes that: the paid cohort cannot be assigned until someone flips a
+    // line, so there IS once again a reviewable change to publish this disclosure
+    // alongside. Flip to "active" in the SAME PR that opens that gate — not after a
+    // lead has already resolved to PAID_COHORT, which would be a day late.
     status: "planned",
     registrationNumber: "08480771",
     confirmed: true,

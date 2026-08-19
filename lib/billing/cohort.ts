@@ -12,6 +12,11 @@
  * the natural counter. `leads.status` is NOT usable: every row on production still
  * reads 'new', including the one client already served, so it counts nothing.
  *
+ * CROSSING 20 IS NOT THE TRIGGER. The count decides when we MAY start charging;
+ * `PAID_COHORT_ASSIGNMENT_ENABLED` decides that we do. While that flag is shut this
+ * function keeps handing out the free cohort however many clients have been served —
+ * see config/billing.ts for why a row count was not fit to start taking money.
+ *
  * WRITE-ONCE, deliberately. Once a lead has a cohort it is never re-decided, even
  * if the count later crosses the threshold. Otherwise a customer's price could
  * change because OTHER clients were served after they signed up — and the amount
@@ -24,7 +29,11 @@
  */
 
 import "server-only";
-import { cohortForServedCount } from "@/config/billing";
+import {
+  cohortForServedCount,
+  FREE_CLIENT_ALLOWANCE,
+  PAID_COHORT_ASSIGNMENT_ENABLED,
+} from "@/config/billing";
 import { getLeadStore } from "@/lib/leads/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 
@@ -49,7 +58,20 @@ export async function resolveCohortForLead(
     return null;
   }
 
+  // Nothing else watches the ledger, so say so here or the day we became free to
+  // charge passes unremarked — that silence was half the argument for gating the
+  // promotion in the first place. Logged per assignment rather than once, because a
+  // Worker isolate keeps no state we could dedupe against.
+  if (served >= FREE_CLIENT_ALLOWANCE && !PAID_COHORT_ASSIGNMENT_ENABLED) {
+    console.warn(
+      `[billing] ${served} clients served (allowance ${FREE_CLIENT_ALLOWANCE}); still assigning the free cohort because PAID_COHORT_ASSIGNMENT_ENABLED is false`,
+    );
+  }
+
   // Conditional write, so a concurrent request cannot produce two different
   // answers: the store returns whatever actually stuck, and that is what we use.
-  return await leads.assignCohortIfUnset(leadId, cohortForServedCount(served));
+  return await leads.assignCohortIfUnset(
+    leadId,
+    cohortForServedCount(served, PAID_COHORT_ASSIGNMENT_ENABLED),
+  );
 }
