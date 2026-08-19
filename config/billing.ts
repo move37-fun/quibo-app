@@ -34,8 +34,11 @@
  *   1. NOBODY IS CHARGED A PRICE THEIR COHORT DID NOT EARN, and no unrecognised
  *      cohort is charged at all. `isBillingEligible` enumerates the two chargeable
  *      cohorts and refuses everything else — notably NULL, which is what
- *      `resolveCohortForLead` returns when the served count cannot be read and what
- *      3 of the 31 live leads carry. This REPLACES the older rule "the FREE
+ *      `resolveCohortForLead` returns when the served count cannot be read. NULL is
+ *      now a fail-closed path only, NOT a description of any live row: the 3 rows
+ *      that used to carry it were backfilled to `internal` on 19 Aug 2026, so the
+ *      live census reads 28 `first-20` + 3 `internal` and nothing NULL. This
+ *      REPLACES the older rule "the FREE
  *      First-20 cohort must NEVER be charged", which is no longer true: Rich
  *      priced them at £10 on 12 Aug 2026 and the gate now admits them. Treat
  *      `isBillingEligible`, `feeToChargePence` and `resolveCohortForLead` as
@@ -310,14 +313,20 @@ export const LAUNCH_COHORT = "first-20" as const;
  * On quibo-live this labels the three 31 Jul 2026 `plumber-tax-calculator` leads —
  * two Aaron (aaron@ablm.co.uk, the accountant) and one Gabriel, submitted within
  * three and a half minutes of each other with no documents and no follow-through.
- * They are the only rows the 20260812130000_leads_cohort backfill left NULL, because
+ * They were the only rows the 20260812130000_leads_cohort backfill left NULL, because
  * it keyed on the Meta import campaign and these came through the web form.
  *
- * WHY LABEL THEM AT ALL, when NULL is refused too: `resolveCohortForLead` ASSIGNS a
- * cohort to any lead that lacks one, from the served count at that moment. So NULL
- * is not a resting state — it is "undecided, and will be decided later by whatever
- * the count happens to say". Naming them closes that, and closing it matters more
- * now: an unlabelled staff row would be assigned the launch cohort and priced at £10.
+ * ✅ APPLIED 19 Aug 2026 — those three rows carry `internal` on quibo-live and no lead
+ * is NULL any more (verified after the fact: the 28 Meta `first-20` rows were
+ * untouched). Run by hand in the Supabase SQL editor rather than as a migration,
+ * because the `supabase-live` MCP is `--read-only` by design — so it appears in no
+ * migration history, and docs/stripe-go-live.md §8 is the only record of it.
+ *
+ * WHY IT WAS WORTH LABELLING, when NULL is refused too: `resolveCohortForLead` ASSIGNS
+ * a cohort to any lead that lacks one, from the served count at that moment. So NULL
+ * was not a resting state — it was "undecided, and will be decided later by whatever
+ * the count happens to say". That mattered more once the launch cohort was priced:
+ * an unlabelled staff row would have been assigned it and charged £10.
  */
 export const INTERNAL_COHORT = "internal" as const;
 

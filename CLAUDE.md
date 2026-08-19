@@ -286,16 +286,18 @@ production, :303 preview) and on `main`, so `/dashboard` renders and the mandate
 14 Aug, so the "develop→main has never merged" premise those notes rest on is itself stale). `payments` was 0
 rows at 18 Aug 2026.
 
-⚠️ **The 3 NULL-cohort live leads are internal, not customers — and the backfill labelling them is STILL NOT
-APPLIED, which now costs more than it did.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
-Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no
-follow-through; they are NULL because the `leads_cohort` backfill keyed on the Meta import campaign.
-`INTERNAL_COHORT` (`"internal"`) exists in code and is unchargeable, but **NULL is not a resting state**:
-`resolveCohortForLead` assigns a cohort to any lead lacking one, and that cohort is now the **£10 launch cohort**.
-So until the statement is hand-run, one of those three coming back through the flow would be asked to save a card
-and charged £10 — where before this change they were merely mislabelled. The `supabase-live` MCP is `--read-only`,
-so it needs a hand-run statement: see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8. **Re-count rather than
-trusting this paragraph** — same §8.
+✅ **The 3 formerly NULL-cohort live leads were internal, not customers, and the backfill labelling them was
+APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is Gabriel, all
+`plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no follow-through; they
+were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
+`INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
+cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
+the write; the 28 Meta rows were untouched). This landed with hours to spare rather than by luck: NULL was
+**not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
+that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
+save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
+is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
+is the only record. **Re-count rather than trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
