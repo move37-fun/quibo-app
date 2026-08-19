@@ -389,11 +389,12 @@ export const LAUNCH_COHORT_ALLOWANCE = 20;
  *      shared account. A counter knows none of that.
  *
  * WHICH WAY THIS FAILS. Forgetting to flip it means new leads keep being assigned
- * the free cohort, and because that assignment is write-once they stay free even
- * after it opens — real revenue, permanently forgone. That is the direction this
- * codebase has already chosen twice in as many files: `FREE_CLIENT_ALLOWANCE` says
- * "undercounting hands out more free work, it never charges someone who should be
- * free", and `resolveCohortForLead` fails closed for the same reason. Charging a
+ * the launch cohort at £10, and because that assignment is write-once they keep that
+ * price even after it opens — real revenue, permanently forgone (£89 a head, not the
+ * whole fee). That is the direction this codebase has already chosen twice in as many
+ * files: `LAUNCH_COHORT_ALLOWANCE` says "undercounting hands out more discounted
+ * work, never a £99 charge to someone owed the discount", and `resolveCohortForLead`
+ * fails closed for the same reason. Charging a
  * subbie who believed the check was free costs trust and invites a chargeback
  * against an unrecognisable descriptor; not charging one costs £10.
  *

@@ -459,12 +459,13 @@ Why the counter was not fit to be the trigger on its own:
    pages, the SA103S overlay, the expense taxonomy, second-check flags, the bank feed, billing
    itself. The served counter was the only one that opened itself.
 
-**Which way it fails.** Forgetting to flip it means new leads keep being assigned the free
-cohort, and because that assignment is write-once they stay free even after the gate opens —
-real revenue, permanently forgone. That is deliberate, and it is the direction the codebase
-already chooses: `FREE_CLIENT_ALLOWANCE` says "undercounting hands out more free work, it never
-charges someone who should be free". Charging a subbie who believed the check was free costs
-trust and invites a chargeback against an unrecognisable descriptor; not charging one costs £10.
+**Which way it fails.** Forgetting to flip it means new leads keep being assigned the launch
+cohort at £10, and because that assignment is write-once they keep that price even after the
+gate opens — real revenue, permanently forgone, though £89 a head rather than the whole fee.
+That is deliberate, and it is the direction the codebase already chooses:
+`LAUNCH_COHORT_ALLOWANCE` says "undercounting hands out more discounted work, never a £99
+charge to someone owed the discount". Charging a subbie more than they expected costs trust and
+invites a chargeback against an unrecognisable descriptor; under-charging one costs £89.
 
 **To open it:** re-run the queries below by hand, confirm the count, then flip the line in a PR —
 in the **same PR** that moves Stripe to `"active"` in [config/subprocessors.ts](../config/subprocessors.ts),
