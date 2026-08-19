@@ -43,6 +43,7 @@ const figures: FilingFigures = {
   totalAllowableExpenses: 9_000,
   cisDeducted: 8_400,
   capitalAllowances: 0,
+  zeroEmissionCarAllowance: 0,
 };
 
 /**

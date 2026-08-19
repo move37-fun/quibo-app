@@ -62,23 +62,77 @@ describe("TR2 hints — the sign-off gate", () => {
     // The single most likely wrong answer on this page: tax was deducted before
     // they were paid, so a subbie can reasonably believe they were employed. A Yes
     // here needs SA102 pages this flow cannot produce.
+    //
+    // Aaron kept the correction and changed only how it is put. His wording,
+    // 2026-08-18: "I'd change the last sentence slightly so we don't say CIS work
+    // is 'not a job'" — so the hint now routes them to self-employment instead of
+    // denying that their work is a job, which is a claim we do not need to make.
     expect(SA100_TR2_HINTS.employment).toMatch(/cis/i);
     expect(SA100_TR2_HINTS.employment).toMatch(/p60|p45|payslip/i);
+    expect(SA100_TR2_HINTS.employment).toMatch(/self-employment/i);
+    expect(SA100_TR2_HINTS.employment).not.toMatch(/is not a job/i);
   });
 
-  it("keeps the van and tools OUT of the capital-gains question", () => {
-    // Under Aaron's cash basis (7 Aug 2026) plant and machinery are expensed in
-    // the year paid and their sale proceeds are TRADING income, not a capital
-    // gain. A subbie who read "sold something that went up in value" and thought
-    // of their van would answer Yes and be blocked from a return they can have.
-    expect(SA100_TR2_HINTS.capitalGains).toMatch(/van|tools/i);
+  it("never states a definitive No where an exception can exist", () => {
+    // Aaron's general rule, 2026-08-18: the hint should help the subcontractor
+    // "recognise whether something might apply, rather than make a definitive tax
+    // decision for them where there can be exceptions", and "'likely No' or 'ask
+    // us' is safer than stating categorically that the answer is No".
+    //
+    // ⚠️ THIS REPLACED THREE ASSERTIONS THAT DEMANDED THE OPPOSITE, and the
+    // replacement is the point rather than a side effect:
+    //   - capitalGains had to match /van|tools/, pinning "your van or your tools
+    //     does not count here". He removed it: "I don't want us categorically
+    //     saying that vans and tools do not count, as there can be exceptions
+    //     depending on the circumstances."
+    //   - trusts had to match /beneficiary/, pinning "if nobody has ever told you
+    //     that you are a beneficiary of one, it is No" — a definitive answer
+    //     resting on an assumption.
+    //   - residence had to match /lived and worked in the uk/, pinning "If you
+    //     have lived and worked in the UK all year, it is No" — which he said is
+    //     "broader than simply whether they lived in the UK for the whole year".
+    //
+    // Each of those pinned wording he has now overruled. Do NOT restore them
+    // without a newer reply from him; the sign-off is the most recent one.
+    const definitiveNo =
+      /\bit is No\b|\bdoes not count here\b|\bis not income\b/;
+    for (const { key, label } of SA100_TR2_QUESTIONS) {
+      expect(
+        SA100_TR2_HINTS[key],
+        `"${label}" states a flat No where an exception may exist`,
+      ).not.toMatch(definitiveNo);
+    }
   });
 
-  it("gives a test a subbie can actually apply for trusts and residence", () => {
-    // The two headings that mean nothing to a groundworker ("Trusts etc",
-    // "…(FIG) regime etc"). Each hint must end in something checkable rather than
-    // a definition, or it has not done the one job it exists for.
-    expect(SA100_TR2_HINTS.trusts).toMatch(/beneficiary/i);
-    expect(SA100_TR2_HINTS.residence).toMatch(/lived and worked in the uk/i);
+  it("offers a route to ask us on the four questions he softened", () => {
+    // ukProperty, foreign, trusts and residence each end in "ask us" in his
+    // wording. That escape hatch IS the correction: without it the hint is still
+    // the definitive answer he objected to, just hedged.
+    for (const key of [
+      "ukProperty",
+      "foreign",
+      "trusts",
+      "residence",
+    ] as const) {
+      expect(SA100_TR2_HINTS[key], `"${key}" offers no way to ask`).toMatch(
+        /ask us/i,
+      );
+    }
+  });
+
+  it("still names what capital gains actually covers", () => {
+    // Softening the exclusion must not cost the hint its content. He kept the
+    // examples that tell a subbie what the question is FOR, and only removed the
+    // categorical statement about what it is not.
+    expect(SA100_TR2_HINTS.capitalGains).toMatch(
+      /second property|shares|land/i,
+    );
+  });
+
+  it("still names the FIG regime on the residence question", () => {
+    // The heading is "Residence and foreign income and gains (FIG) regime etc",
+    // and his replacement widened the hint to cover arriving in the UK and FIG
+    // eligibility rather than reducing it to where they lived.
+    expect(SA100_TR2_HINTS.residence).toMatch(/fig/i);
   });
 });

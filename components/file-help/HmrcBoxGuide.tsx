@@ -101,6 +101,7 @@ export function HmrcBoxGuide({
           // The guide reflects the calculator's estimate, which has no vehicle
           // question at all — a real nil, not a stand-in for a held figure.
           capitalAllowances: 0,
+          zeroEmissionCarAllowance: 0,
         })
       : null;
 

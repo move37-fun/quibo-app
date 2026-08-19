@@ -59,11 +59,101 @@ import type { Pence } from "@/lib/statement-parse/money";
 /** Which CO2 band a car falls in. Decides the rate, and nothing else. */
 export type Co2Band = "zero_emission" | "low_emission" | "high_emission";
 
+/**
+ * How a car's cost is relieved — which decides BOTH the rate and the destination box.
+ *
+ * ⚠️ ONE PREDICATE, NOT A BAND PLUS A SEPARATE BOX RULE, for the same reason
+ * `isSupportedTaxRegion` is one predicate: two surfaces answering the same
+ * question must not be able to disagree. Aaron ruled on 2026-08-18 that the 100%
+ * zero-emission allowance belongs in box 24.1 while writing-down allowances stay
+ * in box 25, AND that a second-hand electric car drops to the main pool. Those are
+ * the same question — is this a new, unused, zero-emission car — so it is asked
+ * once, here, and both the rate lookup and the box routing read the answer.
+ */
+export type AllowanceTreatment =
+  /** 100% first-year allowance. Box 24.1. */
+  | "first_year_zero_emission"
+  /** Main-pool writing-down allowance, 18% for 2025/26. Box 25. */
+  | "main_pool"
+  /** Special-rate writing-down allowance, 6%. Box 25. */
+  | "special_rate";
+
+/**
+ * How the subbie paid for the car.
+ *
+ * ⚠️ AARON REJECTED THE OBVIOUS TEST. Asked whether we should simply require
+ * outright ownership, he answered (2026-08-18): "I wouldn't make 'do you own it
+ * outright?' the test because that would be too restrictive. Hire purchase can
+ * qualify for capital allowances even though legal ownership has not yet passed."
+ * So this is a five-way question, not a boolean — a yes/no cannot express the
+ * difference between HP (can qualify) and PCP (needs looking at).
+ */
+export type VehicleFinanceType =
+  /** Bought outright. Normal capital-allowance calculation. */
+  | "outright"
+  /** HP or finance under which they will or may become the owner. Can qualify. */
+  | "hire_purchase"
+  /** Personal Contract Purchase. Held for review — see below. */
+  | "pcp"
+  /** Lease or contract hire. No allowance on the car's value. */
+  | "lease"
+  /** They do not know. Held for review, exactly like PCP. */
+  | "not_sure";
+
+/**
+ * Whether a finance type can produce a capital allowance — yes, no, or "someone
+ * has to look at this".
+ *
+ * THREE OUTCOMES RATHER THAN A BOOLEAN, because Aaron asked for a holding pen and
+ * a hold is not a refusal. On PCP: "I don't want us automatically treating every
+ * agreement the same way based just on the customer calling it PCP. Capture those
+ * separately for review until we're satisfied the questions establish the actual
+ * nature of the agreement." A `false` here would quietly decide those cases as
+ * "no allowance", which is a decision he explicitly declined to make.
+ *
+ * A LEASE IS A REDIRECT, NOT A DEAD END, and that matters to the customer's
+ * figure: "the allowable business element of the lease payments is dealt with as
+ * an expense instead". Those payments already reach the expense total through
+ * categorisation — a monthly lease direct debit is ordinary `motor_and_fuel` bank
+ * spend, apportioned for private use like any other motor cost — so this function
+ * withholding the ALLOWANCE does not lose the relief. Nothing extra is needed to
+ * "move" them; they were never in the allowance to begin with.
+ */
+export function financeTypeAllowsAllowance(
+  financeType: VehicleFinanceType,
+): "yes" | "no" | "review" {
+  switch (financeType) {
+    case "outright":
+      return "yes";
+    // Aaron: HP "can also potentially get capital allowances, but we shouldn't
+    // include the finance/interest element as the cost of the car" — which is why
+    // the cost question asks for the CASH PRICE.
+    case "hire_purchase":
+      return "yes";
+    case "lease":
+      return "no";
+    case "pcp":
+    case "not_sure":
+      return "review";
+  }
+}
+
 export interface CapitalAllowanceRates {
-  /** 0 g/km — a 100% first-year allowance, so the whole cost in year one. */
+  /** 0 g/km, new and unused — a 100% first-year allowance, so the whole cost in year one. */
   zeroEmission: number;
-  /** 1–50 g/km — the MAIN-rate WDA. 18% for 2025/26; 14% from 6 April 2026. */
-  lowEmission: number;
+  /**
+   * The MAIN-POOL writing-down allowance. 18% for 2025/26; 14% from 6 April 2026.
+   *
+   * RENAMED from `lowEmission` on 2026-08-19, and the rename is the documentation.
+   * The field stopped meaning "the 1–50 g/km rate" the moment a SECOND-HAND
+   * ZERO-emission car started reading it (Aaron, 2026-08-18: "A second-hand
+   * electric car goes into the main pool at 18% for this 2025/26 return"). The main
+   * pool is ONE rate with two routes into it, not a coincidence to be preserved by
+   * duplicating the number — a second `usedZeroEmission: 0.18` would be two
+   * figures to keep in step, and they would drift on the first year the main rate
+   * moves.
+   */
+  mainRate: number;
   /** over 50 g/km — the SPECIAL-rate WDA. */
   highEmission: number;
 }
@@ -75,7 +165,7 @@ export interface CapitalAllowanceRates {
 export const CAPITAL_ALLOWANCE_RATES_BY_TAX_YEAR: Readonly<
   Record<string, CapitalAllowanceRates>
 > = {
-  "2025/26": { zeroEmission: 1, lowEmission: 0.18, highEmission: 0.06 },
+  "2025/26": { zeroEmission: 1, mainRate: 0.18, highEmission: 0.06 },
 };
 
 /**
@@ -105,21 +195,58 @@ export function co2Band(gramsPerKm: number): Co2Band | null {
 }
 
 /**
- * The rate for a band in a year, INDEPENDENT of the sign-off gate.
+ * How a car is relieved, from its CO2 figure and whether it was new and unused —
+ * or null when the CO2 figure is unusable.
+ *
+ * Aaron, 2026-08-18: "box 24.1 for the 100% zero-emission car allowance; box 25
+ * for the normal writing-down allowances on cars", and "A second-hand electric car
+ * goes into the main pool at 18% for this 2025/26 return."
+ *
+ * ⚠️ NEW-AND-UNUSED IS NECESSARY BUT NOT SUFFICIENT. Only a ZERO-emission car can
+ * reach the first-year 100%; a brand-new 45 g/km hybrid is main pool, not 100%.
+ * Reading `newAndUnused` on its own — without the band — would hand a hybrid the
+ * largest deduction this product can produce, and it would reconcile against every
+ * other figure on the form. The condition is therefore expressed exactly once,
+ * here, rather than at each call site.
+ *
+ * Built on `co2Band` rather than replacing it: the band is still the CO2
+ * classification and is still what a withheld vehicle reports, while the treatment
+ * is the tax consequence.
+ */
+export function allowanceTreatment(
+  gramsPerKm: number,
+  newAndUnused: boolean,
+): AllowanceTreatment | null {
+  const band = co2Band(gramsPerKm);
+  if (band === null) return null;
+  if (band === "zero_emission") {
+    // A used EV joins the MAIN POOL, which is the same 18% a 1–50 g/km car gets —
+    // one rate, two routes in. Not a coincidence: they are the same pool.
+    return newAndUnused ? "first_year_zero_emission" : "main_pool";
+  }
+  return band === "low_emission" ? "main_pool" : "special_rate";
+}
+
+/**
+ * The rate for a TREATMENT in a year, INDEPENDENT of the sign-off gate.
  *
  * Split from `capitalAllowancePence` so the arithmetic can be asserted
  * unconditionally while a year's gate is shut — see
  * config/expense-categories.test.ts on why an `if (FLAG) { expect(...) }` guard
  * asserts nothing for its whole useful life. Not for direct use by callers.
+ *
+ * Keyed on `AllowanceTreatment` rather than `Co2Band` since 2026-08-19: the band
+ * no longer determines the rate on its own, because a zero-emission car takes
+ * either the 100% or the main rate depending on whether it was new and unused.
  */
 export function capitalAllowanceRateFor(
-  band: Co2Band,
+  treatment: AllowanceTreatment,
   taxYear: string,
 ): number | null {
   const rates = CAPITAL_ALLOWANCE_RATES_BY_TAX_YEAR[canonicalTaxYear(taxYear)];
   if (rates === undefined) return null;
-  if (band === "zero_emission") return rates.zeroEmission;
-  return band === "low_emission" ? rates.lowEmission : rates.highEmission;
+  if (treatment === "first_year_zero_emission") return rates.zeroEmission;
+  return treatment === "main_pool" ? rates.mainRate : rates.highEmission;
 }
 
 /** Whether Aaron has confirmed the capital-allowance rates for `taxYear`. */
@@ -143,12 +270,21 @@ export function capitalAllowanceRatesSignedOff(taxYear: string): boolean {
  * FIRST-YEAR ACQUISITIONS ONLY is enforced by the CALLER, not here: this
  * function is given a cost, and in the year of acquisition the pool balance IS
  * the cost. See lib/recompute/capital-allowance.ts.
+ *
+ * `newAndUnused` is REQUIRED rather than defaulted, and that is deliberate. It only
+ * changes the answer for a zero-emission car, where it is the difference between
+ * 100% and 18% — a 5.5x swing on the largest single deduction this product can
+ * produce. A default in either direction is wrong and invisible: `true`
+ * over-claims a second-hand EV, `false` under-claims a legitimate first-year
+ * allowance, and both print a figure that reconciles. Callers with no answer must
+ * WITHHOLD rather than pick one.
  */
 export function capitalAllowancePence(
   costPence: Pence,
   gramsPerKm: number,
   privateUsePercent: number,
   taxYear: string,
+  newAndUnused: boolean,
 ): Pence | null {
   if (!capitalAllowanceRatesSignedOff(taxYear)) return null;
   if (!Number.isInteger(costPence) || costPence < 0) return null;
@@ -160,10 +296,10 @@ export function capitalAllowancePence(
     return null;
   }
 
-  const band = co2Band(gramsPerKm);
-  if (band === null) return null;
+  const treatment = allowanceTreatment(gramsPerKm, newAndUnused);
+  if (treatment === null) return null;
 
-  const rate = capitalAllowanceRateFor(band, taxYear);
+  const rate = capitalAllowanceRateFor(treatment, taxYear);
   if (rate === null) return null;
 
   // The FULL allowance reduces the pool; only the BUSINESS share is claimed.

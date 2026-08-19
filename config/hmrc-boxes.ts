@@ -204,8 +204,9 @@ export type Sa103sBoxKey =
   | "turnover" // box 9
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
   | "netProfit" // box 21 — box 9 − box 20
-  | "capitalAllowances" // box 25 — a car claimed on actual costs; nil for everyone else
-  | "netBusinessProfit" // box 28 — = box 21 − box 25; only if positive
+  | "capitalAllowances" // box 25 — writing-down allowances on a car on actual costs
+  | "zeroEmissionCarAllowance" // box 24.1 — the 100% FYA on a new, unused electric car
+  | "netBusinessProfit" // box 28 — = box 21 − box 24.1 − box 25; only if positive
   | "totalTaxableProfits" // box 31 — = box 28 on this route; only if positive
   | "cisDeducted"; // box 38
 
@@ -272,6 +273,18 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     key: "netProfit",
     label: "Net profit",
     hint: "What's left after taking your costs and expenses off your turnover.",
+  },
+  {
+    box: "24.1",
+    key: "zeroEmissionCarAllowance",
+    // The form's own printed heading, read off the 2025-26 template: SES 2 prints
+    // "24.1 Zero-emission car allowance", directly ABOVE box 25 in the left column.
+    label: "Zero-emission car allowance",
+    // Same hazard as box 25's hint, and the same resolution: never invite the subbie to
+    // supply their own figure. On the estimate-based guide this box is always
+    // `notApplicable` (the calculator asks nothing about a vehicle), so the sentence must
+    // be true where no figure exists as well as where one does.
+    hint: "Tax relief for a brand-new electric car, bought new and unused. Where we've worked out a figure, it's shown above — where no amount is shown, the box stays empty.",
   },
   {
     box: "25",
@@ -455,8 +468,25 @@ export interface Sa103sFigures {
    * default: every call site must state its figure, and `0` is a real nil (the
    * calculator estimate and the box guide have no vehicle at all, so they can
    * never yield one).
+   *
+   * WRITING-DOWN ALLOWANCES ONLY since 2026-08-19 — main rate and special rate. The
+   * 100% first-year zero-emission allowance has its own box below.
    */
   capitalAllowances: number;
+  /**
+   * The 100% first-year allowance on a NEW AND UNUSED zero-emission car, for box
+   * 24.1, in POUNDS.
+   *
+   * Aaron, 2026-08-18: "box 24.1 for the 100% zero-emission car allowance; box 25
+   * for the normal writing-down allowances on cars. So please change the current
+   * build."
+   *
+   * REQUIRED and separate rather than folded into `capitalAllowances`, because box
+   * 28 subtracts them BOTH and the two are different boxes on the page. Folding
+   * them would print the whole relief in box 25, which is the misdeclaration his
+   * ruling corrects — and it would reconcile against every other figure.
+   */
+  zeroEmissionCarAllowance: number;
 }
 
 /** The SA103S box figures, each a whole-pound integer ready for the form. */
@@ -467,6 +497,16 @@ export interface Sa103sBoxFigures {
   box20: number;
   /** Box 21 — net profit (box 9 − box 20). */
   box21: number;
+  /**
+   * Box 24.1 — the 100% first-year allowance on a NEW AND UNUSED zero-emission
+   * car. `null` when nil, on the same reasoning as box 25: a printed 0 asserts a
+   * nil allowance nobody made, and the filler's "absent => skip" branch leaves
+   * the cells alone.
+   *
+   * Aaron, 2026-08-18: "box 24.1 for the 100% zero-emission car allowance; box 25
+   * for the normal writing-down allowances on cars."
+   */
+  box24_1: number | null;
   /**
    * Box 25 — other capital allowances. `null` when nil, so the comb stays
    * untouched rather than printing a 0 the subbie never asserted. Cars only:
@@ -569,6 +609,15 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
       ? roundCostUp(figures.capitalAllowances)
       : null;
 
+  // BOX 24.1 — the 100% first-year allowance on a new, unused zero-emission car
+  // (Aaron, 2026-08-18). Same shape as box 25: null rather than 0 when nil, and
+  // rounded UP because a larger allowance is a smaller profit, which is the
+  // taxpayer's favour and the rule printed on the form.
+  const box24_1 =
+    figures.zeroEmissionCarAllowance > 0
+      ? roundCostUp(figures.zeroEmissionCarAllowance)
+      : null;
+
   // Boxes 28 and 31 (Aaron, 3 Aug 2026). The form's printed formulas are
   //   box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
   //   box 31 = box 28 + box 30 − box 29
@@ -582,14 +631,19 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // Boxes 22–24, 25.1, 25.2, 26, 27, 29 and 30 remain structurally empty on the
   // cash basis (SA103S_CASH_BASIS_EMPTY_BOXES), which is why they are not terms
   // here — add one to the form and it must be added to this sum.
-  const netForTax = box21 - (box25 ?? 0);
+  // BOTH allowance boxes are subtracted. The form's printed term is "(boxes 22 to
+  // 25.2)", and 24.1 is inside that range — subtracting only box 25 would
+  // over-state profit by the whole zero-emission allowance and still reconcile
+  // against box 21, which is the failure mode this whole feature is guarded
+  // against.
+  const netForTax = box21 - (box24_1 ?? 0) - (box25 ?? 0);
 
   // Both boxes are "complete if positive" on the form, so a nil or negative
   // figure leaves them BLANK rather than printing a 0 (or a minus sign).
   const box28 = netForTax > 0 ? netForTax : null;
   const box31 = box28;
 
-  return { box9, box20, box21, box25, box28, box31, box38 };
+  return { box9, box20, box21, box24_1, box25, box28, box31, box38 };
 }
 
 /**
@@ -638,6 +692,7 @@ export function deriveSa103sValues(
     // The estimate has no vehicle, method or acquisition question at all, so it
     // can never yield a capital allowance — this is a real nil, not a stand-in.
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
   });
 
   // The trade-average default must never become a filing figure (Aaron). Without a real
@@ -655,6 +710,7 @@ export function deriveSa103sValues(
       totalTaxableProfits: withheld,
       cisDeducted: { value: boxes.box38 },
       capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+      zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
     };
   }
 
@@ -674,5 +730,6 @@ export function deriveSa103sValues(
     totalTaxableProfits: ifPositive(boxes.box31),
     cisDeducted: { value: boxes.box38 },
     capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+    zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
   };
 }

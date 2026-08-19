@@ -199,6 +199,27 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
     baselineY: 748.2,
     cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
   },
+  // box 24.1 — zero-emission car allowance (SES 2, LEFT column, directly ABOVE box 25 in the
+  // same "Tax allowances for certain buildings, vehicles and equipment" block): 6 pound cells
+  // (£ cell 65.9 excluded, pence 182.2/197.8); measured cell bottom 579.7. Same left-column
+  // x-grid as boxes 21/25/28/31.
+  //
+  // IDENTIFIED BY CROSS-REFERENCE, NOT BY COUNTING ROWS, exactly as box 25 was. The form's
+  // printed label "24.1 Zero-emission car allowance" sits at baseline ~600.0, and THIS row
+  // carries that label's own pre-printed £ and 0 0 marks — both read out of the page content
+  // stream. The same read reproduces box 25's existing 542.1 exactly, which is the
+  // corroboration that the method identified the right row rather than a plausible one.
+  //
+  // BEWARE BOTH NEIGHBOURS. Box 24 ("Allowance for small balance of unrelieved expenditure")
+  // is 42pt above on the SAME x-grid, so a y-only mismatch lands there silently; box 26
+  // (total balancing charges) is 25pt above in the RIGHT column. A figure in either
+  // reconciles against every other box on the form, because box 28 subtracts boxes 22 to
+  // 25.2 as one term.
+  zeroEmissionCarAllowance: {
+    page: 1,
+    baselineY: 584.1,
+    cellXs: [81.5, 97.1, 112.7, 128.3, 143.9, 159.5],
+  },
   // box 25 — other capital allowances (SES 2, LEFT column, in the "Tax allowances for certain
   // buildings, vehicles and equipment (capital allowances)" block): 6 pound cells (£ cell 65.9
   // excluded, pence 182.2/197.8); measured cell bottom 537.7. Same left-column x-grid as boxes
@@ -270,6 +291,7 @@ export const SA103S_LAYOUT_SIGNED_OFF_BOXES: readonly Sa103sBoxKey[] = [
   "totalAllowableExpenses",
   "netProfit",
   "capitalAllowances",
+  "zeroEmissionCarAllowance",
   "netBusinessProfit",
   "totalTaxableProfits",
   "cisDeducted",

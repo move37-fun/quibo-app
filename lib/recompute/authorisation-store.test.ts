@@ -42,6 +42,7 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
       box20,
       box21: 30_000 - box20,
       box25,
+      box24_1: null,
       box28: 30_000 - box20,
       box31: 30_000 - box20,
       box38: 6_000,
@@ -84,6 +85,7 @@ describe("latestForLead", () => {
       box20: 5_000,
       // No car in this fixture — null, not 0. See the box25 tests below.
       box25: null,
+      box24_1: null,
       box38: 6_000,
     });
   });

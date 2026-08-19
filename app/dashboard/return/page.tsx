@@ -107,6 +107,7 @@ export default async function PreparedReturnPage({
           // one place `?? 0` belongs: a genuine nil, not a stand-in for "not
           // wired yet".
           capitalAllowances: authorised.box25 ?? 0,
+          zeroEmissionCarAllowance: authorised.box24_1 ?? 0,
         }}
         taxYear={authorised.taxYear}
         region={authorised.taxRegion}

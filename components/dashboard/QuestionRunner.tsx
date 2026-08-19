@@ -46,6 +46,7 @@ import {
   SegmentedRadio,
   SegmentedRadioItem,
 } from "@/components/ui/segmented-radio";
+import type { VehicleFinanceType } from "@/config/capital-allowances";
 import {
   EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
@@ -289,6 +290,14 @@ function SingleQuestion({
       );
     case "vehicle_co2":
       return <VehicleCo2Question question={question} onAnswer={onAnswer} />;
+    case "vehicle_new_and_unused":
+      return (
+        <VehicleNewAndUnusedQuestion question={question} onAnswer={onAnswer} />
+      );
+    case "vehicle_finance_type":
+      return (
+        <VehicleFinanceTypeQuestion question={question} onAnswer={onAnswer} />
+      );
     default: {
       // Exhaustiveness check: a new QuestionKind added to types.ts without a
       // case here is a compile error, not a silently-blank screen.
@@ -1768,6 +1777,125 @@ function VehicleCo2Question({
           Continue
         </Button>
       </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * Was the car new and unused when bought — the condition on the 100% first-year
+ * zero-emission allowance.
+ *
+ * Aaron, 2026-08-18: "The 100% allowance is for a qualifying new and unused
+ * zero-emission/electric car. A second-hand electric car goes into the main pool
+ * at 18% for this 2025/26 return."
+ *
+ * ONLY REACHED FOR A ZERO-EMISSION CAR (see questionsFor), because it is the only
+ * case where the answer changes the figure — and there it changes it by 5.5x.
+ *
+ * TWO EXPLICIT BUTTONS, NO DEFAULT SELECTION, and no "not sure" option. An
+ * unanswered question is already represented by this question still being
+ * outstanding, which withholds the allowance; offering a third choice would give
+ * the same state two encodings, and the one that looks like an answer would
+ * eventually be treated as a decided No.
+ */
+function VehicleNewAndUnusedQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_new_and_unused" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const answer = (newAndUnused: boolean) =>
+    onAnswer({
+      questionId: question.id,
+      kind: "vehicle_new_and_unused",
+      vehicleId: question.vehicle.id,
+      newAndUnused,
+    });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          Was the {question.vehicle.label} new and unused when you bought it?
+        </CardTitle>
+        <CardDescription>
+          The full 100% allowance for an electric car is only for cars bought
+          new and unused. A second-hand electric car still gets relief, just a
+          smaller amount spread over time.
+        </CardDescription>
+      </CardHeader>
+      <CardFooter className="justify-end gap-2">
+        <Button variant="outline" onClick={() => answer(false)}>
+          It was second-hand
+        </Button>
+        <Button onClick={() => answer(true)}>It was brand new</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
+ * How the car was paid for.
+ *
+ * FIVE OPTIONS, because Aaron rejected the boolean (2026-08-18): "I wouldn't make
+ * 'do you own it outright?' the test because that would be too restrictive. Hire
+ * purchase can qualify for capital allowances even though legal ownership has not
+ * yet passed."
+ *
+ * "I'm not sure" IS AN OFFERED ANSWER HERE, unlike on the new-and-unused question,
+ * and the difference is deliberate. There, not knowing is indistinguishable from
+ * not having answered, so the absence carries the meaning. Here, "not sure" is a
+ * real thing to tell us — it routes to the same human review as PCP — and a subbie
+ * who cannot name their agreement type would otherwise guess.
+ */
+function VehicleFinanceTypeQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_finance_type" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const options: readonly { value: VehicleFinanceType; label: string }[] = [
+    { value: "outright", label: "I bought it outright" },
+    {
+      value: "hire_purchase",
+      label: "Hire purchase or finance where I will or may own it at the end",
+    },
+    { value: "pcp", label: "Personal Contract Purchase (PCP)" },
+    { value: "lease", label: "A lease or contract hire" },
+    { value: "not_sure", label: "I'm not sure" },
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How did you pay for the {question.vehicle.label}?</CardTitle>
+        <CardDescription>
+          Different agreements are treated differently for tax, and some need a
+          person to look at the paperwork. If you are not sure, say so — it is
+          better than guessing.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {options.map((o) => (
+          <Button
+            key={o.value}
+            variant="outline"
+            className="h-auto justify-start whitespace-normal py-3 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "vehicle_finance_type",
+                vehicleId: question.vehicle.id,
+                financeType: o.value,
+              })
+            }
+          >
+            {o.label}
+          </Button>
+        ))}
+      </CardContent>
     </Card>
   );
 }

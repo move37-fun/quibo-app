@@ -512,6 +512,52 @@ returning id, email, cohort;
 row. Kept as the record of what was run. A future web-form lead landing with a NULL cohort is a
 **different** situation and wants its own look, not a re-run of this.
 
+### Splitting the 28 July Meta leads out of the £10 launch cohort — CODE SHIPPED, ROW MOVE PENDING
+
+**The problem.** #336 priced `LAUNCH_COHORT` (`"first-20"`) at £10. But `resolveCohortForLead`
+assigns that **same** cohort to every NEW lead — the served count is 0, so `cohortForServedCount`
+returns it — so one stored string came to mean two different populations:
+
+| who | promised | should pay |
+| --- | --- | --- |
+| the 28 July 2026 Meta leads (`campaign = 'Quibo_UK_First20_Leads'`) | a launch offer we **cannot reconstruct** | nothing, until that is settled |
+| every lead acquired from now on | nothing in particular | £10 |
+
+Charging the second group is uncontroversial. Charging the first might be charging on a promise we
+made and cannot produce: `lead_import_batches.consent_statement` is NULL, `consent_statement_source`
+is `not_captured`, and the batch note says the verbatim wording shown to those leads "is not
+recoverable from what we hold". Two readings of Rich's messages coexist — "the £10 for first 20
+customers" (11 Aug) against a review-conditional discount that left the existing cohort free
+(12 Aug).
+
+**The decision (Gabriel, 19 Aug 2026).** Split them, rather than wait on an answer. Those 28 are a
+month old with 0 authorisations and will "probably never reply"; the leads that matter are new ones,
+which keep `first-20` and its £10. `LEGACY_FREE_COHORT = "first-20-free"` is **not** in
+`ChargeableCohort`, so `isBillingEligible` refuses it by construction and `feeToChargePence` will not
+type-check against it. This makes the unanswerable question **moot** instead of resolved.
+
+It does **not** interact with `LAUNCH_COHORT_ALLOWANCE`: that counts authorised returns in
+`return_authorisations`, not rows in any cohort, so moving these 28 frees no launch place and
+consumes none. If one of them ever does come back and is served, they are served free.
+
+⏳ **PENDING — run this by hand against quibo-live** (the `supabase-live` MCP is `--read-only`).
+Verified as a SELECT on 19 Aug 2026: matches **exactly 28 rows**, all one `consent_method`, spanning
+11–20 Jul 2026.
+
+```sql
+-- Keyed on the import campaign, so it can only ever touch the July Meta cohort:
+-- new web-form leads carry campaign IS NULL and keep 'first-20' (and its £10).
+update public.leads
+   set cohort = 'first-20-free'
+ where cohort = 'first-20'
+   and campaign = 'Quibo_UK_First20_Leads'
+returning id, email, cohort;
+```
+
+Afterwards the census should read **28 `first-20-free` + 3 `internal`, and 0 `first-20`** until the
+first new lead arrives. Re-count with the queries at the end of this section, and update the census
+lines in CLAUDE.md and `.claude/rules/billing.md` — they currently say the move is pending.
+
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
 

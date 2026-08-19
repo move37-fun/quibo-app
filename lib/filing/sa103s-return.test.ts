@@ -20,6 +20,7 @@ import {
   type Sa103sReturnInput,
   unsupportedSupplementaryPageKeys,
   unsupportedSupplementaryPages,
+  unsupportedSupplementaryPagesMessage,
 } from "./sa103s-return";
 
 // Synthetic figures + synthetic personal details — NEVER real data. This mirrors how the
@@ -33,6 +34,7 @@ function fixture(
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
       capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
     },
     personal: {
       // The default route: we print every identifier the subbie gave us.
@@ -129,6 +131,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           totalAllowableExpenses: 42_000,
           cisDeducted: 8_400,
           capitalAllowances: 0,
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -145,6 +148,7 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
           totalAllowableExpenses: 9_000.6,
           cisDeducted: 8_399.5,
           capitalAllowances: 0,
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -394,6 +398,7 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
         totalAllowableExpenses: 6_180,
         cisDeducted: 7_592,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
       personal: {
         identifiers: "handwritten",
@@ -534,6 +539,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
       totalAllowableExpenses: number;
       cisDeducted: number;
       capitalAllowances: number;
+      zeroEmissionCarAllowance: number;
     };
   }[] = [
     {
@@ -543,6 +549,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         totalAllowableExpenses: 9_000,
         cisDeducted: 8_400,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     },
     {
@@ -552,6 +559,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         totalAllowableExpenses: 20_000,
         cisDeducted: 4_000,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     },
     {
@@ -561,6 +569,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         totalAllowableExpenses: 18_000,
         cisDeducted: 2_400,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     },
     {
@@ -570,6 +579,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         totalAllowableExpenses: 0,
         cisDeducted: 6_000,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     },
     {
@@ -579,6 +589,7 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
         totalAllowableExpenses: 12_345,
         cisDeducted: 17_999,
         capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     },
   ];
@@ -681,6 +692,7 @@ describe("prepareSa103sReturn — box 25", () => {
           totalAllowableExpenses: 9_000,
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -705,6 +717,7 @@ describe("prepareSa103sReturn — box 25", () => {
           totalAllowableExpenses: 9_000,
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -736,6 +749,7 @@ describe("prepareSa103sReturn — the layout invariant", () => {
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
       capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 0,
     },
   });
 
@@ -804,6 +818,7 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
           totalAllowableExpenses: 9_000,
           cisDeducted: 8_400,
           capitalAllowances: 1_200,
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -829,6 +844,7 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
           totalAllowableExpenses: 9_000,
           cisDeducted: 8_400,
           capitalAllowances: 33_000, // >= box21, so box28/31 are null
+          zeroEmissionCarAllowance: 0,
         },
       }),
     );
@@ -836,5 +852,63 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
     expect(wiped.sa110.incomeTax).toBe(0);
     expect(wiped.sa110.class4Nic).toBe(0);
     expect(Number.isNaN(wiped.sa110.totalTaxDue)).toBe(false);
+  });
+});
+
+describe("the refusal message for a return we cannot prepare", () => {
+  const message = () =>
+    unsupportedSupplementaryPagesMessage(["1. Employment", "4. UK property"]);
+
+  it("uses Aaron's reviewed wording", () => {
+    // Verbatim from his reply of 2026-08-18, which is the copy he signed off for
+    // this dead end. Both sentences are load-bearing: the first says the service
+    // does not cover it (rather than that we cannot help at all), and the second
+    // offers a manual route WITHOUT promising one.
+    expect(message()).toContain(
+      "needs some additional information that our standard CIS service doesn't currently cover",
+    );
+    expect(message()).toContain(
+      "We may still be able to help you complete your return manually",
+    );
+    expect(message()).toContain(
+      "we'll review what's needed and confirm whether we can help",
+    );
+  });
+
+  it("promises nothing about price, because that is not Aaron's to give", () => {
+    // His 2026-08-10 aside — "we offer to prepare for free if they wait while we
+    // build the segment" — was a suggestion in passing, and the copy he actually
+    // reviewed sidesteps price entirely. A free preparation is a cost and a
+    // promise, which makes it Rich's call. Until he makes it, this must not
+    // imply one.
+    expect(message()).not.toMatch(/free|no charge|at no cost|without charge/i);
+  });
+
+  it("commits only to REVIEWING, never to preparing the return", () => {
+    // The distinction his wording turns on. "We may still be able to help" and
+    // "confirm whether we can help" are conditional on purpose — he expects some
+    // segments never to be built ("Flat no for; 3,5,6,7 and 8"), so a promise to
+    // prepare would be one we could not keep for most people who read it.
+    expect(message()).not.toMatch(/we will prepare|we'll prepare your return/i);
+  });
+
+  it("still names the answers that blocked it", () => {
+    // His copy does not name them, and it needs to: "additional information"
+    // alone leaves the subbie unable to tell us — or an accountant — what the
+    // actual problem is.
+    expect(message()).toContain("1. Employment");
+    expect(message()).toContain("4. UK property");
+  });
+
+  it("still tells them not to change their answers", () => {
+    // Predates the offer and outlives it. A softer refusal that dangles help is
+    // exactly the screen that teaches people to answer No until the software
+    // relents, and a wrong No is a false statement on a return they sign.
+    expect(message()).toContain("they need to be true on the return you sign");
+  });
+
+  it("gives them a way to actually send their details", () => {
+    // "Send us your details" is an instruction with no route in his wording.
+    expect(message()).toMatch(/@/);
   });
 });
