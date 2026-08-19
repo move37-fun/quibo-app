@@ -7,8 +7,14 @@
  * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorisationFlow.tsx — it
  * renders immediately BEFORE the authorise step, because the charge fires when the
  * customer authorises, so the mandate has to exist by then. It appears only when
- * the questions page has decided `needsCard` server-side (billing enabled AND the
- * paid cohort AND no mandate yet), so the free First-20 never sees it.
+ * the questions page has decided `needsCard` server-side (billing enabled AND a
+ * chargeable cohort AND no mandate yet).
+ *
+ * ⚠️ THE LAUNCH (first-20) COHORT DOES SEE THIS NOW, as of 19 Aug 2026 — it used to
+ * say they never would. Rich priced them at £10 rather than free, so they save a
+ * card like anyone else; the figure rendered is `amountPence` off the mandate, so
+ * they see £10 and the paid cohort sees its £49/£99 band without this component
+ * knowing anything about cohorts.
  *
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
  * paymentId, amountPence } → render Stripe Elements → present the mandate

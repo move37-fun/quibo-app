@@ -17,9 +17,11 @@ import { AuthorisationSummary } from "./AuthorisationSummary";
 /**
  * What `POST /api/dashboard/authorise` reports about the fee.
  *
- * `"none"` means there was no mandate to charge — the ordinary case for the free
- * First-20 cohort and for any environment with billing off. `"skipped"` means a
- * mandate existed but the charge gate refused it.
+ * `"none"` means there was no mandate to charge — the case for any environment with
+ * billing off, or a lead whose cohort we have not priced (a NULL cohort, which 3 of
+ * the 31 live leads carry). `"skipped"` means a mandate existed but the charge gate
+ * refused it. It is no longer the ordinary case for the launch cohort: they are
+ * priced at £10 and do save a card.
  */
 type AuthoriseOutcome = {
   charge: "succeeded" | "processing" | "failed" | "skipped" | "none";
@@ -59,9 +61,9 @@ export function AuthorisationFlow({
   preparedReturnHref?: string | null;
   /**
    * Whether a card must be saved before this customer can authorise. Decided
-   * SERVER-side (billing enabled, paid cohort, no mandate yet) — this component
-   * never works out who is chargeable, it is told. Defaults false, so every
-   * existing call site and the whole free cohort behave exactly as before.
+   * SERVER-side (billing enabled, a priced cohort, no mandate yet) — this component
+   * never works out who is chargeable, it is told. Defaults false, so an existing
+   * call site that passes nothing keeps the no-card screen.
    */
   needsCard?: boolean;
 }) {

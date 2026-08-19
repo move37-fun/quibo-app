@@ -239,47 +239,63 @@ above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/hmrc-sandbox.md](.claude/rules/hmrc-sandbox.md) — loaded automatically when you work in these files.
 
-## Billing (Stripe) — paid "test 2" cohort only
+## Billing (Stripe) — TWO prices, one per cohort
 
-A **flat one-off fee** charged when the subbie files, via a saved-card mandate. Live keys are wired on
-production, and **`BILLING_ENABLED` is now `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026) —
-so the "it's all dark anyway" reassurance no longer applies, and `isBillingEligible(cohort)` is now the
-**only** gate between a real card and a real charge: **First-20 stays free and the charge path can never fire
-for it**. The fee lives in config, **never in Supabase**; only Stripe id references are persisted, never card
-data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
-handover** — when the customer authorises their figure.
+A **one-off fee** charged when we hand the return over, via a saved-card mandate. Live keys are wired on
+production and **`BILLING_ENABLED` is `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026). The fee
+lives in config, **never in Supabase**; only Stripe id references are persisted, never card data. The mandate
+form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at handover** — when
+the customer authorises their figure.
 
-**What stops a charge is now TWO conditions, and neither opens by itself** — but of the three "nothing can
-be charged yet" reasons older notes give, **two have lapsed**, so verify before repeating any of them.
-`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc)
-:104 production, :303 preview) and is on `main`, so `/dashboard` renders and the mandate form with it;
-`leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (re-counted 18 Aug 2026 — the 12 Aug
-migrations landed with release #305 on 14 Aug, so the "develop→main has never merged" premise those notes rest
-on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
-`return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
-cohort and `isBillingEligible` refuses it (re-counted 19 Aug 2026: 28 of 31 live leads carry `first-20` and 3
-carry `internal`, and **no lead is NULL any more**).
-`payments` on quibo-live is still 0 rows. **That counter is no longer the trigger.** Until 19 Aug 2026 it was,
-and it was the only consequential transition in this repo that opened itself: `cohortForServedCount` promoted
-the first lead arriving after the 20th authorisation with no human in the loop, so the day Quibo first charged
-a real card would have been decided by a row count. `PAID_COHORT_ASSIGNMENT_ENABLED`
-([config/billing.ts](config/billing.ts)) is now `false` and is passed into `cohortForServedCount` by
-`resolveCohortForLead` — the one door — so **crossing 20 promotes nobody until someone flips that line in a
-PR**. Three reasons it is a flag and not a counter, all on the flag itself: the served count is a documented
-**interpretation** with a known undercount, **nothing watches** the 20th authorisation, and charging also waits
-on the money-back wording that is still **not built**. It fails toward lost revenue — a lead assigned free while
-the gate is shut stays free for good, since the cohort is write-once — which is the direction
-`FREE_CLIENT_ALLOWANCE` and `resolveCohortForLead` already choose. Reopening it is one line plus a re-count.
+⛔ **"First-20 stays free" IS NO LONGER TRUE — corrected 19 Aug 2026, and it is the claim most likely to be
+repeated from memory.** Rich priced that cohort at **£10** on 12 Aug 2026 ("We give them the discount as long
+as they do us video review"), so there are now **two prices and both cohorts are chargeable**:
 
-The three formerly NULL-cohort live leads were **internal, not customers**: two Aaron (`aaron@ablm.co.uk`,
-the accountant) and one Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes,
-no documents, no follow-through. They were NULL because the `leads_cohort` backfill keyed on the Meta import
-campaign. **Backfilled to `INTERNAL_COHORT` (`"internal"`) on 19 Aug 2026** — unchargeable, and deliberately
-**not** `first-20`, which would have spent the free-client allowance on ourselves and made three staff rows
-look like real free clients. Applied by hand, not by migration, because `supabase-live` is `--read-only`; the
-statement is in [docs/stripe-go-live.md](docs/stripe-go-live.md) §8. So **no live lead is NULL** — the reason
-to label them was that NULL is *not* a resting state: `resolveCohortForLead` assigns a cohort to any lead
-lacking one, from the count at that moment. **Re-count rather than trusting this paragraph** — same §8.
+| Cohort | Price | Where it comes from |
+| --- | --- | --- |
+| `first-20` (`LAUNCH_COHORT`) | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
+| `test-2` (`PAID_COHORT`) | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
+
+**Those two were INVERTED in code until this fix**, and both halves read as deliberate: `feeToChargePence`
+returned £10 for *every* cohort and discarded the band it had just computed, while `isBillingEligible` admitted
+`PAID_COHORT` **alone**. So the group Rich agreed should pay £10 could not be charged at all, and the group
+whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
+0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
+
+**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
+the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
+on a row count. Hold both, because each alone reads misleadingly:
+
+- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
+  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
+  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
+- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
+  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
+  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
+  absence of a saved mandate. **The ~28 live `first-20` leads are chargeable**, so the next customer to reach the
+  authorise step saves a card — which is why `config/subprocessors.ts` flipped Stripe to `active`.
+- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
+  **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
+  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
+  shut keeps it for good, since the cohort is write-once.
+
+Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
+`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
+production, :303 preview) and on `main`, so `/dashboard` renders and the mandate form with it; `leads.cohort`
+**and** `return_authorisations` **both exist on quibo-live** (the 12 Aug migrations landed with release #305 on
+14 Aug, so the "develop→main has never merged" premise those notes rest on is itself stale). `payments` was 0
+rows at 18 Aug 2026.
+
+⚠️ **The 3 NULL-cohort live leads are internal, not customers — and the backfill labelling them is STILL NOT
+APPLIED, which now costs more than it did.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+Gabriel, all `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no
+follow-through; they are NULL because the `leads_cohort` backfill keyed on the Meta import campaign.
+`INTERNAL_COHORT` (`"internal"`) exists in code and is unchargeable, but **NULL is not a resting state**:
+`resolveCohortForLead` assigns a cohort to any lead lacking one, and that cohort is now the **£10 launch cohort**.
+So until the statement is hand-run, one of those three coming back through the flow would be asked to save a card
+and charged £10 — where before this change they were merely mislabelled. The `supabase-live` MCP is `--read-only`,
+so it needs a hand-run statement: see [docs/stripe-go-live.md](docs/stripe-go-live.md) §8. **Re-count rather than
+trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

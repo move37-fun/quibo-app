@@ -3,8 +3,13 @@
  * and therefore the thing that decides whether someone can be charged at all.
  *
  * THE POLICY. Gabriel, 12 Aug 2026: "we only charge once we've surpassed the first
- * 20 clients." So a lead with no cohort yet gets the free one while fewer than
- * `FREE_CLIENT_ALLOWANCE` clients have been served, and the paid one after that.
+ * 20 clients." So a lead with no cohort yet gets the LAUNCH cohort while fewer than
+ * `LAUNCH_COHORT_ALLOWANCE` clients have been served, and the paid one after that.
+ *
+ * ⚠️ THAT IS A PRICE BOUNDARY, NOT A FREE/PAID ONE — changed 19 Aug 2026. Both
+ * cohorts are chargeable now: the launch cohort pays the £10 review price, the paid
+ * cohort pays the published £49/£99 bands. So what this function decides is HOW MUCH
+ * a lead is charged, not WHETHER they can be. See config/billing.ts.
  *
  * WHAT "SERVED" MEANS, and it is an interpretation: a distinct lead in
  * `return_authorisations` — a client whose return we have authorised and handed
@@ -12,10 +17,16 @@
  * the natural counter. `leads.status` is NOT usable: every row on production still
  * reads 'new', including the one client already served, so it counts nothing.
  *
- * CROSSING 20 IS NOT THE TRIGGER. The count decides when we MAY start charging;
- * `PAID_COHORT_ASSIGNMENT_ENABLED` decides that we do. While that flag is shut this
- * function keeps handing out the free cohort however many clients have been served —
- * see config/billing.ts for why a row count was not fit to start taking money.
+ * CROSSING 20 IS NOT THE TRIGGER. The count decides when the BANDS may start
+ * applying; `PAID_COHORT_ASSIGNMENT_ENABLED` decides that they do. While that flag is
+ * shut this function keeps handing out the launch cohort however many clients have
+ * been served — see config/billing.ts for why a row count was not fit to decide it.
+ *
+ * ⚠️ "NOT FIT TO START TAKING MONEY" IS NOT WHAT THAT GATE BUYS ANY MORE, and the two
+ * changes that say so landed the same day (19 Aug 2026). The launch cohort is priced
+ * at £10, so the cohort this function keeps assigning IS chargeable — money moves
+ * without that flag ever being flipped. What the flag prevents is a row count moving
+ * a customer from £10 to £49/£99.
  *
  * WRITE-ONCE, deliberately. Once a lead has a cohort it is never re-decided, even
  * if the count later crosses the threshold. Otherwise a customer's price could
@@ -23,7 +34,9 @@
  * they authorised is the amount we charge (see lib/billing/charge.ts).
  *
  * FAILS CLOSED. If the served count cannot be established, this returns null rather
- * than falling through to the paid cohort: an outage must not start charging people.
+ * than falling through to the paid cohort — which `isBillingEligible` refuses
+ * outright, so an outage cannot charge anyone, and in particular cannot charge a
+ * launch-cohort customer the £99 band by defaulting to the wrong cohort.
  * Nothing here can charge anyone on its own — `BILLING_ENABLED` is still the outer
  * gate, and the resolved cohort still has to pass `isBillingEligible`.
  */
@@ -31,7 +44,7 @@
 import "server-only";
 import {
   cohortForServedCount,
-  FREE_CLIENT_ALLOWANCE,
+  LAUNCH_COHORT_ALLOWANCE,
   PAID_COHORT_ASSIGNMENT_ENABLED,
 } from "@/config/billing";
 import { getLeadStore } from "@/lib/leads/store";
@@ -59,12 +72,12 @@ export async function resolveCohortForLead(
   }
 
   // Nothing else watches the ledger, so say so here or the day we became free to
-  // charge passes unremarked — that silence was half the argument for gating the
-  // promotion in the first place. Logged per assignment rather than once, because a
-  // Worker isolate keeps no state we could dedupe against.
-  if (served >= FREE_CLIENT_ALLOWANCE && !PAID_COHORT_ASSIGNMENT_ENABLED) {
+  // charge the BANDS passes unremarked — that silence was half the argument for
+  // gating the promotion in the first place. Logged per assignment rather than once,
+  // because a Worker isolate keeps no state we could dedupe against.
+  if (served >= LAUNCH_COHORT_ALLOWANCE && !PAID_COHORT_ASSIGNMENT_ENABLED) {
     console.warn(
-      `[billing] ${served} clients served (allowance ${FREE_CLIENT_ALLOWANCE}); still assigning the free cohort because PAID_COHORT_ASSIGNMENT_ENABLED is false`,
+      `[billing] ${served} clients served (allowance ${LAUNCH_COHORT_ALLOWANCE}); still assigning the launch cohort (£10) because PAID_COHORT_ASSIGNMENT_ENABLED is false`,
     );
   }
 

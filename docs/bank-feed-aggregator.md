@@ -42,7 +42,7 @@ Unchanged by the switch. What Quibo actually needs, which is narrower than "a ba
 | **One-shot attended pull** | Read ~12–24 months of transactions **once**, at connect time, to categorise a tax year's expenses. Not a continuous feed. |
 | **History depth** | A claim filed in e.g. January 2027 for 2025/26 needs data back to April 2025 — ~21 months. |
 | **UK FCA authorisation** | The site says "FCA-regulated". The provider must be FCA-authorised **in the UK**, not EU-passported. |
-| **Low volume, low commitment** | Pre-revenue. First-20 cohort is free; the paid cohort is `test-2` ([config/billing.ts](../config/billing.ts)). |
+| **Low volume, low commitment** | Pre-revenue. The launch cohort (`first-20`) pays £10, the paid cohort (`test-2`) pays £49/£99 ([config/billing.ts](../config/billing.ts)). |
 | **Cloudflare Workers–compatible** | REST + `fetch`, no Node-only SDK — the same constraint that shaped [lib/whatsapp/send.ts](../lib/whatsapp/send.ts) and [lib/stripe/server.ts](../lib/stripe/server.ts). |
 | **Coverage of the banks subbies use** | High-street *and* the challengers trades actually bank with (Monzo, Starling, Tide, Revolut). |
 

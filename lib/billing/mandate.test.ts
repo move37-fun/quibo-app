@@ -11,15 +11,23 @@ const h = vi.hoisted(() => ({
   state: { billingEnabled: true },
 }));
 
-vi.mock("@/config/billing", () => ({
-  // The real gate, not a stub: this suite exists to prove the gate is applied to
-  // the SERVER-RESOLVED cohort, so faking it would defeat the point.
-  isBillingEligible: (cohort: string | null | undefined) =>
-    h.state.billingEnabled && cohort === "test-2",
-  PAID_COHORT: "test-2",
-  QUIBO_FEE_CURRENCY: "gbp",
-  feeToChargePence: () => 1_000,
-}));
+vi.mock("@/config/billing", async () => {
+  // The REAL gate and the REAL pricing, not stubs: this suite exists to prove both
+  // are applied to the SERVER-RESOLVED cohort, so faking either would defeat the
+  // point. A hand-written copy of the gate used to live here, and it silently kept
+  // asserting the old one-cohort rule after the real gate widened.
+  const actual =
+    await vi.importActual<typeof import("@/config/billing")>(
+      "@/config/billing",
+    );
+  return {
+    ...actual,
+    // Only the outer go-live flag is made controllable, so a test can prove the
+    // gate closes with billing off without editing a shipped constant.
+    isBillingEligible: (cohort: string | null | undefined) =>
+      h.state.billingEnabled && actual.isBillingEligible(cohort),
+  };
+});
 vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => h.paymentStore,
@@ -49,11 +57,31 @@ describe("createMandate cohort resolution", () => {
     expect(h.cohort.resolveCohortForLead).toHaveBeenCalledWith("lead_1");
   });
 
-  // THE test in this file. A client that names the paid cohort for a First-20 lead
-  // must get nothing — this is the "fabricate attribution" hole from
-  // lib/leads/store.ts's campaign comment, but with money attached.
-  it("refuses a First-20 lead even though Stripe is configured and billing is on", async () => {
+  // THE test in this file, and its POINT MOVED on 19 Aug 2026. It used to assert
+  // that a launch-cohort lead got nothing at all. Now they get a mandate — at £10,
+  // Rich's review price — so what has to be proved is that the SERVER-RESOLVED
+  // cohort, not the caller, chose that price. The hole this guards is still the
+  // "fabricate attribution" one from lib/leads/store.ts's campaign comment, but the
+  // damage has changed shape: a caller that could name its own cohort would now be
+  // choosing between £10 and £99 on someone else's card.
+  it("prices a launch-cohort lead at the £10 discount, from the resolved cohort", async () => {
     h.cohort.resolveCohortForLead.mockResolvedValue("first-20");
+    const result = await createMandate({
+      leadId: "lead_1",
+      // A £5,000 claim, so the paid cohort's band would be £99 — proving the £10
+      // comes from the cohort and not from the claim.
+      claimPence: 500_000,
+    });
+    expect(result).toMatchObject({ ok: true, amountPence: 1_000 });
+    const [mandate] = h.paymentStore.createMandate.mock.calls[0];
+    expect(mandate.amountPence).toBe(1_000);
+    expect(mandate.cohort).toBe("first-20");
+  });
+
+  it("refuses a cohort we have never priced", async () => {
+    // Default-closed on the unrecognised: a cohort string nobody has given a price
+    // must not fall through to either figure.
+    h.cohort.resolveCohortForLead.mockResolvedValue("test-3");
     const result = await createMandate({
       leadId: "lead_1",
       claimPence: 500_000,
@@ -92,7 +120,7 @@ describe("createMandate cohort resolution", () => {
     expect(h.stripeMock.customers.create).not.toHaveBeenCalled();
   });
 
-  it("creates the mandate for a genuine paid-cohort lead", async () => {
+  it("creates the mandate for a genuine paid-cohort lead, at the published band", async () => {
     const result = await createMandate({
       leadId: "lead_1",
       claimPence: 500_000,
@@ -104,7 +132,10 @@ describe("createMandate cohort resolution", () => {
       customerId: "cus_1",
       paymentId: "pay_1",
       publishableKey: "pk_test_probe",
-      amountPence: 1_000,
+      // £99: a £5,000 claim is over the £999 boundary. This asserted £10 until
+      // 19 Aug 2026 — the inversion that would have charged the paid cohort the
+      // launch cohort's price, against the figure published on the homepage.
+      amountPence: 9_900,
     });
     // The cohort persisted against the payment is the resolved one, so the charge
     // later re-checks the same value the mandate was created under.
