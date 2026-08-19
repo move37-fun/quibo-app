@@ -150,7 +150,12 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     turnover: penceToPounds(input.turnoverPence + (includedDisposalPence ?? 0)),
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
-    capitalAllowances: penceToPounds(capital.totalPence),
+    // TWO BOXES, NOT ONE TOTAL (Aaron, 2026-08-18). Box 25 takes the writing-down
+    // allowances; box 24.1 takes the 100% first-year allowance on a new, unused
+    // zero-emission car. Passing the sum to either would print the whole relief in
+    // one box and still reconcile, since box 28 subtracts both.
+    capitalAllowances: penceToPounds(capital.otherPence),
+    zeroEmissionCarAllowance: penceToPounds(capital.zeroEmissionPence),
   });
 
   // Tax is computed from the WHOLE-POUND box figures, not from unrounded pence,
@@ -193,7 +198,10 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       overpaidPence,
       withheldDisposalPence,
       declaredCisMaterialsPence,
-      capitalAllowancePence: capital.totalPence,
+      // The WHOLE relief, for display only — never for routing to a box. Summed
+      // explicitly at the one place that wants a single number, so the addition is
+      // visible rather than hidden behind a field that looks box-shaped.
+      capitalAllowancePence: capital.zeroEmissionPence + capital.otherPence,
       capitalAllowances: capital.perVehicle,
     },
   };

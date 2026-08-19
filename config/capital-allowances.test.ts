@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowanceTreatment,
   capitalAllowancePence,
   capitalAllowanceRateFor,
   capitalAllowanceRatesSignedOff,
@@ -26,54 +27,126 @@ describe("co2Band — the boundaries are where a mix-up costs 3x", () => {
   });
 });
 
-describe("capitalAllowanceRateFor — Aaron's rates, 2026-08-10", () => {
-  it("gives 100% for a fully electric car", () => {
-    expect(capitalAllowanceRateFor("zero_emission", "2025/26")).toBe(1);
+describe("allowanceTreatment — the band ALONE no longer decides the rate", () => {
+  // Aaron, 2026-08-18. Two boundaries cost real money here: 50 vs 51 g/km is 3x
+  // the allowance, and new vs used on a zero-emission car is 5.5x (100% vs 18%).
+  it.each([
+    [0, true, "first_year_zero_emission"],
+    [0, false, "main_pool"],
+    [1, true, "main_pool"],
+    [1, false, "main_pool"],
+    [50, true, "main_pool"],
+    [50, false, "main_pool"],
+    [51, true, "special_rate"],
+    [51, false, "special_rate"],
+    [200, true, "special_rate"],
+    [200, false, "special_rate"],
+  ])("%i g/km, new and unused = %s -> %s", (co2, newAndUnused, expected) => {
+    expect(allowanceTreatment(co2, newAndUnused)).toBe(expected);
   });
 
-  it("gives the 18% main rate for 1-50 g/km in 2025/26", () => {
-    expect(capitalAllowanceRateFor("low_emission", "2025/26")).toBe(0.18);
+  it("only a ZERO-emission car can reach the first-year 100%", () => {
+    // New-and-unused is necessary but NOT sufficient. A brand-new 45 g/km hybrid
+    // is main pool — reading newAndUnused without the band would hand it the
+    // largest deduction this product produces, and it would reconcile.
+    expect(allowanceTreatment(45, true)).toBe("main_pool");
+    expect(allowanceTreatment(1, true)).toBe("main_pool");
+  });
+
+  it("puts a second-hand electric car in the MAIN POOL, not on 100%", () => {
+    // "A second-hand electric car goes into the main pool at 18% for this 2025/26
+    // return." Same pool as a 1–50 g/km car, so the same rate — one figure, two
+    // routes in, rather than a duplicated 0.18.
+    expect(allowanceTreatment(0, false)).toBe("main_pool");
+    expect(capitalAllowanceRateFor("main_pool", "2025/26")).toBe(0.18);
+  });
+
+  it("refuses an unusable CO2 figure rather than picking a treatment", () => {
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(allowanceTreatment(bad, true)).toBeNull();
+      expect(allowanceTreatment(bad, false)).toBeNull();
+    }
+  });
+});
+
+describe("capitalAllowanceRateFor — Aaron's rates, 2026-08-10", () => {
+  it("gives 100% for a new and unused fully electric car", () => {
+    expect(capitalAllowanceRateFor("first_year_zero_emission", "2025/26")).toBe(
+      1,
+    );
+  });
+
+  it("gives the 18% main rate for the main pool in 2025/26", () => {
+    expect(capitalAllowanceRateFor("main_pool", "2025/26")).toBe(0.18);
   });
 
   it("gives the 6% special rate above 50 g/km", () => {
-    expect(capitalAllowanceRateFor("high_emission", "2025/26")).toBe(0.06);
+    expect(capitalAllowanceRateFor("special_rate", "2025/26")).toBe(0.06);
   });
 
   // THE WHOLE POINT OF THE YEAR KEY. gov.uk now shows 14% as the main rate
   // because it changed on 6 April 2026, while a 2025/26 return needs 18%.
   it("holds NO figures for 2026/27, so 14% can never be applied by accident", () => {
-    expect(capitalAllowanceRateFor("low_emission", "2026/27")).toBeNull();
+    expect(capitalAllowanceRateFor("main_pool", "2026/27")).toBeNull();
   });
 
   it("accepts the dashed form-year notation as well as the slashed one", () => {
-    expect(capitalAllowanceRateFor("low_emission", "2025-26")).toBe(0.18);
+    expect(capitalAllowanceRateFor("main_pool", "2025-26")).toBe(0.18);
   });
 });
 
 describe("capitalAllowancePence — the gated door", () => {
   it("restricts the allowance by private use", () => {
     // £20,000 car, 6% special rate = £1,200; 25% private use leaves £900.
-    expect(capitalAllowancePence(2_000_000, 120, 25, "2025/26")).toBe(90_000);
+    expect(capitalAllowancePence(2_000_000, 120, 25, "2025/26", true)).toBe(
+      90_000,
+    );
   });
 
-  it("claims the whole 100% FYA on an electric car with no private use", () => {
-    expect(capitalAllowancePence(3_000_000, 0, 0, "2025/26")).toBe(3_000_000);
+  it("claims the whole 100% FYA on a NEW electric car with no private use", () => {
+    expect(capitalAllowancePence(3_000_000, 0, 0, "2025/26", true)).toBe(
+      3_000_000,
+    );
+  });
+
+  it("prices a SECOND-HAND electric car at 18%, which is Aaron's worked answer", () => {
+    // His example, 2026-08-18: "So your £30,000 example would be: £30,000 x 18% =
+    // £5,400." Before the new-and-unused question existed this returned £30,000 —
+    // a £24,600 over-claim on a return the subbie signs.
+    expect(capitalAllowancePence(3_000_000, 0, 0, "2025/26", false)).toBe(
+      540_000,
+    );
+  });
+
+  it("keeps his signed-off 120 g/km worked example at £1,200", () => {
+    // The figure he confirmed in box 25 on 2026-08-18. New-and-unused must not
+    // move it: a 120 g/km car is special rate either way.
+    expect(capitalAllowancePence(2_000_000, 120, 0, "2025/26", true)).toBe(
+      120_000,
+    );
+    expect(capitalAllowancePence(2_000_000, 120, 0, "2025/26", false)).toBe(
+      120_000,
+    );
   });
 
   it("returns 0 for wholly private use — a real nil, not a withholding", () => {
-    expect(capitalAllowancePence(2_000_000, 120, 100, "2025/26")).toBe(0);
+    expect(capitalAllowancePence(2_000_000, 120, 100, "2025/26", true)).toBe(0);
   });
 
   it("WITHHOLDS for a year we hold no signed-off rates for", () => {
-    expect(capitalAllowancePence(2_000_000, 120, 0, "2024/25")).toBeNull();
+    expect(
+      capitalAllowancePence(2_000_000, 120, 0, "2024/25", true),
+    ).toBeNull();
   });
 
   it("withholds on an unusable CO2 figure rather than guessing a band", () => {
-    expect(capitalAllowancePence(2_000_000, -1, 0, "2025/26")).toBeNull();
+    expect(capitalAllowancePence(2_000_000, -1, 0, "2025/26", true)).toBeNull();
   });
 
   it("withholds on an out-of-range private-use share", () => {
-    expect(capitalAllowancePence(2_000_000, 120, 101, "2025/26")).toBeNull();
+    expect(
+      capitalAllowancePence(2_000_000, 120, 101, "2025/26", true),
+    ).toBeNull();
   });
 });
 

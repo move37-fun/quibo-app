@@ -16,6 +16,7 @@
  * (under-claim). Neither shows on screen.
  */
 
+import { co2Band } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
   expenseCategoryById,
@@ -439,8 +440,35 @@ export function buildQuestions(
         acquisition.acquiredInTaxYear
       ) {
         const co2Id = questionId("vehicle_co2", vehicleId);
-        if (!answered.has(co2Id))
+        if (!answered.has(co2Id)) {
           questions.push({ id: co2Id, kind: "vehicle_co2", vehicle });
+          // New-and-unused is conditional on the CO2 answer, so there is nothing
+          // to decide until it arrives.
+          continue;
+        }
+
+        // NEW AND UNUSED, only for a ZERO-EMISSION car. Aaron, 2026-08-18: "The
+        // 100% allowance is for a qualifying new and unused zero-emission/electric
+        // car. A second-hand electric car goes into the main pool at 18%." For
+        // anything else the treatment is a writing-down allowance whether the car
+        // was new or not, so asking would be friction on an answer that cannot
+        // change the figure — the same reasoning that makes CO2 itself conditional.
+        const co2Answer = byId.get(co2Id);
+        if (
+          co2Answer?.kind === "vehicle_co2" &&
+          co2Band(co2Answer.co2GramsPerKm) === "zero_emission"
+        ) {
+          const newAndUnusedId = questionId(
+            "vehicle_new_and_unused",
+            vehicleId,
+          );
+          if (!answered.has(newAndUnusedId))
+            questions.push({
+              id: newAndUnusedId,
+              kind: "vehicle_new_and_unused",
+              vehicle,
+            });
+        }
       }
     }
   }

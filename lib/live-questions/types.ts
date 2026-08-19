@@ -110,7 +110,23 @@ export type QuestionKind =
    * no allowance to compute, asking is pure friction on a question already
    * answered "no".
    */
-  | "vehicle_co2";
+  | "vehicle_co2"
+  /**
+   * Whether the car was NEW AND UNUSED when they bought it.
+   *
+   * Aaron, 2026-08-18: "The 100% allowance is for a qualifying new and unused
+   * zero-emission/electric car. A second-hand electric car goes into the main pool
+   * at 18% for this 2025/26 return."
+   *
+   * ASKED ONLY OF A ZERO-EMISSION CAR, because it is the only case where the answer
+   * can change anything — main-rate and special-rate cars take a writing-down
+   * allowance whether new or used. Where it DOES apply the swing is 5.5x on the
+   * largest single deduction this product can produce, which is why an absent
+   * answer withholds rather than defaulting: `true` over-claims a second-hand EV
+   * (£30,000 instead of £5,400 on Aaron's own example) and `false` under-claims a
+   * legitimate first-year allowance, and both print a figure that reconciles.
+   */
+  | "vehicle_new_and_unused";
 
 /**
  * A question's stable identity.
@@ -162,6 +178,7 @@ export type Question =
   | { id: string; kind: "vehicle_private_use"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
+  | { id: string; kind: "vehicle_new_and_unused"; vehicle: Vehicle }
   /**
    * Which vehicle this motor spend was for.
    *
@@ -357,6 +374,21 @@ export type Answer =
       kind: "vehicle_co2";
       vehicleId: string;
       co2GramsPerKm: number;
+    }
+  /**
+   * Whether the car was new and unused when bought — the condition on the 100%
+   * first-year zero-emission allowance (Aaron, 2026-08-18).
+   *
+   * A plain boolean with no "unknown" member on purpose: an unanswered question is
+   * already represented by the ABSENCE of this answer, and that absence withholds
+   * the allowance. Adding a third state would give the same situation two encodings,
+   * one of which would eventually be treated as a decided No.
+   */
+  | {
+      questionId: string;
+      kind: "vehicle_new_and_unused";
+      vehicleId: string;
+      newAndUnused: boolean;
     };
 
 /**

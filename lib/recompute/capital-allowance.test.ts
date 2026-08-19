@@ -41,6 +41,13 @@ const acquisition = (
   costPence,
 });
 
+const newAndUnused = (vehicleId: string, isNew: boolean): Answer => ({
+  questionId: `vehicle_new_and_unused:${vehicleId}`,
+  kind: "vehicle_new_and_unused",
+  vehicleId,
+  newAndUnused: isNew,
+});
+
 const co2 = (vehicleId: string, co2GramsPerKm: number): Answer => ({
   questionId: `vehicle_co2:${vehicleId}`,
   kind: "vehicle_co2",
@@ -63,18 +70,68 @@ describe("computeCapitalAllowances", () => {
       "2025/26",
     );
     // £20,000 x 6% = £1,200; 75% business = £900.
-    expect(out.totalPence).toBe(90_000);
+    expect(out.otherPence).toBe(90_000);
     expect(out.perVehicle).toEqual([
       {
         vehicleId: "v1",
         kind: "allowed",
         allowancePence: 90_000,
-        band: "high_emission",
+        treatment: "special_rate",
       },
     ]);
   });
 
-  it("gives an electric car the whole 100% first-year allowance", () => {
+  it("gives a NEW electric car the whole 100% first-year allowance, in box 24.1", () => {
+    // Aaron, 2026-08-18: the 100% goes in box 24.1, not box 25. The whole £30,000
+    // must land on `zeroEmissionPence` and box 25's total must stay nil — putting
+    // it in box 25 is the misdeclaration his ruling corrects, and it reconciles
+    // either way because box 28 subtracts both.
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        privateUse("v1", 0),
+        acquisition("v1", true, 3_000_000),
+        co2("v1", 0),
+        newAndUnused("v1", true),
+      ],
+      "2025/26",
+    );
+    expect(out.zeroEmissionPence).toBe(3_000_000);
+    expect(out.otherPence).toBe(0);
+    expect(out.perVehicle[0]).toMatchObject({
+      kind: "allowed",
+      treatment: "first_year_zero_emission",
+    });
+  });
+
+  it("drops a SECOND-HAND electric car to the main pool at 18%, in box 25", () => {
+    // His worked answer: "your £30,000 example would be: £30,000 x 18% = £5,400."
+    // Before the new-and-unused question existed this returned the full £30,000 —
+    // a £24,600 over-claim on the largest deduction this product can produce.
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        privateUse("v1", 0),
+        acquisition("v1", true, 3_000_000),
+        co2("v1", 0),
+        newAndUnused("v1", false),
+      ],
+      "2025/26",
+    );
+    expect(out.zeroEmissionPence).toBe(0);
+    expect(out.otherPence).toBe(540_000);
+    expect(out.perVehicle[0]).toMatchObject({
+      kind: "allowed",
+      treatment: "main_pool",
+    });
+  });
+
+  it("WITHHOLDS a zero-emission car whose new-and-unused answer is missing", () => {
+    // Must not default. `true` over-claims the 100%; `false` under-claims a
+    // legitimate first-year allowance. Both print a figure that reconciles
+    // against every other box, so the only safe move is to place none.
     const out = computeCapitalAllowances(
       [
         roster(CAR),
@@ -85,7 +142,28 @@ describe("computeCapitalAllowances", () => {
       ],
       "2025/26",
     );
-    expect(out.totalPence).toBe(3_000_000);
+    expect(out.zeroEmissionPence).toBe(0);
+    expect(out.otherPence).toBe(0);
+    expect(out.perVehicle[0]).toMatchObject({
+      kind: "withheld",
+      reason: "capital_allowance_inputs_outstanding",
+    });
+  });
+
+  it("does NOT require new-and-unused for a car that cannot get the 100%", () => {
+    // A 120 g/km car is special rate whether new or used, so a missing answer
+    // must not withhold a claim it could never have changed.
+    const out = computeCapitalAllowances(
+      [
+        roster(CAR),
+        method("v1", "actuals"),
+        privateUse("v1", 0),
+        acquisition("v1", true, 2_000_000),
+        co2("v1", 120),
+      ],
+      "2025/26",
+    );
+    expect(out.otherPence).toBe(120_000);
   });
 
   // THE SCOPE BOUNDARY. Anything but the year of acquisition is withheld, never
@@ -101,7 +179,7 @@ describe("computeCapitalAllowances", () => {
       ],
       "2025/26",
     );
-    expect(out.totalPence).toBe(0);
+    expect(out.otherPence).toBe(0);
     expect(out.perVehicle).toEqual([
       {
         vehicleId: "v1",
@@ -159,7 +237,7 @@ describe("computeCapitalAllowances", () => {
       ],
       "2025/26",
     );
-    expect(out.totalPence).toBe(0);
+    expect(out.otherPence).toBe(0);
     expect(out.perVehicle).toEqual([]);
   });
 
@@ -192,7 +270,7 @@ describe("computeCapitalAllowances", () => {
       ],
       "2025/26",
     );
-    expect(out.totalPence).toBe(60_000); // £10,000 x 6%
+    expect(out.otherPence).toBe(60_000); // £10,000 x 6%
     expect(out.perVehicle).toHaveLength(2);
     expect(out.perVehicle[1]).toEqual({
       vehicleId: "v2",
