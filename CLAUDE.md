@@ -23,6 +23,8 @@ hide them exactly when they matter. Rules currently holding traps: [filing](.cla
 
 - **Reading a Worker's HTTP status seconds after `wrangler secret put`** — each put publishes a **new version**, and it takes ~a minute to propagate across colos, so probes flap between the old and new version (staging returned an alternating 403/503 across ten identical requests, which reads as a code bug and isn't one). `wrangler deployments list` showing one version at 100% does **not** mean the edge has caught up. Wait ~60–90s, then probe repeatedly and require a *consistent* result before concluding anything.
 
+- **Believing a relative-URL browser probe without reading which host answered** — the console snippet for [scripts/probe-anthropic-key.mjs](scripts/probe-anthropic-key.mjs) fetches `/api/admin/...`, so it probes **whichever origin the tab is on**, and a signed-in staging tab is the likeliest one to have open. Run from `staging.quibo.co.uk/admin` it returns a perfectly healthy `404 not_found` — the exact success signal — about the **staging** secret. `ANTHROPIC_API_KEY` is per-environment, so that transfers *nothing* to production, which is the only environment the check exists for. This is not hypothetical: on 18 Aug 2026 the launch-week go/no-go was reported settled on a staging 404 while quibo-live stayed unproven, and nothing in the output contradicted it. (Production was then proven separately the same day, from a `quibo.co.uk` tab — so the *outcome* was fine; the *method* silently wasn't, and that is what this entry is about.) The snippet now returns `host` alongside `status` — **require it to read the environment you actually care about**. The script itself is immune (absolute URL from `--base-url`, and it prints the host it probed); only the paste-into-console shortcut carries this trap, and the shortcut is the one people use.
+
 - **Debugging a `useContext` null in the component tests without first checking for a leftover worktree** — `vitest.config.ts` sets `include: ["**/*.test.{ts,tsx}"]`, and Vite's glob **descends into dot-directories**, so every throwaway checkout under `.claude/worktrees/` contributed a *second copy* of the whole suite. Those copies have no `node_modules` of their own, so React resolved to null and 72 tests failed with `TypeError: Cannot read properties of null (reading 'useContext')` in `AutoRefresh`/`ChatThread`/`CommandPalette` — pointing at the component code, which was fine. CI never sees it (fresh checkout, no worktrees), so it reads as "green on CI, broken on my machine", and it **blocks the no-green-no-commit rule** precisely while you have a worktree open to commit *from*. `tsc` skips dot-directories from wildcard `include` on its own (0 of 3479 files) and `biome.json` lists `!.claude`, so Vitest was the only tool missing the exclusion — it now excludes `**/.claude/worktrees/**`, and `.gitignore` keeps the directory out of `git status` too. If you ever re-set `exclude`, **spread `configDefaults.exclude`**: assigning it replaces Vitest's defaults, silently re-enabling `**/node_modules/**`.
 
 ## Project Overview
@@ -201,11 +203,11 @@ Two surfaces — an optional bank-statement step inside [components/Calculator.t
 
 | Stage | State |
 | --- | --- |
-| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). Admin-triggered only — nothing fires on its own. Production is **inert until `ANTHROPIC_API_KEY` is set there** (503 `not_configured`); staging has it. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
+| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). Admin-triggered only — nothing fires on its own. `ANTHROPIC_API_KEY` is **present by name in BOTH environments** (`wrangler secret list`, checked 18 Aug 2026) — so the older "production is inert until the secret is set" line is wrong, but a listed **name is not evidence of a non-empty value**: a non-interactive `wrangler secret put` uploads `""` and still prints success, and only `readEnv`'s `length > 0` check notices (503 `not_configured`). A secret cannot be read back, so **prove it behaviourally** — `npm run probe:anthropic-key` asks the deployed Worker for a nonexistent batch, reaching the credential check and stopping at the batch lookup (404 `not_found` ⇒ non-empty; 503 ⇒ empty), transmitting nothing. **BOTH environments are now proven non-empty** — staging and then production, each returning 404 `not_found` on 18 Aug 2026, production confirmed from a `quibo.co.uk` tab with the host echoed in the result. They had to be proven **separately**: the secret is per-environment and the staging pass transferred nothing, which is how the distinction was first missed (see the corrections list). What is proven is **length, not validity** — the route checks `length > 0`, then hands the key to Anthropic, so a wrong-but-non-empty key passes this and fails later, at the model call, as an auth failure against a customer's file. Nothing has exercised the key against Anthropic yet, so **the first real parse is still the first proof that it works**. quibo-live has run **zero** parses (0 batches, 0 proposals, 18 Aug 2026), so the first real customer's upload is also this key's first exercise. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
 | Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **WIRED and now ENABLED**, behind TWO gates that must both hold: `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](config/expense-categorise.ts)), unset (off) *in code* but **SET in staging and production** (12 Aug 2026), and `EXPENSE_TAXONOMY_SIGNED_OFF` ([config/expense-categories.ts](config/expense-categories.ts)), `true` since 5 Aug 2026. Still admin-triggered, and still a **separate** var from `AI_PARSE_ENABLED` — a distinct disclosure, so enabling one never implies the other. Transmitted via `POST /api/admin/bank-statements/[batchId]/categorise`, which writes the append-only `categorise_proposals` table. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
 | Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT and WIRED** — `QuestionRunner` + `POST /api/dashboard/answers`, now fed real proposals for the case's newest reconciled batch via `loadCaseProposals`. Gated the same way as the categorise route: `EXPENSE_TAXONOMY_SIGNED_OFF` false 404s this page too. Two limits stay true regardless: `EXPENSE_CATEGORISE_ENABLED` defaults off, so a lead nobody has run the admin categorise route against is asked nothing beyond the unconditional `use_of_home_hours`; and a lead with no `tax_year` is **refused, not defaulted**, by the categorise route, so such a lead can never have been categorised at all — that refusal is now belt-and-braces, since `leads.tax_year` is **NOT NULL and mandatory at capture** (12 Aug 2026) with the historical import rows backfilled. |
-| Recompute ([lib/recompute/](lib/recompute/)) | **BUILT, pure** — no network, no clock, deterministic. Turns `ConfirmedClaim[]` plus the case-level answers into the SA103S boxes via the existing `computeSa103sBoxes`, never a second copy of the box arithmetic. **REFUSES rather than approximates** on THREE inputs: a tax year we hold no signed-off figures for (only 2025/26 exists, while `TAX_YEAR_OPTIONS` offers four); a region we hold no signed-off bands for (via `isSupportedTaxRegion`, the same predicate as the calculator's gate, so Scotland re-opens everywhere at once); and a missing turnover — box 9 is **declared by the customer** (`turnover_declared`), never derived from CIS statements, which cover CIS work only and would understate turnover and so overstate the refund. A car on actual costs is priced separately by `computeCapitalAllowances` and reaches **box 25, not box 20** — it reduces box 28 instead of the expense total, so it is carried apart from `ExpenseComponents.withheld` and never folded in. It WITHHOLDS per vehicle, never estimates, on: no signed-off capital-allowance rates for the tax year (`capital_allowance_rates_not_signed_off` — only 2025/26 exists); a car not bought in the tax year, whose pool balance we don't hold (`capital_allowance_not_first_year`); and outstanding CO2 or private-use answers (`capital_allowance_inputs_outstanding`). **Mounted** on `/dashboard/questions` once every question is answered; every refusal falls back to the plain card rather than showing a figure. `POST /api/dashboard/authorise` records the customer's authorisation into the append-only `return_authorisations` table, **recomputing server-side** and snapshotting the figures — the body carries a lead id and nothing else. Nothing downstream acts on it yet. |
-| Auto second-check ([lib/recompute/second-check.ts](lib/recompute/second-check.ts)) | **BUILT, gate CLOSED.** Deterministic rules — expense ratio, per-category share summed across merchants, single oversized claim — and **no model**: whether a claim is over-claimed is a regulated judgement. `SECOND_CHECK_SIGNED_OFF` ([config/second-check.ts](config/second-check.ts)) is `false` and the thresholds are provisional placeholders, **not Aaron's**. `evaluateSecondCheck` takes its thresholds as an argument so the arithmetic is asserted while the gate is shut; `runSecondCheck` is the one door a flag reaches a customer through. Flags carry a merchant key and route back into the questions — they never adjust a figure. |
+| Recompute ([lib/recompute/](lib/recompute/)) | **BUILT, pure** — no network, no clock, deterministic. Turns `ConfirmedClaim[]` plus the case-level answers into the SA103S boxes via the existing `computeSa103sBoxes`, never a second copy of the box arithmetic. **REFUSES rather than approximates** on THREE inputs: a tax year we hold no signed-off figures for (only 2025/26 exists, while `TAX_YEAR_OPTIONS` offers four); a region we hold no signed-off bands for (via `isSupportedTaxRegion`, the same predicate as the calculator's gate, so Scotland re-opens everywhere at once); and a missing turnover — box 9 is **declared by the customer** (`turnover_declared`), never derived from CIS statements, which cover CIS work only and would understate turnover and so overstate the refund. A car on actual costs is priced separately by `computeCapitalAllowances` and reaches **box 24.1 or box 25, never box 20** — it reduces box 28 instead of the expense total, so it is carried apart from `ExpenseComponents.withheld` and never folded in. **WHICH of the two is decided by ONE predicate**, `allowanceTreatment(gramsPerKm, newAndUnused)` in [config/capital-allowances.ts](config/capital-allowances.ts), which returns the rate *and* the box together so they cannot disagree: a new, unused zero-emission car takes the 100% first-year allowance in **box 24.1**, everything else a writing-down allowance in **box 25** — including a *second-hand* electric car, which drops to the main pool at 18% (Aaron, 18 Aug 2026). New-and-unused is necessary but **not sufficient**: only a zero-emission car can reach the 100%, so a brand-new 45 g/km hybrid is main pool. `CapitalAllowanceComponents` therefore carries **two totals and no combined one** — box 28 subtracts their sum, so a lingering total would sit one careless `+` from relieving the same car twice. It WITHHOLDS per vehicle, never estimates, on: no signed-off capital-allowance rates for the tax year (`capital_allowance_rates_not_signed_off` — only 2025/26 exists); a car not bought in the tax year, whose pool balance we don't hold (`capital_allowance_not_first_year`); outstanding CO2, private-use or new-and-unused answers (`capital_allowance_inputs_outstanding` — the last of those only for a zero-emission car, where alone it can change the figure); and a finance agreement needing a human, PCP or "not sure" (`capital_allowance_finance_type_for_review`). A **lease** is the one case that is a decided nil rather than a withholding: no allowance on the car's value at all, and its payments are already relieved as ordinary motor spend through categorisation. **Disposal proceeds** of previously-expensed kit now reach **box 10**, never turnover (Aaron, 18 Aug 2026), which also changes box 21 to the form's printed `box 9 + box 10 − box 20`. **Mounted** on `/dashboard/questions` once every question is answered; every refusal falls back to the plain card rather than showing a figure. `POST /api/dashboard/authorise` records the customer's authorisation into the append-only `return_authorisations` table, **recomputing server-side** and snapshotting the figures — the body carries a lead id and nothing else. Nothing downstream acts on it yet. |
+| Auto second-check ([lib/recompute/second-check.ts](lib/recompute/second-check.ts)) | **BUILT and now OPEN.** `SECOND_CHECK_SIGNED_OFF` ([config/second-check.ts](config/second-check.ts)) is **`true`** since 19 Aug 2026 on Aaron's figures of 18 Aug: **30% of turnover** (half the 60% placeholder he was offered, so materially stricter) and **£5,000** on a single claim. The per-category rule is **DELETED from the type**, not disabled — he said "Any single expense category — Don't need this one", and a missing union member forces a fresh conversation where a dormant constant would not. Deterministic rules only, **no model**: whether a claim is over-claimed is a regulated judgement. `evaluateSecondCheck` still takes its thresholds as an argument so the arithmetic is asserted independently of what is signed off; `runSecondCheck` is the one door a flag reaches a customer through. **A flag now ASKS rather than blocks** — his ruling was "ask them to double-check and confirm it", so `POST /api/dashboard/authorise` 409s on a first attempt but accepts an `acknowledgedFlagCodes` set that it re-validates against the flags it recomputes on that request (never a boolean — that would be bypassable by a direct POST), and snapshots the accepted codes onto the append-only row. ⚠️ **One rule is INERT and it is the one that costs the customer**: `minMaterialsClaimedRatio` is `null` because the *rule* is Aaron's (13 Aug) but the *number* was ours and he was never asked for it. That is the only flag pointing at money the subbie is **owed** rather than at an over-claim, so suppressing it errs against them, not against HMRC. ⚠️ **A car's capital allowance is outside every rule here by construction** (they run over box 20; an allowance reaches box 24.1 or 25 and reduces box 28), so the single largest deduction the product can produce is unexamined. |
 | Export to Aaron | **Not built.** |
 
 Two invariants hold the pipeline together. An unreconciled statement **cannot** reach
@@ -237,32 +239,85 @@ above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/hmrc-sandbox.md](.claude/rules/hmrc-sandbox.md) — loaded automatically when you work in these files.
 
-## Billing (Stripe) — paid "test 2" cohort only
+## Billing (Stripe) — TWO prices, one per cohort
 
-A **flat one-off fee** charged when the subbie files, via a saved-card mandate. Live keys are wired on
-production, and **`BILLING_ENABLED` is now `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026) —
-so the "it's all dark anyway" reassurance no longer applies, and `isBillingEligible(cohort)` is now the
-**only** gate between a real card and a real charge: **First-20 stays free and the charge path can never fire
-for it**. The fee lives in config, **never in Supabase**; only Stripe id references are persisted, never card
-data. The mandate form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at
-handover** — when the customer authorises their figure.
+A **one-off fee** charged when we hand the return over, via a saved-card mandate. Live keys are wired on
+production and **`BILLING_ENABLED` is `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026). The fee
+lives in config, **never in Supabase**; only Stripe id references are persisted, never card data. The mandate
+form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at handover** — when
+the customer authorises their figure.
 
-**What stops a charge is now ONE gate, and it is a counter that opens BY ITSELF** — of the three "nothing can
-be charged yet" reasons older notes give, **two have lapsed and only the served-count one survives**, so verify
-before repeating any of them.
-`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc)
-:104 production, :303 preview) and is on `main`, so `/dashboard` renders and the mandate form with it;
-`leads.cohort` **and** `return_authorisations` **both exist on quibo-live** (re-counted 18 Aug 2026 — the 12 Aug
-migrations landed with release #305 on 14 Aug, so the "develop→main has never merged" premise those notes rest
-on is itself stale). The one gate left is the cohort: `resolveCohortForLead` counts distinct `lead_id` in
-`return_authorisations`, which is **0 rows on quibo-live**, so every lead is assigned the **free** `first-20`
-cohort and `isBillingEligible` refuses it (28 of 31 live leads carry `first-20`, 3 are NULL — also refused).
-`payments` on quibo-live is still 0 rows. **Read that as a
-countdown, not a wall:** no flag flip stands between here and a real charge, because
-`cohortForServedCount` hands out `PAID_COHORT` on its own once 20 returns have been authorised — the first
-lead arriving after the 20th authorisation is chargeable, and write-once means nobody already assigned free
-is ever re-priced. **Re-count rather than trusting this paragraph** — see
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8.
+⛔ **"First-20 stays free" IS NO LONGER TRUE — corrected 19 Aug 2026, and it is the claim most likely to be
+repeated from memory.** Rich priced that cohort at **£10** on 12 Aug 2026 ("We give them the discount as long
+as they do us video review"), so there are now **two prices and both cohorts are chargeable**:
+
+| Cohort | Price | Where it comes from |
+| --- | --- | --- |
+| `first-20` (`LAUNCH_COHORT`) | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
+| `test-2` (`PAID_COHORT`) | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
+
+**Those two were INVERTED in code until this fix**, and both halves read as deliberate: `feeToChargePence`
+returned £10 for *every* cohort and discarded the band it had just computed, while `isBillingEligible` admitted
+`PAID_COHORT` **alone**. So the group Rich agreed should pay £10 could not be charged at all, and the group
+whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
+0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
+
+**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
+the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
+on a row count. Hold both, because each alone reads misleadingly:
+
+- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
+  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
+  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
+- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
+  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
+  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
+  absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
+  19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
+  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 3 `internal`,
+  both refused. The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
+  is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
+- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
+  **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
+  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
+  shut keeps it for good, since the cohort is write-once.
+
+Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
+`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
+production, :303 preview) and on `main`, so `/dashboard` renders and the mandate form with it; `leads.cohort`
+**and** `return_authorisations` **both exist on quibo-live** (the 12 Aug migrations landed with release #305 on
+14 Aug, so the "develop→main has never merged" premise those notes rest on is itself stale). `payments` was 0
+rows at 18 Aug 2026.
+
+✅ **The 3 formerly NULL-cohort live leads were internal, not customers, and the backfill labelling them was
+APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is Gabriel, all
+`plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no follow-through; they
+were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
+`INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
+cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
+the write; the 28 Meta rows were untouched then, and have since moved to `first-20-free` — see below). This landed with hours to spare rather than by luck: NULL was
+**not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
+that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
+save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
+is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
+is the only record. **Re-count rather than trusting this paragraph** — same §8.
+
+⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
+`resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly
+meant both "acquired in July under a launch offer we cannot reconstruct" and "new lead who pays £10". The 28
+July Meta leads are therefore split out into **`LEGACY_FREE_COHORT` (`"first-20-free"`)**, never chargeable,
+leaving `first-20` as the £10 cohort for new leads. Charging a new lead £10 is uncontroversial — nobody promised
+them a free check; charging the July 28 might be charging on a promise we made and **cannot produce**
+(`lead_import_batches.consent_statement` is NULL, source `not_captured`, and its note says the wording shown to
+them is not recoverable). The split makes that unanswerable question moot rather than betting a charge on it.
+Gabriel, 19 Aug 2026: those 28 are a month old with 0 authorisations and will "probably never reply" — the leads
+that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, which counts authorised returns,
+not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026 and
+verified: **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**. That last reading holds only
+until the first new lead arrives, which will be assigned `first-20` and IS chargeable at £10 — intended, not
+drift. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
+paragraph — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

@@ -199,6 +199,41 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
     expect(sendStatementForParse).not.toHaveBeenCalled();
   });
 
+  it("503s not_configured without a key, before reading the batch", async () => {
+    // undefined covers BOTH "never set" and the empty-string secret a non-interactive
+    // `wrangler secret put` uploads: readEnv converts "" to undefined, so the two are
+    // indistinguishable here by design (see lib/env.test.ts).
+    state.apiKey = undefined;
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "not_configured" });
+    // The ordering is the point, not just the status. It is what lets
+    // scripts/probe-anthropic-key.mjs prove a DEPLOYED key non-empty by asking for a
+    // batch that does not exist: the credential is read first, so a probe mints no
+    // signed URL, writes no audit row and transmits nothing. It also means an
+    // unconfigured environment refuses without touching customer data at all.
+    expect(getBatch).not.toHaveBeenCalled();
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("404s not_found for an unknown batch once the key is present", async () => {
+    // The probe's PASS signal. Reaching this response proves readEnv returned a string,
+    // so it must stay distinguishable from the plain-text 404 the flags return above —
+    // hence the JSON body assertion rather than the status alone.
+    getBatch.mockResolvedValue(null);
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
   it("400s when the body is not valid JSON", async () => {
     const res = await callPostRaw("not json");
 

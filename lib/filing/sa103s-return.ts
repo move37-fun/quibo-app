@@ -169,20 +169,50 @@ const OPS_CONTACT_EMAIL = "hello@quibo.co.uk";
  * The customer-facing refusal, given the labels `unsupportedSupplementaryPages` returned.
  *
  * ONE wording, used by both the client form and the API route, so the two cannot drift into
- * telling the same subbie different things. It has three jobs, and each is load-bearing:
- * name the answer that blocked the return (otherwise they cannot tell what to fix), give an
- * ops route (this is a dead end mid-flow for someone who still has a return to file), and say
- * plainly not to change the answers — because the one thing a refusal without that sentence
- * teaches is that answering "No" makes the software work.
+ * telling the same subbie different things. It has four jobs, and each is load-bearing:
+ * name the answer that blocked the return (otherwise they cannot tell what to fix), offer the
+ * manual route in Aaron's reviewed words, give an actual address to send details to (this is a
+ * dead end mid-flow for someone who still has a return to file), and say plainly not to change
+ * the answers — because the one thing a refusal without that sentence teaches is that answering
+ * "No" makes the software work.
+ *
+ * ⚠️ THE OFFER IS DELIBERATELY CONDITIONAL, AND THE WORD "FREE" MUST NOT APPEAR.
+ *
+ * Aaron supplied this wording on 2026-08-18, and what it does NOT say is the point of it:
+ *   "Your tax return needs some additional information that our standard CIS service doesn't
+ *    currently cover. We may still be able to help you complete your return manually. Send us
+ *    your details and we'll review what's needed and confirm whether we can help"
+ *
+ * It commits us to REVIEWING and confirming, never to preparing anything, and it is silent on
+ * price. Both silences are correct:
+ *
+ *  - He expects some segments never to be built. His build ruling the same day was "Flat no
+ *    for; 3,5,6,7 and 8" — partnership, foreign, trusts, capital gains and residence are a
+ *    permanent no whatever the volume — so a promise to prepare would be one we could not keep
+ *    for most of the people who read this.
+ *  - His earlier aside, "we offer to prepare for free if they wait while we build the segment"
+ *    (2026-08-10), was a suggestion in passing and NOT the reviewed copy. Free preparation is a
+ *    cost and a promise, which makes it Rich's decision rather than the accountant's. Do not
+ *    add it here on the strength of that line; a test pins its absence.
  */
 export function unsupportedSupplementaryPagesMessage(
   unsupported: readonly string[],
 ): string {
   return (
-    `Your return needs pages we don't prepare yet, because of your answer to: ${unsupported.join(", ")}. ` +
-    `We can't prepare this one for you — please email ${OPS_CONTACT_EMAIL} and we'll sort it out, ` +
-    "or speak to an accountant. Don't change your answers to get past this: they need to be true " +
-    "on the return you sign."
+    // His first sentence, verbatim. Note it says the SERVICE does not cover this, not that we
+    // cannot help — the difference is the whole offer.
+    "Your tax return needs some additional information that our standard CIS service doesn't " +
+    "currently cover. " +
+    // Ours, and necessary: his wording never names the blocking answer, and without it the
+    // subbie cannot tell us — or an accountant — what the actual problem is.
+    `That's because of your answer to: ${unsupported.join(", ")}. ` +
+    // His second and third sentences, verbatim, with the address appended because "send us your
+    // details" is an instruction with no route in his copy.
+    "We may still be able to help you complete your return manually. Send us your details and " +
+    `we'll review what's needed and confirm whether we can help — email ${OPS_CONTACT_EMAIL}. ` +
+    // Predates the offer and outlives it. A softer refusal that dangles help is exactly the
+    // screen that teaches people to answer No until the software relents.
+    "Don't change your answers to get past this: they need to be true on the return you sign."
   );
 }
 
@@ -620,6 +650,8 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     // Box 25 — null when there is no vehicle claim, so the box drops out of the return
     // entirely rather than printing a 0 the subbie never asserted.
     capitalAllowances: boxes.box25,
+    zeroEmissionCarAllowance: boxes.box24_1,
+    otherBusinessIncome: boxes.box10,
     netBusinessProfit: boxes.box28,
     totalTaxableProfits: boxes.box31,
     cisDeducted: boxes.box38,

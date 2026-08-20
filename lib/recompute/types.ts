@@ -7,7 +7,7 @@
  * would otherwise render perfectly and reconcile against everything else on the
  * page, which is the failure mode every gate in this repo exists to prevent.
  */
-import type { Co2Band } from "@/config/capital-allowances";
+import type { AllowanceTreatment } from "@/config/capital-allowances";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
@@ -204,7 +204,19 @@ export type CapitalAllowanceWithheldReason =
    */
   | "capital_allowance_not_first_year"
   /** CO2 or private use still outstanding. Waiting on them, not a nil claim. */
-  | "capital_allowance_inputs_outstanding";
+  | "capital_allowance_inputs_outstanding"
+  /**
+   * The finance agreement needs a human. PCP or "not sure" — Aaron, 2026-08-18: "I
+   * don't want us automatically treating every agreement the same way based just on
+   * the customer calling it PCP. Capture those separately for review until we're
+   * satisfied the questions establish the actual nature of the agreement."
+   *
+   * ITS OWN REASON RATHER THAN REUSING inputs_outstanding, because these are NOT
+   * outstanding: the customer answered, and we are deliberately not acting on the
+   * answer. Staff need to be able to find exactly these cases, and the condition for
+   * lifting the hold is a judgement, not a missing field.
+   */
+  | "capital_allowance_finance_type_for_review";
 
 /** One car's outcome. Withheld cars are carried so they are visible, not lost. */
 export type VehicleCapitalAllowance =
@@ -212,7 +224,16 @@ export type VehicleCapitalAllowance =
       vehicleId: string;
       kind: "allowed";
       allowancePence: Pence;
-      band: Co2Band;
+      /**
+       * The TREATMENT, which carries the destination box as well as the rate.
+       *
+       * Replaced `band: Co2Band` on 2026-08-19. The band no longer identifies the
+       * box: a zero-emission car goes to box 24.1 on the 100% first-year allowance
+       * but to box 25 at the main rate when second-hand, so a consumer routing on
+       * the band would put a used EV's allowance in the wrong box (Aaron,
+       * 2026-08-18). The treatment answers both questions at once.
+       */
+      treatment: AllowanceTreatment;
     }
   | {
       vehicleId: string;
@@ -222,11 +243,16 @@ export type VehicleCapitalAllowance =
 
 export interface CapitalAllowanceComponents {
   /**
-   * The total reaching box 25. `0` when there is genuinely no car on actuals —
-   * a real nil, not a withholding, so box 25 stays empty rather than blank-
-   * because-we-declined.
+   * The total reaching BOX 24.1 — the 100% first-year allowance on new, unused
+   * zero-emission cars. `0` when no car qualifies, which is a real nil.
    */
-  totalPence: Pence;
+  zeroEmissionPence: Pence;
+  /**
+   * The total reaching BOX 25 — writing-down allowances, main rate and special
+   * rate. `0` when there is genuinely no such car on actuals — a real nil, not a
+   * withholding, so box 25 stays empty rather than blank-because-we-declined.
+   */
+  otherPence: Pence;
   /** Per car, including withheld ones. Empty when no car is on actuals. */
   perVehicle: readonly VehicleCapitalAllowance[];
 }

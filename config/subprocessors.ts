@@ -13,14 +13,14 @@
  *  WHY `status` EXISTS — the trap this file is shaped around:
  *
  *  Most of this stack is BUILT BUT DARK — and "dark" is not the same as "flag
- *  off". BILLING_ENABLED is now `true` (13 Aug 2026) while Stripe still receives
- *  nothing, because every lead resolves to the free cohort so no mandate form
- *  ever renders (`payments` is 0 rows on quibo-live, re-verified 18 Aug 2026).
- *  That is now the ONLY reason: the customer dashboard being unreachable used to
- *  be given as a second one and is no longer true. BANK_FEED_ENABLED still
- *  defaults false. So
- *  read the STATUS field, never a config flag, to know who actually receives
- *  data. The previous role-based list named "our payment processor"
+ *  off". ⚠️ STRIPE IS NO LONGER AN EXAMPLE OF IT: as of 19 Aug 2026 the launch
+ *  cohort is chargeable at £10, so the mandate form renders for the next customer
+ *  and Stripe's entry is `active`. The reason it was `planned` while
+ *  BILLING_ENABLED was already `true` — every lead resolved to the free cohort, so
+ *  no mandate form ever rendered — has been removed on purpose, not lapsed.
+ *  BANK_FEED_ENABLED still defaults false, and Anthropic is the live example of
+ *  built-but-dark. So read the STATUS field, never a config flag, to know who
+ *  actually receives data. The previous role-based list named "our payment processor"
  *  and "our FCA-regulated Open Banking provider" as CURRENT recipients anyway —
  *  a privacy policy overstating who receives customer data.
  *
@@ -221,32 +221,47 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     location: "United States (AWS regions)",
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
-    // STILL "planned" even though BILLING_ENABLED became `true` on 13 Aug 2026,
-    // and that is deliberate: the flag arms the rail, it does not make Stripe a
-    // recipient. No card has reached Stripe — `payments` is 0 rows on quibo-live
-    // (re-verified 18 Aug 2026) — because every lead resolves to the free cohort,
-    // so `needsCard` is never true and the mandate form never renders. Naming
-    // Stripe as a CURRENT recipient now would be the exact overstatement this
-    // file's header warns about.
+    // ⚠️ FLIPPED TO "active" ON 19 AUG 2026, in the same change that wired the £10
+    // launch-cohort price (config/billing.ts). Read the reasoning before reverting
+    // it, because the honest status genuinely moved.
     //
-    // ⚠️ ONE OF THE TWO REASONS THIS COMMENT USED TO GIVE HAS LAPSED. It said
-    // CUSTOMER_DASHBOARD_ENABLED was unset in production so the mandate form
-    // could not render; it is `"true"` in both wrangler environments and on
-    // `main` (production in #306). The dashboard renders. Only the cohort holds.
+    // The last thing keeping Stripe from receiving data was that every live lead
+    // resolved to `first-20` and `isBillingEligible` refused that cohort, so
+    // `needsCard` was never true and the mandate form never rendered. THAT IS GONE:
+    // the launch cohort is now chargeable at £10, so the ~28 live `first-20` leads
+    // are chargeable, and the next customer to reach the authorise step saves a card
+    // — sending their email and card details to Stripe. Nothing else has to happen
+    // first: no flag, no counter, no deploy.
     //
-    // ⚠️ THE TRIGGER FOR "active" IS NOT THIS FLAG, AND IT IS NO LONGER A DEPLOY.
-    // The old trigger — "when CUSTOMER_DASHBOARD_ENABLED is set in production and
-    // a lead can resolve to PAID_COHORT… that is the same deploy that first sends
-    // card data to Stripe" — is half spent and its premise is now wrong: the
-    // remaining condition is the served-client counter, and
-    // `cohortForServedCount` hands out PAID_COHORT BY ITSELF once 20 returns have
-    // been authorised. So the first customer whose card reaches Stripe can arrive
-    // with NO code change and NO deploy to hang this disclosure on, which means
-    // this entry can go stale silently — the failure mode the header calls a
-    // compliance gap. Flip to "active" when a lead first resolves to PAID_COHORT
-    // (watch `return_authorisations` approaching 20 distinct `lead_id`), not when
-    // some future deploy reminds you.
-    status: "planned",
+    // So this deploy IS the one that makes Stripe a recipient, and it is the LAST
+    // deploy able to say so. The comment before it spelled out exactly this hazard —
+    // "the first customer whose card reaches Stripe can arrive with NO code change
+    // and NO deploy to hang this disclosure on, which means this entry can go stale
+    // silently" — and its stated trigger ("watch `return_authorisations` approaching
+    // 20") is now wrong, because reaching the paid cohort is no longer what makes
+    // someone chargeable.
+    //
+    // ⚠️ AND A COMPETING ARGUMENT FOR KEEPING THIS "planned" DID NOT SURVIVE, which
+    // is worth recording because it is the more careful-sounding of the two. Landing
+    // the same day (#335), it reasoned: `PAID_COHORT_ASSIGNMENT_ENABLED` means the
+    // paid cohort cannot be assigned without a human flipping a line, so there is
+    // "once again a reviewable change to publish this disclosure alongside" — flip to
+    // "active" in that PR, not before. That holds ONLY while PAID_COHORT is the sole
+    // route to Stripe. It no longer is: the LAUNCH cohort is chargeable at £10, needs
+    // no flag flipped, and is what every live lead already resolves to. Waiting for
+    // the paid-cohort gate would mean disclosing after the ~28 first-20 leads had
+    // already handed over cards.
+    //
+    // Yes, `payments` was 0 rows on quibo-live when this flipped, so for a short
+    // while this names a recipient before the first card actually arrives. That is
+    // the header's "alarming direction" error and it is the right way round to be
+    // wrong for a PAYMENT PROCESSOR the customer is about to be asked to pay: the
+    // alternative is a privacy page that understates who receives card data at the
+    // moment it starts receiving it, which is the compliance gap. Do not flip this
+    // back to "planned" to make it tidy — only if the charge path is genuinely closed
+    // again, which now takes BOTH `INTRODUCTORY_PRICING_ACTIVE` false (shutting the
+    // launch cohort out) AND `PAID_COHORT_ASSIGNMENT_ENABLED` false.
+    status: "active",
     registrationNumber: "08480771",
     confirmed: true,
     // We publish the IDTA specifically because it is valid unconditionally. The

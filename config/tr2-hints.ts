@@ -38,6 +38,28 @@
  *      an instruction.
  *   4. Prefer over-blocking to under-blocking. A wrong Yes sends someone to an
  *      accountant; a wrong No puts a false statement on a signed return.
+ *   5. NEVER state a definitive No where an exception can exist. Aaron,
+ *      2026-08-18: a hint should help them "recognise whether something might
+ *      apply, rather than make a definitive tax decision for them where there can
+ *      be exceptions", and "'likely No' or 'ask us' is safer than stating
+ *      categorically that the answer is No". This is why hints 4, 5, 6, 7 and 8
+ *      end in "ask us", and it QUALIFIES rule 3: where the typical case is not
+ *      universal, give it as "likely" and offer the way out. It also overrides
+ *      reasoning back from a settled tax rule to an absolute sentence — see the
+ *      note on `capitalGains`, where the cash basis is settled and the categorical
+ *      wording still had to go.
+ *
+ *  REVIEWED 2026-08-18, AND SEVEN OF THE NINE CHANGED. Aaron: "the approach is
+ *  good and they read well overall. A few changes before they go live." Only
+ *  `selfEmployment` and `partnership` stand as originally drafted ("happy with
+ *  this as written"); every other string in this file is now his wording, and the
+ *  three assertions in the test file that pinned the old editorial choices were
+ *  replaced rather than deleted, so the reason they went is in the suite.
+ *
+ *  THE GATE IS STILL SHUT. His review was the sign-off condition, so it is now
+ *  met — but flipping `TR2_HINTS_SIGNED_OFF` is deliberately a separate change
+ *  (its own task, its own date) rather than something that rides along with a copy
+ *  edit, so the flip is reviewable on its own.
  */
 
 import type { Sa100Tr2QuestionKey } from "@/config/hmrc-pdf-layout";
@@ -65,8 +87,14 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // The misread that matters most: tax was deducted from their payments, so many
   // subbies believe they were employed. Naming the paperwork (payslips, P60/P45)
   // gives them something to check rather than a definition to interpret.
+  //
+  // Aaron changed the LAST SENTENCE only (2026-08-18): "I'd change the last
+  // sentence slightly so we don't say CIS work is 'not a job'". The correction is
+  // the same — a Yes here needs SA102 pages this flow cannot produce — but it now
+  // works by pointing at where the work DOES go, rather than by denying it is a
+  // job, which is a claim we never needed to make.
   employment:
-    "Yes if you also had a job with an employer at any point in the year — the kind with payslips and a P60 or P45. Your CIS work is not a job, even though tax was taken off.",
+    "Yes if you also had a job with an employer at any point in the year — the kind with payslips and a P60 or P45. Your CIS subcontracting work goes under self-employment instead, even though tax was deducted from your payments.",
 
   // The one question that must be Yes for the flow to continue, so the hint says
   // why it is Yes rather than instructing them to pick it.
@@ -79,35 +107,65 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
     "Yes only if you are formally in business with someone as a partnership, and get a partnership statement each tax year. Working on the same site as other subcontractors is not a partnership.",
 
   // Reads as "do you own a house". The examples are the point.
+  //
+  // Softened by Aaron (2026-08-18) — "I'd make this slightly less definitive". The
+  // old closing line ("Simply living in your own home is not income") stated a
+  // rule; his keeps the same steer but ends in a way out, because whether a given
+  // property receipt belongs on the return is not always obvious.
   ukProperty:
-    "Yes if you were paid rent for property or land in the UK — including a lodger, a room let out, or a holiday let. Simply living in your own home is not income.",
+    "Yes if you received income from property or land in the UK — for example, from renting out a house, flat, room or other property. Simply living in your own home does not count. If you're unsure whether your property income needs to go on the return, ask us.",
 
+  // Softened for the same reason, in his words: "again, just soften it slightly".
+  // The exceptions he has in mind are real and not enumerable in a hint, so the
+  // hint stops trying and says so.
   foreign:
-    "Yes if you had money from outside the UK — working abroad, a property in another country, an overseas pension, or interest from a foreign bank account.",
+    "Yes if you had foreign income — for example, income from working abroad, property in another country, an overseas pension or interest from a foreign bank account. There are some exceptions, so if you had any income from outside the UK and are unsure, ask us.",
 
-  // The hardest of the nine. The last sentence is the useful part: it gives a
-  // test they can actually apply, because being a beneficiary is something you
-  // are told about.
+  // The hardest of the nine, and the one Aaron rewrote most firmly.
+  //
+  // The old closing line offered a test — "if nobody has ever told you that you
+  // are a beneficiary of one, it is No" — on the reasoning that being a
+  // beneficiary is something you get told about. He rejected exactly that
+  // (2026-08-18): "I don't want us saying it is definitely No based on an
+  // assumption." A test that is usually right still produces a definitive wrong
+  // answer on a signed return when it is not, so it is now "likely" plus a way
+  // out. See drafting rule 5.
   trusts:
-    "Yes if money or property came to you from a trust, a settlement, or the estate of someone who has died. This is rare — if nobody has ever told you that you are a beneficiary of one, it is No.",
+    "Yes if you received income from a trust, settlement, or the estate of someone who has died. This is uncommon, so if none of those sound familiar it is likely to be No. If you're unsure, ask us.",
 
-  // Deliberately names the van and tools as NOT capital gains. They are plant and
-  // machinery under the cash basis, so selling them is trading income, not a gain
-  // (Aaron, 7 Aug 2026) — a subbie who answers Yes here would be blocked from a
-  // return they are entitled to.
+  // ⚠️ THIS HINT USED TO NAME THE VAN AND TOOLS AS CATEGORICALLY NOT CAPITAL
+  // GAINS, on the reasoning that under the cash basis (Aaron, 7 Aug 2026) they are
+  // plant and machinery, so selling them is trading income rather than a gain —
+  // and a subbie who answered Yes would be blocked from a return they can have.
+  //
+  // Aaron overruled the PHRASING, not the tax (2026-08-18): "I don't want us
+  // categorically saying that vans and tools do not count, as there can be
+  // exceptions depending on the circumstances." So the cash-basis ruling does NOT
+  // license an absolute statement here, and a later editor should not reinstate
+  // one by reasoning back from it. The disposal of previously-expensed kit is
+  // still handled as trading income elsewhere (config/disposal.ts) — that is where
+  // the cash-basis consequence belongs, not in a hint that must cover every case.
   capitalGains:
-    "Yes if you sold or gave away something that had gone up in value — a second property, shares, or land. Selling your own home, your van or your tools does not count here.",
+    "Yes if you sold, gave away or otherwise disposed of something that may have made a taxable gain — for example, a second property, shares or land. Selling your own home or business equipment does not automatically mean you need these pages. If you sold something valuable and are unsure, ask us.",
 
-  // "FIG regime" is unreadable. Residence is the part a subbie can answer, and
-  // arriving in or leaving the UK is what the FIG regime turns on anyway.
+  // "FIG regime" is unreadable, and the old hint dealt with that by reducing the
+  // question to where they lived. Aaron: "this needs changing because it is
+  // broader than simply whether they lived in the UK for the whole year."
+  //
+  // So the hint now NAMES the FIG regime rather than hiding it, and lists the
+  // cases that reach this page — including arriving in the UK after living
+  // abroad, which the old wording missed entirely. Longer on purpose: the
+  // alternative was short and wrong.
   residence:
-    "Yes if you were not living in the UK for the whole tax year, or you moved to or from the UK during it. If you have lived and worked in the UK all year, it is No.",
+    "Yes may apply if you were not UK resident for the whole tax year, moved to or from the UK, had recently become UK resident after living abroad, or may be eligible for the foreign income and gains (FIG) regime. If any of these apply, or you're unsure about your UK residence, ask us.",
 
   // Genuinely open-ended, so the honest hint names the sorts of thing it covers
-  // and gives the typical case. Phrased as "have nothing to add" rather than
-  // "answer No" on purpose — see drafting rule 3 and the test that enforces it.
+  // and gives the typical case. Phrased as "will not need this section" rather
+  // than "answer No" on purpose — see drafting rule 3 and the test that enforces
+  // it. Aaron amended the examples (2026-08-18), adding pension tax charges and
+  // narrowing "most subcontractors" to those with straightforward CIS income.
   additionalInformation:
-    "Yes if you have income or reliefs that the rest of the return does not cover — things like share schemes, certain lump sums, or losses carried over from earlier years. Most subcontractors doing only CIS work have nothing to add here.",
+    "Yes if you have less common types of income, tax reliefs or other information that the main return does not cover — for example, certain lump sums, share schemes, losses from earlier years or some pension tax charges. Most subcontractors with straightforward CIS income will not need this section.",
 };
 
 /**

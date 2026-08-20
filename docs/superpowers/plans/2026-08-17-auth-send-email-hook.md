@@ -1,5 +1,49 @@
 # Auth Send Email Hook Implementation Plan
 
+> ## ⏸ STATUS: OPTIONAL — DEPRIORITIZED 18 Aug 2026. Do not pick this up as deliverability work.
+>
+> **The problem this plan existed to solve is already fixed, by something else.** Auth
+> mail was being junked by Outlook at `SCL 5`, and the theory was that HTML-only mail
+> with no `text/plain` part looked like phishing — which is what Stage 2 was for, since
+> that part is impossible to add while Supabase composes the MIME (§1 of the spec).
+>
+> The actual cause was the **link**. Disabling SendGrid **Click Tracking and Open
+> Tracking** on the sending subuser took Outlook from **SCL 5 (Junk) to SCL 1 (Inbox)**
+> immediately — no DNS, no code, no template change. Two competing explanations were
+> eliminated first, so this is a measured result and not a guess:
+>
+> - **Authentication was never it** — `spf=pass`, `dkim=pass`, `dmarc=pass`,
+>   `compauth=pass reason=100`, `BCL:0` throughout, i.e. Outlook's best verdicts.
+> - **Thin content was not it either** — PR #326 took the visible body from 123 to 905
+>   characters (7.4×) and the score did not move a single point.
+>
+> **What that leaves.** The missing `text/plain` part is now a tidiness item, not a
+> deliverability fix. Nothing observed is attributable to it, and the one measurement
+> aimed at it came back negative.
+>
+> **Why that matters more than "it's cheap to build".** The hook sits on the critical
+> path of *every* sign-in: GoTrue allows **5s per attempt, 3 attempts, 2s backoff**, and
+> then **fails the auth request** — including the admin dashboard's only way in. Enabling
+> it is also **all-or-nothing across `email_action_type`**, so it cannot be trialled on
+> one template. Taking a real availability risk on the front door to add a MIME part
+> nobody has shown a symptom for is the wrong trade.
+>
+> **Sibling task closed, not completed.** "Turn on SendGrid link branding so auth links
+> come from a Quibo domain" was closed on 18 Aug 2026 as **not needed** — turning the
+> redirector off removes it from the path entirely, whereas branding it (`link.quibo.co.uk`)
+> keeps a third party seeing the confirmation token on every click. Only revisit branding
+> if click analytics are ever actively wanted.
+>
+> **The plan below is unchanged and still correct** — every task, interface and constraint
+> stands as written, and Stage 1 remains merged and pushed as its rollback floor. Pick it
+> up if a genuine reason appears (a receiving domain that demonstrably requires
+> multipart, or wanting auth mail off Supabase's mailer for its own sake). Do not pick it
+> up to chase a spam score; that score is 1.
+>
+> Evidence trail: spec §1 (why a template cannot add the part), and the deliverability
+> measurements recorded against Things `6ZZ98ivZHDtcxjSKJX2zZa` /
+> `VMGBbdo3iN53wVteAu4yRK`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Take auth email composition off Supabase's mailer and onto our Worker, so every auth email ships a real `text/plain` part alongside the branded HTML.

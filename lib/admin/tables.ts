@@ -209,8 +209,19 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   tr2_refusals: {
     title: "Blocked returns",
     table: "tr2_refusals",
+    // ⚠️ THE COUNT IS NO LONGER A BUILD SIGNAL FOR MOST OF THESE KEYS, and the description says
+    // so because the obvious reading of a big number is now wrong. Aaron decided the segments
+    // on 2026-08-18, independently of volume: "Flat no for; 3,5,6,7 and 8" — partnership,
+    // foreign, trusts, capital gains and residence are a permanent no. "1 and 4 we will have to
+    // build when someone says they have this" — employment and UK property are build-on-demand.
+    // "9 this very much depends on what is said, maybe flat no to keep scalable" — additional
+    // information is undecided, leaning no.
+    //
+    // So a large trust-income count means "say no confidently", not "build it". Recording every
+    // key is still right: the anonymous-refusal and keys-not-labels reasoning in
+    // lib/filing/refusal-store.ts is unaffected, and a decided no still wants its volume known.
     description:
-      "Returns we couldn't prepare, and which TR2 answer stopped them — the build-priority signal for the next return segment.",
+      "Returns we couldn't prepare, and which TR2 answer stopped them. Aaron has ruled partnership, foreign, trusts, capital gains and residence a permanent no — a high count there means say no confidently, not build it. Employment and UK property are build-on-demand.",
     icon: FileCheck2,
     orderBy: "refused_at",
     select: "id, refused_at, lead_id, tax_year, blocked_keys",

@@ -19,6 +19,7 @@
 
 import { UserRound } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,8 @@ export interface ChatMessage {
   body: string | null;
   status: string | null;
   sent_at: string | null;
+  /** Set when staff marked this inbound message as needing no reply (see the header). */
+  handled_at: string | null;
 }
 
 // Pin the timezone so server (UTC) and client (local) render the same time —
@@ -80,12 +83,39 @@ export function ChatThread({
   smsConfigured?: boolean;
   canReply?: boolean;
 }) {
+  const router = useRouter();
   const [messages, setMessages] =
     React.useState<ChatMessage[]>(initialMessages);
   const [text, setText] = React.useState("");
   const [confirming, setConfirming] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Dismissal state, derived from the messages themselves rather than a prop: the newest
+  // message decides, and the AutoRefresh re-sync already keeps `messages` current, so
+  // there is nothing extra to keep in step. `pendingHandled` holds the optimistic value
+  // between the click and the next server render.
+  const [pendingHandled, setPendingHandled] = React.useState<boolean | null>(
+    null,
+  );
+  // Deliberately separate from the composer's `error`: that state only ever renders inside
+  // the `canSendOnChannel` branch of the composer, which is FALSE exactly when the WhatsApp
+  // window is closed and SMS isn't configured — precisely the state this button exists for.
+  // Reusing `error` would optimistically revert the flag on a failed dismissal while showing
+  // the staff member nothing. This renders in the header instead, which is unconditional.
+  const [handledError, setHandledError] = React.useState<string | null>(null);
+  // In-flight guard for the dismiss/undo button, mirroring `sending` above: without it a
+  // real double-click sends `next` and then its negation as two concurrent POSTs, and
+  // whichever response lands last — not the click order — would decide the final state.
+  // `handledSending` drives the button's `disabled` prop for the UI; the actual
+  // re-entrancy check below reads `handledInFlight` (a ref), because React batches state
+  // updates — two clicks dispatched back-to-back, before the next render flushes, would
+  // both read the SAME (stale) `handledSending` value from their closures. A ref is
+  // mutated and read synchronously, so it can't race with itself that way.
+  const [handledSending, setHandledSending] = React.useState(false);
+  const handledInFlight = React.useRef(false);
+  const newest = messages[messages.length - 1];
+  const canDismiss = newest?.direction === "inbound";
+  const isHandled = pendingHandled ?? Boolean(newest?.handled_at);
   // Default to the channel that can actually send now: WhatsApp inside its 24h
   // window, else SMS when configured (SMS has no window).
   const [channel, setChannel] = React.useState<Channel>(
@@ -98,6 +128,15 @@ export function ChatThread({
   // each AutoRefresh tick on the inbox — which is how new messages arrive without a reload.
   React.useEffect(() => {
     setMessages((shown) => mergeThreadMessages(initialMessages, shown));
+    // Server truth supersedes the optimistic flag; keeping it would pin the button to a
+    // stale value after an undo made elsewhere (or in another tab).
+    //
+    // This reset fires on EVERY AutoRefresh tick (initialMessages gets a new identity
+    // each poll, changed or not), so a tick landing between the click and the server
+    // commit can briefly show the button's pre-click state before the next server render
+    // corrects it. That flicker is expected and self-healing — do not remove this reset to
+    // "fix" it, which would instead pin the button to a stale value indefinitely.
+    setPendingHandled(null);
   }, [initialMessages]);
   // Auto-scroll to the newest message. messages.length is an intentional trigger
   // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
@@ -139,6 +178,9 @@ export function ChatThread({
           body: value,
           status: "sent",
           sent_at: new Date().toISOString(),
+          // Meaningless on an outbound row (see the ChatMessage doc comment) but the
+          // field is required, so this optimistic literal carries it as null.
+          handled_at: null,
         };
         setMessages((m) => [...m, appended]);
         setText("");
@@ -152,6 +194,63 @@ export function ChatThread({
       setConfirming(false);
     } finally {
       setSending(false);
+    }
+  }
+
+  /**
+   * Mark the thread as needing no reply, or undo it. Optimistic: the button flips at
+   * once and `router.refresh()` re-renders the page so the sidebar badge follows. A
+   * failure puts the button back rather than leaving a lie on screen.
+   *
+   * Sends `expectedMessageId` — the id of the newest message THIS component actually
+   * rendered — so the server can refuse (409) if a new message has arrived since: without
+   * that compare-and-swap, the route would resolve "newest" fresh at write time and could
+   * stamp a message nobody has read, silently clearing the badge for a thread that still
+   * needs a reply.
+   */
+  async function setHandled(next: boolean) {
+    // handledInFlight guards the in-flight window: a real double-click fires `next` and
+    // then its negation (isHandled flips synchronously off the optimistic value) as two
+    // concurrent POSTs whose winner would otherwise be whichever response lands last, not
+    // the user's intent. Checked via the ref (see its declaration above), not the
+    // `handledSending` state, so two clicks arriving before React re-renders still see
+    // each other.
+    if (!contact || !newest || handledInFlight.current) return;
+    const expectedMessageId = newest.id;
+    handledInFlight.current = true;
+    setHandledSending(true);
+    setPendingHandled(next);
+    setHandledError(null);
+    try {
+      const res = await fetch("/api/admin/whatsapp/handled", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contact, handled: next, expectedMessageId }),
+      });
+      if (res.status === 409) {
+        // thread_moved_on: the server resolved a different message than the one this
+        // component rendered — a new message arrived. Nothing was written server-side, so
+        // revert the optimistic flag and pull the new message in via refresh() rather than
+        // silently retrying against a thread the staff member hasn't actually seen.
+        setPendingHandled(null);
+        setHandledError(
+          "A new message arrived — review it before marking this thread as needing no reply.",
+        );
+        router.refresh();
+        return;
+      }
+      if (!res.ok) {
+        setPendingHandled(null);
+        setHandledError("Could not update this thread.");
+        return;
+      }
+      router.refresh();
+    } catch {
+      setPendingHandled(null);
+      setHandledError("Could not update this thread.");
+    } finally {
+      handledInFlight.current = false;
+      setHandledSending(false);
     }
   }
 
@@ -189,6 +288,11 @@ export function ChatThread({
           leadName={leadName}
           leadHref={leadHref}
           windowOpen={windowOpen}
+          canDismiss={canDismiss}
+          isHandled={isHandled}
+          onSetHandled={setHandled}
+          handledSending={handledSending}
+          handledError={handledError}
         />
       ) : null}
 
@@ -347,21 +451,42 @@ export function ChatThread({
 }
 
 /**
- * Thread header: avatar + name/number, the 24h-window badge, and an optional "View lead"
- * link. Pure — no state — so the caller decides entirely via props whether there is
- * anything to identify (this only renders when ChatThread has a non-null `contact`) and
- * whether a lead link makes sense (`leadHref`, never derived here from a bare `leadId`).
+ * Thread header: avatar + name/number, the 24h-window badge, the "no reply needed"
+ * dismissal control, and an optional "View lead" link. Pure — no state — so the caller
+ * decides entirely via props whether there is anything to identify (this only renders
+ * when ChatThread has a non-null `contact`), whether there is anything to dismiss
+ * (`canDismiss`), and whether a lead link makes sense (`leadHref`, never derived here
+ * from a bare `leadId`).
  */
 function ChatThreadHeader({
   contact,
   leadName,
   leadHref,
   windowOpen,
+  canDismiss,
+  isHandled,
+  onSetHandled,
+  handledSending,
+  handledError,
 }: {
   contact: string;
   leadName?: string | null;
   leadHref?: string | null;
   windowOpen: boolean;
+  /** Whether the newest message is inbound — there is nothing to dismiss otherwise. */
+  canDismiss: boolean;
+  isHandled: boolean;
+  onSetHandled: (next: boolean) => void;
+  /** True while a dismiss/undo POST is in flight — disables the button so a double-click
+   * can't fire two concurrent, contradictory requests. */
+  handledSending: boolean;
+  /**
+   * Set when a dismissal/undo POST failed. Rendered here — unconditionally, alongside the
+   * button — rather than inside the composer's `error`, because the composer's error text
+   * only renders when `canSendOnChannel` is true, which is false exactly when the window is
+   * closed and SMS isn't configured: the one state this whole button exists to handle.
+   */
+  handledError: string | null;
 }) {
   // The person, or the number when the thread isn't matched to a lead.
   const headerLabel = conversationLabel({ leadName, contact });
@@ -396,6 +521,47 @@ function ChatThreadHeader({
           </div>
         ) : null}
       </div>
+      {/* Deliberately NOT gated on the 24h window. A closed window is exactly when this
+          is the only way to clear the thread — the composer cannot send there — and an
+          open-window thread may still need no reply ("ok, thanks"). Undo is always
+          offered: a mis-click would otherwise bury a real customer permanently, since the
+          badge is the only thing that would have surfaced them.
+          Handled state shows a non-interactive Badge (rather than folding the phrase into
+          the button's own label) so the accessible name of the Undo button stays just
+          "Undo" — a label containing "no reply needed" would also match a test looking
+          for the OFFER to dismiss, making the two states indistinguishable by role name. */}
+      {canDismiss ? (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            {isHandled ? (
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                No reply needed
+              </Badge>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={handledSending}
+              aria-label={
+                isHandled
+                  ? "Undo — this thread needs a reply after all"
+                  : undefined
+              }
+              onClick={() => onSetHandled(!isHandled)}
+            >
+              {isHandled ? "Undo" : "No reply needed"}
+            </Button>
+          </div>
+          {/* Always reachable whenever the button is, unlike the composer's own `error` —
+              see the handledError prop doc above for why that distinction matters here. */}
+          {handledError ? (
+            <p className="text-xs text-destructive" role="alert">
+              {handledError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {leadHref ? (
         <Link
           href={leadHref}

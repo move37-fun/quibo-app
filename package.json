@@ -21,6 +21,7 @@
     "seed:admins": "node scripts/seed-admins.mjs",
     "backfill:whatsapp": "node scripts/backfill-whatsapp.mjs",
     "import:lead-cohort": "tsx scripts/import-lead-cohort.ts",
+    "probe:anthropic-key": "node scripts/probe-anthropic-key.mjs",
     "probe:plaid": "tsx scripts/plaid-sandbox-probe.mts",
     "probe:stripe": "tsx scripts/stripe-test-probe.mts",
     "probe:truelayer": "tsx scripts/truelayer-sandbox-probe.mts",

@@ -42,6 +42,13 @@ function inputWithFirstYearCar(opts: {
   costPence: number;
   co2: number;
   privateUsePercent: number;
+  /**
+   * Only meaningful for a zero-emission car, where it selects between the 100%
+   * first-year allowance (box 24.1) and the main pool (box 25). Defaults to `true`
+   * so the existing cases keep testing what they were written to test; production
+   * has no such default and withholds instead.
+   */
+  newAndUnused?: boolean;
 }): RecomputeInput {
   return input({
     answers: [
@@ -64,6 +71,14 @@ function inputWithFirstYearCar(opts: {
         privateUsePercent: opts.privateUsePercent,
       },
       {
+        questionId: "vehicle_finance_type:v1",
+        kind: "vehicle_finance_type",
+        vehicleId: "v1",
+        // Bought outright — the ordinary case. A lease or PCP would yield no
+        // allowance at all (Aaron, 2026-08-18), which these tests are not about.
+        financeType: "outright",
+      },
+      {
         questionId: "vehicle_acquisition:v1",
         kind: "vehicle_acquisition",
         vehicleId: "v1",
@@ -75,6 +90,16 @@ function inputWithFirstYearCar(opts: {
         kind: "vehicle_co2",
         vehicleId: "v1",
         co2GramsPerKm: opts.co2,
+      },
+      // A ZERO-EMISSION car needs this answer or the allowance is withheld (Aaron,
+      // 2026-08-18 — the 100% is for new and unused cars only). Included
+      // unconditionally rather than only for `co2 === 0`, so the fixture reads the
+      // same for every case and a non-zero-emission car simply ignores it.
+      {
+        questionId: "vehicle_new_and_unused:v1",
+        kind: "vehicle_new_and_unused",
+        vehicleId: "v1",
+        newAndUnused: opts.newAndUnused ?? true,
       },
     ],
   });
@@ -95,6 +120,12 @@ function inputWithOlderCar(): RecomputeInput {
         vehicleId: "v1",
         method: "actuals",
         businessMiles: null,
+      },
+      {
+        questionId: "vehicle_finance_type:v1",
+        kind: "vehicle_finance_type",
+        vehicleId: "v1",
+        financeType: "outright",
       },
       {
         questionId: "vehicle_acquisition:v1",
@@ -401,21 +432,42 @@ describe("disposal proceeds", () => {
     proceedsPence,
   });
 
-  it("does NOT add declared proceeds to turnover while the box is unsigned", () => {
+  it("puts declared proceeds in box 10 and NEVER in turnover", () => {
+    // Aaron, 2026-08-18: "Don't add it to the CIS sales/turnover figure." Box 9 is
+    // the figure the customer declared from their CIS statements, so folding a sale
+    // into it misstates the one number they actually asserted.
     const withDisposal = recompute(input({ answers: [sold(45_000)] }));
     const without = recompute(input({ answers: [] }));
     if (!withDisposal.ok || !without.ok) throw new Error("expected ok");
 
-    // Identical boxes: the £450 sale has moved nothing. Adding it to the wrong
-    // box would still reconcile, which is why this must be all-or-nothing.
-    expect(withDisposal.result.boxes).toEqual(without.result.boxes);
-    expect(withDisposal.result.taxDuePence).toBe(without.result.taxDuePence);
+    expect(withDisposal.result.boxes.box9).toBe(without.result.boxes.box9);
+    expect(withDisposal.result.boxes.box10).toBe(450);
+    expect(without.result.boxes.box10).toBeNull();
   });
 
-  it("REPORTS the withheld proceeds so the customer is not left guessing", () => {
+  it("still reaches box 21, because the form's sum includes box 10", () => {
+    // The move changes the COMPOSITION, not the tax: SES 1 prints box 21 = box 9 +
+    // box 10 − box 20. If box 10 were filled without box 21 following, profit would
+    // be understated by exactly the proceeds and every figure below it would agree.
+    const withDisposal = recompute(input({ answers: [sold(45_000)] }));
+    const without = recompute(input({ answers: [] }));
+    if (!withDisposal.ok || !without.ok) throw new Error("expected ok");
+
+    expect(withDisposal.result.boxes.box21).toBe(
+      without.result.boxes.box21 + 450,
+    );
+    expect(withDisposal.result.taxDuePence).toBeGreaterThan(
+      without.result.taxDuePence,
+    );
+  });
+
+  it("reports NOTHING as withheld now that the proceeds are in the figures", () => {
+    // The withheld report existed to make a gap loud while the box was unsigned.
+    // With the proceeds actually in box 10, still reporting them would tell the
+    // customer their figure is incomplete when it is not.
     const out = recompute(input({ answers: [sold(45_000)] }));
     if (!out.ok) throw new Error("expected ok");
-    expect(out.result.withheldDisposalPence).toBe(45_000);
+    expect(out.result.withheldDisposalPence).toBeNull();
   });
 
   // A customer who answered "no" has nothing missing from their figure, and

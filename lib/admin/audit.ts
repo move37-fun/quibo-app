@@ -72,7 +72,15 @@ export type AuditAction =
    * because it is a separate disclosure with its own gate — enabling one must
    * never imply the other.
    */
-  | "categorise_proposed";
+  | "categorise_proposed"
+  /**
+   * An admin marked a customer's message as needing no reply (or undid that). Recorded
+   * because it is a judgement about a real person that makes them disappear from the
+   * queue: without this row, a thread that was dismissed and one that was answered look
+   * the same afterwards. `outcome` is always "success" — the refusals here are a bad
+   * request or a failed write, not a guard denying a permitted action.
+   */
+  | "thread_handled";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

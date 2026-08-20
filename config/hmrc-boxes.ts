@@ -43,9 +43,17 @@ import type { RefundEstimate } from "@/lib/engine/types";
  *  totals so can be done via a formula." Both formulas are printed on the form itself:
  *      box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
  *      box 31 = box 28 + box 30 − box 29
- *  and this simplified route populates NONE of boxes 22–27, 29 or 30, so both collapse
- *  to box 21. That collapse is the whole reason a formula is safe here — if any of those
- *  boxes ever gains a value, `computeSa103sBoxes` must implement the real sums instead.
+ *  THE COLLAPSE THIS BLOCK USED TO DESCRIBE IS GONE. It read "this simplified route
+ *  populates NONE of boxes 22–27, 29 or 30, so both collapse to box 21", with the
+ *  condition on it: "if any of those boxes ever gains a value, `computeSa103sBoxes`
+ *  must implement the real sums instead." That condition has FIRED TWICE — box 25 on
+ *  7 Aug 2026 (a car on actual costs) and box 24.1 on 18 Aug 2026 (the 100% allowance
+ *  on a new, unused zero-emission car) — and the real sums are implemented:
+ *      box 28 = box 21 − box 24.1 − box 25
+ *      box 31 = box 28
+ *  Box 31 still collapses, because boxes 29 and 30 remain unwritten. Box 28 does NOT.
+ *  `computeSa103sBoxes` stays the authority on the live sums — this block records what
+ *  Aaron approved and why a formula was safe here, so keep the two in step by hand.
  *
  *  OVERRIDING RULE (Aaron): the trade-average expense % must NEVER feed the filing
  *  return. Box 20 must be the subbie's REAL expenses only. The assist has no expense
@@ -84,9 +92,12 @@ export const SA103S_FORM_VERSION = "2025-26";
  * A named constant rather than a comment because most of this decision's consequences
  * are still met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or boxes 23,
  * 24, 25.1, 25.2 or 26, so they come out unticked and empty because nothing writes
- * them. Box 25 is the ONE EXCEPTION — a car claimed on actual costs writes it
- * deliberately, via `computeSa103sBoxes` — so it has left `SA103S_CASH_BASIS_EMPTY_BOXES`
- * below while the rest stay on the list. Nothing stated the requirement and nothing
+ * them. Boxes 25 and 24.1 are the TWO EXCEPTIONS — a car claimed on actual costs writes
+ * one or the other deliberately, via `computeSa103sBoxes` — so box 25 has left
+ * `SA103S_CASH_BASIS_EMPTY_BOXES` below while the rest stay on the list. Box 24.1 was
+ * never ON that list to leave it: an unconsidered blank rather than a deliberate one,
+ * even though this docblock's own "boxes 23, 24, 25.1, 25.2 or 26" reads as covering it.
+ * Trust the list, not the prose around it. Nothing stated the requirement and nothing
  * tested it, so a future change adding one of the REMAINING boxes would have silently
  * altered a declaration the subbie signs.
  *
@@ -202,10 +213,12 @@ export const SA103S_SHORT_FORM_TURNOVER_LIMIT = 90_000;
  */
 export type Sa103sBoxKey =
   | "turnover" // box 9
+  | "otherBusinessIncome" // box 10 — disposal proceeds; NOT part of CIS turnover
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
-  | "netProfit" // box 21 — box 9 − box 20
-  | "capitalAllowances" // box 25 — a car claimed on actual costs; nil for everyone else
-  | "netBusinessProfit" // box 28 — = box 21 − box 25; only if positive
+  | "netProfit" // box 21 — box 9 + box 10 − box 20
+  | "capitalAllowances" // box 25 — writing-down allowances on a car on actual costs
+  | "zeroEmissionCarAllowance" // box 24.1 — the 100% FYA on a new, unused electric car
+  | "netBusinessProfit" // box 28 — = box 21 − box 24.1 − box 25; only if positive
   | "totalTaxableProfits" // box 31 — = box 28 on this route; only if positive
   | "cisDeducted"; // box 38
 
@@ -262,6 +275,18 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     hint: "The total you were paid before CIS tax was deducted, including materials.",
   },
   {
+    box: "10",
+    key: "otherBusinessIncome",
+    // The form's own printed heading, read off the 2025-26 template: SES 1 prints
+    // "10 Any other business income not included in box 9", in the right column
+    // beside box 9.
+    label: "Any other business income not included in box 9",
+    // Same hazard as box 25's hint — never invite the subbie to supply their own
+    // figure — and here it is sharper, because on the estimate-based guide nothing
+    // about a disposal is ever asked, so this box is always `notApplicable` there.
+    hint: "Money from your business that isn't in your CIS turnover — for example selling tools or equipment you'd already claimed as an expense. Where we've worked out a figure, it's shown above; where no amount is shown, the box stays empty.",
+  },
+  {
     box: "20",
     key: "totalAllowableExpenses",
     label: "Total allowable expenses",
@@ -272,6 +297,18 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     key: "netProfit",
     label: "Net profit",
     hint: "What's left after taking your costs and expenses off your turnover.",
+  },
+  {
+    box: "24.1",
+    key: "zeroEmissionCarAllowance",
+    // The form's own printed heading, read off the 2025-26 template: SES 2 prints
+    // "24.1 Zero-emission car allowance", directly ABOVE box 25 in the left column.
+    label: "Zero-emission car allowance",
+    // Same hazard as box 25's hint, and the same resolution: never invite the subbie to
+    // supply their own figure. On the estimate-based guide this box is always
+    // `notApplicable` (the calculator asks nothing about a vehicle), so the sentence must
+    // be true where no figure exists as well as where one does.
+    hint: "Tax relief for a brand-new electric car, bought new and unused. Where we've worked out a figure, it's shown above — where no amount is shown, the box stays empty.",
   },
   {
     box: "25",
@@ -446,6 +483,18 @@ export interface Sa103sBoxValue {
 export interface Sa103sFigures {
   /** Turnover (→ box 9) — gross, includes labour + materials (£). */
   turnover: number;
+  /**
+   * Other business income (→ box 10), in POUNDS. Today this is the sale proceeds
+   * of kit the subbie previously expensed.
+   *
+   * Aaron, 2026-08-18: "Put the proceeds into other business income rather than
+   * turnover. Keep it separate from the normal CIS turnover figure… Don't add it
+   * to the CIS sales/turnover figure."
+   *
+   * REQUIRED, never optional with a default, on the same reasoning as
+   * `capitalAllowances`: every call site states its figure and `0` is a real nil.
+   */
+  otherBusinessIncome: number;
   /** Total allowable expenses (→ box 20) — single figure, the subbie's REAL expenses (£). */
   totalAllowableExpenses: number;
   /** CIS tax deducted (→ box 38) (£). */
@@ -455,18 +504,50 @@ export interface Sa103sFigures {
    * default: every call site must state its figure, and `0` is a real nil (the
    * calculator estimate and the box guide have no vehicle at all, so they can
    * never yield one).
+   *
+   * WRITING-DOWN ALLOWANCES ONLY since 2026-08-19 — main rate and special rate. The
+   * 100% first-year zero-emission allowance has its own box below.
    */
   capitalAllowances: number;
+  /**
+   * The 100% first-year allowance on a NEW AND UNUSED zero-emission car, for box
+   * 24.1, in POUNDS.
+   *
+   * Aaron, 2026-08-18: "box 24.1 for the 100% zero-emission car allowance; box 25
+   * for the normal writing-down allowances on cars. So please change the current
+   * build."
+   *
+   * REQUIRED and separate rather than folded into `capitalAllowances`, because box
+   * 28 subtracts them BOTH and the two are different boxes on the page. Folding
+   * them would print the whole relief in box 25, which is the misdeclaration his
+   * ruling corrects — and it would reconcile against every other figure.
+   */
+  zeroEmissionCarAllowance: number;
 }
 
 /** The SA103S box figures, each a whole-pound integer ready for the form. */
 export interface Sa103sBoxFigures {
   /** Box 9 — turnover. */
   box9: number;
+  /**
+   * Box 10 — any other business income not included in box 9. `null` when nil, so
+   * the comb stays untouched rather than printing a 0 nobody asserted.
+   */
+  box10: number | null;
   /** Box 20 — total allowable expenses. */
   box20: number;
-  /** Box 21 — net profit (box 9 − box 20). */
+  /** Box 21 — net profit. THE FORM'S OWN SUM: box 9 + box 10 − box 20. */
   box21: number;
+  /**
+   * Box 24.1 — the 100% first-year allowance on a NEW AND UNUSED zero-emission
+   * car. `null` when nil, on the same reasoning as box 25: a printed 0 asserts a
+   * nil allowance nobody made, and the filler's "absent => skip" branch leaves
+   * the cells alone.
+   *
+   * Aaron, 2026-08-18: "box 24.1 for the 100% zero-emission car allowance; box 25
+   * for the normal writing-down allowances on cars."
+   */
+  box24_1: number | null;
   /**
    * Box 25 — other capital allowances. `null` when nil, so the comb stays
    * untouched rather than printing a 0 the subbie never asserted. Cars only:
@@ -504,10 +585,12 @@ export interface Sa103sBoxFigures {
  * Two boundaries worth stating, because both are load-bearing:
  *  - These are used ONLY for whole-pound boxes. SA110 carries pence and is
  *    unaffected — do not apply them there (`moneyCombChars` handles that form).
- *  - Derived boxes are NOT rounded again. box21 = box9 − box20 is computed from
- *    two already-rounded integers, so it inherits the favourable direction for
- *    free (income floored, costs ceiled ⇒ profit at its smallest). Rounding it
- *    a second time could only push it back the other way.
+ *  - Derived boxes are NOT rounded again. box21 = box9 + box10 − box20 is
+ *    computed from three already-rounded integers, so it inherits the favourable
+ *    direction for free (both income terms floored, costs ceiled ⇒ profit at its
+ *    smallest). Rounding it a second time could only push it back the other way.
+ *    Box 10 is INCOME and so is floored like box 9 — rounding it up would be the
+ *    one direction that breaks the argument, not just the formula.
  */
 export function roundIncomeDown(value: number): number {
   return Math.floor(value);
@@ -532,13 +615,20 @@ export function roundCostUp(value: number): number {
  * (HMRC's boxes take a bare whole-pound number).
  *
  *   box 9  = turnover
+ *   box 10 = other business income (disposal proceeds of previously-expensed kit; null
+ *            when nil). INCOME, so it is a term in box 21 — not a box-30 addition.
  *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
- *   box 21 = box 9 − box 20   ← the net-profit formula, defined once, here
- *   box 25 = capital allowances (a car claimed on actual costs — the ONE exception to the
- *            cash basis's otherwise-empty capital-allowance block; null when nil)
- *   box 28 = box 21 − box 25  ← the form's real sum, with every other term structurally
- *            empty on this route (see SA103S_CASH_BASIS_EMPTY_BOXES); only if positive
- *   box 31 = box 28           ← only if positive (see below)
+ *   box 21 = box 9 + box 10 − box 20   ← the net-profit formula, defined once, here
+ *   box 24.1 = the 100% first-year allowance on a new, unused zero-emission car
+ *   box 25 = writing-down allowances (a car claimed on actual costs; null when nil)
+ *   box 28 = box 21 − box 24.1 − box 25  ← the form's real sum. Its printed term is
+ *            "(boxes 22 to 25.2)", so BOTH allowance boxes are inside it. Its remaining
+ *            terms — boxes 22, 23, 24, 25.1, 25.2, 26 and 27 — are empty for TWO
+ *            different reasons: 23, 24, 25.1, 25.2 and 26 are named on
+ *            SA103S_CASH_BASIS_EMPTY_BOXES, while 22 and 27 are simply absent from
+ *            SA103S_BOX_MAP, so nothing writes them. Only if positive.
+ *   box 31 = box 28           ← collapses only because boxes 29 and 30 are absent from
+ *            SA103S_BOX_MAP too; only if positive (see below)
  *   box 38 = CIS deducted
  *
  * Callers own the "is this a real figure?" decision: `deriveSa103sValues` withholds
@@ -550,11 +640,34 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // 2026-08-10 ("A is correct"): round in the taxpayer's favour every time.
   // Income DOWN, expenses and tax paid UP. See roundIncomeDown / roundCostUp.
   const box9 = roundIncomeDown(figures.turnover);
+  // BOX 10 IS INCOME, so it rounds DOWN like box 9 — never up. Null rather than 0
+  // when nil, so the filler's "absent => skip" branch leaves the comb alone.
+  const box10 =
+    figures.otherBusinessIncome > 0
+      ? roundIncomeDown(figures.otherBusinessIncome)
+      : null;
   const box20 = roundCostUp(figures.totalAllowableExpenses);
   const box38 = roundCostUp(figures.cisDeducted);
-  // Net profit computed EXACTLY as box 9 − box 20 (Aaron) — not summed from expense lines,
-  // not read from any pre-computed profit. Both integers already, so this reconciles.
-  const box21 = box9 - box20;
+  // Net profit, computed as THE FORM'S OWN PRINTED SUM — not summed from expense
+  // lines, not read from any pre-computed profit. All integers already, so this
+  // reconciles.
+  //
+  // ⚠️ BOX 10 IS A TERM HERE, and leaving it out is invisible. SES 1 prints "21 Net
+  // profit – if your business income is more than your expenses (if box 9 + box 10
+  // minus box 20 is positive)". Filling box 10 while computing box 21 as box 9 −
+  // box 20 would understate profit by exactly the other income, and every figure
+  // BELOW box 21 — boxes 28, 31, the tax — would follow it consistently. Nothing on
+  // the page would look wrong.
+  const box21 = box9 + (box10 ?? 0) - box20;
+
+  // BOX 10.1 IS NOT WRITTEN BY ANYTHING HERE, and the form gives box 28 a SECOND
+  // formula when it is completed: "Or if you've completed box 10.1 (box 21 + box 26
+  // + box 27 minus box 10.1)". The trading income allowance is an alternative to
+  // deducting expenses at all, so it cannot coexist with the box 20 figure this
+  // route always produces — which is why we never populate it and the branch below
+  // implements only the primary sum. Named rather than left as an unexplained
+  // absence, because a subbie CAN write 10.1 on a printed return by hand, and doing
+  // so puts their box 28 on the other formula.
 
   // BOX 25 — capital allowances on a car claimed on actual costs. The ONE
   // exception to the cash basis's otherwise-empty capital-allowance block:
@@ -567,6 +680,15 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   const box25 =
     figures.capitalAllowances > 0
       ? roundCostUp(figures.capitalAllowances)
+      : null;
+
+  // BOX 24.1 — the 100% first-year allowance on a new, unused zero-emission car
+  // (Aaron, 2026-08-18). Same shape as box 25: null rather than 0 when nil, and
+  // rounded UP because a larger allowance is a smaller profit, which is the
+  // taxpayer's favour and the rule printed on the form.
+  const box24_1 =
+    figures.zeroEmissionCarAllowance > 0
+      ? roundCostUp(figures.zeroEmissionCarAllowance)
       : null;
 
   // Boxes 28 and 31 (Aaron, 3 Aug 2026). The form's printed formulas are
@@ -582,14 +704,19 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // Boxes 22–24, 25.1, 25.2, 26, 27, 29 and 30 remain structurally empty on the
   // cash basis (SA103S_CASH_BASIS_EMPTY_BOXES), which is why they are not terms
   // here — add one to the form and it must be added to this sum.
-  const netForTax = box21 - (box25 ?? 0);
+  // BOTH allowance boxes are subtracted. The form's printed term is "(boxes 22 to
+  // 25.2)", and 24.1 is inside that range — subtracting only box 25 would
+  // over-state profit by the whole zero-emission allowance and still reconcile
+  // against box 21, which is the failure mode this whole feature is guarded
+  // against.
+  const netForTax = box21 - (box24_1 ?? 0) - (box25 ?? 0);
 
   // Both boxes are "complete if positive" on the form, so a nil or negative
   // figure leaves them BLANK rather than printing a 0 (or a minus sign).
   const box28 = netForTax > 0 ? netForTax : null;
   const box31 = box28;
 
-  return { box9, box20, box21, box25, box28, box31, box38 };
+  return { box9, box10, box20, box21, box24_1, box25, box28, box31, box38 };
 }
 
 /**
@@ -635,9 +762,13 @@ export function deriveSa103sValues(
     turnover: b.totalPaidBeforeDeductions,
     totalAllowableExpenses: b.totalPaidBeforeDeductions - b.profit,
     cisDeducted: b.cisDeducted,
+    // The estimate asks nothing about selling kit, so it can never yield other
+    // business income either — a real nil, like the two allowance figures below.
+    otherBusinessIncome: 0,
     // The estimate has no vehicle, method or acquisition question at all, so it
     // can never yield a capital allowance — this is a real nil, not a stand-in.
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
   });
 
   // The trade-average default must never become a filing figure (Aaron). Without a real
@@ -655,6 +786,8 @@ export function deriveSa103sValues(
       totalTaxableProfits: withheld,
       cisDeducted: { value: boxes.box38 },
       capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+      otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,
+      zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
     };
   }
 
@@ -674,5 +807,7 @@ export function deriveSa103sValues(
     totalTaxableProfits: ifPositive(boxes.box31),
     cisDeducted: { value: boxes.box38 },
     capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
+    otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,
+    zeroEmissionCarAllowance: NOT_APPLICABLE_ON_THE_ESTIMATE,
   };
 }

@@ -33,6 +33,17 @@ export interface SaveAuthorisationInput {
   result: RecomputeResult;
   /** How many confirmed claims made up box 20. */
   claimCount: number;
+  /**
+   * The second-check warnings this customer was shown and confirmed, or an empty
+   * list when none fired.
+   *
+   * EVIDENCE, not a flag. Aaron's ruling (2026-08-18) is that a flag asks them to
+   * "double-check and confirm it", and a confirmation nobody recorded is not
+   * evidence of anything — so what they were told travels with the figures they
+   * authorised. Never re-derived on read: the thresholds behind these codes can
+   * change, and this must stay a record of what was actually on screen.
+   */
+  acknowledgedFlagCodes: readonly string[];
 }
 
 /**
@@ -64,6 +75,17 @@ export interface AuthorisedFigures {
    * fails to reconcile against itself.
    */
   box25: number | null;
+  /**
+   * Box 24.1 — the 100% first-year allowance on a new, unused zero-emission car.
+   * Null means no qualifying car (or an authorisation predating the column), and
+   * the box stays empty on the form.
+   *
+   * Snapshotted for the same reason as box25, and the stakes are higher: this is
+   * the largest single deduction the product can produce, so an authorisation that
+   * could not carry it would silently DROP the relief from the printed return
+   * while box 28 still reconciled against box 21.
+   */
+  box24_1: number | null;
 }
 
 export interface AuthorisationStore {
@@ -114,6 +136,13 @@ export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
     // Null means no car (or a nil allowance nobody asserted) and must reach the
     // row as null, never 0 — see AuthorisedFigures.box25.
     box25: result.boxes.box25,
+    box24_1: result.boxes.box24_1,
+    // Null rather than an empty array when nothing fired — see the migration on
+    // why the two are kept distinct.
+    acknowledged_flag_codes:
+      input.acknowledgedFlagCodes.length > 0
+        ? [...input.acknowledgedFlagCodes]
+        : null,
     box28: result.boxes.box28,
     box31: result.boxes.box31,
     box38: result.boxes.box38,
@@ -137,7 +166,7 @@ export function toRow(input: SaveAuthorisationInput): Record<string, unknown> {
 function toAuthorisedFigures(
   row: Record<string, unknown>,
 ): AuthorisedFigures | null {
-  const { tax_year, tax_region, box9, box20, box38, box25 } = row;
+  const { tax_year, tax_region, box9, box20, box38, box25, box24_1 } = row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
     return null;
   }
@@ -155,6 +184,13 @@ function toAuthorisedFigures(
   if (typeof box25 !== "number" && box25 !== null) {
     return null;
   }
+  // box24_1 is nullable on the same terms. `undefined` from a row selected before
+  // the column existed is NOT accepted — it would be indistinguishable from a
+  // corrupt record, and coercing it to null here would silently drop a real
+  // allowance if the select ever stopped asking for the column.
+  if (typeof box24_1 !== "number" && box24_1 !== null) {
+    return null;
+  }
   return {
     taxYear: tax_year,
     // Narrowed by the caller, which holds the region vocabulary; the store
@@ -163,6 +199,7 @@ function toAuthorisedFigures(
     taxRegion: tax_region as TaxRegion,
     box9,
     box25,
+    box24_1,
     box20,
     box38,
   };
@@ -224,7 +261,7 @@ class SupabaseAuthorisationStore implements AuthorisationStore {
   async latestForLead(leadId: string): Promise<AuthorisedFigures | null> {
     const { data, error } = await this.client
       .from("return_authorisations")
-      .select("tax_year, tax_region, box9, box20, box38, box25")
+      .select("tax_year, tax_region, box9, box20, box38, box25, box24_1")
       .eq("lead_id", leadId)
       .order("authorised_at", { ascending: false })
       .order("seq", { ascending: false })

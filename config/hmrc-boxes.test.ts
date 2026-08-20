@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   computeSa103sBoxes,
@@ -51,14 +52,20 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 20, 21, 25, 28, 31, 38 in reading order", () => {
-    // Box 25 sits between 21 and 28 because that is where the form prints it — the
-    // capital-allowances block comes after the net profit and before the taxable-profit
-    // calculation that subtracts it.
+  it("maps exactly Aaron's confirmed boxes 9, 10, 20, 21, 24.1, 25, 28, 31, 38 in reading order", () => {
+    // Boxes 24.1 and 25 sit between 21 and 28 because that is where the form prints
+    // them — the capital-allowances block comes after the net profit and before the
+    // taxable-profit calculation that subtracts it.
+    //
+    // 24.1 BEFORE 25, matching the template: SES 2's left column prints 23, 24, 24.1
+    // then 25 downward. Aaron added 24.1 on 2026-08-18 ("box 24.1 for the 100%
+    // zero-emission car allowance; box 25 for the normal writing-down allowances").
     expect(SA103S_BOX_MAP.map((b) => b.box)).toEqual([
       "9",
+      "10",
       "20",
       "21",
+      "24.1",
       "25",
       "28",
       "31",
@@ -66,8 +73,10 @@ describe("SA103S_BOX_MAP", () => {
     ]);
     expect(SA103S_BOX_MAP.map((b) => b.key)).toEqual([
       "turnover",
+      "otherBusinessIncome",
       "totalAllowableExpenses",
       "netProfit",
+      "zeroEmissionCarAllowance",
       "capitalAllowances",
       "netBusinessProfit",
       "totalTaxableProfits",
@@ -119,6 +128,8 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
     // No car on actuals in this fixture set — the pre-box-25 behaviour this
     // describe block still pins.
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("sets box 28 = box 21 and box 31 = box 28", () => {
@@ -168,6 +179,8 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
     totalAllowableExpenses: 9_000.5,
     cisDeducted: 8_400.5,
     capitalAllowances: 0,
+    zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("rounds turnover DOWN — income never inflated", () => {
@@ -198,6 +211,8 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       totalAllowableExpenses: 9_000,
       cisDeducted: 8_400,
       capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_000);
@@ -212,6 +227,8 @@ describe("computeSa103sBoxes — HMRC's rounding rule (Aaron, 2026-08-10)", () =
       totalAllowableExpenses: 9_000.1,
       cisDeducted: 8_400.1,
       capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
     });
     expect(b.box9).toBe(42_000);
     expect(b.box20).toBe(9_001);
@@ -402,6 +419,8 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
     turnover: 40_000,
     totalAllowableExpenses: 10_000,
     cisDeducted: 8_000,
+    zeroEmissionCarAllowance: 0,
+    otherBusinessIncome: 0,
   };
 
   it("leaves box 25 EMPTY when there is no capital allowance", () => {
@@ -423,6 +442,133 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
   it("rounds a capital allowance UP, in the taxpayer's favour", () => {
     const b = computeSa103sBoxes({ ...base, capitalAllowances: 1_200.01 });
     expect(b.box25).toBe(1_201);
+  });
+
+  // THE REGRESSION FOR BOX 10, and it is the same shape as the box-24.1 one below:
+  // the form states the sum, and omitting a term produces a figure that agrees with
+  // everything computed FROM it. SES 1 prints "21 Net profit … (if box 9 + box 10
+  // minus box 20 is positive)".
+  it("includes box 10 in net profit, as the form's own formula does", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 2_000,
+    });
+    expect(b.box10).toBe(2_000);
+    // 40,000 + 2,000 − 10,000. Without box 10 as a term this is 30,000, and boxes
+    // 28 and 31 would follow it down consistently.
+    expect(b.box21).toBe(32_000);
+    expect(b.box28).toBe(32_000);
+    expect(b.box31).toBe(32_000);
+  });
+
+  it("leaves box 10 EMPTY rather than printing a 0", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box10).toBeNull();
+    expect(b.box21).toBe(30_000);
+  });
+
+  it("rounds box 10 DOWN, because it is INCOME", () => {
+    // The opposite direction from every allowance box. Income down, costs up — the
+    // taxpayer's favour, and the rule printed on the form. Rounding this one up
+    // would tax £1 of income that was never received.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 2_000.9,
+    });
+    expect(b.box10).toBe(2_000);
+  });
+
+  it("carries box 10 THROUGH the allowance subtraction, not around it", () => {
+    // Both ends of the form's arithmetic at once: box 10 adds at box 21, the two
+    // allowance boxes subtract at box 28. 40,000 + 2,000 − 10,000 = 32,000, less
+    // 1,200 and 8,000 = 22,800.
+    const b = computeSa103sBoxes({
+      ...base,
+      otherBusinessIncome: 2_000,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 8_000,
+    });
+    expect(b.box21).toBe(32_000);
+    expect(b.box28).toBe(22_800);
+  });
+
+  // THE REGRESSION FOR BOX 24.1. The form's printed term is "(boxes 22 to 25.2)",
+  // which INCLUDES 24.1 — so subtracting only box 25 over-states profit by the whole
+  // zero-emission allowance while still reconciling against box 21. Nothing on the
+  // page would reveal it, which is the same trap box 25 was added under.
+  it("subtracts box 24.1 from box 28 as well as box 25", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 30_000,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box21).toBe(30_000);
+    expect(b.box24_1).toBe(30_000);
+    expect(b.box25).toBeNull();
+    expect(b.box28).toBeNull(); // the allowance exactly wipes the profit out
+  });
+
+  it("subtracts BOTH allowance boxes when a subbie has one of each", () => {
+    // Two cars: one new EV on the 100%, one 120 g/km car on the special rate.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 8_000,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box21).toBe(30_000);
+    expect(b.box24_1).toBe(8_000);
+    expect(b.box25).toBe(1_200);
+    expect(b.box28).toBe(20_800);
+    expect(b.box31).toBe(20_800);
+  });
+
+  it("leaves box 24.1 EMPTY rather than printing a 0", () => {
+    // A printed 0 asserts a nil allowance nobody made; the filler's "absent => skip"
+    // branch needs null to leave the comb alone.
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box24_1).toBeNull();
+  });
+
+  it("rounds box 24.1 UP, in the taxpayer's favour, like every other cost", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      capitalAllowances: 0,
+      zeroEmissionCarAllowance: 8_000.01,
+    });
+    expect(b.box24_1).toBe(8_001);
+  });
+
+  it("keeps Aaron's signed-off box 25 example untouched by box 24.1's arrival", () => {
+    // £20,000 car at 120 g/km -> £1,200 in box 25, and he confirmed box 28 at
+    // £34,800 on 2026-08-18. Adding a second allowance box must not move it.
+    const b = computeSa103sBoxes({
+      turnover: 48_000,
+      totalAllowableExpenses: 12_000,
+      cisDeducted: 9_600,
+      capitalAllowances: 1_200,
+      zeroEmissionCarAllowance: 0,
+      otherBusinessIncome: 0,
+    });
+    expect(b.box21).toBe(36_000);
+    expect(b.box25).toBe(1_200);
+    expect(b.box24_1).toBeNull();
+    expect(b.box28).toBe(34_800);
   });
 
   it("keeps boxes 28 and 31 blank when the allowance wipes out the profit", () => {
@@ -470,5 +616,80 @@ describe("the cash-basis empty-box list after box 25 leaves it", () => {
     for (const box of ["8", "23", "24", "25.1", "25.2", "26"]) {
       expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
     }
+  });
+});
+
+/**
+ * The boxes the `computeSa103sBoxes` docblock DEFINES a formula for, read out of the
+ * source file itself. That docblock calls itself the place the sums "live in ONE place
+ * and can never drift" — this is what makes that claim testable rather than aspirational.
+ *
+ * Left-hand sides ONLY (`box N = ...`). A box merely mentioned on a right-hand side or
+ * in the surrounding prose must not count: box 28's own formula names boxes 24.1 and 25,
+ * so counting mentions would let the list pass while never defining them — exactly the
+ * drift this pins. Boxes we deliberately do NOT write (22, 26, 27, 29, 30, 10.1 …) are
+ * discussed in that docblock too, and they correctly do not appear as definitions.
+ */
+function boxesDefinedInComputeDocblock(): string[] {
+  const source = readFileSync(
+    new URL("./hmrc-boxes.ts", import.meta.url),
+    "utf8",
+  );
+  const at = source.indexOf("export function computeSa103sBoxes(");
+  expect(at).toBeGreaterThan(-1);
+  // The docblock is the comment block immediately preceding the function.
+  const before = source.slice(0, at);
+  const docblock = before.slice(before.lastIndexOf("/**"));
+  return [...docblock.matchAll(/^\s*\*\s+box (\d+(?:\.\d+)?)\s*=/gm)].map(
+    (m) => m[1],
+  );
+}
+
+describe("the computeSa103sBoxes docblock is pinned to SA103S_BOX_MAP", () => {
+  /**
+   * THE DRIFT THIS EXISTS TO CATCH, which has already happened twice. Box 10 (18 Aug
+   * 2026) and box 24.1 (18 Aug 2026) were added to `SA103S_BOX_MAP` and written by
+   * `computeSa103sBoxes`, while the docblock above it kept saying `box 21 = box 9 −
+   * box 20` and `box 28 = box 21 − box 25`. Nothing failed: a comment cannot be wrong
+   * at runtime, so the only thing standing between that prose and a reader was someone
+   * re-deriving the formula by hand. The stale copy then propagated — into the reviewer
+   * subagent's blocking rules, where it instructed a 🔴 flag on the correct code.
+   *
+   * Both directions matter. A box entering the map without entering the docblock is the
+   * drift we had; a box leaving the map while the docblock still defines it would leave
+   * a formula documented for a box nothing writes.
+   */
+  it("defines a formula for exactly the boxes the map carries", () => {
+    expect([...boxesDefinedInComputeDocblock()].sort()).toEqual(
+      [...SA103S_BOX_MAP.map((b) => b.box)].sort(),
+    );
+  });
+
+  it("defines each box exactly once", () => {
+    const defined = boxesDefinedInComputeDocblock();
+    expect(defined.length).toBe(new Set(defined).size);
+  });
+
+  // Guards the guard: a regex that silently stopped matching would make the assertion
+  // above trivially true (two empty arrays), and the drift would be unpinned again.
+  it("actually finds the formula list", () => {
+    expect(boxesDefinedInComputeDocblock().length).toBeGreaterThan(5);
+  });
+});
+
+describe("a written box is never also forced empty", () => {
+  /**
+   * The structural half of the same drift. `SA103S_BOX_MAP` says "write this box";
+   * `SA103S_CASH_BASIS_EMPTY_BOXES` says "force this box empty". A box on both lists is
+   * a contradiction the filler resolves silently, and getting it wrong is invisible on
+   * the page. This is the invariant box 25 satisfied by LEAVING the empty list when a car
+   * on actual costs started writing it (7 Aug 2026) — and that box 24.1 satisfies only
+   * because it happened never to be on that list, which nothing asserted until now.
+   */
+  it("SA103S_BOX_MAP and SA103S_CASH_BASIS_EMPTY_BOXES are disjoint", () => {
+    const written = new Set(SA103S_BOX_MAP.map((b) => b.box));
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES.filter((b) => written.has(b))).toEqual(
+      [],
+    );
   });
 });

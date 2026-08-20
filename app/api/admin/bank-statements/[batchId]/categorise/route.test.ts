@@ -295,6 +295,33 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     expect(getBatch).not.toHaveBeenCalled();
   });
 
+  it("503s not_configured without a key, before reading the batch", async () => {
+    // Same contract as the parse route: undefined covers both "never set" and the
+    // empty-string secret a non-interactive `wrangler secret put` uploads, because
+    // readEnv converts "" to undefined (lib/env.test.ts). Asserted here as well as
+    // there because this is a SECOND, separately gated disclosure — the two routes must
+    // both refuse, and neither should inherit the other's coverage.
+    state.apiKey = undefined;
+
+    const res = await callPost();
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "not_configured" });
+    expect(getBatch).not.toHaveBeenCalled();
+    expect(logAdminAction).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+  });
+
+  it("404s not_found for an unknown batch once the key is present", async () => {
+    getBatch.mockResolvedValue(null);
+
+    const res = await callPost();
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(sendGroupsForCategorise).not.toHaveBeenCalled();
+  });
+
   it("409s lead_missing_tax_year rather than defaulting to the current year", async () => {
     // A subbie can claim four years back and the UI never shows the year, so a
     // guessed year is an invisible misattribution. NEVER add a fallback.

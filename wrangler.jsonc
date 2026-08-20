@@ -149,12 +149,35 @@
         // Anthropic is `status: "active"` in config/subprocessors.ts and rendered on
         // /privacy, enforced by test/subprocessors-gate.test.ts.
         //
-        // ⚠️ INERT UNTIL THE SECRET IS SET. Neither route can transmit without
-        // ANTHROPIC_API_KEY on --env production, which is NOT set at time of writing —
-        // both answer 503 not_configured, which is the fail-safe direction. Set it from a
-        // REAL TERMINAL (`npx wrangler secret put ANTHROPIC_API_KEY --env production`):
-        // with no TTY, wrangler reads stdin and silently uploads an EMPTY string while
-        // still printing success — see CLAUDE.md's corrections list.
+        // ⚠️ THE SECRET IS PRESENT BY NAME, WHICH IS NOT THE SAME AS USABLE.
+        // `wrangler secret list --env production` shows ANTHROPIC_API_KEY (checked
+        // 18 Aug 2026), so the older note here calling it unset is wrong — but a listed
+        // NAME is not evidence of a non-empty VALUE. With no TTY, `wrangler secret put`
+        // reads stdin and uploads an EMPTY string while still printing success, and
+        // everything downstream then looks configured: the name lists, the binding shows
+        // in `wrangler versions view`, and only readEnv (which requires length > 0)
+        // takes its unconfigured branch, so both routes answer 503 not_configured. That
+        // is the fail-safe direction, and it is invisible until someone clicks parse.
+        //
+        // PROVE IT, don't infer it: `npm run probe:anthropic-key` asks the deployed
+        // Worker for a batch that does not exist, which reaches the credential check and
+        // stops one step later — no signed URL, no transmission, no model call. 404
+        // not_found ⇒ non-empty; 503 not_configured ⇒ empty. Re-put from a REAL TERMINAL
+        // (`npx wrangler secret put ANTHROPIC_API_KEY --env production`, or pipe it:
+        // `… < value.txt`) and re-probe after ~90s. Non-empty is still NOT valid — a
+        // wrong key fails later, at the model call. See CLAUDE.md's corrections list.
+        //
+        // STATE AS OF 18 Aug 2026: PROVEN NON-EMPTY HERE — the probe returned 404
+        // not_found from a quibo.co.uk tab, with the host echoed in the result. Staging
+        // was proven separately the same day; it had to be, because the secret is
+        // per-environment and the staging pass transferred nothing. Re-prove after any
+        // secret put. Careful with the browser-console shortcut: its path is RELATIVE,
+        // so it answers about whatever host the tab is on, and a staging tab returning
+        // the healthy 404 was already misread once as clearing production.
+        //
+        // LENGTH IS ALL THAT IS PROVEN. Nothing has yet called Anthropic with this key,
+        // so a wrong-but-non-empty value would still surface at the FIRST REAL PARSE, as
+        // an auth failure against a customer's file rather than a clean 503.
         //
         // The earlier note here said production waited on (a) an effort sweep against a
         // real corpus and (b) zero data retention confirmed on the Anthropic account.

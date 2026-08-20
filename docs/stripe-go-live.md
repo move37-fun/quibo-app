@@ -5,11 +5,17 @@ that can take a real payment from a subbie. Each step has a named owner. Claude 
 not do any of the entity, bank or card work here — see [Boundaries](#boundaries).
 
 The code side is built and, as of 13 Aug 2026, **armed**: `BILLING_ENABLED` in
-[config/billing.ts](../config/billing.ts) is now `true`. `isBillingEligible(cohort)` still
-refuses every cohort but `test-2`, so the free First-20 can never be charged — and since
-every lead currently resolves to the free cohort, nothing can be charged at all yet. See
-[§8](#8-go-live-gate--gabriel--flipped-13-aug-2026) for the three separate things that still
-stand between this flag and a real card.
+[config/billing.ts](../config/billing.ts) is `true`. ⛔ **As of 19 Aug 2026 the cohort gate no
+longer holds anything back for NEW leads:** `isBillingEligible(cohort)` admits `first-20` as
+well as `test-2`, because Rich priced the launch cohort at **£10** rather than free, and
+`resolveCohortForLead` assigns `first-20` to every new lead. So the next new customer to reach
+the authorise step saves a card. The older reassurance here — "the free First-20 can never be
+charged … nothing can be charged at all yet" — is gone.
+
+**The 28 July 2026 Meta leads are NOT that population**, and an earlier version of this
+paragraph wrongly said they were. They were moved to `first-20-free` on 19 Aug 2026 and are
+unchargeable — see [§8](#8-go-live-gate--gabriel--flipped-13-aug-2026), which is also where to
+find what is actually left.
 
 Design behind this document:
 [docs/superpowers/specs/2026-08-11-stripe-account-go-live-design.md](superpowers/specs/2026-08-11-stripe-account-go-live-design.md).
@@ -387,27 +393,41 @@ re-opened with him: it is solved in code rather than by choosing a different acc
 2026, on Gabriel's explicit instruction. §2–§5 are green and the pricing shape that used to
 block this is settled: two bands by claim size, £49 under a **£999** claim and £99 at or
 above (Rich, 12 Aug — he moved the boundary down from £2,000 on the acquisition economics).
-`QUIBO_FEE_AMOUNT` is no longer a placeholder, and `INTRODUCTORY_PRICING_ACTIVE` means every
-eligible charge is £10 until that flag is turned off.
+`QUIBO_FEE_AMOUNT` is no longer a placeholder. ⚠️ **`INTRODUCTORY_PRICING_ACTIVE` no longer
+means "every eligible charge is £10"** — as of 19 Aug 2026 it means the **launch cohort** is
+chargeable at £10, while the paid cohort always pays its band. Turning it off makes `first-20`
+free again; it does not move them onto £49/£99.
 
-### The flag is necessary and nowhere near sufficient
+### The flag is necessary, and NOTHING else is left standing
 
-Flipping it did not start charging anyone. This section used to say three independent things
-would each still have to change first; **re-measured against quibo-live on 18 Aug 2026, two
-of those three are already false.** One brake is left. The table below keeps the wrong claims
-visible on purpose, because they were repeated in `config/billing.ts` and CLAUDE.md and a
-reader who remembers them will otherwise assume defence-in-depth that is not there:
+Flipping it did not start charging anyone at the time. This section used to say three
+independent things would each still have to change first. **Two lapsed by 18 Aug 2026**, and on
+19 Aug 2026 two further changes landed *the same day, pointing opposite ways*: the £10 launch
+price made money movable (removing the cohort brake), while `PAID_COHORT_ASSIGNMENT_ENABLED`
+closed the promotion to the bands. **Net: £10 is the only price currently reachable, and nothing
+stops it being charged.** The table keeps the wrong claims visible on purpose, because they were
+repeated in `config/billing.ts` and CLAUDE.md and a reader who remembers them will otherwise
+assume defence-in-depth that is not there:
 
 | # | Claimed brake | Status on 18 Aug 2026 | Where |
 | --- | --- | --- | --- |
 | 1 | `CUSTOMER_DASHBOARD_ENABLED` is unset in **both** wrangler environments, so `/dashboard` and `/dashboard/questions` 404, putting the mandate form and the authorise route out of reach. | ❌ **LAPSED.** It is `"true"` in **both** environments ([wrangler.jsonc](../wrangler.jsonc):104 production, :303 preview) and on `main` — staging in #289, production in #306. The mandate form and the authorise route **are** reachable in production. | [wrangler.jsonc](../wrangler.jsonc), [config/customer-dashboard.ts](../config/customer-dashboard.ts) |
 | 2 | `leads.cohort` and `return_authorisations` **do not exist on quibo-live** (verified 13 Aug), so `servedClientCount()` errors, `resolveCohortForLead` returns `null` and `isBillingEligible` refuses — failing closed. | ❌ **LAPSED.** Both exist on live; the 12 Aug migrations shipped with release #305 on 14 Aug. `resolveCohortForLead` still fails closed **as a design property**, but that path can no longer trigger, so it is protecting nobody. | [lib/billing/cohort.ts](../lib/billing/cohort.ts) |
-| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. | ✅ **HOLDS, and is doing the whole job alone.** That counter is **0** (0 rows in `return_authorisations`), so every lead resolves to free `first-20`: 28 of 31 live leads carry it, 3 are NULL, and `isBillingEligible` refuses both. | [config/billing.ts](../config/billing.ts) |
+| 3 | Twenty clients must be served — distinct `lead_id` in `return_authorisations` — before `cohortForServedCount` returns the paid cohort at all. | ⚠️ **HOLDS AS A COUNTER, BUT IS NOT A BRAKE ON CHARGING (19 Aug 2026).** The counter is **0** (0 rows in `return_authorisations`), so every lead resolves to `first-20` — but `first-20` is now chargeable at **£10**, so what this decides is the **price** (£10 versus £49/£99), not whether a card can be taken. | [config/billing.ts](../config/billing.ts) |
+| 4 | `PAID_COHORT_ASSIGNMENT_ENABLED` must be `true` before the paid cohort is handed out at all, whatever (3) counts. | ✅ **HOLDS — added 19 Aug 2026**, closing the open question the previous version of this section flagged. Crossing 20 is now permission, not the trigger. ⚠️ Note what it does and does not buy: it stops the **bands** reaching anyone, not the £10 — the cohort it keeps assigning is chargeable. | [config/billing.ts](../config/billing.ts) |
 
-`payments` on quibo-live is still **0 rows** (re-verified 18 Aug), so no card has ever been
-saved and no charge has ever been attempted. Nothing here is an incident — it is a
-documentation defect on money code, which matters because these docs are what the next
-person reads before deciding something is safe to touch.
+**What is left, in full:** `isBillingEligible` refusing cohorts we have not priced (NULL
+included — that still covers the 3 NULL live leads and any `resolveCohortForLead` outage);
+`INTRODUCTORY_PRICING_ACTIVE`, the one-line rollback that makes `first-20` free again; and the
+absence of a saved mandate. `payments` on quibo-live was **0 rows** when this shipped, so no
+card had yet been saved and no charge attempted — but the next customer through the authorise
+step will be asked for one, with no further deploy. That is also why the Stripe entry in
+[config/subprocessors.ts](../config/subprocessors.ts) moved from `planned` to `active` in the
+same change: this was the last deploy able to disclose it.
+
+Nothing in the lapsed rows above was an incident — they were documentation defects on money
+code, which matters because these docs are what the next person reads before deciding
+something is safe to touch.
 
 ### What to watch — the release has landed, so watch the counter
 
@@ -418,22 +438,147 @@ cohort now is `isBillingEligible` plus the served-count resolution in
 [lib/billing/cohort.ts](../lib/billing/cohort.ts) — one mechanism, exactly as that file's
 HARD SAFETY RULE 1 warns.
 
-⚠️ **Read the remaining brake as a countdown, not a wall.** No flag flip stands between here
-and a real charge: `cohortForServedCount` hands out `PAID_COHORT` **by itself** once 20
-returns have been authorised, so the first lead arriving after the 20th authorisation is
-chargeable. Write-once means nobody already assigned free is ever re-priced. Whether crossing
-20 *should* require a deliberate flip rather than happening by counter is an open product
-question, not current behaviour.
+### Crossing 20 now needs a deliberate flip — decided 19 Aug 2026
+
+The open product question the previous version of this section raised — *"whether crossing 20
+should require a deliberate flip rather than happening by counter"* — has been **answered yes**.
+`PAID_COHORT_ASSIGNMENT_ENABLED` in [config/billing.ts](../config/billing.ts) is `false`, and
+`resolveCohortForLead` passes it into `cohortForServedCount`, so the served count now decides
+**when we may** start charging and never **that we do**.
+
+Why the counter was not fit to be the trigger on its own:
+
+1. **It is an interpretation, with a known undercount.** "Served" means a distinct `lead_id` in
+   `return_authorisations`, and that table did not exist when the first Facebook client was
+   served, so he is missing from it. Fine for measuring free work done; not fine as the thing
+   that starts taking money.
+2. **Nothing watches it.** There is no alert on the 20th authorisation, so the first real charge
+   would have been found afterwards, in Stripe. `resolveCohortForLead` now `console.warn`s once
+   per assignment when the count has crossed but the gate is shut, so the crossing is at least
+   visible in Worker logs.
+3. **Charging is not only a counting question.** The money-back guarantee the marketing copy
+   implies is still **not built** (pending Aaron's wording), and the charge lands on a statement
+   as `MOVE37` before `QUIBO` on a shared account. A row count knows neither.
+4. **Every other consequential transition in this repo is a human flip** — tax bands, the SA110
+   pages, the SA103S overlay, the expense taxonomy, second-check flags, the bank feed, billing
+   itself. The served counter was the only one that opened itself.
+
+**Which way it fails.** Forgetting to flip it means new leads keep being assigned the launch
+cohort at £10, and because that assignment is write-once they keep that price even after the
+gate opens — real revenue, permanently forgone, though £89 a head rather than the whole fee.
+That is deliberate, and it is the direction the codebase already chooses:
+`LAUNCH_COHORT_ALLOWANCE` says "undercounting hands out more discounted work, never a £99
+charge to someone owed the discount". Charging a subbie more than they expected costs trust and
+invites a chargeback against an unrecognisable descriptor; under-charging one costs £89.
+
+**To open it:** re-run the queries below by hand, confirm the count, then flip the line in a PR —
+in the **same PR** that moves Stripe to `"active"` in [config/subprocessors.ts](../config/subprocessors.ts),
+since that flip is once again the deploy this disclosure can hang on.
+
+### The 3 formerly NULL-cohort leads were ours — labelled `internal` on 19 Aug 2026
+
+They were **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+Gabriel, all three `plumber-tax-calculator` submissions on 31 Jul 2026 within three and a half
+minutes, with no documents and no follow-through. They were the only rows the
+`20260812130000_leads_cohort` backfill left NULL, because it keyed on `campaign =
+'Quibo_UK_First20_Leads'` and these came through the web form.
+
+They carry `internal` (`INTERNAL_COHORT`) rather than `first-20`, and pricing the launch cohort
+at £10 turned that from tidiness into money: `first-20` would have spent a launch place on
+ourselves **and** tried to charge us £10. `isBillingEligible` enumerates the priced cohorts, so
+`internal` has no route to a charge.
+
+Labelling them was not cosmetic. NULL is refused by `isBillingEligible`, but NULL is **not a
+resting state**: `resolveCohortForLead` *assigns* a cohort to any lead that lacks one, from the
+count at that moment — and after #336 that cohort is the £10 launch cohort. Left NULL, one of
+those three re-entering the flow would have been asked to save a card.
+
+✅ **APPLIED 19 Aug 2026**, and verified afterwards against quibo-live: those 3 ids carry
+`internal`, the 28 Meta `first-20` rows were untouched, and **no lead is NULL**. Run by hand in
+the Supabase SQL editor, **not** as a migration — the `supabase-live` MCP server is
+`--read-only` by design, and a one-off correction to three staff rows is not schema. Recorded
+here because that means it exists in no migration history:
+
+```sql
+-- Scoped by campaign IS NULL so it could never touch a Meta First-20 lead, and by
+-- date so a future real web-form lead with a NULL cohort would not be swept up.
+-- Verified as a SELECT first: matched exactly 3 rows, exactly the 3 expected ids.
+update public.leads
+   set cohort = 'internal'
+ where cohort is null
+   and campaign is null
+   and source = 'plumber-tax-calculator'
+   and created_at::date = '2026-07-31'
+returning id, email, cohort;
+```
+
+⚠️ **This is now a no-op** — it matches nothing, because `cohort is null` no longer holds for any
+row. Kept as the record of what was run. A future web-form lead landing with a NULL cohort is a
+**different** situation and wants its own look, not a re-run of this.
+
+### Splitting the 28 July Meta leads out of the £10 launch cohort — DONE 19 Aug 2026
+
+**The problem.** #336 priced `LAUNCH_COHORT` (`"first-20"`) at £10. But `resolveCohortForLead`
+assigns that **same** cohort to every NEW lead — the served count is 0, so `cohortForServedCount`
+returns it — so one stored string came to mean two different populations:
+
+| who | promised | should pay |
+| --- | --- | --- |
+| the 28 July 2026 Meta leads (`campaign = 'Quibo_UK_First20_Leads'`) | a launch offer we **cannot reconstruct** | nothing, until that is settled |
+| every lead acquired from now on | nothing in particular | £10 |
+
+Charging the second group is uncontroversial. Charging the first might be charging on a promise we
+made and cannot produce: `lead_import_batches.consent_statement` is NULL, `consent_statement_source`
+is `not_captured`, and the batch note says the verbatim wording shown to those leads "is not
+recoverable from what we hold". Two readings of Rich's messages coexist — "the £10 for first 20
+customers" (11 Aug) against a review-conditional discount that left the existing cohort free
+(12 Aug).
+
+**The decision (Gabriel, 19 Aug 2026).** Split them, rather than wait on an answer. Those 28 are a
+month old with 0 authorisations and will "probably never reply"; the leads that matter are new ones,
+which keep `first-20` and its £10. `LEGACY_FREE_COHORT = "first-20-free"` is **not** in
+`ChargeableCohort`, so `isBillingEligible` refuses it by construction and `feeToChargePence` will not
+type-check against it. This makes the unanswerable question **moot** instead of resolved.
+
+It does **not** interact with `LAUNCH_COHORT_ALLOWANCE`: that counts authorised returns in
+`return_authorisations`, not rows in any cohort, so moving these 28 frees no launch place and
+consumes none. If one of them ever does come back and is served, they are served free.
+
+✅ **APPLIED 19 Aug 2026.** Run by hand against quibo-live in the Supabase SQL editor, because the
+`supabase-live` MCP is `--read-only` — so, like the `internal` backfill above, it exists in **no
+migration history** and this section is the only record of it. Verified as a SELECT beforehand
+(exactly 28 rows, one `consent_method`, 11–20 Jul 2026) and re-counted afterwards: the census now
+reads **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**.
+
+```sql
+-- Keyed on the import campaign, so it can only ever touch the July Meta cohort:
+-- new web-form leads carry campaign IS NULL and keep 'first-20' (and its £10).
+update public.leads
+   set cohort = 'first-20-free'
+ where cohort = 'first-20'
+   and campaign = 'Quibo_UK_First20_Leads'
+returning id, email, cohort;
+```
+
+⚠️ **This is now a no-op too** — no row carries `first-20` any more, so it matches nothing. Kept as
+the record of what was run. The `0 first-20` reading holds only **until the first new lead arrives**:
+new leads are assigned `first-20` and are chargeable at £10, which is the intended behaviour, not
+drift. Re-count with the queries below before drawing any conclusion from a census in prose.
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
 
 ```sql
 -- served clients (the counter), plus the two things that used to be the other brakes
-select (select count(distinct lead_id) from return_authorisations) as served,
-       (select count(*) from payments)                            as payments,
-       (select count(*) from leads where cohort = 'first-20')      as free_cohort,
-       (select count(*) from leads where cohort is null)           as null_cohort;
+select (select count(distinct lead_id) from return_authorisations)      as served,
+       (select count(*) from payments)                                  as payments,
+       -- chargeable at £10; expected to be 0 until the first NEW lead arrives
+       (select count(*) from leads where cohort = 'first-20')            as launch_cohort,
+       -- the 28 July Meta leads, never chargeable
+       (select count(*) from leads where cohort = 'first-20-free')       as legacy_free,
+       -- our own walk-through rows, never chargeable
+       (select count(*) from leads where cohort = 'internal')            as internal_rows,
+       (select count(*) from leads where cohort is null)                 as null_cohort;
 ```
 
 …against **quibo-live** (the read-only `supabase-live` MCP server), and
