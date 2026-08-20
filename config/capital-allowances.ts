@@ -126,8 +126,16 @@ export function financeTypeAllowsAllowance(
     case "outright":
       return "yes";
     // Aaron: HP "can also potentially get capital allowances, but we shouldn't
-    // include the finance/interest element as the cost of the car" — which is why
-    // the cost question asks for the CASH PRICE.
+    // include the finance/interest element as the cost of the car".
+    //
+    // ⚠️ THAT EXCLUSION LIVES ENTIRELY IN THE QUESTION'S WORDING — the label in
+    // `VehicleAcquisitionQuestion` (components/dashboard/QuestionRunner.tsx) asks
+    // what the car itself cost and tells a monthly payer to leave out interest
+    // and fees. Nothing here can enforce it: one figure arrives as `costPence`
+    // and a cash price is indistinguishable from a total payable once typed. So
+    // check that label before trusting this comment — it read "in total" until
+    // 2026-08-20, which invited exactly the over-claim Aaron ruled out, and this
+    // comment claimed the cash price was being asked for the whole time.
     case "hire_purchase":
       return "yes";
     case "lease":
