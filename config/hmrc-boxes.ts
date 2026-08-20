@@ -43,9 +43,17 @@ import type { RefundEstimate } from "@/lib/engine/types";
  *  totals so can be done via a formula." Both formulas are printed on the form itself:
  *      box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)
  *      box 31 = box 28 + box 30 − box 29
- *  and this simplified route populates NONE of boxes 22–27, 29 or 30, so both collapse
- *  to box 21. That collapse is the whole reason a formula is safe here — if any of those
- *  boxes ever gains a value, `computeSa103sBoxes` must implement the real sums instead.
+ *  THE COLLAPSE THIS BLOCK USED TO DESCRIBE IS GONE. It read "this simplified route
+ *  populates NONE of boxes 22–27, 29 or 30, so both collapse to box 21", with the
+ *  condition on it: "if any of those boxes ever gains a value, `computeSa103sBoxes`
+ *  must implement the real sums instead." That condition has FIRED TWICE — box 25 on
+ *  7 Aug 2026 (a car on actual costs) and box 24.1 on 18 Aug 2026 (the 100% allowance
+ *  on a new, unused zero-emission car) — and the real sums are implemented:
+ *      box 28 = box 21 − box 24.1 − box 25
+ *      box 31 = box 28
+ *  Box 31 still collapses, because boxes 29 and 30 remain unwritten. Box 28 does NOT.
+ *  `computeSa103sBoxes` stays the authority on the live sums — this block records what
+ *  Aaron approved and why a formula was safe here, so keep the two in step by hand.
  *
  *  OVERRIDING RULE (Aaron): the trade-average expense % must NEVER feed the filing
  *  return. Box 20 must be the subbie's REAL expenses only. The assist has no expense
@@ -84,9 +92,12 @@ export const SA103S_FORM_VERSION = "2025-26";
  * A named constant rather than a comment because most of this decision's consequences
  * are still met BY OMISSION: `SA103S_BOX_MAP` simply does not list box 8 or boxes 23,
  * 24, 25.1, 25.2 or 26, so they come out unticked and empty because nothing writes
- * them. Box 25 is the ONE EXCEPTION — a car claimed on actual costs writes it
- * deliberately, via `computeSa103sBoxes` — so it has left `SA103S_CASH_BASIS_EMPTY_BOXES`
- * below while the rest stay on the list. Nothing stated the requirement and nothing
+ * them. Boxes 25 and 24.1 are the TWO EXCEPTIONS — a car claimed on actual costs writes
+ * one or the other deliberately, via `computeSa103sBoxes` — so box 25 has left
+ * `SA103S_CASH_BASIS_EMPTY_BOXES` below while the rest stay on the list. Box 24.1 was
+ * never ON that list to leave it: an unconsidered blank rather than a deliberate one,
+ * even though this docblock's own "boxes 23, 24, 25.1, 25.2 or 26" reads as covering it.
+ * Trust the list, not the prose around it. Nothing stated the requirement and nothing
  * tested it, so a future change adding one of the REMAINING boxes would have silently
  * altered a declaration the subbie signs.
  *
@@ -204,7 +215,7 @@ export type Sa103sBoxKey =
   | "turnover" // box 9
   | "otherBusinessIncome" // box 10 — disposal proceeds; NOT part of CIS turnover
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
-  | "netProfit" // box 21 — box 9 − box 20
+  | "netProfit" // box 21 — box 9 + box 10 − box 20
   | "capitalAllowances" // box 25 — writing-down allowances on a car on actual costs
   | "zeroEmissionCarAllowance" // box 24.1 — the 100% FYA on a new, unused electric car
   | "netBusinessProfit" // box 28 — = box 21 − box 24.1 − box 25; only if positive
@@ -574,10 +585,12 @@ export interface Sa103sBoxFigures {
  * Two boundaries worth stating, because both are load-bearing:
  *  - These are used ONLY for whole-pound boxes. SA110 carries pence and is
  *    unaffected — do not apply them there (`moneyCombChars` handles that form).
- *  - Derived boxes are NOT rounded again. box21 = box9 − box20 is computed from
- *    two already-rounded integers, so it inherits the favourable direction for
- *    free (income floored, costs ceiled ⇒ profit at its smallest). Rounding it
- *    a second time could only push it back the other way.
+ *  - Derived boxes are NOT rounded again. box21 = box9 + box10 − box20 is
+ *    computed from three already-rounded integers, so it inherits the favourable
+ *    direction for free (both income terms floored, costs ceiled ⇒ profit at its
+ *    smallest). Rounding it a second time could only push it back the other way.
+ *    Box 10 is INCOME and so is floored like box 9 — rounding it up would be the
+ *    one direction that breaks the argument, not just the formula.
  */
 export function roundIncomeDown(value: number): number {
   return Math.floor(value);
@@ -602,13 +615,20 @@ export function roundCostUp(value: number): number {
  * (HMRC's boxes take a bare whole-pound number).
  *
  *   box 9  = turnover
+ *   box 10 = other business income (disposal proceeds of previously-expensed kit; null
+ *            when nil). INCOME, so it is a term in box 21 — not a box-30 addition.
  *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
- *   box 21 = box 9 − box 20   ← the net-profit formula, defined once, here
- *   box 25 = capital allowances (a car claimed on actual costs — the ONE exception to the
- *            cash basis's otherwise-empty capital-allowance block; null when nil)
- *   box 28 = box 21 − box 25  ← the form's real sum, with every other term structurally
- *            empty on this route (see SA103S_CASH_BASIS_EMPTY_BOXES); only if positive
- *   box 31 = box 28           ← only if positive (see below)
+ *   box 21 = box 9 + box 10 − box 20   ← the net-profit formula, defined once, here
+ *   box 24.1 = the 100% first-year allowance on a new, unused zero-emission car
+ *   box 25 = writing-down allowances (a car claimed on actual costs; null when nil)
+ *   box 28 = box 21 − box 24.1 − box 25  ← the form's real sum. Its printed term is
+ *            "(boxes 22 to 25.2)", so BOTH allowance boxes are inside it. Its remaining
+ *            terms — boxes 22, 23, 24, 25.1, 25.2, 26 and 27 — are empty for TWO
+ *            different reasons: 23, 24, 25.1, 25.2 and 26 are named on
+ *            SA103S_CASH_BASIS_EMPTY_BOXES, while 22 and 27 are simply absent from
+ *            SA103S_BOX_MAP, so nothing writes them. Only if positive.
+ *   box 31 = box 28           ← collapses only because boxes 29 and 30 are absent from
+ *            SA103S_BOX_MAP too; only if positive (see below)
  *   box 38 = CIS deducted
  *
  * Callers own the "is this a real figure?" decision: `deriveSa103sValues` withholds
