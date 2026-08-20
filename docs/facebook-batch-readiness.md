@@ -97,23 +97,34 @@ Roughly the earlier half of the batch has resolved. That is a real read — enou
 whether *anyone* converts — provided it is reported as "n of the ten have had their full
 window" rather than as a flat conversion rate over all ten.
 
-**Two consequences worth being explicit about.** The reminders are now part of the batch
-design rather than a nicety: Rich's two-to-three-day window assumes them, so if nobody sends
-them the window closes without the test having actually been run. And the reminder path runs
-through the same unanswered-WhatsApp bottleneck as go/no-go item 1, which makes that item
-load-bearing for *measurement* now, not only for conversion.
+**One consequence worth being explicit about.** The reminders are part of the batch design
+rather than a nicety: Rich's two-to-three-day window assumes them, so if nobody sends them the
+window closes without the test having actually been run. That made go/no-go item 1
+load-bearing for *measurement* and not only for conversion — **and item 1 is now answered:
+Gabriel sends the first reply and both reminders** (19 Aug). So the risk here is no longer
+"nobody owns it" but the ordinary one of a manual step needing to happen on time, for ten
+leads, across a five-hour time difference for the first three days.
 
 Read the intermediate steps throughout — details given, account created, statements uploaded,
 figure approved — since those are what distinguish a bad ad from a stalled hand-off.
 
 ## Go / no-go before any spend — all of these, not most
 
-1. **Who answers?** The twenty-four-hour WhatsApp window is the binding constraint, and it
-   is a staffing question, not a build one. Either ManyChat sends an instant holding reply
-   or a named person is at a desk in UK hours for the batch. **The item most likely to sink
-   the batch**: last time 29 of 30 leads leaked after the click, and this is the leak. Still
-   open; a 31 Aug start puts Gabriel back in UK hours, so the Martinique constraint no
-   longer decides it.
+1. **Who answers? — ANSWERED 19 Aug 2026: Gabriel does.** The twenty-four-hour WhatsApp
+   window is the binding constraint and it was always a staffing question, not a build one.
+   Gabriel is the named person, for both the first reply and the two reminders. **This was
+   the item most likely to sink the batch** — last time 29 of 30 leads leaked after the click,
+   and this is the leak — so naming an owner closes the largest single risk on this list.
+   ManyChat's instant holding reply is therefore a *nice-to-have* for this batch rather than
+   the alternative it was framed as.
+
+   **The one practical constraint, with the arithmetic done.** For 24–26 Aug Gabriel is in
+   Martinique, which is **UTC−4 and does not observe DST**, against UK **BST at UTC+1** — so
+   **five hours behind, not the four every earlier note in this record said**. In local terms
+   UK 09:00–17:00 is **04:00–12:00 in Martinique**. So covering the UK working day from there
+   means starting before dawn; covering a normal Martinique morning means answering UK
+   afternoon and evening, roughly 14:00–22:00 UK. Either is workable for ten leads — it just
+   has to be chosen rather than discovered on the Monday. From 27 Aug the question disappears.
 2. **The front door actually delivers.** Signup is magic-link first until the Google consoles
    are enabled, so a rate-limited or junked email kills the batch at step one and looks like
    an ad problem. **Measured 17 Aug — volume passes, Outlook junking does not.** See the log.
@@ -154,19 +165,21 @@ second move was one of the log entries the cap ate.
 
 **One consequence, recorded because two go/no-go items rest on the assumption it removes.**
 The 17 Aug move to 31 Aug existed so the batch would not run while Gabriel was in Martinique
-(15–26 Aug, four hours behind, reduced hours), and two items were settled *on that basis*:
+(15–26 Aug, **five hours behind** UK — see item 1; earlier notes in this record said four, and
+that was wrong — on reduced hours), and two items were settled *on that basis*:
 
 - **Item 3** — "keep the parse pass manual, a fixed daily pass run by Gabriel, with the batch
   moved to 31 Aug so it never runs from Martinique".
 - **Item 1** — "a 31 Aug start puts Gabriel back in UK hours, so 'it cannot be him by default'
   no longer follows from the dates".
 
-24 Aug is inside the Martinique window, so both revert to their earlier, harder form: the
-once-daily parse pass runs from four hours behind on reduced hours, and the twenty-four-hour
-WhatsApp window — the single item most likely to sink the batch — is back to needing a named
-answerer rather than being solved by the calendar. **The decision is taken and is not
-re-litigated here**; what this section exists to prevent is someone reading items 1 and 3 and
-believing their stated justification still holds.
+24 Aug is inside the Martinique window, so both lost the assumption they were resting on.
+**Item 1 has since been answered directly rather than by the calendar — Gabriel answers, and
+that is now settled** (19 Aug). **Item 3 still rests on it**: the once-daily parse pass runs
+from five hours behind on reduced hours for the first three days of the batch, which is the
+form of item 3 that was explicitly rejected on 17 Aug when the alternative was available. The
+decision to run on 24 Aug is taken and is not re-litigated here; what this section exists to
+prevent is someone reading item 3 and believing its stated justification still holds.
 
 **Operating window** — this is what dates the task, not engineering readiness. Run on
 business days and pause Friday through the weekend: WhatsApp only permits a free-form reply
@@ -233,3 +246,19 @@ real form, and the trade pages carry the account hand-off — verified on produc
   *(The remainder of this entry was lost to the Things note cap — see "Why this file
   exists". Per commit 3e60ef0, turning off SendGrid click tracking resolved the junking, so
   the branded-link fix is no longer the load-bearing one.)*
+
+- **2026-08-19 — item 1 is ANSWERED: Gabriel answers WhatsApp.** The largest single risk on
+  this list, and it closes as a naming decision rather than a build. He covers the first reply
+  and both of Rich's reminders. ManyChat's holding reply drops to a nice-to-have for this
+  batch.
+
+  **A figure this record had wrong, corrected here because it bears on a reply window.** Every
+  earlier note said Martinique was "four hours behind" the UK. It is **five** in August:
+  Martinique is UTC−4 and observes no DST, the UK is on BST at UTC+1. UK 09:00–17:00 is
+  04:00–12:00 local, so the choice for 24–26 Aug is an early start to cover the UK working day,
+  or a normal local morning covering roughly 14:00–22:00 UK. From 27 Aug it is moot.
+
+  **Item 3 did not close with it.** It still rests on the assumption the date change removed —
+  the once-daily parse pass running from five hours behind on reduced hours for the batch's
+  first three days, which is precisely the arrangement rejected on 17 Aug when a later start
+  was still on the table.
