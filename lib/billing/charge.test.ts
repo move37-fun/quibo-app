@@ -16,17 +16,22 @@ const h = vi.hoisted(() => ({
   state: { eligible: true },
 }));
 
-vi.mock("@/config/billing", () => ({
-  // The real comparison, not a stubbed boolean: this suite has to prove the gate is
-  // applied to the cohort STORED on the payment record, which a stub that ignores
-  // its argument could not show.
-  isBillingEligible: (cohort: string | null | undefined) =>
-    h.state.eligible && cohort === "test-2",
-  QUIBO_FEE_AMOUNT: 9900,
-  QUIBO_FEE_CURRENCY: "gbp",
-  PAID_COHORT: "test-2",
-  QUIBO_STATEMENT_DESCRIPTOR_SUFFIX: "QUIBO",
-}));
+vi.mock("@/config/billing", async () => {
+  // The REAL gate, not a hand-written copy of it: this suite has to prove the gate
+  // is applied to the cohort STORED on the payment record. A copy lived here and
+  // went on asserting the old paid-cohort-only rule after the real gate widened to
+  // admit the launch cohort — so the suite passed while describing behaviour the
+  // app no longer had.
+  const actual =
+    await vi.importActual<typeof import("@/config/billing")>(
+      "@/config/billing",
+    );
+  return {
+    ...actual,
+    isBillingEligible: (cohort: string | null | undefined) =>
+      h.state.eligible && actual.isBillingEligible(cohort),
+  };
+});
 vi.mock("@/lib/stripe/server", () => ({ getStripe: () => h.stripeMock }));
 vi.mock("@/lib/billing/store", () => ({ getPaymentStore: () => h.store }));
 
@@ -55,11 +60,33 @@ beforeEach(() => {
 });
 
 describe("chargeFilingFee", () => {
-  // The cohort now comes off the payment record, so First-20 safety is proved by a
-  // First-20 RECORD rather than by stubbing the gate to false. No caller input can
-  // change this outcome, which is the point.
-  it("skips (never charges) a payment whose stored cohort is First-20", async () => {
-    h.store.get.mockResolvedValue({ ...RECORD, cohort: "first-20" });
+  // The cohort comes off the payment record, so cohort behaviour is proved by the
+  // RECORD rather than by stubbing the gate. No caller input can change the
+  // outcome, which is the point.
+  //
+  // ⚠️ THIS CASE FLIPPED on 19 Aug 2026: a launch-cohort payment is now charged, at
+  // the £10 the mandate stored, because Rich priced that cohort rather than
+  // exempting it. The amount still comes off the record and is never re-derived
+  // here, so a £10 mandate charges £10 even though the paid cohort's band is £99.
+  it("charges a launch-cohort payment for the £10 its mandate stored", async () => {
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_1",
+      status: "succeeded",
+    });
+    h.store.get.mockResolvedValue({
+      ...RECORD,
+      cohort: "first-20",
+      amountPence: 1_000,
+    });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({ status: "succeeded", paymentIntentId: "pi_1" });
+    const [args] = h.stripeMock.paymentIntents.create.mock.calls[0];
+    expect(args.amount).toBe(1_000);
+  });
+
+  it("skips a payment whose stored cohort we have never priced", async () => {
+    // Default-closed on the unrecognised — the property that survived the widening.
+    h.store.get.mockResolvedValue({ ...RECORD, cohort: "test-3" });
     const result = await chargeFilingFee({ paymentId: "pay_1" });
     expect(result).toEqual({ status: "skipped" });
     expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();

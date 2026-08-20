@@ -13,26 +13,43 @@
  * turnover comes from CIS statements and the customer's own declaration. A
  * disposal is invisible to every automated path — it can only be ASKED.
  *
- * ⚠️ THE RULE IS SETTLED; THE BOX IS NOT. Aaron's wording ("count as trading
- * income") is box 9's territory, but SA103S separates turnover (box 9) from
- * other business income (box 15/16), and both feed the same profit figure while
- * misstating its composition. Putting it in the wrong box is a wrong return that
- * still reconciles, and there is no conservative direction to guess in — so the
- * gate below is CLOSED and the proceeds reach no box at all until he answers.
+ * ⚠️ ANSWERED 2026-08-18 — BOX 10, NOT TURNOVER. Aaron: "Put the proceeds into
+ * other business income rather than turnover. Keep it separate from the normal CIS
+ * turnover figure… capture the amount received and include it as other business
+ * income. Don't add it to the CIS sales/turnover figure."
  *
- * While it is closed the declared amount is still captured and REPORTED as
- * withheld, so the gap is loud rather than silently missing. Opening it is a
- * one-line change, exactly like RATES_SIGNED_OFF in config/trade-rates.ts.
+ * ⚠️ THE BOX NUMBER IS OUR READING, NOT HIS RULING, and the difference is recorded
+ * because it can only be corrected if it is visible. SA103S carries TWO boxes
+ * labelled as other business income:
+ *
+ *   box 10 — "Any other business income not included in box 9", in the Business
+ *            income section, feeding net profit at box 21.
+ *   box 30 — "Any other business income not included in box 9 or box 10", in the
+ *            Calculating your taxable profits section, added after box 28.
+ *
+ * His sentence fits box 10 on the natural reading — it sits beside turnover, and
+ * "not included in box 9" is precisely "keep it separate from the normal CIS
+ * turnover figure" — but it does not EXCLUDE box 30. The two reach taxable profit
+ * by different routes, so the tax due is identical while the composition is wrong,
+ * and a return in the wrong one reconciles against every other figure on the page.
+ * That is the same class of error the box-25 exercise was built to rule out. The
+ * question is with him; box 10 ships meanwhile because leaving real income off the
+ * return is worse than putting it in the more likely of two boxes.
+ *
+ * Note the earlier version of this comment said "box 15/16", as did the email that
+ * asked him. Both were wrong: 15 and 16 are EXPENSE boxes on the short form. The
+ * numbers above were read off public/hmrc/SA103S-2026.pdf.
  */
 import type { Pence } from "@/lib/statement-parse/money";
 
 /**
  * Whether Aaron has confirmed WHICH box disposal proceeds belong in.
  *
- * `false` until he answers. Flip this, and record his words and the date in
- * this file's header, in the same commit.
+ * `true` since 2026-08-19, on his answer of 2026-08-18 quoted in the header — with
+ * the caveat recorded there that he named the CONCEPT ("other business income") and
+ * we chose the box number.
  */
-export const DISPOSAL_BOX_SIGNED_OFF = false;
+export const DISPOSAL_BOX_SIGNED_OFF = true;
 
 /**
  * The proceeds that may actually be added to the return, or `null` when we hold
@@ -45,6 +62,10 @@ export const DISPOSAL_BOX_SIGNED_OFF = false;
  *
  * A null return is NOT "they sold nothing": zero proceeds are a real answer and
  * come back as `0`. Null means we are declining to place a figure.
+ *
+ * WHAT THE CALLER MUST DO WITH THE RETURN VALUE: put it in `otherBusinessIncome`
+ * (box 10), never in `turnover` (box 9). The gate no longer protects against that
+ * mistake — it is open — so the invariant lives in `recompute` and its tests.
  */
 export function disposalProceedsToInclude(proceedsPence: Pence): Pence | null {
   return DISPOSAL_BOX_SIGNED_OFF ? proceedsPence : null;

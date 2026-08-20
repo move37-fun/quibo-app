@@ -689,7 +689,11 @@ describe("capital-allowance questions — actuals only, cars only", () => {
     expect(ids).not.toContain(questionId("vehicle_acquisition", "v1"));
   });
 
-  it("asks CO2 only once acquisition says the car was bought this year", () => {
+  it("asks how it was financed once acquisition says the car was bought this year", () => {
+    // The finance question sits BETWEEN acquisition and CO2 as of 2026-08-19: a
+    // lease earns no allowance on the car's value at all and PCP is held for a
+    // human, so sending a leaseholder to find their V5C would be friction on an
+    // answer that cannot change their figure.
     const base = [
       rosterAnswer(astra),
       methodAnswer(astra, "actuals"),
@@ -701,14 +705,52 @@ describe("capital-allowance questions — actuals only, cars only", () => {
       [...base, acquisitionAnswer(astra, false, null)],
     );
     expect(notBought.map((q) => q.id)).not.toContain(
-      questionId("vehicle_co2", "v1"),
+      questionId("vehicle_finance_type", "v1"),
     );
 
     const bought = buildQuestions(
       [motor],
       [...base, acquisitionAnswer(astra, true, 2_000_000)],
     );
-    expect(bought.map((q) => q.id)).toContain(questionId("vehicle_co2", "v1"));
+    expect(bought.map((q) => q.id)).toContain(
+      questionId("vehicle_finance_type", "v1"),
+    );
+    // ...and CO2 is NOT asked yet, because it may turn out never to be needed.
+    expect(bought.map((q) => q.id)).not.toContain(
+      questionId("vehicle_co2", "v1"),
+    );
+  });
+
+  it("asks CO2 only for a finance type that can actually claim", () => {
+    const base = [
+      rosterAnswer(astra),
+      methodAnswer(astra, "actuals"),
+      privateUseAnswer(astra, 20),
+      acquisitionAnswer(astra, true, 2_000_000),
+    ];
+    const financeAnswer = (financeType: string) => ({
+      questionId: questionId("vehicle_finance_type", "v1"),
+      kind: "vehicle_finance_type" as const,
+      vehicleId: "v1",
+      financeType: financeType as "outright",
+    });
+
+    for (const t of ["outright", "hire_purchase"]) {
+      const q = buildQuestions([motor], [...base, financeAnswer(t)]);
+      expect(
+        q.map((x) => x.id),
+        t,
+      ).toContain(questionId("vehicle_co2", "v1"));
+    }
+    // A lease claims nothing on the car's value; PCP and "not sure" are held for a
+    // human. None of the three can use a CO2 figure, so none is asked for one.
+    for (const t of ["lease", "pcp", "not_sure"]) {
+      const q = buildQuestions([motor], [...base, financeAnswer(t)]);
+      expect(
+        q.map((x) => x.id),
+        t,
+      ).not.toContain(questionId("vehicle_co2", "v1"));
+    }
   });
 
   it("asks each of two actuals cars separately", () => {

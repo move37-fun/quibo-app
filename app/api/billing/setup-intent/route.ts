@@ -3,8 +3,9 @@
  *
  * Runs on the Cloudflare Worker (server). Creates a Stripe Customer + SetupIntent
  * via createMandate() and returns the client secret the browser needs to save the
- * card with Stripe.js. Double-gated inside createMandate (BILLING_ENABLED AND the
- * paid cohort) — the free First-20 can never reach a mandate. Mirrors
+ * card with Stripe.js. Double-gated inside createMandate (BILLING_ENABLED AND a
+ * chargeable cohort — the launch cohort at £10 or the paid cohort at its band); an
+ * absent or unrecognised cohort can never reach a mandate. Mirrors
  * app/api/leads/route.ts.
  */
 

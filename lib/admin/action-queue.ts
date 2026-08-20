@@ -138,18 +138,21 @@ function byOldestFirst(a: QueueItem, b: QueueItem): number {
 }
 
 /**
- * Threads whose newest message came FROM the customer — i.e. nobody has replied.
+ * Threads that are still work: the customer spoke last, and nobody has replied OR marked
+ * the message as needing no reply. The rule itself lives on Conversation.awaitingReply so
+ * this and the inbox's row dots cannot drift apart.
  *
  * Carries the 24h window through from buildConversations: once it closes, Twilio
  * refuses free-form replies and an approved template is required (not built — see
- * PHASE2.md), so a closed window changes what the admin can actually do.
+ * PHASE2.md), so a closed window changes what the admin can actually do. Those threads
+ * are exactly the ones a dismissal exists for — replying to them is impossible.
  */
 export function buildUnansweredInbound(
   messages: WaMessage[],
   now: number,
 ): QueueItem[] {
   return buildConversations(messages, now)
-    .filter((c) => c.lastDirection === "inbound")
+    .filter((c) => c.awaitingReply)
     .map((c) => {
       const since = epoch(c.lastAt);
       return {
@@ -174,10 +177,12 @@ export function buildUnansweredInbound(
  * the overview's action queue can never disagree about what "awaiting a reply" means. A
  * second hand-rolled count would drift silently, and the two surfaces sit side by side.
  *
- * Note what this count is NOT: it is "threads where the customer spoke last", not
- * "messages you have not looked at". There is no read state in the schema and none is
- * wanted, so the badge's label must say "awaiting reply", never "unread" — it does not
- * clear by opening the inbox.
+ * Note what this count is NOT: it is "threads that are still work", not "messages you have
+ * not looked at". Opening the inbox clears nothing — the badge is an action queue, and a
+ * thread you glanced at without answering is still owed a reply. Two things clear a thread:
+ * replying to it, or an admin marking it as needing no reply
+ * (POST /api/admin/whatsapp/handled → whatsapp_messages.handled_at). The label must
+ * therefore say "awaiting reply", never "unread".
  */
 export function awaitingReplyCount(messages: WaMessage[], now: number): number {
   return buildUnansweredInbound(messages, now).length;

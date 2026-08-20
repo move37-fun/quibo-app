@@ -39,9 +39,11 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
     },
     boxes: {
       box9: 30_000,
+      box10: null,
       box20,
       box21: 30_000 - box20,
       box25,
+      box24_1: null,
       box28: 30_000 - box20,
       box31: 30_000 - box20,
       box38: 6_000,
@@ -65,6 +67,7 @@ function save(leadId: string, box20: number) {
     taxRegion: "rest_of_uk",
     result: result(box20),
     claimCount: 3,
+    acknowledgedFlagCodes: [],
   });
 }
 
@@ -83,6 +86,7 @@ describe("latestForLead", () => {
       box20: 5_000,
       // No car in this fixture — null, not 0. See the box25 tests below.
       box25: null,
+      box24_1: null,
       box38: 6_000,
     });
   });
@@ -98,6 +102,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     expect(row.box25).toBe(1_200);
 
@@ -108,6 +113,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, 1_200),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     const latest = await getAuthorisationStore().latestForLead("lead-5");
     expect(latest?.box25).toBe(1_200);
@@ -121,6 +127,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, null),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     expect(row.box25).toBeNull();
 
@@ -131,6 +138,7 @@ describe("latestForLead", () => {
       taxRegion: "rest_of_uk",
       result: resultWithBox25(5_000, null),
       claimCount: 3,
+      acknowledgedFlagCodes: [],
     });
     const latest = await getAuthorisationStore().latestForLead("lead-6");
     expect(latest?.box25).toBeNull();

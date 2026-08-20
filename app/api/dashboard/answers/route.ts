@@ -209,6 +209,28 @@ function isValidAnswer(value: unknown): value is Answer {
         Number.isFinite(v.co2GramsPerKm) &&
         v.co2GramsPerKm >= 0
       );
+    case "vehicle_finance_type":
+      // An allow-list, never a free string: two of the five values route to a
+      // human review queue and one suppresses the allowance entirely, so an
+      // unrecognised value must be rejected rather than stored and later read as
+      // whichever branch a switch happens to fall through to.
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        (v.financeType === "outright" ||
+          v.financeType === "hire_purchase" ||
+          v.financeType === "pcp" ||
+          v.financeType === "lease" ||
+          v.financeType === "not_sure")
+      );
+    case "vehicle_new_and_unused":
+      // A strict boolean, never a truthy value. This is the condition on a 100%
+      // first-year allowance (Aaron, 2026-08-18), so coercing `"false"` or `0`
+      // here would decide the largest deduction on the return from a client
+      // typo — and an absent answer already has a correct meaning (withhold),
+      // so there is nothing to gain by accepting a loose one.
+      return (
+        isNonEmptyString(v.vehicleId) && typeof v.newAndUnused === "boolean"
+      );
     // No `capital_item` case: the outcome was deleted with Aaron's cash-basis
     // ruling (7 Aug 2026), so plant is claimed as an ordinary expense through
     // the confirm_* kinds. A stale client still posting that kind falls to
@@ -418,7 +440,9 @@ export async function POST(request: Request) {
         answer.kind === "missing_vehicle_costs" ||
         answer.kind === "vehicle_private_use" ||
         answer.kind === "vehicle_acquisition" ||
-        answer.kind === "vehicle_co2") &&
+        answer.kind === "vehicle_co2" ||
+        answer.kind === "vehicle_new_and_unused" ||
+        answer.kind === "vehicle_finance_type") &&
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });

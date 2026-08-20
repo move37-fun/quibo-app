@@ -219,17 +219,19 @@ A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
   SA103S** and is **live for customers** behind `PAPER_POST_FLOW_ENABLED`: an 11-page PDF (a
   keep-back cover sheet, TR1–TR8 with HMRC's guidance sheet removed, then SES1–2). The signature
   and its date are deliberately never filled — the subbie signs, so the cover sheet reminds them.
-- **Billing** — [`config/billing.ts`](config/billing.ts) defines a **flat one-off Stripe fee**
-  taken via a **saved-card mandate** (SetupIntent up front → off-session PaymentIntent at
-  handover) — **not** a % of the refund, **not** a subscription — for the paid **`test-2`**
-  cohort. It is **mounted** in the live flow (dashboard authorisation step) and
-  **`BILLING_ENABLED` is `true`** as of 13 Aug 2026, so the remaining protection is the cohort
-  gate: `isBillingEligible` refuses every cohort except `PAID_COHORT = "test-2"`, and every lead
-  resolves to the free First-20 cohort until 20 clients have been served, so the free cohort can
-  **never** be charged. Pricing is **banded**, not a single constant: £49 below a £999 claim, £99
-  at or above, with a £10 introductory price overriding both while
-  `INTRODUCTORY_PRICING_ACTIVE` holds. The refund-guarantee / money-back mechanic is deliberately
-  **not built** (refunds are manual in the Stripe dashboard).
+- **Billing** — [`config/billing.ts`](config/billing.ts) defines a **one-off Stripe fee** taken
+  via a **saved-card mandate** (SetupIntent up front → off-session PaymentIntent at handover) —
+  **not** a % of the refund, **not** a subscription. It is **mounted** in the live flow
+  (dashboard authorisation step) and **`BILLING_ENABLED` is `true`** as of 13 Aug 2026. There
+  are **two prices, one per cohort**: the launch cohort (`LAUNCH_COHORT = "first-20"`) pays a
+  flat **£10** in exchange for a video review, and the paid cohort (`PAID_COHORT = "test-2"`)
+  pays the published bands — **£49** below a £999 claim, **£99** at or above.
+  `isBillingEligible` admits those two and refuses everything else, NULL included; the launch
+  cohort is admitted only while `INTRODUCTORY_PRICING_ACTIVE` holds, which is the one-line way
+  back to a free first-20. ⚠️ **"First-20 can never be charged" was true until 19 Aug 2026 and
+  is not any more** — Rich priced that cohort rather than exempting it. The refund-guarantee /
+  money-back mechanic is deliberately **not built** (refunds are manual in the Stripe
+  dashboard).
 - **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
   themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
 

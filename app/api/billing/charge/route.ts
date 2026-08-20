@@ -1,10 +1,11 @@
 /**
  * POST /api/billing/charge — take the flat filing fee (paid/test-2 flow).
  *
- * Runs on the Cloudflare Worker (server). Hard-gated: refuses unless the cohort is
- * billing-eligible (BILLING_ENABLED AND the paid cohort), so the free First-20 can
- * never be charged here. Delegates to chargeFilingFee(), which is idempotent and
- * never throws on a declined card — it returns a status this route relays.
+ * Runs on the Cloudflare Worker (server). Hard-gated: refuses unless the stored
+ * cohort is billing-eligible (BILLING_ENABLED AND a cohort we have priced), so an
+ * absent or unrecognised cohort can never be charged here. Delegates to
+ * chargeFilingFee(), which is idempotent and never throws on a declined card — it
+ * returns a status this route relays.
  *
  * NOTE: this route is deliberately NOT called from the calculator UI yet. It exists
  * as the callable charge surface for a future cohort-aware filing flow.
