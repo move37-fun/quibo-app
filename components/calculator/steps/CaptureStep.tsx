@@ -194,10 +194,18 @@ function CaptureStep({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
 
-        <h2 className="text-2xl font-bold">Want the exact figure?</h2>
+        {/* "Your" figure, not "the" figure — this is the moment the subbie hands
+            over his details, so the thing on offer has to be his (King, lesson 10:
+            write to one reader). The fee sentence is reordered to put the free
+            thing before the paid thing and drop the bare "free to check" fragment,
+            which read as a hedge tacked onto a price rather than a statement in
+            positive form (White, lesson 19). Same two facts, same order of
+            magnitude of words. */}
+        <h2 className="text-2xl font-bold">Want your exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Leave your details and we&apos;ll confirm exactly what you&apos;re
-          owed — fixed fee from £49, free to check.
+          Leave your details and we&apos;ll work it out on your real numbers.
+          Checking stays free — the fixed fee, from £49, applies only if you go
+          ahead.
         </p>
 
         <FieldGroup className="mt-4">
