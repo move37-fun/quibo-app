@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   computeSa103sBoxes,
@@ -615,5 +616,80 @@ describe("the cash-basis empty-box list after box 25 leaves it", () => {
     for (const box of ["8", "23", "24", "25.1", "25.2", "26"]) {
       expect(SA103S_CASH_BASIS_EMPTY_BOXES).toContain(box);
     }
+  });
+});
+
+/**
+ * The boxes the `computeSa103sBoxes` docblock DEFINES a formula for, read out of the
+ * source file itself. That docblock calls itself the place the sums "live in ONE place
+ * and can never drift" — this is what makes that claim testable rather than aspirational.
+ *
+ * Left-hand sides ONLY (`box N = ...`). A box merely mentioned on a right-hand side or
+ * in the surrounding prose must not count: box 28's own formula names boxes 24.1 and 25,
+ * so counting mentions would let the list pass while never defining them — exactly the
+ * drift this pins. Boxes we deliberately do NOT write (22, 26, 27, 29, 30, 10.1 …) are
+ * discussed in that docblock too, and they correctly do not appear as definitions.
+ */
+function boxesDefinedInComputeDocblock(): string[] {
+  const source = readFileSync(
+    new URL("./hmrc-boxes.ts", import.meta.url),
+    "utf8",
+  );
+  const at = source.indexOf("export function computeSa103sBoxes(");
+  expect(at).toBeGreaterThan(-1);
+  // The docblock is the comment block immediately preceding the function.
+  const before = source.slice(0, at);
+  const docblock = before.slice(before.lastIndexOf("/**"));
+  return [...docblock.matchAll(/^\s*\*\s+box (\d+(?:\.\d+)?)\s*=/gm)].map(
+    (m) => m[1],
+  );
+}
+
+describe("the computeSa103sBoxes docblock is pinned to SA103S_BOX_MAP", () => {
+  /**
+   * THE DRIFT THIS EXISTS TO CATCH, which has already happened twice. Box 10 (18 Aug
+   * 2026) and box 24.1 (18 Aug 2026) were added to `SA103S_BOX_MAP` and written by
+   * `computeSa103sBoxes`, while the docblock above it kept saying `box 21 = box 9 −
+   * box 20` and `box 28 = box 21 − box 25`. Nothing failed: a comment cannot be wrong
+   * at runtime, so the only thing standing between that prose and a reader was someone
+   * re-deriving the formula by hand. The stale copy then propagated — into the reviewer
+   * subagent's blocking rules, where it instructed a 🔴 flag on the correct code.
+   *
+   * Both directions matter. A box entering the map without entering the docblock is the
+   * drift we had; a box leaving the map while the docblock still defines it would leave
+   * a formula documented for a box nothing writes.
+   */
+  it("defines a formula for exactly the boxes the map carries", () => {
+    expect([...boxesDefinedInComputeDocblock()].sort()).toEqual(
+      [...SA103S_BOX_MAP.map((b) => b.box)].sort(),
+    );
+  });
+
+  it("defines each box exactly once", () => {
+    const defined = boxesDefinedInComputeDocblock();
+    expect(defined.length).toBe(new Set(defined).size);
+  });
+
+  // Guards the guard: a regex that silently stopped matching would make the assertion
+  // above trivially true (two empty arrays), and the drift would be unpinned again.
+  it("actually finds the formula list", () => {
+    expect(boxesDefinedInComputeDocblock().length).toBeGreaterThan(5);
+  });
+});
+
+describe("a written box is never also forced empty", () => {
+  /**
+   * The structural half of the same drift. `SA103S_BOX_MAP` says "write this box";
+   * `SA103S_CASH_BASIS_EMPTY_BOXES` says "force this box empty". A box on both lists is
+   * a contradiction the filler resolves silently, and getting it wrong is invisible on
+   * the page. This is the invariant box 25 satisfied by LEAVING the empty list when a car
+   * on actual costs started writing it (7 Aug 2026) — and that box 24.1 satisfies only
+   * because it happened never to be on that list, which nothing asserted until now.
+   */
+  it("SA103S_BOX_MAP and SA103S_CASH_BASIS_EMPTY_BOXES are disjoint", () => {
+    const written = new Set(SA103S_BOX_MAP.map((b) => b.box));
+    expect(SA103S_CASH_BASIS_EMPTY_BOXES.filter((b) => written.has(b))).toEqual(
+      [],
+    );
   });
 });
