@@ -1647,6 +1647,16 @@ function VehiclePrivateUseQuestion({
  * answer posts `costPence: null` on "No" — the route 400s on a cost attached
  * to "No" and on a missing cost attached to "Yes" (see `Answer`'s doc on
  * `vehicle_acquisition`), so this screen must not be able to produce either.
+ *
+ * THE COST FIELD MEANS THE CASH PRICE OF THE CAR, and the wording is the only
+ * thing that enforces it — nothing downstream can separate a cash price from a
+ * total payable once a single figure has been typed. Aaron, 2026-08-18: a
+ * hire-purchase car can qualify for the allowance "but we shouldn't include the
+ * finance/interest element as the cost of the car". This label used to ask "how
+ * much did you pay for it, in total?", which invited an HP or PCP customer to
+ * add up their monthly payments; `computeCapitalAllowances` uses this figure
+ * directly as the allowance base, so on a new electric car at 100% every pound
+ * of interest became a deduction on a return the subbie signs and posts.
  */
 function VehicleAcquisitionQuestion({
   question,
@@ -1687,8 +1697,13 @@ function VehicleAcquisitionQuestion({
         {acquired === true && (
           <div className="flex flex-col gap-1">
             <label htmlFor="vehicle-acquisition-cost" className="text-sm">
-              How much did you pay for it, in total?
+              How much did the car itself cost?
             </label>
+            <p className="text-sm text-muted-foreground">
+              The price of the car on its own. If you&apos;re paying for it
+              monthly, don&apos;t include interest or fees — just the price of
+              the car.
+            </p>
             <Input
               id="vehicle-acquisition-cost"
               inputMode="decimal"
