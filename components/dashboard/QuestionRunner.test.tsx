@@ -564,6 +564,32 @@ describe("QuestionRunner", () => {
     expect(screen.getByLabelText(/how much/i)).toBeTruthy();
   });
 
+  // Aaron, 2026-08-18: a hire-purchase car can qualify for the allowance "but we
+  // shouldn't include the finance/interest element as the cost of the car". One
+  // figure arrives as `costPence`, so the WORDING is the only thing enforcing
+  // that — a cash price and a total payable are indistinguishable once typed.
+  // This pins it: the label asked "in total" until 2026-08-20, which invited a
+  // monthly payer to add up their payments and over-claim by the whole interest
+  // element (all of it, on a new electric car at 100%).
+  it("asks for the car's price on its own, never a total that could include interest", () => {
+    render(
+      <QuestionRunner
+        questions={[vehicleAcquisitionQuestion]}
+        onAnswer={async () => true}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /yes/i }));
+
+    const label = screen.getByLabelText(/how much/i);
+    expect(label.getAttribute("id")).toBe("vehicle-acquisition-cost");
+    // "in total" is the exact phrasing that produced the over-claim.
+    expect(document.body.textContent).not.toMatch(/in total/i);
+    // And the monthly payer is told what to leave out, not merely not invited in.
+    expect(document.body.textContent).toMatch(
+      /don't include interest or fees/i,
+    );
+  });
+
   it("posts costPence: null when the car was not bought this year", () => {
     const onAnswer = vi.fn(async () => true);
     render(
