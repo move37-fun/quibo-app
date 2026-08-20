@@ -18,6 +18,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { TRADES } from "@/config/trades";
+import { refQuery } from "@/lib/analytics/ref-param";
 
 // Rendered per request, never prerendered. The Navbar's account link renders
 // behind CUSTOMER_DASHBOARD_ENABLED, a Worker var that does not exist during
@@ -128,7 +129,23 @@ const FAQS = [
   },
 ];
 
-export default function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // Forward `?ref=` from the ad URL onto the trade-card links. The Calculator
+  // reads `ref` from the URL of the page it is mounted on, and it is mounted on
+  // the TRADE pages — so without this, a paid click that lands here and picks a
+  // trade arrives at the calculator with no ref, and the lead it produces is
+  // indistinguishable from organic. Nothing errored; the attribution just went
+  // missing, which is the worst shape for a measurement bug.
+  //
+  // Safe to read searchParams here because this page is already force-dynamic
+  // (see the note above `dynamic`) — it never prerenders, so there is no
+  // static-render conflict to introduce.
+  const tradeQuery = refQuery((await searchParams).ref);
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* Signature glow — anchored to the very top of the page so it sits
@@ -217,7 +234,7 @@ export default function Home() {
                   anchor carries the visible label (accessible name) and covers the
                   whole card via a ::before pseudo-element. */}
               <a
-                href={`/${t.slug}`}
+                href={`/${t.slug}${tradeQuery}`}
                 className="text-xl font-semibold capitalize before:absolute before:inset-0 before:content-['']"
               >
                 {t.plural}
