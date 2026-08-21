@@ -33,6 +33,15 @@ export type PaymentStatus =
 export interface NewMandate {
   /** Captured lead this payment belongs to, when known. */
   leadId?: string;
+  /**
+   * Signed-in person this mandate belongs to, when known.
+   *
+   * Optional on the TYPE because the one pre-backfill live row has none, but
+   * `createMandate` in lib/billing/mandate.ts requires it — the route always has
+   * a session, and an optional field there would let a future caller silently
+   * re-create the one-Customer-per-mandate bug.
+   */
+  profileId?: string;
   /** Cohort tag (only the paid cohort is ever charged — see config/billing.ts). */
   cohort?: string;
   /** Stripe Customer id (cus_…). */
@@ -49,6 +58,7 @@ export interface NewMandate {
 export interface PaymentRecord {
   id: string;
   leadId: string | null;
+  profileId: string | null;
   cohort: string | null;
   stripeCustomerId: string;
   stripeSetupIntentId: string | null;
@@ -100,7 +110,7 @@ export interface PaymentStore {
  * In-memory stub. Persists only for the lifetime of the runtime instance — fine
  * for local dev and wiring up the flow; replaced by Supabase when configured.
  */
-class MemoryPaymentStore implements PaymentStore {
+export class MemoryPaymentStore implements PaymentStore {
   private rows = new Map<string, PaymentRecord>();
   private seq = 0;
 
@@ -109,6 +119,7 @@ class MemoryPaymentStore implements PaymentStore {
     this.rows.set(id, {
       id,
       leadId: mandate.leadId ?? null,
+      profileId: mandate.profileId ?? null,
       cohort: mandate.cohort ?? null,
       stripeCustomerId: mandate.stripeCustomerId,
       stripeSetupIntentId: mandate.stripeSetupIntentId,
@@ -189,6 +200,7 @@ function rowToRecord(row: Record<string, unknown>): PaymentRecord {
   return {
     id: String(row.id),
     leadId: (row.lead_id as string | null) ?? null,
+    profileId: (row.profile_id as string | null) ?? null,
     cohort: (row.cohort as string | null) ?? null,
     stripeCustomerId: String(row.stripe_customer_id),
     stripeSetupIntentId: (row.stripe_setup_intent_id as string | null) ?? null,
@@ -215,6 +227,7 @@ export class SupabasePaymentStore implements PaymentStore {
       .from("payments")
       .insert({
         lead_id: mandate.leadId ?? null,
+        profile_id: mandate.profileId ?? null,
         cohort: mandate.cohort ?? null,
         stripe_customer_id: mandate.stripeCustomerId,
         stripe_setup_intent_id: mandate.stripeSetupIntentId,
@@ -239,7 +252,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
       )
       .eq("id", id)
       .maybeSingle();
@@ -255,7 +268,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
       )
       .eq("lead_id", leadId)
       .order("created_at", { ascending: false })
