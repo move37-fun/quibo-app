@@ -15,17 +15,42 @@ export interface SendResult {
   sid?: string;
   status?: string;
   error?: string;
+  /**
+   * The message body as Twilio recorded it. For a free-form send this is what we
+   * passed in; for a TEMPLATE send it is the body Twilio RENDERED from the
+   * template plus its variables. That is why the template path needs no second
+   * copy of the wording and no new column — the caller stores this in
+   * whatsapp_messages.body exactly as it stores free-form text.
+   */
+  body?: string;
 }
+
+/**
+ * What to send: either free-form text, or an approved template referenced by its
+ * Content SID with values for its placeholders.
+ *
+ * A discriminated union rather than an optional `body`, so a caller cannot
+ * accidentally send both (Twilio ignores `Body` when `ContentSid` is present, which
+ * would silently send something other than what the call appears to say).
+ */
+export type SendPayload =
+  | { kind: "text"; body: string }
+  | { kind: "template"; contentSid: string; variables: Record<string, string> };
 
 /**
  * POST one message to Twilio's Messages API. Shared by the WhatsApp and SMS
  * senders — they differ only in the `From`/`To` addressing (WhatsApp uses a
  * `whatsapp:` prefix; SMS uses a bare +E164). Uses fetch (no SDK) for Workers.
+ *
+ * NB a template send needs NO Messaging Service: proven 2026-08-21 by three
+ * delivered sends that each returned messaging_service_sid=null against a bare
+ * `From`. Twilio's docs table listing "Messaging Service: Required" for Content
+ * Templates describes the Console flow, not this API call.
  */
 async function postTwilioMessage(
   from: string,
   to: string,
-  body: string,
+  payload: SendPayload,
 ): Promise<SendResult> {
   const accountSid = readEnv("TWILIO_ACCOUNT_SID");
   const authToken = readEnv("TWILIO_AUTH_TOKEN");
@@ -33,7 +58,15 @@ async function postTwilioMessage(
     return { ok: false, error: "Twilio is not configured." };
   }
 
-  const form = new URLSearchParams({ From: from, To: to, Body: body });
+  const form = new URLSearchParams({ From: from, To: to });
+  if (payload.kind === "template") {
+    form.set("ContentSid", payload.contentSid);
+    // Twilio expects a JSON string, not repeated params. Always sent, even when the
+    // template declares no variables, so the shape of the call never varies.
+    form.set("ContentVariables", JSON.stringify(payload.variables));
+  } else {
+    form.set("Body", payload.body);
+  }
 
   // Ask Twilio to report this message's delivery progress back to
   // app/api/twilio/status, so the stored row moves past the "queued" this call
@@ -63,11 +96,17 @@ async function postTwilioMessage(
     sid?: string;
     status?: string;
     message?: string;
+    body?: string;
   } | null;
   if (!res.ok) {
     return { ok: false, error: json?.message ?? `Twilio error ${res.status}` };
   }
-  return { ok: true, sid: json?.sid, status: json?.status };
+  return {
+    ok: true,
+    sid: json?.sid,
+    status: json?.status,
+    body: json?.body,
+  };
 }
 
 /** Send `body` to `toE164` (a bare +E164 or a `whatsapp:` address) over WhatsApp. */
@@ -80,7 +119,35 @@ export async function sendWhatsAppMessage(
     return { ok: false, error: "WhatsApp sending is not configured." };
   }
   const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
-  return postTwilioMessage(from, to, body);
+  return postTwilioMessage(from, to, { kind: "text", body });
+}
+
+/**
+ * Send an APPROVED TEMPLATE to `toE164` over WhatsApp.
+ *
+ * Unlike sendWhatsAppMessage this is deliverable OUTSIDE the 24-hour customer-service
+ * window — that is the whole point of it. The window still governs free-form text, so
+ * the caller must not treat these two as interchangeable.
+ *
+ * `variables` maps placeholder name to value ({"1": "Dave"}), matching the template's
+ * declared variables. Twilio renders the body and returns it, so the caller gets the
+ * final text back in SendResult.body without holding a copy of the template wording.
+ */
+export async function sendWhatsAppTemplate(
+  toE164: string,
+  contentSid: string,
+  variables: Record<string, string>,
+): Promise<SendResult> {
+  const from = readEnv("TWILIO_WHATSAPP_FROM");
+  if (!from) {
+    return { ok: false, error: "WhatsApp sending is not configured." };
+  }
+  const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
+  return postTwilioMessage(from, to, {
+    kind: "template",
+    contentSid,
+    variables,
+  });
 }
 
 /** Send `body` to `toE164` over SMS (plain +E164, no `whatsapp:` prefix). */
@@ -94,7 +161,10 @@ export async function sendSmsMessage(
   }
   // Strip any WhatsApp prefix so both ends are bare +E164 for SMS.
   const to = toE164.replace(/^whatsapp:/i, "");
-  return postTwilioMessage(from.replace(/^whatsapp:/i, ""), to, body);
+  return postTwilioMessage(from.replace(/^whatsapp:/i, ""), to, {
+    kind: "text",
+    body,
+  });
 }
 
 /** Normalise TWILIO_WHATSAPP_FROM to a bare +E164 for storing on the outbound row. */

@@ -2,9 +2,14 @@
 
 /**
  * WhatsApp/SMS thread + reply composer. Sends a real message via
- * POST /api/admin/whatsapp/send (Twilio) after an inline confirm. The composer is
- * disabled outside the 24h window (server enforces this too) or when there's no
- * contact to reply to. New messages append optimistically.
+ * POST /api/admin/whatsapp/send (Twilio) after an inline confirm. New messages append
+ * optimistically. Nothing sends when there's no contact to reply to.
+ *
+ * TWO COMPOSERS, chosen by the 24h window, which governs FREE-FORM text only:
+ * inside it, the textarea; outside it, TemplateComposer — a picker over the approved
+ * WhatsApp templates, which ARE deliverable outside the window and are the only thing
+ * that is. The server enforces the same split (see the send route), so a closed window
+ * is a refusal there too, not merely a disabled control here.
  *
  * `initialMessages` is re-synced whenever the parent re-renders, which is what lets the
  * inbox update live (AutoRefresh re-renders the page on a timer). The re-sync goes through
@@ -30,6 +35,10 @@ import {
   dayLabel,
   initialsFor,
 } from "@/lib/whatsapp/labels";
+import {
+  renderTemplateBody,
+  type WhatsAppTemplate,
+} from "@/lib/whatsapp/template-render";
 import { LOCAL_ID_PREFIX, mergeThreadMessages } from "@/lib/whatsapp/thread";
 
 export interface ChatMessage {
@@ -121,6 +130,22 @@ export function ChatThread({
   const [channel, setChannel] = React.useState<Channel>(
     windowOpen ? "whatsapp" : smsConfigured ? "sms" : "whatsapp",
   );
+  // Approved templates, for the composer shown when the WhatsApp window has closed.
+  // `null` means "not fetched yet"; an empty array means Twilio answered with nothing
+  // sendable. Those two must stay distinguishable — see templatesError below, which is
+  // the third case ("we could not ask"), and is why this isn't a bare list plus a
+  // loading boolean.
+  const [templates, setTemplates] = React.useState<WhatsAppTemplate[] | null>(
+    null,
+  );
+  const [templatesError, setTemplatesError] = React.useState<string | null>(
+    null,
+  );
+  const [selectedSid, setSelectedSid] = React.useState<string | null>(null);
+  // Values for the selected template's placeholders, keyed by placeholder name.
+  const [templateVars, setTemplateVars] = React.useState<
+    Record<string, string>
+  >({});
   const endRef = React.useRef<HTMLDivElement>(null);
 
   // Server props are truth, but carry forward any optimistic row the server will never
@@ -184,6 +209,111 @@ export function ChatThread({
         };
         setMessages((m) => [...m, appended]);
         setText("");
+        setConfirming(false);
+      } else {
+        setError(data?.error ?? "Could not send.");
+        setConfirming(false);
+      }
+    } catch {
+      setError("Could not send.");
+      setConfirming(false);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  // Whether the template composer is reachable at all. The 24h window governs FREE-FORM
+  // text only, so a closed window is exactly when a template is the one thing that can
+  // be delivered.
+  const needsTemplates =
+    Boolean(canReply && contact) && channel === "whatsapp" && !windowOpen;
+
+  // Load the approved templates lazily — only once the composer above is reachable.
+  // Fetching on mount would call Twilio's Content API on every thread render, including
+  // the common case where the window is open and no template is wanted.
+  React.useEffect(() => {
+    if (!needsTemplates || templates !== null || templatesError) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/whatsapp/templates");
+        const data = (await res.json().catch(() => null)) as {
+          templates?: WhatsAppTemplate[];
+          error?: string;
+        } | null;
+        if (cancelled) return;
+        if (res.ok && data?.templates) setTemplates(data.templates);
+        else setTemplatesError(data?.error ?? "Could not load templates.");
+      } catch {
+        if (!cancelled) setTemplatesError("Could not load templates.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [needsTemplates, templates, templatesError]);
+
+  /**
+   * Select a template and seed its placeholder values.
+   *
+   * Prefills the lead's first name ONLY when the template declares exactly one
+   * variable. Templates on this account include one whose variables are `order_number`
+   * and `time`, so a blanket "variable 1 is the first name" would drop a person's name
+   * into a field that means something else — and the operator would have to notice it in
+   * the preview to catch it.
+   */
+  function selectTemplate(t: WhatsAppTemplate) {
+    const keys = Object.keys(t.variables);
+    const firstName = (leadName ?? "").trim().split(/\s+/)[0] ?? "";
+    setSelectedSid(t.sid);
+    setTemplateVars(
+      keys.length === 1 && firstName
+        ? { [keys[0]]: firstName }
+        : Object.fromEntries(keys.map((k) => [k, ""])),
+    );
+    setConfirming(false);
+    setError(null);
+  }
+
+  /** Send the selected approved template. Deliverable with the window closed. */
+  async function sendTemplate() {
+    const template = templates?.find((t) => t.sid === selectedSid);
+    if (!template || !contact) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/whatsapp/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          to: contact,
+          leadId: leadId ?? undefined,
+          channel: "whatsapp",
+          contentSid: template.sid,
+          variables: templateVars,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: ChatMessage;
+        error?: string;
+      } | null;
+      if (res.ok && data?.ok) {
+        const appended: ChatMessage = data.message ?? {
+          id: `${LOCAL_ID_PREFIX}${crypto.randomUUID()}`,
+          direction: "outbound",
+          channel: "whatsapp",
+          // Rendered locally ONLY for the send-succeeded-but-row-unpersisted case. The
+          // server's row carries Twilio's own rendering, which is authoritative; this
+          // shares one substitution function with it so the two cannot disagree.
+          body: renderTemplateBody(template.body, templateVars),
+          status: "sent",
+          sent_at: new Date().toISOString(),
+          handled_at: null,
+        };
+        setMessages((m) => [...m, appended]);
+        setSelectedSid(null);
+        setTemplateVars({});
         setConfirming(false);
       } else {
         setError(data?.error ?? "Could not send.");
@@ -437,12 +567,23 @@ export function ChatThread({
           ) : (
             // Only reachable on WhatsApp outside the 24h window (SMS has none).
             // mt-3 matches the send-area's gap below the channel toggle.
-            <p className="mt-3 text-sm text-muted-foreground">
-              Outside the 24-hour WhatsApp window. A free-form WhatsApp message
-              can&apos;t be delivered; an approved template is required (not
-              built yet)
-              {smsConfigured ? " — or switch to SMS above." : "."}
-            </p>
+            <TemplateComposer
+              templates={templates}
+              templatesError={templatesError}
+              selected={templates?.find((t) => t.sid === selectedSid) ?? null}
+              values={templateVars}
+              smsConfigured={smsConfigured}
+              sending={sending}
+              confirming={confirming}
+              error={error}
+              onSelect={selectTemplate}
+              onChangeValue={(key, value) =>
+                setTemplateVars((v) => ({ ...v, [key]: value }))
+              }
+              onRequestConfirm={() => setConfirming(true)}
+              onCancel={() => setConfirming(false)}
+              onSend={sendTemplate}
+            />
           )}
         </div>
       ) : null}
@@ -620,5 +761,188 @@ function ChannelToggle({
         );
       })}
     </fieldset>
+  );
+}
+
+/**
+ * The composer shown when the WhatsApp 24-hour window has closed.
+ *
+ * Replaces what used to be a dead end — "an approved template is required (not built
+ * yet)" — which was accurate for a month and is what made a day-2 nudge impossible from
+ * the dashboard.
+ *
+ * THREE EMPTY-ISH STATES ARE KEPT VISUALLY DISTINCT, because conflating them makes an
+ * operator draw the wrong conclusion and stop chasing a lead: not loaded yet, Twilio
+ * could not be asked, and Twilio answered with nothing sendable. Only the middle one is
+ * a fault, and only the last means there is genuinely nothing to send.
+ *
+ * The preview renders the FULL body rather than the template's name. This is the last
+ * point at which a human reads the wording before a customer does, and the text lives in
+ * Twilio's Console where no pull request reviews a change to it — so showing the name
+ * alone would mean nobody ever sees what actually goes out.
+ */
+function TemplateComposer({
+  templates,
+  templatesError,
+  selected,
+  values,
+  smsConfigured,
+  sending,
+  confirming,
+  error,
+  onSelect,
+  onChangeValue,
+  onRequestConfirm,
+  onCancel,
+  onSend,
+}: {
+  /** null while unfetched; [] when Twilio returned nothing sendable. */
+  templates: WhatsAppTemplate[] | null;
+  templatesError: string | null;
+  selected: WhatsAppTemplate | null;
+  values: Record<string, string>;
+  smsConfigured: boolean;
+  sending: boolean;
+  confirming: boolean;
+  error: string | null;
+  onSelect: (template: WhatsAppTemplate) => void;
+  onChangeValue: (key: string, value: string) => void;
+  onRequestConfirm: () => void;
+  onCancel: () => void;
+  onSend: () => void;
+}) {
+  const smsHint = smsConfigured ? " Or switch to SMS above." : "";
+
+  if (templatesError) {
+    return (
+      <p className="mt-3 text-sm text-destructive" role="alert">
+        Outside the 24-hour window, and the approved templates couldn&apos;t be
+        loaded: {templatesError}
+        {smsHint}
+      </p>
+    );
+  }
+  if (templates === null) {
+    return (
+      <p className="mt-3 text-sm text-muted-foreground">
+        Outside the 24-hour window — loading approved templates…
+      </p>
+    );
+  }
+  if (templates.length === 0) {
+    return (
+      <p className="mt-3 text-sm text-muted-foreground">
+        Outside the 24-hour window, and there are no approved templates to send.
+        {smsHint}
+      </p>
+    );
+  }
+
+  // Every declared placeholder must have a value before sending: an empty one would
+  // reach the customer as a literal "{{1}}".
+  const missing = selected
+    ? Object.keys(selected.variables).filter((k) => !(values[k] ?? "").trim())
+    : [];
+
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Outside the 24-hour window, so only an approved template can be
+        delivered.
+        {smsHint}
+      </p>
+
+      <div className="flex flex-wrap gap-1.5">
+        {templates.map((t) => (
+          <button
+            key={t.sid}
+            type="button"
+            disabled={sending}
+            aria-pressed={selected?.sid === t.sid}
+            onClick={() => onSelect(t)}
+            className={cn(
+              "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+              selected?.sid === t.sid
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border text-muted-foreground hover:text-foreground",
+              sending && "cursor-not-allowed opacity-50",
+            )}
+          >
+            {t.name}
+            {t.language ? (
+              <span className="ml-1 opacity-70">{t.language}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
+      {selected ? (
+        <div className="space-y-2">
+          {/* One labelled input per declared placeholder — labelled by the
+              placeholder's own name, with Twilio's sample as the hint, rather than
+              assuming every template's first variable is a person's name. */}
+          {Object.keys(selected.variables).map((key) => (
+            <label key={key} className="block text-xs text-muted-foreground">
+              {key}
+              <input
+                type="text"
+                value={values[key] ?? ""}
+                disabled={sending}
+                placeholder={selected.variables[key]}
+                onChange={(e) => onChangeValue(key, e.target.value)}
+                className="mt-1 w-full rounded-md border border-input bg-background p-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+            </label>
+          ))}
+
+          {/* The exact text the customer will receive. */}
+          <p className="whitespace-pre-wrap rounded-md bg-muted p-2 text-sm">
+            {renderTemplateBody(selected.body, values)}
+          </p>
+
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex items-center justify-end gap-2">
+            {confirming ? (
+              <>
+                <span className="mr-auto text-xs text-muted-foreground">
+                  Send this template to the customer?
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onCancel}
+                  disabled={sending}
+                >
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={onSend} disabled={sending}>
+                  {sending ? "Sending…" : "Confirm send"}
+                </Button>
+              </>
+            ) : (
+              <>
+                {missing.length > 0 ? (
+                  <span className="mr-auto text-xs text-muted-foreground">
+                    Fill in {missing.join(", ")} first.
+                  </span>
+                ) : null}
+                <Button
+                  size="sm"
+                  onClick={onRequestConfirm}
+                  disabled={sending || missing.length > 0}
+                >
+                  Send template
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
