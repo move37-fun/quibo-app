@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
@@ -27,8 +28,9 @@ export const metadata: Metadata = {
 function MessagePanel({ title, body }: { title: string; body: string }) {
   return (
     <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-      <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
-        ✓
+      {/* Decorative brandmark — aria-hidden, since {title} states the outcome. */}
+      <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
+        <Check aria-hidden className="size-5" strokeWidth={3} />
       </span>
       <h2 className="mt-4 text-xl font-bold">{title}</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">

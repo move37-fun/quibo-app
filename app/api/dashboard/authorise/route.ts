@@ -99,6 +99,29 @@ export async function POST(request: Request) {
     );
   }
 
+  // ── ONE authorisation per lead ─────────────────────────────────────────────
+  // Enforced HERE, not only on the screen, because the screen's "done" state is
+  // client-side only: a customer who reloads /dashboard/questions gets a fresh
+  // idle render with the authorise button back and nothing saying they already
+  // authorised. Before this guard, clicking it again minted a SECOND
+  // append-only `return_authorisations` row and took a SECOND fee — the charge
+  // below reads the stored mandate and, on its own, will happily create another
+  // PaymentIntent.
+  //
+  // Checked BEFORE recompute so a repeat cannot reach the card at all, and
+  // returned as 409 like every other legitimate-state refusal on this route.
+  //
+  // ⚠️ `latestForLead` returns null both for "no authorisation" and for a READ
+  // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
+  // why `chargeFilingFee` carries its own independent already-charged guard:
+  // the money must not depend on this read succeeding.
+  const existing = await getAuthorisationStore().latestForLead(
+    selectedCase.leadId,
+  );
+  if (existing) {
+    return NextResponse.json({ error: "already_authorised" }, { status: 409 });
+  }
+
   // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
   // across tax years); answers are per lead. Both are passed to `applyAnswers`
   // only so it can re-derive the OUTSTANDING set the same way the questions
