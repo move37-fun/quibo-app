@@ -37,7 +37,7 @@ So the join exists in both directions and money state is already synchronised. T
 Section 2 of the original discussion was split into **PR #369** because it was a live auth hole in front of ad spend, and is therefore *not* part of the remaining work:
 
 - `POST /api/billing/setup-intent` had **no session check**: `leadId` came from the body, so anyone holding a lead id (they travel in `?case=` URLs) could mint a Customer, a SetupIntent and a `payments` row against someone else's case — and attaching a card flipped that lead's `needsCard` to false, so the real customer reached authorise carrying a mandate they had never seen. Now reads `getCurrentProfile()` and re-derives ownership via `findAdoptableCases`; 404 rather than 403 for a lead the session does not own.
-- `POST /api/billing/charge` had no session check either, and it charges a card. Now behind `requireAdminApi()`, gated before the body is parsed.
+- `POST /api/billing/charge` had no session check either, and it charges a card. First gated behind `requireAdminApi()`, then **deleted outright** once that was confirmed — see §9.
 - `email` was **removed from the setup-intent contract** and is taken from `profile.email`. Because `AuthorisationFlow` never passed the `CardMandateForm` prop, nothing ever supplied one, so **every live Stripe Customer to date was created anonymous** — which is what made the gap visible.
 
 ---
@@ -174,6 +174,22 @@ Explicitly **not** planned: a Supabase reporting layer for revenue. Accounting e
 
 ---
 
-## 9. Open decision, not settled here
+## 9. `POST /api/billing/charge` — DELETED
 
-**Whether `POST /api/billing/charge` should be deleted rather than left staff-gated.** PR #369 put it behind `requireAdminApi()` because deleting a route is not reversible from a caller's side and nobody has confirmed whether anything external hits it. Nothing in the customer journey calls it. Deleting removes the surface rather than guarding it, which is the stronger position — this needs a yes, and it is a one-line change either way.
+Settled 2026-08-21 (Gabriel): the route is **deleted**, not staff-gated.
+
+It was briefly put behind `requireAdminApi()` in PR #369 as the conservative
+holding position, because removing a route is not reversible from a caller's
+side. With that confirmed, deletion is the stronger answer: nothing in the
+customer journey called it, and it was the only surface from which a fee could be
+taken **without** an authorisation behind it — which is precisely what the design
+says must not be possible. Guarding a surface leaves it; removing it ends the
+question.
+
+`chargeFilingFee` itself stays. It is the function the authorise route calls at
+handover, and it keeps its own already-charged guard from PR #366.
+
+An ops retry ("their card declined, try again") therefore has no HTTP surface. If
+one is ever wanted it should be an **admin action scoped to a lead**, resolved
+server-side the way the rest of the admin surface works — not a route that takes
+a bare `paymentId` and charges it.
