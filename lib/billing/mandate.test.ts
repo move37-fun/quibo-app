@@ -184,6 +184,9 @@ describe("createMandate — one Stripe Customer per person", () => {
   });
 
   it("creates a Customer for a person who has none", async () => {
+    // customerForProfile returns null on a read error as well as on a genuine
+    // miss. The duplicate Customer that results is the accepted cost — the
+    // alternative is a customer who cannot pay.
     h.paymentStore.customerForProfile.mockResolvedValue(null);
 
     const result = await createMandate({
@@ -227,21 +230,5 @@ describe("createMandate — one Stripe Customer per person", () => {
     expect(h.paymentStore.createMandate).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile-1" }),
     );
-  });
-
-  it("still mints a Customer when the lookup FAILS", async () => {
-    // customerForProfile returns null on a read error as well as on a genuine
-    // miss. The duplicate Customer that results is the accepted cost — the
-    // alternative is a customer who cannot pay.
-    h.paymentStore.customerForProfile.mockResolvedValue(null);
-
-    const result = await createMandate({
-      leadId: "lead-1",
-      profileId: "profile-1",
-      claimPence: 82_900,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(h.stripeMock.customers.create).toHaveBeenCalled();
   });
 });

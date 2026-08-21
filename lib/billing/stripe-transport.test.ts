@@ -95,6 +95,10 @@ describe("createSetupIntentForCustomer", () => {
     });
     expect(params.usage).toBe("off_session");
     expect(params.customer).toBe("cus_1");
+    // The `?? ""` fallback, pinned on this half too: Stripe metadata values must be
+    // strings, and undefined is dropped silently — leaving a SetupIntent that cannot
+    // be traced back to us.
+    expect(params.metadata).toEqual({ leadId: "", profileId: "" });
   });
 
   it("returns the id and client secret", async () => {
