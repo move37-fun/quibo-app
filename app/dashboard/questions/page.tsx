@@ -157,8 +157,11 @@ export default async function QuestionsPage({
             leadId={selectedCase.leadId}
             result={outcome.result}
             applied={applied}
-            // Already filtered through the CLOSED sign-off gate, so this is
-            // empty today — the component never runs the check itself.
+            // Run HERE, not in the component, which never runs the check
+            // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
+            // live rather than always-empty: a case whose claims trip Aaron's
+            // thresholds gets the "please double-check these" screen in place of
+            // the authorise button, and answering it is what lets the charge fire.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
             needsCard={needsCard}
             // The onward step, offered only once the paper-post flow is live —
