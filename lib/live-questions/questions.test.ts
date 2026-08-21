@@ -243,6 +243,47 @@ describe("buildQuestions", () => {
     );
   });
 
+  it("asks WHAT was sold, but only after they say they sold something", () => {
+    // Aaron's exception of 2026-08-21: a car is relieved through box 24.1/25, so its
+    // proceeds must never join the tools in box 10. The amount alone cannot tell us
+    // which it was, so the follow-up is what makes box 10 safe to fill.
+    const beforeAnswering = ask([], [], null);
+    expect(beforeAnswering.some((q) => q.kind === "disposal_asset_kind")).toBe(
+      false,
+    );
+
+    const sold = ask(
+      [],
+      [
+        {
+          questionId: "disposal_proceeds",
+          kind: "disposal_proceeds",
+          proceedsPence: 45_000,
+        },
+      ],
+      null,
+    );
+    expect(sold.some((q) => q.kind === "disposal_asset_kind")).toBe(true);
+  });
+
+  it("does NOT ask what was sold when they sold nothing", () => {
+    // A nil disposal is a complete answer with nothing to place, so asking what the
+    // nothing was would be pure friction — and it would leave the case unable to
+    // reach a final figure until they answered a meaningless question.
+    const nil = ask(
+      [],
+      [
+        {
+          questionId: "disposal_proceeds",
+          kind: "disposal_proceeds",
+          proceedsPence: 0,
+        },
+      ],
+      null,
+    );
+    expect(nil.some((q) => q.kind === "disposal_asset_kind")).toBe(false);
+  });
+
   it("asks for use-of-home MONTHS once the hours answer clears the floor", () => {
     // HMRC's flat rate is per month, so the duration is a separate question —
     // assuming twelve would over-claim for a part-year trader.
@@ -751,6 +792,80 @@ describe("capital-allowance questions — actuals only, cars only", () => {
         t,
       ).not.toContain(questionId("vehicle_co2", "v1"));
     }
+  });
+
+  describe("the PCP holding pen, which one question now lifts", () => {
+    const base = [
+      rosterAnswer(astra),
+      methodAnswer(astra, "actuals"),
+      privateUseAnswer(astra, 20),
+      acquisitionAnswer(astra, true, 2_000_000),
+    ];
+    const financeAnswer = (financeType: string) => ({
+      questionId: questionId("vehicle_finance_type", "v1"),
+      kind: "vehicle_finance_type" as const,
+      vehicleId: "v1",
+      financeType: financeType as "outright",
+    });
+    const ownerAnswer = (ownerOption: string) => ({
+      questionId: questionId("vehicle_finance_owner_option", "v1"),
+      kind: "vehicle_finance_owner_option" as const,
+      vehicleId: "v1",
+      ownerOption: ownerOption as "yes",
+    });
+
+    it("asks whether they can keep the car, but ONLY for a held type", () => {
+      // Aaron declined to decide a PCP from the customer's label for it. This asks
+      // about the substance instead, and only where the label left a hold.
+      for (const held of ["pcp", "not_sure"]) {
+        const q = buildQuestions([motor], [...base, financeAnswer(held)]);
+        expect(
+          q.map((x) => x.id),
+          held,
+        ).toContain(questionId("vehicle_finance_owner_option", "v1"));
+      }
+      // An outright purchase, a declared HP and a declared lease are already
+      // decided. Re-asking would invite a stray answer to re-route one.
+      for (const decided of ["outright", "hire_purchase", "lease"]) {
+        const q = buildQuestions([motor], [...base, financeAnswer(decided)]);
+        expect(
+          q.map((x) => x.id),
+          decided,
+        ).not.toContain(questionId("vehicle_finance_owner_option", "v1"));
+      }
+    });
+
+    it("lets a PCP with a route to ownership go on to CO2", () => {
+      // His category (b): "finance agreement under which they will or may become
+      // the owner". Reaching CO2 is what proves the hold was actually lifted.
+      const q = buildQuestions(
+        [motor],
+        [...base, financeAnswer("pcp"), ownerAnswer("yes")],
+      );
+      expect(q.map((x) => x.id)).toContain(questionId("vehicle_co2", "v1"));
+    });
+
+    it("stops a PCP that is really a lease, without asking for CO2", () => {
+      const q = buildQuestions(
+        [motor],
+        [...base, financeAnswer("pcp"), ownerAnswer("no")],
+      );
+      expect(q.map((x) => x.id)).not.toContain(questionId("vehicle_co2", "v1"));
+    });
+
+    it("KEEPS the car held when they cannot tell from the agreement", () => {
+      // The residual case the withheld reason now means. Not asked again, and not
+      // advanced — a person has to read the paperwork.
+      const q = buildQuestions(
+        [motor],
+        [...base, financeAnswer("pcp"), ownerAnswer("unsure")],
+      );
+      const ids = q.map((x) => x.id);
+      expect(ids).not.toContain(questionId("vehicle_co2", "v1"));
+      expect(ids).not.toContain(
+        questionId("vehicle_finance_owner_option", "v1"),
+      );
+    });
   });
 
   it("asks each of two actuals cars separately", () => {

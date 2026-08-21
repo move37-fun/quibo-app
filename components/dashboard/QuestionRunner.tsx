@@ -46,7 +46,11 @@ import {
   SegmentedRadio,
   SegmentedRadioItem,
 } from "@/components/ui/segmented-radio";
-import type { VehicleFinanceType } from "@/config/capital-allowances";
+import type {
+  VehicleFinanceType,
+  VehicleOwnerOption,
+} from "@/config/capital-allowances";
+import type { DisposalAssetKind } from "@/config/disposal";
 import {
   EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
@@ -237,6 +241,10 @@ function SingleQuestion({
           onAnswer={onAnswer}
         />
       );
+    case "disposal_asset_kind":
+      return (
+        <DisposalAssetKindQuestion question={question} onAnswer={onAnswer} />
+      );
     case "disposal_proceeds":
       return (
         <DisposalProceedsQuestion
@@ -293,6 +301,13 @@ function SingleQuestion({
     case "vehicle_new_and_unused":
       return (
         <VehicleNewAndUnusedQuestion question={question} onAnswer={onAnswer} />
+      );
+    case "vehicle_finance_owner_option":
+      return (
+        <VehicleFinanceOwnerOptionQuestion
+          question={question}
+          onAnswer={onAnswer}
+        />
       );
     case "vehicle_finance_type":
       return (
@@ -1904,6 +1919,136 @@ function VehicleFinanceTypeQuestion({
                 kind: "vehicle_finance_type",
                 vehicleId: question.vehicle.id,
                 financeType: o.value,
+              })
+            }
+          >
+            {o.label}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * The one question that lifts the PCP holding pen.
+ *
+ * WHY THIS IS A FAIR QUESTION TO ASK A SUBBIE, when "is it a PCP?" was not: this
+ * asks about a documented feature of their own agreement — can they keep the car
+ * — rather than asking them to classify it. Aaron declined to treat the
+ * customer's LABEL as the answer (2026-08-18) and his own category line draws at
+ * "will or may become the owner", so this is the substance behind the label.
+ *
+ * "I can't tell" is a first-class option, not a fallback. Guessing here moves the
+ * largest deduction this product can produce, so an unsure answer keeps the car held
+ * for a person — which is strictly better than a confident wrong one.
+ */
+function VehicleFinanceOwnerOptionQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "vehicle_finance_owner_option" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const options: readonly { value: VehicleOwnerOption; label: string }[] = [
+    {
+      value: "yes",
+      label: "Yes — I can keep it, usually by making a final payment",
+    },
+    { value: "no", label: "No — the car goes back at the end" },
+    { value: "unsure", label: "I can't tell from my agreement" },
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          At the end of the agreement, can you keep the {question.vehicle.label}
+          ?
+        </CardTitle>
+        <CardDescription>
+          It is on your agreement, often as an optional final payment or a
+          purchase option. This is the one thing that decides how your car is
+          treated, so if you cannot find it, say so and we will look at the
+          paperwork with you.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {options.map((o) => (
+          <Button
+            key={o.value}
+            variant="outline"
+            className="h-auto justify-start whitespace-normal py-3 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "vehicle_finance_owner_option",
+                vehicleId: question.vehicle.id,
+                ownerOption: o.value,
+              })
+            }
+          >
+            {o.label}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * WHAT they sold, asked only when they sold something.
+ *
+ * Aaron's exception to box 10 (2026-08-21): a car is relieved through the capital
+ * allowance boxes, never box 20, so taxing its proceeds as other business income
+ * while the allowance side goes unadjusted produces a wrong return that adds up.
+ *
+ * ⚠️ A VAN BELONGS ON THE LEFT-HAND OPTION, with the tools. Under the cash basis a
+ * van's purchase was an ordinary expense, so its sale really is box 10 income — only
+ * a car is different. The copy says "van" explicitly for that reason: a customer
+ * reading the second option as "any vehicle" would withhold a disposal that should
+ * be declared, and nothing downstream could detect it.
+ */
+function DisposalAssetKindQuestion({
+  question,
+  onAnswer,
+}: {
+  question: Question & { kind: "disposal_asset_kind" };
+  onAnswer: (answer: AnswerDraft) => void;
+}) {
+  const options: readonly { value: DisposalAssetKind; label: string }[] = [
+    {
+      value: "expensed_kit",
+      label: "Tools, plant, equipment or a van",
+    },
+    {
+      value: "capital_allowance_asset",
+      label: "A car — or something else I claim a capital allowance on",
+    },
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>What did you sell?</CardTitle>
+        <CardDescription>
+          A car is treated differently from everything else: its cost comes off
+          your tax through a capital allowance rather than as an expense, so
+          selling one has to be worked out against that allowance. If a car was
+          part of it, pick the second option and we will handle it separately.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {options.map((o) => (
+          <Button
+            key={o.value}
+            variant="outline"
+            className="h-auto justify-start whitespace-normal py-3 text-left"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "disposal_asset_kind",
+                assetKind: o.value,
               })
             }
           >

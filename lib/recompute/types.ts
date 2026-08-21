@@ -7,7 +7,9 @@
  * would otherwise render perfectly and reconcile against everything else on the
  * page, which is the failure mode every gate in this repo exists to prevent.
  */
+
 import type { AllowanceTreatment } from "@/config/capital-allowances";
+import type { DisposalWithheldReason } from "@/config/disposal";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
@@ -144,6 +146,16 @@ export interface RecomputeResult {
    */
   withheldDisposalPence: Pence | null;
   /**
+   * WHY those proceeds are not in the figures, or null when none are withheld.
+   *
+   * Carried beside the amount so the customer-facing copy is chosen from the actual
+   * cause rather than from whichever cause was live when the sentence was written.
+   * The reasons point at different next steps — "a person will price your car
+   * against the allowance" is not "we are still confirming the box" — and the old
+   * single sentence covered only the second, which is now the unreachable one.
+   */
+  withheldDisposalReason: DisposalWithheldReason | null;
+  /**
    * The materials figure the customer read off their CIS statements, carried
    * here EXPLICITLY SO IT IS VISIBLE THAT IT REACHES NO BOX. Null when they
    * declared none or have not been asked yet.
@@ -210,6 +222,13 @@ export type CapitalAllowanceWithheldReason =
    * don't want us automatically treating every agreement the same way based just on
    * the customer calling it PCP. Capture those separately for review until we're
    * satisfied the questions establish the actual nature of the agreement."
+   *
+   * ⚠️ MUCH RARER SINCE 2026-08-21, AND THE MEANING NARROWED. It used to catch every
+   * PCP and every "not sure". Those are now resolved by the owner-option question
+   * (`resolveFinanceType`), which sorts them into Aaron's own buckets, so reaching
+   * this reason means the customer said "unsure" to THAT too — they could not tell
+   * from their own agreement whether they can keep the car. A genuine hold, not a
+   * whole category waiting on a policy.
    *
    * ITS OWN REASON RATHER THAN REUSING inputs_outstanding, because these are NOT
    * outstanding: the customer answered, and we are deliberately not acting on the

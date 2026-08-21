@@ -59,7 +59,9 @@
  * doesn't need their approval"), which makes it the thing he cares most about
  * here. It is pinned by a test on the authorisation copy.
  *
- * ONE THRESHOLD IS STILL OURS AND IS THEREFORE INERT — see
+ * EVERY THRESHOLD IS NOW HIS. The materials tolerance was the last one that was
+ * ours and inert; he set it on 2026-08-21 ("anything below what's on the CIS
+ * statement is just a warning") and it fires on any shortfall — see
  * `minMaterialsClaimedRatio`.
  */
 export const SECOND_CHECK_SIGNED_OFF = true;
@@ -75,32 +77,46 @@ export interface SecondCheckThresholds {
    * them about it. A ratio of the declared figure, so 0.5 means "claimed less
    * than half of what the statements showed".
    *
-   * A TOLERANCE IS REQUIRED, not a nicety. Some shortfall is normal and
-   * innocent — VAT, a merchant paid in cash, materials bought in a different
-   * tax year, or a contractor who printed a materials figure when there were
-   * none at all (Aaron's own point: it is sometimes shown purely so tax is not
-   * stopped at source). A strict "claimed < declared" test would fire on
-   * almost every honest case and train people to click past the check.
+   * ⚠️ SET TO 1.0 ON AARON'S ANSWER OF 2026-08-21, WHICH MEANS *ANY* SHORTFALL ASKS.
+   * He was asked for a percentage and declined to give one:
    *
-   * ⚠️ NULL MEANS THE RULE CANNOT FIRE, AND IT IS NULL TODAY. The RULE is Aaron's —
-   * he asked for it on 2026-08-13 ("we could have a warning as in part 1 if the
-   * materials cost is less than what was stated") — but the NUMBER never was.
-   * Nobody put it to him, so opening the gate with a tolerance we invented would
-   * be exactly the failure every gate in this repo exists to prevent.
+   *   "This shouldn't really cause the client too much of a problem if we do ask.
+   *    Let's say anything below what's on the CIS statement is just a warning, and
+   *    they can either accept it and move on or correct it."
    *
-   * THE COST OF WAITING RUNS AGAINST THE CUSTOMER, which is why it is the first
-   * question in the reply rather than a footnote. This is the one flag that points
-   * at money the subbie is OWED rather than at an over-claim: someone who believes
-   * the materials figure on their CIS statement already claimed itself will quietly
-   * leave real invoiced costs out. Suppressing it errs against them, not against
-   * HMRC — the opposite direction from every other withholding here.
+   * So the tolerance is zero. `claimed / declared < 1.0` fires on a £1 shortfall and
+   * NOT on an exact match, which is exactly what he described.
+   *
+   * ⚠️ HE WAS TOLD THE COUNTER-ARGUMENT AND OVERRULED IT — do not "restore" it as a
+   * correction. This comment used to argue that a tolerance was REQUIRED, because
+   * some shortfall is normal and innocent (VAT, a merchant paid in cash, materials
+   * bought in a different tax year, or a contractor who printed a materials figure
+   * when there were none at all — his own point, that it is sometimes shown purely
+   * so tax is not stopped at source) and a strict test "would fire on almost every
+   * honest case and train people to click past the check". That reasoning was put to
+   * him verbatim, with those examples, and his answer was the strict test anyway.
+   * The judgement is his to make; the alarm-fatigue risk is real and unresolved, so
+   * if the flag proves noisy against real categorised data, that is a finding to take
+   * BACK to him rather than a licence to invent a tolerance he did not give.
+   *
+   * WHY A ZERO TOLERANCE IS THE SAFE DIRECTION HERE, unlike everywhere else in this
+   * file. This is the one flag pointing at money the subbie is OWED rather than at an
+   * over-claim: someone who believes the materials figure on their CIS statement
+   * already claimed itself quietly leaves real invoiced costs out. Over-firing costs
+   * them a click; under-firing costs them the relief. Every other rule here runs the
+   * other way, which is why his answer reads as generous rather than careless.
+   *
+   * NOTHING ELSE CHANGES TO MAKE IT A "WARNING". His "accept it and move on or
+   * correct it" is already how every flag behaves: `POST /api/dashboard/authorise`
+   * 409s once and then accepts the code in `acknowledgedFlagCodes`. A flag has never
+   * blocked a return, so no mechanism moved when this switched on.
    */
   minMaterialsClaimedRatio: number | null;
 }
 
 /**
- * AARON'S FIGURES, 2026-08-18 — except the materials tolerance, which is still
- * unset because he was never asked for it.
+ * AARON'S FIGURES — the first two from 2026-08-18, the materials tolerance from
+ * 2026-08-21. None of the three is ours.
  *
  * ⚠️ 30% IS HALF THE PLACEHOLDER HE WAS OFFERED. The suggestion put to him was 60%
  * and he corrected it, so this is materially stricter and will flag far more cases
@@ -116,6 +132,7 @@ export interface SecondCheckThresholds {
 export const SECOND_CHECK_THRESHOLDS: SecondCheckThresholds = {
   maxExpenseRatio: 0.3,
   maxSingleClaimPence: 500_000, // £5,000
-  // Aaron's rule, but nobody has given us the number — see the field's comment.
-  minMaterialsClaimedRatio: null,
+  // 1.0 = any shortfall at all asks. HIS number, 2026-08-21 — see the field's comment
+  // for the counter-argument he was given and overruled.
+  minMaterialsClaimedRatio: 1.0,
 };

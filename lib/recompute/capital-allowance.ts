@@ -23,6 +23,7 @@ import {
   capitalAllowanceRatesSignedOff,
   co2Band,
   financeTypeAllowsAllowance,
+  resolveFinanceType,
 } from "@/config/capital-allowances";
 import {
   methodsFromAnswers,
@@ -93,7 +94,22 @@ export function computeCapitalAllowances(
       });
       continue;
     }
-    const allows = financeTypeAllowsAllowance(finance.financeType);
+    // RESOLVE A HELD TYPE FIRST. A PCP or a "not sure" is sorted into one of Aaron's
+    // own buckets by the owner-option answer (see `resolveFinanceType`); anything
+    // else passes through untouched. Done BEFORE the allowance question so there is
+    // exactly one place a finance type turns into a treatment.
+    const ownerOption = vehicleAnswer(
+      answers,
+      "vehicle_finance_owner_option",
+      vehicle.id,
+    );
+    const financeType = resolveFinanceType(
+      finance.financeType,
+      ownerOption?.kind === "vehicle_finance_owner_option"
+        ? ownerOption.ownerOption
+        : null,
+    );
+    const allows = financeTypeAllowsAllowance(financeType);
     if (allows === "review") {
       perVehicle.push({
         vehicleId: vehicle.id,

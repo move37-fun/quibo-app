@@ -53,6 +53,7 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
     // Not part of what this file asserts — the store snapshots the BOXES — but
     // required on RecomputeResult since the cash-basis disposal question landed.
     withheldDisposalPence: null,
+    withheldDisposalReason: null,
     declaredCisMaterialsPence: null,
     capitalAllowancePence: 0,
     capitalAllowances: [],
