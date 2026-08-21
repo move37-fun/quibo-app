@@ -18,6 +18,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { TRADES } from "@/config/trades";
+import { refQuery } from "@/lib/analytics/ref-param";
 
 // Rendered per request, never prerendered. The Navbar's account link renders
 // behind CUSTOMER_DASHBOARD_ENABLED, a Worker var that does not exist during
@@ -27,8 +28,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Quibo — claim back the CIS tax you overpaid",
+  // Mirrors the hero subhead's correction — see the comment above it. The old
+  // text credited HMRC with the deduction and quoted the unregistered 30% rate.
   description:
-    "HMRC takes 20–30% off your pay at source, before your tools, fuel and van. Most CIS subcontractors overpay. Check your free, conservative refund estimate in 60 seconds.",
+    "Your contractor takes 20% off your pay before your tools, fuel and van are counted — an advance towards your tax, not your final bill. Most CIS subcontractors overpay. Check your free, conservative refund estimate in 60 seconds.",
 };
 
 // What a typical CIS subcontractor can write off — drives the "what counts"
@@ -103,7 +106,10 @@ const PLANS = [
 const FAQS = [
   {
     q: "Am I actually owed anything?",
-    a: "If you're CIS-registered and self-employed, 20–30% was deducted from your pay before any of your expenses or your tax-free allowance were counted. That's exactly why most subcontractors overpay. The only way to know your number is to check — it's free.",
+    // 20%, not "20–30%": the sentence is conditioned on being CIS-REGISTERED, and
+    // 30% is the rate applied when a subcontractor is not registered or cannot be
+    // verified. Quoting the range inside that condition contradicted itself.
+    a: "If you're CIS-registered and self-employed, 20% was deducted from your pay before any of your expenses or your tax-free allowance were counted. That's exactly why most subcontractors overpay. The only way to know your number is to check — it's free.",
   },
   {
     q: "What does it cost?",
@@ -123,7 +129,23 @@ const FAQS = [
   },
 ];
 
-export default function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // Forward `?ref=` from the ad URL onto the trade-card links. The Calculator
+  // reads `ref` from the URL of the page it is mounted on, and it is mounted on
+  // the TRADE pages — so without this, a paid click that lands here and picks a
+  // trade arrives at the calculator with no ref, and the lead it produces is
+  // indistinguishable from organic. Nothing errored; the attribution just went
+  // missing, which is the worst shape for a measurement bug.
+  //
+  // Safe to read searchParams here because this page is already force-dynamic
+  // (see the note above `dynamic`) — it never prerenders, so there is no
+  // static-render conflict to introduce.
+  const tradeQuery = refQuery((await searchParams).ref);
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* Signature glow — anchored to the very top of the page so it sits
@@ -150,10 +172,20 @@ export default function Home() {
             How much CIS tax are you owed back?
           </h1>
 
+          {/* Says WHOSE 20% it is, and that it is an advance rather than a bill.
+              The previous line ("HMRC takes 20–30%") got both halves wrong: the
+              contractor deducts the money and passes it to HMRC, and 30% is the
+              rate for subcontractors who are NOT CIS-registered — not the
+              audience the ads buy. Two commenters on the July creative read a
+              bare "20%" as an income tax rate and argued about it under the ad,
+              which is the confusion this wording exists to remove. "Advance
+              payments towards ... tax and National Insurance" is gov.uk's own
+              description of a CIS deduction, so this adds no new tax claim. */}
           <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg sm:text-xl">
-            HMRC takes 20–30% off your pay before you&apos;ve counted a single
-            tool, mile or tank of diesel. Most subcontractors overpay — check
-            what you&apos;re owed in 60 seconds.
+            Your contractor takes 20% off your pay before you&apos;ve counted a
+            single tool, mile or tank of diesel. That&apos;s an advance towards
+            your tax, not your final bill — and most subcontractors overpay.
+            Check what you&apos;re owed in 60 seconds.
           </p>
 
           {/* The one hard number the brief says to lead with everywhere. */}
@@ -202,7 +234,7 @@ export default function Home() {
                   anchor carries the visible label (accessible name) and covers the
                   whole card via a ::before pseudo-element. */}
               <a
-                href={`/${t.slug}`}
+                href={`/${t.slug}${tradeQuery}`}
                 className="text-xl font-semibold capitalize before:absolute before:inset-0 before:content-['']"
               >
                 {t.plural}

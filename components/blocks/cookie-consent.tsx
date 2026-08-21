@@ -148,7 +148,10 @@ export function CookieConsent() {
           </Link>
         </CardContent>
 
-        <CardFooter className="flex flex-col gap-2 pt-0">
+        {/* Keep CardFooter's default `p-(--card-spacing)`: it is a bordered,
+            muted panel, so dropping its top padding glued the buttons to the
+            border above them. */}
+        <CardFooter className="flex flex-col gap-2">
           {/* Reject is a quieter `secondary` than Accept (per product choice).
               It stays a filled, equal-width, one-click button — not a faint link
               — but note this is less prominent than Accept (PECR: reject should

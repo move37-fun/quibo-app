@@ -73,7 +73,11 @@ function InputStep({
         <MoneyField
           control={form.control}
           name="total"
-          label="Total paid to you this year, before deductions"
+          // Asked as a question in the active voice, and naming WHICH deduction.
+          // "Total paid to you … before deductions" is accountant's English and
+          // passive (White, lesson 16), and it left the subbie to guess which
+          // deduction was meant — the CIS 20%, VAT, or something on his invoice.
+          label="What were you paid this year, before CIS came off?"
           // No hint. This field used to pass `hint="£"`, which was never a description
           // — it was a currency marker that only read as one because the old label row
           // pushed the hint to the far right, level with the label. Now that hints sit
@@ -198,14 +202,21 @@ function InputStep({
                 control={form.control}
                 name="materials"
                 label="Materials shown on your CIS statements"
-                hint="optional — used only to work out the labour your CIS was charged on. We don't count this as a cost."
+                // Trimmed from 25 words to 13 (White, lesson 18 — "omit needless
+                // words"). Both halves Aaron insisted on survive: what the figure
+                // IS for (the labour base CIS was charged on) and what it is NOT
+                // (an expense we deduct).
+                hint="optional — tells us the labour your CIS was charged on. Not a cost."
                 placeholder="e.g. 5,000"
               />
               <MoneyField
                 control={form.control}
                 name="expenses"
                 label="Your yearly expenses"
-                hint="optional — we use a trade average. Include what you actually paid for materials, and keep the merchant invoices."
+                // Trimmed from 21 words to 12, keeping the two instructions that
+                // matter: materials the subbie BOUGHT belong here (unlike the
+                // field above), and the invoices have to be kept.
+                hint="optional — we'll use a trade average. Include materials you bought, and keep the invoices."
                 placeholder="tools, travel, materials you bought…"
               />
               {/* Capital items — recorded for the accountant, NOT used in the
