@@ -19,6 +19,7 @@
 import {
   co2Band,
   financeTypeAllowsAllowance,
+  resolveFinanceType,
 } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
@@ -382,8 +383,20 @@ export function buildQuestions(
   // what makes the gap visible, and a customer who has already answered does
   // not have to be asked again when the box is settled.
   const disposalId = questionId("disposal_proceeds");
-  if (!answered.has(disposalId))
+  if (!answered.has(disposalId)) {
     questions.push({ id: disposalId, kind: "disposal_proceeds" });
+  } else {
+    // WHAT they sold, asked only when they sold something. Aaron's exception of
+    // 2026-08-21: a car is relieved through box 24.1/25, so its proceeds must not
+    // land in box 10 with the tools. A nil disposal skips this entirely — there is
+    // nothing to place, and the follow-up would be friction on a settled answer.
+    const disposal = byId.get(disposalId);
+    if (disposal?.kind === "disposal_proceeds" && disposal.proceedsPence > 0) {
+      const assetKindId = questionId("disposal_asset_kind");
+      if (!answered.has(assetKindId))
+        questions.push({ id: assetKindId, kind: "disposal_asset_kind" });
+    }
+  }
 
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only when
@@ -456,14 +469,44 @@ export function buildQuestions(
           continue;
         }
 
-        // Only the finance types that CAN yield an allowance go on to CO2. `review`
-        // stops here too: until a person has looked at the agreement we do not know
-        // whether a rate will ever be applied, so the CO2 answer would sit unused.
         const finance = byId.get(financeId);
-        if (
-          finance?.kind !== "vehicle_finance_type" ||
-          financeTypeAllowsAllowance(finance.financeType) !== "yes"
-        ) {
+        if (finance?.kind !== "vehicle_finance_type") continue;
+
+        // A HELD TYPE GETS ONE MORE QUESTION BEFORE A PERSON IS NEEDED. PCP and
+        // "not sure" used to stop dead here and wait for someone to read the
+        // agreement. Aaron's own category (b) draws the line at an agreement under
+        // which they "will or may become the owner", so asking whether they can keep
+        // the car sorts the case into a bucket he has already ruled on — see
+        // `resolveFinanceType`. Asked ONLY of the held types, so an outright
+        // purchase or a declared lease is never re-litigated.
+        let financeType = finance.financeType;
+        if (financeTypeAllowsAllowance(financeType) === "review") {
+          const ownerOptionId = questionId(
+            "vehicle_finance_owner_option",
+            vehicleId,
+          );
+          if (!answered.has(ownerOptionId)) {
+            questions.push({
+              id: ownerOptionId,
+              kind: "vehicle_finance_owner_option",
+              vehicle,
+            });
+            continue;
+          }
+          const ownerOption = byId.get(ownerOptionId);
+          financeType = resolveFinanceType(
+            financeType,
+            ownerOption?.kind === "vehicle_finance_owner_option"
+              ? ownerOption.ownerOption
+              : null,
+          );
+        }
+
+        // Only the finance types that CAN yield an allowance go on to CO2. `review`
+        // still stops here — an "unsure" owner-option leaves the case held, and
+        // until a person has looked at the agreement we do not know whether a rate
+        // will ever be applied, so the CO2 answer would sit unused.
+        if (financeTypeAllowsAllowance(financeType) !== "yes") {
           continue;
         }
 

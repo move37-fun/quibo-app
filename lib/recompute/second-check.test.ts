@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import {
   SECOND_CHECK_SIGNED_OFF,
+  SECOND_CHECK_THRESHOLDS,
   type SecondCheckThresholds,
 } from "@/config/second-check";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
@@ -10,9 +11,13 @@ import type { RecomputeResult } from "./types";
 
 // Deliberately NOT the live figures: `evaluateSecondCheck` takes its thresholds as
 // an argument precisely so the arithmetic is asserted independently of whatever is
-// signed off. The live values are pinned in config/second-check.test.ts, and the
-// materials tolerance is set HERE so the rule stays tested while it is inert in
-// production.
+// signed off. The live values are pinned in config/second-check.test.ts.
+//
+// The materials tolerance here is 0.5 and the LIVE one is 1.0, which is not drift:
+// a mid-range tolerance is the only way to assert that the comparison respects the
+// number at all. At 1.0 the "inside the tolerance" case does not exist, so a suite
+// written only against the live figure could not tell a working comparison from one
+// that always fires. The live boundary is asserted separately, at the bottom.
 const THRESHOLDS: SecondCheckThresholds = {
   maxExpenseRatio: 0.6,
   maxSingleClaimPence: 500_000,
@@ -74,6 +79,7 @@ function result(
     taxDuePence: 0,
     overpaidPence: 0,
     withheldDisposalPence: null,
+    withheldDisposalReason: null,
     declaredCisMaterialsPence,
     capitalAllowancePence: 0,
     capitalAllowances: [],
@@ -153,9 +159,11 @@ describe("evaluateSecondCheck", () => {
   });
 
   it("does NOT flag a shortfall inside the tolerance", () => {
-    // Declared £8,000, claimed £5,000 — 0.625, above the 0.5 tolerance. Some
-    // gap is normal (VAT, cash, a different tax year), and a rule that fired
-    // here would fire on almost every honest case.
+    // Declared £8,000, claimed £5,000 — 0.625, above this fixture's 0.5 tolerance.
+    // Asserts that the comparison HONOURS the number it is given; it is not a claim
+    // about what the number should be. Aaron set the live tolerance to zero on
+    // 2026-08-21, so in production this shortfall DOES ask — see the live-boundary
+    // test at the bottom of this file.
     const flags = evaluateSecondCheck(
       result(30_000, 2_000, 800_000),
       [claim("materials", 500_000, "screwfix")],
@@ -212,6 +220,44 @@ describe("evaluateSecondCheck", () => {
       evaluateSecondCheck(result(0, 0), [], THRESHOLDS),
     ).not.toThrow();
   });
+
+  // AT THE LIVE TOLERANCE, not the fixture's. Aaron, 2026-08-21: "anything below
+  // what's on the CIS statement is just a warning". Asserted here rather than only
+  // as a number in config/second-check.test.ts because "any shortfall" is a claim
+  // about BEHAVIOUR at the boundary, and the two ways to get it wrong are both
+  // invisible in the constant: a `<=` would fire on an exact match and nag every
+  // honest customer, and a tolerance a hair under 1 would forgive a real shortfall.
+  describe("at the live materials tolerance", () => {
+    it("asks on a shortfall of a single penny", () => {
+      const flags = evaluateSecondCheck(
+        result(30_000, 2_000, 800_000),
+        [claim("materials", 799_999, "screwfix")],
+        SECOND_CHECK_THRESHOLDS,
+      );
+      expect(flags.map((f) => f.code)).toContain("materials_claimed_low");
+    });
+
+    it("stays quiet when the claim matches the declaration exactly", () => {
+      const flags = evaluateSecondCheck(
+        result(30_000, 2_000, 800_000),
+        [claim("materials", 800_000, "screwfix")],
+        SECOND_CHECK_THRESHOLDS,
+      );
+      expect(flags.map((f) => f.code)).not.toContain("materials_claimed_low");
+    });
+
+    it("stays quiet when they claimed MORE than they declared", () => {
+      // Common and innocent: materials bought outside CIS work, or a contractor
+      // who printed no materials figure at all. Over-claiming against the
+      // statement is not this rule's business.
+      const flags = evaluateSecondCheck(
+        result(30_000, 2_000, 800_000),
+        [claim("materials", 900_000, "screwfix")],
+        SECOND_CHECK_THRESHOLDS,
+      );
+      expect(flags.map((f) => f.code)).not.toContain("materials_claimed_low");
+    });
+  });
 });
 
 describe("runSecondCheck — the LIVE door", () => {
@@ -235,16 +281,21 @@ describe("runSecondCheck — the LIVE door", () => {
     expect(flags.map((f) => f.code)).toContain("expense_ratio_high");
   });
 
-  it("still fires NO materials flag, because that tolerance is not his", () => {
-    // Declared £5,000 of materials on the statements, claimed nothing. Under a 0.5
-    // tolerance this would flag — and it deliberately does not, because the live
-    // tolerance is null. Asserted through the LIVE door on purpose: the rule being
-    // tested elsewhere with a tolerance passed in must not be mistaken for the rule
-    // being active in production.
+  it("NOW fires the materials flag, because he set that tolerance too", () => {
+    // Declared £5,000 of materials on the statements, claimed nothing at all. This
+    // test asserted the OPPOSITE until 2026-08-21, when Aaron supplied the last
+    // threshold that was still ours: "anything below what's on the CIS statement is
+    // just a warning". Inverted rather than deleted, because the thing worth pinning
+    // is unchanged — that the LIVE door's behaviour is asserted through the live
+    // door, so a rule exercised elsewhere with a tolerance passed in can never be
+    // mistaken for the rule being active in production.
+    //
+    // This is also the shape the rule exists for: someone who thinks the materials
+    // figure on their CIS statement claimed itself, and so claims nothing.
     const flags = runSecondCheck(
       { ...result(30_000, 3_000), declaredCisMaterialsPence: 500_000 },
       [],
     );
-    expect(flags.map((f) => f.code)).not.toContain("materials_claimed_low");
+    expect(flags.map((f) => f.code)).toContain("materials_claimed_low");
   });
 });

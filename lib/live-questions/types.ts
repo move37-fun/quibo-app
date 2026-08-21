@@ -3,7 +3,11 @@
  * a categoriser Proposal into a customer-Confirmed claim.
  */
 
-import type { VehicleFinanceType } from "@/config/capital-allowances";
+import type {
+  VehicleFinanceType,
+  VehicleOwnerOption,
+} from "@/config/capital-allowances";
+import type { DisposalAssetKind } from "@/config/disposal";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type {
   Confirmed,
@@ -82,6 +86,18 @@ export type QuestionKind =
    */
   | "disposal_proceeds"
   /**
+   * WHAT they sold — a car (or other capital-allowance asset) or ordinary kit.
+   *
+   * Aaron's exception of 2026-08-21, attached to his confirmation of box 10: "The
+   * only important exception is cars, and cars will be dealt with on the capital
+   * allowances, so we need to know if the disposal proceeds relate to cars or
+   * anything that capital allowances should be claimed on."
+   *
+   * Asked only when they said they sold something FOR MORE THAN NOTHING. A nil
+   * disposal has nothing to place, so the follow-up would be pure friction.
+   */
+  | "disposal_asset_kind"
+  /**
    * What share of this vehicle is private, asked once per ACTUALS vehicle.
    *
    * Aaron, 2026-08-10: "any personal usage adjustments needs to apply to motor
@@ -142,7 +158,21 @@ export type QuestionKind =
    * Asked before CO2, because a finance type that cannot produce an allowance makes
    * the CO2 question pointless friction.
    */
-  | "vehicle_finance_type";
+  | "vehicle_finance_type"
+  /**
+   * For a PCP or a "not sure": does the agreement let them KEEP the car at the end?
+   *
+   * THE ONE FACT THAT LIFTS THE HOLDING PEN, and it is deliberately a question about
+   * their own paperwork rather than a tax judgement. Aaron's category list of
+   * 2026-08-18 already draws the line at a "finance agreement under which they will
+   * or may become the owner", so this answer sorts a PCP into a bucket he has ruled
+   * on rather than inventing a third treatment — see `resolveFinanceType` in
+   * config/capital-allowances.ts.
+   *
+   * Asked ONLY of the two held types. An outright purchase or a declared lease is
+   * already decided, and re-asking would invite a stray answer to re-route it.
+   */
+  | "vehicle_finance_owner_option";
 
 /**
  * A question's stable identity.
@@ -191,11 +221,13 @@ export type Question =
   | { id: string; kind: "turnover_declared" }
   | { id: string; kind: "cis_materials_declared" }
   | { id: string; kind: "disposal_proceeds" }
+  | { id: string; kind: "disposal_asset_kind" }
   | { id: string; kind: "vehicle_private_use"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_new_and_unused"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_finance_type"; vehicle: Vehicle }
+  | { id: string; kind: "vehicle_finance_owner_option"; vehicle: Vehicle }
   /**
    * Which vehicle this motor spend was for.
    *
@@ -417,6 +449,26 @@ export type Answer =
       kind: "vehicle_finance_type";
       vehicleId: string;
       financeType: VehicleFinanceType;
+    }
+  /**
+   * Whether a PCP/"not sure" agreement offers a route to ownership. Read together
+   * with the finance type by `resolveFinanceType`, which owns the mapping — this
+   * stays a plain record of what the customer said.
+   */
+  | {
+      questionId: string;
+      kind: "vehicle_finance_owner_option";
+      vehicleId: string;
+      ownerOption: VehicleOwnerOption;
+    }
+  /**
+   * Whether the disposal was a car / capital-allowance asset or ordinary kit. Read
+   * with the proceeds by `disposalPlacement`, which owns the placement rule.
+   */
+  | {
+      questionId: string;
+      kind: "disposal_asset_kind";
+      assetKind: DisposalAssetKind;
     };
 
 /**
