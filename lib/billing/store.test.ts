@@ -36,3 +36,51 @@ describe("MemoryPaymentStore — profile_id", () => {
     expect(row?.profileId).toBeNull();
   });
 });
+
+describe("customerForProfile", () => {
+  it("returns the person's most recent Stripe Customer id", async () => {
+    const store = new MemoryPaymentStore();
+    const base = {
+      cohort: "first-20",
+      stripeSetupIntentId: "seti_1",
+      amountPence: 1_000,
+      currency: "gbp",
+    };
+    await store.createMandate({
+      ...base,
+      leadId: "lead-1",
+      profileId: "profile-1",
+      stripeCustomerId: "cus_first",
+    });
+    await store.createMandate({
+      ...base,
+      leadId: "lead-2",
+      profileId: "profile-1",
+      stripeCustomerId: "cus_second",
+    });
+
+    expect(await store.customerForProfile("profile-1")).toBe("cus_second");
+  });
+
+  it("returns null for a profile with no payments", async () => {
+    const store = new MemoryPaymentStore();
+    expect(await store.customerForProfile("nobody")).toBeNull();
+  });
+
+  it("does not leak another person's Customer", async () => {
+    // The whole safety property: reusing a Customer across people would put one
+    // subbie's saved card behind another subbie's mandate.
+    const store = new MemoryPaymentStore();
+    await store.createMandate({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      cohort: "first-20",
+      stripeCustomerId: "cus_1",
+      stripeSetupIntentId: "seti_1",
+      amountPence: 1_000,
+      currency: "gbp",
+    });
+
+    expect(await store.customerForProfile("profile-2")).toBeNull();
+  });
+});

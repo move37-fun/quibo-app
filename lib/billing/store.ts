@@ -90,6 +90,19 @@ export interface PaymentStore {
    * `/api/dashboard/authorise` recomputing the figure rather than trusting it.
    */
   latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
+  /**
+   * The most recent Stripe Customer id for a PERSON, or null when they have none.
+   *
+   * Lets `createMandate` reuse one Customer per human instead of minting one per
+   * mandate. Keyed on the profile rather than the lead because adoption is by
+   * verified email, so one person owns several leads across tax years.
+   *
+   * FAILS TOWARD NULL, deliberately — including on a read error. Null means "mint
+   * a new Customer", so the worst outcome of an outage is a duplicate Customer in
+   * Stripe. Throwing instead would stop a customer paying, which is worse. Do not
+   * "harden" this into an error path.
+   */
+  customerForProfile(profileId: string): Promise<string | null>;
   /** Attach the resolved payment method and mark the mandate saved. */
   attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult>;
   /** Record the charge attempt (PaymentIntent id) and mark it charge_pending. */
@@ -144,6 +157,16 @@ export class MemoryPaymentStore implements PaymentStore {
     let found: PaymentRecord | null = null;
     for (const row of this.rows.values()) {
       if (row.leadId === leadId) found = row;
+    }
+    return found;
+  }
+
+  async customerForProfile(profileId: string): Promise<string | null> {
+    // Insertion order is chronological in a Map, so the last match is the newest —
+    // the same assumption latestMandateForLead above makes.
+    let found: string | null = null;
+    for (const row of this.rows.values()) {
+      if (row.profileId === profileId) found = row.stripeCustomerId;
     }
     return found;
   }
@@ -280,6 +303,26 @@ export class SupabasePaymentStore implements PaymentStore {
       return null;
     }
     return data ? rowToRecord(data) : null;
+  }
+
+  async customerForProfile(profileId: string): Promise<string | null> {
+    // ONE column. Same discipline as LeadStore.cohortFor: a billing lookup must
+    // not be able to pull PII into the charge path.
+    const { data, error } = await this.client
+      .from("payments")
+      .select("stripe_customer_id")
+      .eq("profile_id", profileId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Null, not a throw — see the interface doc. A duplicate Customer is
+      // untidy; a customer who cannot pay is not.
+      console.error("[billing] supabase customer lookup failed", error.message);
+      return null;
+    }
+    return data ? ((data.stripe_customer_id as string | null) ?? null) : null;
   }
 
   async attachPaymentMethod(
