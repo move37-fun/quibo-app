@@ -189,6 +189,46 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "created under a non-UK address, re-check, because that would change the answer.",
   },
   {
+    name: "ABLM Associates Ltd",
+    purpose:
+      "Reviewing the expenses and figures we prepare for you, as our accountant",
+    location: "United Kingdom",
+    jurisdiction: "uk",
+    // Null because the recipient is UK-established, and the invariant in
+    // config/subprocessors.test.ts is `transferMechanism !== null` iff
+    // third-country. This is the first entry in the list for which no Art. 44
+    // safeguard is needed at all.
+    transferMechanism: null,
+    // ⚠️ THE RECIPIENT IS THE FIRM, NOT AARON. Any colleague who can see the
+    // screen is inside the same disclosure, and a data subject is entitled to
+    // the legal person rather than the individual we happen to email.
+    //
+    // WHY THIS ENTRY EXISTS AT ALL. Aaron Burton is the accountant who signs
+    // off the regulated figures throughout this repo, and from 21 Aug 2026 he
+    // reviews real cases through the ADMIN DASHBOARD rather than by being sent
+    // documents. Admin access is not narrow: `requireAdminApi` reaches every
+    // live lead's PII, not only the cases he is asked about. That reverses the
+    // 17 Aug 2026 rejection of a second admin on quibo-live, deliberately —
+    // see docs/facebook-batch-readiness.md. Before this entry, app/privacy
+    // §5 told a data subject we share their data "only with the service
+    // providers who help us run Quibo" and then printed a list he was not on.
+    //
+    // ⚠️ `active` FROM THE MOMENT THE INVITE IS SENT, not from his first login.
+    // Exactly the Stripe reasoning below: once he holds the credential there is
+    // no later code change to hang this disclosure on, so waiting for evidence
+    // of a first look would mean publishing after the fact or not at all.
+    status: "active",
+    registrationNumber: "15126877",
+    confirmed: true,
+    verifiedAgainst:
+      "Companies House 15126877 (ABLM ASSOCIATES LTD, incorporated 10 Sep 2023): registered " +
+      "office Regus Stuart House, St John Street, Peterborough PE1 5DD matches the footer of " +
+      "ablm.co.uk, and Aaron Burton is a serving director (appointed 10 Sep 2023). BOTH facts " +
+      "were needed: ABLM ASSOCIATES UK LTD (08210463) shares director Laurence Maynard and a " +
+      "near-identical name, but sits at a different address and has no Aaron — so a name-only " +
+      "match would have named the wrong legal person.",
+  },
+  {
     name: "Plaid Financial Ltd",
     purpose: "Connecting to your bank through FCA-regulated Open Banking",
     // Corrected from "United Kingdom": Plaid's privacy policy puts processing in

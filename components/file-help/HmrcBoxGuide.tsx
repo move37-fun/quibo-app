@@ -18,6 +18,7 @@
  * chip + heading + muted copy) so it stays in the existing design language.
  */
 
+import { ClipboardList } from "lucide-react";
 import { useState } from "react";
 import { CopyFigureButton } from "@/components/file-help/CopyFigureButton";
 import { Button } from "@/components/ui/button";
@@ -122,8 +123,9 @@ export function HmrcBoxGuide({
   return (
     <div>
       <div className="text-center">
-        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl font-bold">
-          📋
+        {/* Decorative brandmark — aria-hidden, since the heading names the screen. */}
+        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+          <ClipboardList aria-hidden className="size-7" />
         </span>
         <h2 className="mt-4 text-2xl font-bold">Which box gets which figure</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">

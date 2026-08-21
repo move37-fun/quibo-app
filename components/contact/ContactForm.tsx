@@ -11,6 +11,7 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -140,8 +141,9 @@ export function ContactForm() {
   if (sent) {
     return (
       <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
-          ✓
+        {/* Decorative brandmark — aria-hidden, since the heading below carries it. */}
+        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
+          <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
         <h2 className="mt-4 text-xl font-bold">Thanks — message received</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">

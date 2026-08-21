@@ -126,6 +126,26 @@ describe("FilingRouteChoice", () => {
     expect(screen.getByText(/we don't file/i)).toBeTruthy();
   });
 
+  /**
+   * Both route buttons PAINT — one filled, one outlined — so they must carry the `cta`
+   * size, not `block`. `block` is the padding-less size for the dotted subtle-link
+   * ("Back"), and on a painted variant its `p-0` drew the fill/border around zero
+   * padding: the control's height collapsed to its own text's line box (~20px), under
+   * half a 44px touch target, on the screen that decides how a subbie files.
+   *
+   * Asserts the class rather than a measured height because jsdom computes no layout —
+   * `offsetHeight` is 0 for everything, so a height assertion would pass on the bug.
+   */
+  it.each([
+    ["online", /show me my figures/i],
+    ["paper", /download/i],
+  ])("gives the %s route button real height, not p-0", (_route, name) => {
+    setup();
+    const cls = screen.getByRole("button", { name }).className;
+    expect(cls).toContain("py-3.5");
+    expect(cls).not.toContain("p-0");
+  });
+
   it("surfaces a PDF failure without hiding either route", () => {
     setup({ error: "We couldn't prepare your PDF. Please try again." });
     expect(screen.getByText(/couldn't prepare your pdf/i)).toBeTruthy();
