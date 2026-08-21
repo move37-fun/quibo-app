@@ -8,7 +8,7 @@
  * failure modes produce a return that renders perfectly and reconciles against
  * every other figure on the page, so nothing downstream would ever reveal them.
  */
-import { disposalProceedsToInclude } from "@/config/disposal";
+import { disposalPlacement } from "@/config/disposal";
 import { computeSa103sBoxes } from "@/config/hmrc-boxes";
 import { canonicalTaxYear } from "@/config/live-questions";
 import {
@@ -62,6 +62,12 @@ function disposalProceedsFrom(answers: readonly Answer[]): Pence | null {
   return answer?.kind === "disposal_proceeds" ? answer.proceedsPence : null;
 }
 
+/** What they said they sold, or null if they have not been asked yet. */
+function disposalAssetKindFrom(answers: readonly Answer[]) {
+  const answer = answers.find((a) => a.kind === "disposal_asset_kind");
+  return answer?.kind === "disposal_asset_kind" ? answer.assetKind : null;
+}
+
 /**
  * What the customer said their CIS statements show as materials.
  *
@@ -98,28 +104,41 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     return { ok: false, refusal: "missing_turnover" };
   }
 
-  // THE INCOME SIDE OF THE CASH BASIS. Aaron, 7 Aug 2026: sale proceeds of kit
-  // a subbie previously expensed "count as trading income on the return". The
-  // RULE is settled; WHICH BOX is not (turnover vs other business income), and
-  // both feed the same profit while misstating its composition — so
-  // `disposalProceedsToInclude` returns null while the gate is closed and the
-  // proceeds reach no box at all.
+  // THE INCOME SIDE OF THE CASH BASIS. Aaron, 7 Aug 2026: sale proceeds of kit a
+  // subbie previously expensed "count as trading income on the return", and box 10
+  // is where they go (confirmed 2026-08-21) — EXCEPT for a car or anything else a
+  // capital allowance is claimed on, which he carved out in the same answer. A car's
+  // cost never reached box 20, so taxing its proceeds in box 10 while the allowance
+  // side goes unadjusted is a wrong return that reconciles perfectly.
   //
-  // Reported as `withheldDisposalPence` rather than dropped, so a customer who
-  // told us about a disposal can see that it is not in the figure yet.
+  // `disposalPlacement` owns that whole decision and hands back a REASON, so the
+  // withholding the customer is shown can never describe the wrong cause.
+  //
+  // Reported as `withheldDisposalPence` rather than dropped, so a customer who told
+  // us about a disposal can see that it is not in the figure yet.
   const declaredDisposalPence = disposalProceedsFrom(input.answers);
-  const includedDisposalPence =
+  const placement =
     declaredDisposalPence === null
       ? null
-      : disposalProceedsToInclude(declaredDisposalPence);
+      : disposalPlacement(
+          declaredDisposalPence,
+          disposalAssetKindFrom(input.answers),
+        );
+  const includedDisposalPence =
+    placement?.kind === "include" ? placement.proceedsPence : null;
   // Only a NON-ZERO withheld amount is worth reporting: a customer who answered
   // "no" has nothing missing from their figure and must not be told otherwise.
+  // `disposalPlacement` already includes a nil disposal, so this is belt-and-braces.
   const withheldDisposalPence =
-    includedDisposalPence === null &&
+    placement?.kind === "withhold" &&
     declaredDisposalPence !== null &&
     declaredDisposalPence > 0
       ? declaredDisposalPence
       : null;
+  const withheldDisposalReason =
+    withheldDisposalPence === null || placement?.kind !== "withhold"
+      ? null
+      : placement.reason;
 
   // Read, reported, and then deliberately IGNORED by every line below. Aaron,
   // 2026-08-13: the materials figure on a CIS voucher is not evidence a cost was
@@ -203,6 +222,7 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       taxDuePence,
       overpaidPence,
       withheldDisposalPence,
+      withheldDisposalReason,
       declaredCisMaterialsPence,
       // The WHOLE relief, for display only — never for routing to a box. Summed
       // explicitly at the one place that wants a single number, so the addition is

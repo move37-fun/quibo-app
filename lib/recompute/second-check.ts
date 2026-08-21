@@ -100,9 +100,11 @@ export function evaluateSecondCheck(
   // customer whose statements showed no materials at all.
   //
   // ⚠️ ALSO SKIPPED ENTIRELY WHEN NO TOLERANCE IS SET, which is the case today. The
-  // rule is Aaron's but the ratio never was, so `minMaterialsClaimedRatio` is null
-  // and this cannot fire — see config/second-check.ts for why that errs against the
-  // customer rather than against HMRC, and why it is the first thing to ask him.
+  // rule AND the ratio are now both Aaron's (2026-08-21), so this fires on ANY
+  // shortfall. The `> 0` guard below is what keeps that honest: a customer who
+  // declared no materials at all has nothing to fall short OF, and comparing
+  // against zero would divide by it. See config/second-check.ts for the
+  // counter-argument he was given and overruled.
   const materialsTolerance = thresholds.minMaterialsClaimedRatio;
   const declaredMaterials = result.declaredCisMaterialsPence;
   if (
