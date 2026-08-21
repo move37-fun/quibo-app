@@ -515,4 +515,139 @@ describe("AuthorisationSummary", () => {
     expect(note?.textContent).toContain("80% is business use");
     expect(note?.textContent).toContain("£240.00 is claimed");
   });
+
+  describe("the itemisation covers the WHOLE of box 20", () => {
+    // Found on production, 21 Aug 2026: a subbie with no statements authorised a
+    // £40 figure that was entirely the use-of-home flat rate, and the screen read
+    // "What makes up this figure" over an empty list. Every fixture in this file
+    // set `useOfHomePence: null`, which is exactly why nothing caught it —
+    // lib/recompute/expenses.ts builds the total as
+    // confirmedClaims + missingVehicle + mileage + useOfHome, and only the first
+    // was ever listed.
+    const empty: AppliedAnswers = {
+      confirmed: [],
+      excluded: [],
+      outstanding: [],
+    };
+
+    it("names the use-of-home allowance when it is the whole figure", () => {
+      const { container } = render(
+        <AuthorisationSummary
+          result={result({
+            expenses: {
+              confirmedClaimsPence: 0,
+              missingVehiclePence: 0,
+              mileagePence: null,
+              useOfHomePence: 4_000,
+              totalPence: 4_000,
+              withheld: [],
+            },
+          })}
+          applied={empty}
+          flags={[]}
+        />,
+      );
+      const rows = container.querySelector('[data-slot="allowances"]');
+      expect(rows?.textContent).toContain("Working from home allowance");
+      expect(rows?.textContent).toContain("£40.00");
+    });
+
+    it("names mileage and vehicle running costs too", () => {
+      const { container } = render(
+        <AuthorisationSummary
+          result={result({
+            expenses: {
+              confirmedClaimsPence: 0,
+              missingVehiclePence: 12_000,
+              mileagePence: 30_000,
+              useOfHomePence: null,
+              totalPence: 42_000,
+              withheld: [],
+            },
+          })}
+          applied={empty}
+          flags={[]}
+        />,
+      );
+      const rows = container.querySelector('[data-slot="allowances"]');
+      expect(rows?.textContent).toContain("Mileage allowance");
+      expect(rows?.textContent).toContain("£300.00");
+      expect(rows?.textContent).toContain("Vehicle running costs");
+      expect(rows?.textContent).toContain("£120.00");
+    });
+
+    it("lists allowances ALONGSIDE merchant claims, not instead of them", () => {
+      const { container } = render(
+        <AuthorisationSummary
+          result={result({
+            expenses: {
+              confirmedClaimsPence: 500_000,
+              missingVehiclePence: 0,
+              mileagePence: null,
+              useOfHomePence: 4_000,
+              totalPence: 504_000,
+              withheld: [],
+            },
+          })}
+          applied={{
+            confirmed: [claim(500_000)],
+            excluded: [],
+            outstanding: [],
+          }}
+          flags={[]}
+        />,
+      );
+      expect(container.querySelectorAll('[data-slot="claim"]')).toHaveLength(1);
+      expect(
+        container.querySelector('[data-slot="allowances"]')?.textContent,
+      ).toContain("Working from home allowance");
+    });
+
+    it("shows NO heading at all when there is nothing to itemise", () => {
+      // The orphaned-heading bug itself. A heading over nothing reads as a broken
+      // control, which is how it was reported.
+      const { container } = render(
+        <AuthorisationSummary
+          result={result({
+            expenses: {
+              confirmedClaimsPence: 0,
+              missingVehiclePence: 0,
+              mileagePence: null,
+              useOfHomePence: null,
+              totalPence: 0,
+              withheld: [],
+            },
+          })}
+          applied={empty}
+          flags={[]}
+        />,
+      );
+      expect(container.textContent).not.toContain("What makes up this figure");
+      expect(container.querySelector('[data-slot="allowances"]')).toBeNull();
+    });
+
+    it("omits a zero component rather than printing £0.00", () => {
+      // A £0 row reads as a decided nil claim — the same reason
+      // useOfHomeMonthlyRate returns null rather than 0 below the hours floor.
+      const { container } = render(
+        <AuthorisationSummary
+          result={result({
+            expenses: {
+              confirmedClaimsPence: 0,
+              missingVehiclePence: 0,
+              mileagePence: 0,
+              useOfHomePence: 4_000,
+              totalPence: 4_000,
+              withheld: [],
+            },
+          })}
+          applied={empty}
+          flags={[]}
+        />,
+      );
+      const rows = container.querySelector('[data-slot="allowances"]');
+      expect(rows?.textContent).not.toContain("Mileage allowance");
+      expect(rows?.textContent).not.toContain("£0.00");
+    });
+  });
 });
