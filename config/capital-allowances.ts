@@ -101,6 +101,72 @@ export type VehicleFinanceType =
   | "not_sure";
 
 /**
+ * Whether a PCP (or a "not sure") agreement lets the customer end up OWNING the car.
+ *
+ * The one fact that resolves the holding pen, and it is a question about their own
+ * paperwork rather than a tax judgement — which is why it can be asked at all.
+ */
+export type VehicleOwnerOption =
+  /** They can keep the car at the end, typically by making a final payment. */
+  | "yes"
+  /** The car goes back at the end. No route to ownership. */
+  | "no"
+  /** They could not tell from the agreement. Stays in the holding pen. */
+  | "unsure";
+
+/**
+ * Resolve a held finance type against the owner-option answer.
+ *
+ * ⚠️ THIS ADDS NO NEW TAX RULE, AND THAT IS THE WHOLE POINT. Aaron was asked
+ * (2026-08-19) what a further question set would have to establish before he would
+ * accept one, and answered "Go for B, and AI should be able to answer this as well
+ * as what I can, so just ask that" — which authorised the mechanism but supplied no
+ * test. He had, however, already given the test on 2026-08-18, in the category list
+ * itself: his second bucket is "hire purchase / finance agreement under which they
+ * **will or may become the owner**".
+ *
+ * So a PCP is not a third thing needing its own treatment. It is his bucket (b) when
+ * the agreement gives the customer a route to ownership — the optional final payment
+ * is exactly "may become the owner" — and his bucket (d), a lease, when it does not.
+ * This function only sorts a PCP into a bucket he has ALREADY ruled on; it never
+ * decides what either bucket earns.
+ *
+ * WHY THAT MATTERS FOR WHAT WE MAY BUILD: his ruling was "I don't want us
+ * automatically treating every agreement the same way based just on the customer
+ * calling it PCP". A single deterministic question about a documented feature of the
+ * agreement is the opposite of that — it stops treating the customer's LABEL as the
+ * answer and asks about the SUBSTANCE, which is what he said he wanted before a hold
+ * could be lifted. No model is involved, and none should be: the input is a fact the
+ * customer can read off their own contract.
+ *
+ * `unsure` and an absent answer both leave the type UNCHANGED, so the case stays in
+ * review. That is the only safe default — guessing either way moves the largest
+ * deduction this product can produce.
+ */
+export function resolveFinanceType(
+  financeType: VehicleFinanceType,
+  ownerOption: VehicleOwnerOption | null,
+): VehicleFinanceType {
+  // Only a HELD type is resolvable. An outright purchase, a declared HP or a
+  // declared lease are already decided, and the question is never asked of them —
+  // so a stray answer must not be able to re-route one.
+  if (financeTypeAllowsAllowance(financeType) !== "review") return financeType;
+  switch (ownerOption) {
+    // His bucket (b): "finance agreement under which they will or may become the
+    // owner". Note this deliberately lands on `hire_purchase`, which means the
+    // interest exclusion on the cost question applies to it too.
+    case "yes":
+      return "hire_purchase";
+    // His bucket (d): lease / contract hire. No allowance on the car's value; the
+    // business share of the payments is relieved as ordinary motor spend instead.
+    case "no":
+      return "lease";
+    default:
+      return financeType;
+  }
+}
+
+/**
  * Whether a finance type can produce a capital allowance — yes, no, or "someone
  * has to look at this".
  *
@@ -140,6 +206,10 @@ export function financeTypeAllowsAllowance(
       return "yes";
     case "lease":
       return "no";
+    // BOTH ARE RESOLVABLE WITHOUT A PERSON since 2026-08-21 — but only through
+    // `resolveFinanceType`, which must run BEFORE this. Reaching "review" here means
+    // the owner-option question is unanswered or came back "unsure", which is a
+    // genuine hold rather than a value nobody has looked at.
     case "pcp":
     case "not_sure":
       return "review";

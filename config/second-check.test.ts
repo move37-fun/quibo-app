@@ -27,15 +27,16 @@ describe("second-check sign-off", () => {
     );
   });
 
-  it("leaves the materials tolerance UNSET, because he was never asked for it", () => {
-    // The RULE is his (2026-08-13); the ratio never was. Opening the gate on a
-    // number we invented is the exact failure this gate exists to prevent — so the
-    // rule cannot fire until he supplies one.
+  it("asks about ANY materials shortfall, which is the answer he actually gave", () => {
+    // Aaron, 2026-08-21: "Let's say anything below what's on the CIS statement is
+    // just a warning, and they can either accept it and move on or correct it." He
+    // was asked for a percentage and declined to name one, so the tolerance is zero.
     //
-    // ⚠️ This suppression runs AGAINST the customer, unlike every other withholding
-    // here: it is the one flag pointing at money they are owed. That is why it is
-    // the first question in the reply and not a footnote.
-    expect(SECOND_CHECK_THRESHOLDS.minMaterialsClaimedRatio).toBeNull();
+    // 1.0 is the encoding of "any shortfall", NOT a placeholder: the comparison in
+    // lib/recompute/second-check.ts is `claimed / declared < tolerance`, so 1.0
+    // fires a penny short and stays quiet on an exact match. A value BELOW 1 here
+    // would silently forgive a shortfall he asked us to raise.
+    expect(SECOND_CHECK_THRESHOLDS.minMaterialsClaimedRatio).toBe(1.0);
   });
 
   it("holds ratios as fractions, not percentages", () => {

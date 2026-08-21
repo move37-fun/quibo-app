@@ -75,6 +75,7 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
   return {
     status: "final",
     outstandingCount: 0,
+    withheldDisposalReason: null,
     expenses: {
       confirmedClaimsPence: 500_000,
       missingVehiclePence: 0,

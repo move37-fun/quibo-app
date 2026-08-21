@@ -5,6 +5,8 @@ import {
   capitalAllowanceRateFor,
   capitalAllowanceRatesSignedOff,
   co2Band,
+  financeTypeAllowsAllowance,
+  resolveFinanceType,
 } from "./capital-allowances";
 
 describe("co2Band — the boundaries are where a mix-up costs 3x", () => {
@@ -147,6 +149,64 @@ describe("capitalAllowancePence — the gated door", () => {
     expect(
       capitalAllowancePence(2_000_000, 120, 101, "2025/26", true),
     ).toBeNull();
+  });
+});
+
+describe("resolveFinanceType — sorting a PCP into a bucket Aaron already ruled on", () => {
+  // His category (b), 2026-08-18: "hire purchase / finance agreement under which
+  // they will or may become the owner". An optional final payment IS "may become
+  // the owner", so a PCP with one is that bucket and not a third treatment.
+  it("treats a PCP with a route to ownership as hire purchase", () => {
+    expect(resolveFinanceType("pcp", "yes")).toBe("hire_purchase");
+  });
+
+  // His category (d). No allowance on the car's value; the business share of the
+  // payments is relieved as ordinary motor spend through categorisation instead.
+  it("treats a PCP with no route to ownership as a lease", () => {
+    expect(resolveFinanceType("pcp", "no")).toBe("lease");
+  });
+
+  it("resolves a 'not sure' the same way, because the answer is about the paperwork", () => {
+    // "Not sure" is the customer failing to NAME their agreement, which says nothing
+    // about what is in it. The owner-option question asks about substance, so it
+    // resolves both held types identically.
+    expect(resolveFinanceType("not_sure", "yes")).toBe("hire_purchase");
+    expect(resolveFinanceType("not_sure", "no")).toBe("lease");
+  });
+
+  it("KEEPS the car held when they cannot tell, and when nothing was answered", () => {
+    // The only safe default. Guessing either way moves the largest deduction this
+    // product can produce, and both guesses print a figure that reconciles.
+    for (const held of ["pcp", "not_sure"] as const) {
+      expect(resolveFinanceType(held, "unsure")).toBe(held);
+      expect(resolveFinanceType(held, null)).toBe(held);
+      expect(
+        financeTypeAllowsAllowance(resolveFinanceType(held, "unsure")),
+      ).toBe("review");
+      expect(financeTypeAllowsAllowance(resolveFinanceType(held, null))).toBe(
+        "review",
+      );
+    }
+  });
+
+  it("REFUSES to re-route a type that was never held", () => {
+    // The question is only asked of PCP and "not sure". A stray answer arriving for
+    // an outright purchase, a declared HP or a declared lease must not change it —
+    // otherwise a client could turn a lease into an allowance by posting one extra
+    // answer, which is the exact shape of bypass the wire allow-list exists to stop.
+    for (const decided of ["outright", "hire_purchase", "lease"] as const) {
+      for (const option of ["yes", "no", "unsure", null] as const) {
+        expect(resolveFinanceType(decided, option)).toBe(decided);
+      }
+    }
+  });
+
+  it("leaves no held type able to reach a rate without being resolved first", () => {
+    // The invariant behind the ordering in lib/recompute/capital-allowance.ts: an
+    // unresolved held type must still come back as "review", so forgetting to call
+    // the resolver withholds rather than silently claiming.
+    expect(financeTypeAllowsAllowance("pcp")).toBe("review");
+    expect(financeTypeAllowsAllowance("not_sure")).toBe("review");
   });
 });
 

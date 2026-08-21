@@ -222,6 +222,26 @@ function isValidAnswer(value: unknown): value is Answer {
           v.financeType === "lease" ||
           v.financeType === "not_sure")
       );
+    case "disposal_asset_kind":
+      // An allow-list, and note there is NO vehicleId: this is a case-level answer
+      // about one disposal figure, not a per-vehicle one, so it must not join the
+      // ownsVehicle check below — doing so would 404 every legitimate answer.
+      return (
+        v.assetKind === "expensed_kit" ||
+        v.assetKind === "capital_allowance_asset"
+      );
+    case "vehicle_finance_owner_option":
+      // An allow-list for the same reason as the finance type above: "yes" routes
+      // the car into Aaron's hire-purchase bucket and "no" into his lease bucket,
+      // so an unrecognised value must be rejected rather than stored and later read
+      // as whichever branch a switch falls through to. "unsure" is a REAL answer
+      // that keeps the car held — not a synonym for absent.
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        (v.ownerOption === "yes" ||
+          v.ownerOption === "no" ||
+          v.ownerOption === "unsure")
+      );
     case "vehicle_new_and_unused":
       // A strict boolean, never a truthy value. This is the condition on a 100%
       // first-year allowance (Aaron, 2026-08-18), so coercing `"false"` or `0`
@@ -442,7 +462,8 @@ export async function POST(request: Request) {
         answer.kind === "vehicle_acquisition" ||
         answer.kind === "vehicle_co2" ||
         answer.kind === "vehicle_new_and_unused" ||
-        answer.kind === "vehicle_finance_type") &&
+        answer.kind === "vehicle_finance_type" ||
+        answer.kind === "vehicle_finance_owner_option") &&
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });

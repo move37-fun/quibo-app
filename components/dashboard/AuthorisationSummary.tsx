@@ -212,10 +212,15 @@ export function AuthorisationSummary({
             data-slot="withheld-disposal"
             className="text-sm text-muted-foreground"
           >
-            You told us you sold {formatPence(result.withheldDisposalPence)} of
-            tools or equipment. That counts as income, and it isn't in these
-            figures yet — we're confirming how it should be shown on your return
-            and will come back to you before anything is filed.
+            {/* THE REASON DECIDES THE SENTENCE. Until 2026-08-21 there was only one
+                way to withhold a disposal — we did not know the box — and that is
+                now the unreachable case. A customer who told us they sold a CAR
+                needs to hear that a person is pricing it against their capital
+                allowance, not that we are still deciding where it goes: the second
+                invites them to wait for a box number that is already settled. */}
+            {result.withheldDisposalReason === "capital_allowance_asset"
+              ? `You told us you sold a car, or something else you claim a capital allowance on, for ${formatPence(result.withheldDisposalPence)}. That isn't in these figures: selling it has to be worked out against the allowance on the car rather than added as income, so one of us will do that with you before anything is filed.`
+              : `You told us you sold ${formatPence(result.withheldDisposalPence)} of tools or equipment. That counts as income, and it isn't in these figures yet — we're confirming how it should be shown on your return and will come back to you before anything is filed.`}
           </p>
         )}
 
