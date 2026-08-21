@@ -38,7 +38,7 @@ Two things to have to hand, neither of which lives in this document:
 > characters** and returns success — that is how the acceptance criteria were once lost from the task
 > note. The task keeps a short brief and points here; the narrative belongs in this file.
 >
-> **Last updated: 17 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
+> **Last updated: 21 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
 > was believed when a decision was taken.
 
 **Contact:** Sara Jusu-Sheriff, New Business Representative, UK & Europe — sjususheriff@plaid.com,
@@ -55,7 +55,8 @@ mistaken for an answer to either. Neither is optional; each can invalidate the c
 > granted as 200 credits of live data. **Criterion 1 moved against us**: Sara's reading is that showing a
 > customer *any* raw transaction data, *"even the merchant name"*, is the Agency model, and she handed the
 > determination back to us rather than making it. That is an impression, not the written confirmation this
-> gate requires, so a **compliance-team review has been requested**. `BANK_FEED_ENABLED` stays `false`.
+> gate requires, so a **compliance-team review has been requested** — 17 Aug 16:45, see
+> the chronology. `BANK_FEED_ENABLED` stays `false`.
 
 1. **The data-recipient model is accepted** for this use case **without agent registration**. The
    original wording asked for it "on the entry tier" — that phrasing is now obsolete, see the
@@ -240,6 +241,49 @@ behind the regulatory review; that review has now produced something, so the que
 criterion 1 — professional indemnity *and* cyber insurance, director fit-and-proper KYC,
 systems-and-controls evidence, and an FCA PSD Agent registration at four to six weeks. **That, and only
 that, is what goes to Rich**: a determination with a cost, not an impression.
+
+**17 Aug 2026, 16:45 — replied, and this is the message the ball now sits behind.** Logged on 21 Aug:
+the email was sent but recorded neither here nor in the Things task, so for four working days both read
+as though the compliance review were merely something to take up rather than something already asked
+for. That is exactly the failure this record exists to prevent, and the standing instruction is to
+append the same day.
+
+- **The compliance read was requested explicitly**, taking up her offer rather than deciding the model
+  ourselves and risking being overruled after we had built on it. The question was narrowed to one
+  thing: does showing a customer their own payments *solely so they can confirm how each was treated for
+  their own return* amount to providing account information to them, or is it the preparation of a
+  different work product, as with the credit-scoring and loan-application examples in Plaid's own PSD2
+  guidance?
+- **Nothing was withheld and nothing was argued around.** The email conceded that the 12 Aug drill-down
+  is the part most likely to cross her line on the plain reading of *"any of the raw transaction data,
+  even the merchant name"*, while stating why it cannot simply be dropped: Aaron requires each payment
+  classified with the detail inspectable behind the total, and box 20 must be the customer's real
+  figure. It also asked for a **plain no with reasoning** in preference to a soft maybe, on the stated
+  ground that a no is actionable and a delay is not.
+- **(c) was accepted**, with three guard questions attached: how the limited production environment is
+  enabled and what Plaid needs from us, whether the 200 credits expire, and — the one that matters —
+  whether accepting it starts a billing clock or implies acceptance of a plan or a regulatory model
+  still in dispute. Taking the credits must not be read as accepting terms still under discussion.
+- **Depth housekeeping:** the Starling and Nationwide absence was queried rather than read either way,
+  the credit-card exposure was accepted as the real one and will be measured separately from current
+  accounts, and the per-bank table was dropped for good.
+- **The commercial list was re-raised** — so "three messages" above is now four, and every commercial
+  question remains unanswered.
+- **Security remediation** was flagged as in hand, with the 7 Feb 2027 deadline acknowledged.
+
+**Before any of the 200 credits are spent.** `TRANSACTION_LOOKBACK_MONTHS` becomes Plaid's
+`days_requested`, which is **fixed at Item creation and can never be widened** (see the header of
+[config/bank-feed.ts](../config/bank-feed.ts)), and 200 credits is finite. So the current-account
+versus credit-card split has to be decided **before the first real connection**, not discovered during
+it. Do **not** build measurement tooling yet: if the compliance read comes back Agency the feature may
+not proceed at all, and that work would be written against a design that no longer exists.
+
+**21 Aug 2026 — state: the ball is with Plaid, and this round is already sent.** No Plaid mail has
+arrived since, the thread checked including trash on 21 Aug. Four working days have passed, and this
+answer has to come from a compliance team rather than from Sara's own desk, so her same-day pattern is
+not the benchmark. **Next chase Monday 24 Aug**, the one-week mark. Related and due sooner: the
+questionnaire that compliance team will read still answers Q5 "No" on MFA, so correcting it is
+ordering-critical now rather than housekeeping.
 
 Worth stating plainly, because it bounds how urgent any of this is: **nothing has flowed through the
 pipeline on production.** As at 17 Aug 2026 quibo-live holds 31 leads and **zero** rows in
