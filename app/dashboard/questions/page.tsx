@@ -29,6 +29,7 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
@@ -150,6 +151,15 @@ export default async function QuestionsPage({
         (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
           null;
 
+      // Has this lead already authorised? The "done" state lived only in
+      // AuthorisationFlow's client state, so a reload used to bring the
+      // authorise button back with no sign the customer had already authorised
+      // and been charged — and pressing it again took a second £10. Read here,
+      // server-side, and passed in: the component never queries anything.
+      const alreadyAuthorised =
+        (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+        null;
+
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -164,6 +174,7 @@ export default async function QuestionsPage({
             // the authorise button, and answering it is what lets the charge fire.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
             needsCard={needsCard}
+            alreadyAuthorised={alreadyAuthorised}
             // The onward step, offered only once the paper-post flow is live —
             // the flag is read HERE, server-side, because the component never
             // reads one. Null keeps the post-authorise screen exactly as it was.
