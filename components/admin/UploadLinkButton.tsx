@@ -23,7 +23,7 @@
  * header — and a visible count is the cheap mitigation, not a fix.
  */
 
-import { Link2 } from "lucide-react";
+import { Check, Link2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -122,7 +122,15 @@ export function UploadLinkButton({
           className="w-56 font-mono text-xs"
         />
         <Button type="button" variant="outline" size="sm" onClick={copy}>
-          {copied ? "Copied ✓" : "Copy"}
+          {/* aria-hidden so the accessible name stays plain "Copied". */}
+          {copied ? (
+            <>
+              <Check aria-hidden strokeWidth={3} />
+              Copied
+            </>
+          ) : (
+            "Copy"
+          )}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={hide}>
           Hide

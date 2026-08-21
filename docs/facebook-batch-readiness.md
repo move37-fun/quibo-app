@@ -135,7 +135,8 @@ figure approved — since those are what distinguish a bad ad from a stalled han
    17 Aug answer named Gabriel too, but rested on a 31 Aug start that no longer exists; this
    one is taken **with** the five-hour offset rather than around it. Gabriel, 20 Aug 2026:
    *"It will still be me, with the help of Aaron. It doesn't matter that I'm in Martinique."*
-   See the log for what that accepts and what it does not authorise.
+   **How Aaron helps changed on 21 Aug — he reviews cases in the admin dashboard, and ABLM
+   is now a published recipient on /privacy.** See the log.
 4. **The £10 is wired to the right cohort.** **Now done (#336, 19 Aug 2026)**: the launch
    cohort pays £10 and is chargeable, and `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) makes
    crossing twenty a deliberate flip rather than a row count. Cohort assignment is
@@ -283,6 +284,9 @@ real form, and the trade pages carry the account hand-off — verified on produc
   naming the window. From 27 Aug the offset is moot.
 
   **What it does NOT authorise, because this is where the decision could quietly drift.**
+  ⚠️ **SUPERSEDED THE NEXT DAY — see the 21 Aug entry: Aaron DOES get admin, and the
+  disclosure was published before the invite.** The paragraph is kept because its reasoning
+  is what forced the disclosure, but do not read it as the current arrangement.
   Aaron helping is not Aaron getting admin on quibo-live. The 17 Aug rejection of a second
   admin gave two reasons and only one of them is answered here: Aaron plainly *can* judge a
   categoriser — that is his trade, and it is why his help is worth having — but admin still
@@ -295,3 +299,47 @@ real form, and the trade pages carry the account hand-off — verified on produc
   page currently rules out by its own wording. That is filed as its own task rather than
   settled here, and it is not hypothetical — Andrew Bain's prepared return was already sent
   to Aaron on 14 Aug.
+
+- **2026-08-21 — Aaron reviews cases through the ADMIN DASHBOARD, and ABLM Associates Ltd is
+  published as a recipient on /privacy.** Gabriel, 21 Aug 2026: *"Aaron will have access to
+  the admin dashboard! Aaron will take a look at everything via the admin dashboard too."*
+  This settles the task that the 20 Aug entry filed separately, and it settles it the larger
+  way round: not "advice on rules and patterns", but a named recipient with a disclosure.
+
+  **It is a deliberate reversal of the 17 Aug rejection, recorded as one.** That rejection
+  gave two reasons. Aaron being the expert answers the second ("asks a non-expert to judge
+  that categoriser") completely. It does **not** answer the first: admin reaches every live
+  lead's PII through `requireAdminApi`, not only the cases he is asked about, so the scope is
+  the whole database rather than one customer's proposals. That cost is accepted, not
+  dissolved.
+
+  **The disclosure ships BEFORE the invite, not before the batch.** `/privacy` §5 says "these
+  are the ones handling your data today" and prints the active list; the moment Aaron holds
+  the credential that sentence is false. `config/subprocessors.ts` already set this precedent
+  with Stripe — flip to `active` when the path opens, because once the credential exists
+  there is no later deploy to hang the disclosure on. So the ordering is: this PR merges and
+  deploys, **then** `inviteAdmin` runs. Not the other way round.
+
+  **The recipient is the FIRM.** ABLM Associates Ltd, Companies House 15126877 — verified by
+  two converging facts, because a name-only match would have named the wrong company: the
+  registered office matches the ablm.co.uk footer, and Aaron Burton is a serving director.
+  The near-identical ABLM ASSOCIATES UK LTD (08210463) shares a director but has neither the
+  address nor an Aaron.
+
+  **"Dashboard-only, no downloads" is a POLICY, not a mechanism — and this is the soft spot.**
+  Gabriel, 21 Aug 2026, confirmed the arrangement is dashboard-only. It is what makes the
+  erasure story hold: data reviewed in place never leaves the system boundary, so it stays
+  inside whatever deletion mechanism eventually lands (still unbuilt). But `file-url` mints a
+  download credential for any admin, so nothing enforces it. The /privacy copy therefore
+  describes the arrangement ("they review your case inside our own system") and stops short
+  of promising we keep no copies — a reassuring-direction claim we could not stand behind.
+
+  **Follow-up, named and deliberately NOT built today.** `AppRole` is `admin | user`, and its
+  own comment invites richer roles on the `app_role` enum. A read-only reviewer role is the
+  fix-at-cause answer to "he does not need every lead's PII" — a new role, new middleware
+  paths and new tests, which is not a Friday-before-a-Monday-batch change.
+
+  **One past disclosure predates all of this and is not retrospectively covered.** Andrew
+  Bain's prepared return was emailed to Aaron on 14 Aug 2026, when ABLM was on no list and
+  the arrangement was neither dashboard-only nor published. Recording it rather than letting
+  the new entry imply it was always fine; whether Andrew is told is a decision, still open.

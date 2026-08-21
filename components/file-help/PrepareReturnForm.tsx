@@ -884,8 +884,9 @@ export function PrepareReturnForm({
                 name={key}
                 question={`${number}. ${label}`}
                 // HMRC's heading stays the question; the hint is secondary text
-                // beneath it, and is null until Aaron has reviewed the wording
-                // (TR2_HINTS_SIGNED_OFF) — so today this renders exactly as before.
+                // beneath it. LIVE since 2026-08-21: Aaron reviewed the wording,
+                // so `tr2HintFor` returns a string rather than null. It stays the
+                // single door — `TR2_HINTS_SIGNED_OFF` is the one-line rollback.
                 hint={tr2HintFor(key)}
               />
             ))}

@@ -18,6 +18,7 @@
  * details. The parent owns both actions.
  */
 
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import {
@@ -61,8 +62,9 @@ export function FilingRouteChoice({
   return (
     <div>
       <div className="text-center">
-        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl font-bold">
-          ✅
+        {/* Decorative brandmark — aria-hidden, since the heading states the same thing. */}
+        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+          <Check aria-hidden className="size-7" strokeWidth={3} />
         </span>
         <h2 className="mt-4 text-2xl font-bold">
           Your {taxYear} return is ready
@@ -92,7 +94,9 @@ export function FilingRouteChoice({
             </ItemDescription>
           </ItemContent>
           <ItemFooter>
-            <Button type="button" size="block" onClick={onFileOnline}>
+            {/* `cta`, not `block`: this is a filled action, and `block`'s `p-0` would
+                collapse it to the height of its own text. See the size's comment. */}
+            <Button type="button" size="cta" onClick={onFileOnline}>
               Show me my figures
             </Button>
           </ItemFooter>
@@ -118,10 +122,12 @@ export function FilingRouteChoice({
             </ItemDescription>
           </ItemContent>
           <ItemFooter className="flex-col items-stretch gap-2">
+            {/* `cta`, not `block`: an outlined action paints a border, and `block`'s `p-0`
+                would draw it around zero padding. `cta`'s gap-2 also spaces the spinner. */}
             <Button
               type="button"
               variant="outline"
-              size="block"
+              size="cta"
               onClick={onDownloadPdf}
               disabled={downloading}
             >
