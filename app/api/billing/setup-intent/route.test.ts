@@ -123,6 +123,24 @@ describe("POST /api/billing/setup-intent — the email on the Stripe Customer", 
   });
 });
 
+describe("POST /api/billing/setup-intent — the profile", () => {
+  it("passes the SESSION's profile id", async () => {
+    await POST(post(VALID));
+    expect(createMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "profile-1" }),
+    );
+  });
+
+  it("IGNORES a profileId in the body", async () => {
+    // Same rule as cohort, campaign, consentMethod and email: a caller must not
+    // name the value that decides whose Stripe Customer a card is attached to.
+    await POST(post({ ...VALID, profileId: "someone-else" }));
+
+    const [args] = createMandate.mock.calls[0] as [{ profileId?: string }];
+    expect(args.profileId).toBe("profile-1");
+  });
+});
+
 describe("POST /api/billing/setup-intent — validation still applies", () => {
   it("400s a missing leadId", async () => {
     const res = await POST(post({ claimPence: 1_000 }));
