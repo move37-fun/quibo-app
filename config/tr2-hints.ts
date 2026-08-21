@@ -56,25 +56,27 @@
  *  three assertions in the test file that pinned the old editorial choices were
  *  replaced rather than deleted, so the reason they went is in the suite.
  *
- *  THE GATE IS STILL SHUT. His review was the sign-off condition, so it is now
- *  met — but flipping `TR2_HINTS_SIGNED_OFF` is deliberately a separate change
- *  (its own task, its own date) rather than something that rides along with a copy
- *  edit, so the flip is reviewable on its own.
+ *  THE GATE IS NOW OPEN — 2026-08-21. His review was the sign-off condition and
+ *  it is met, so these hints render to customers. The flip was kept as its own
+ *  change rather than riding along with the copy edit that took his wording
+ *  (PR #339, merged 2026-08-19), so a customer-facing go-live for regulated copy
+ *  is reviewable on its own — which is also why it did not happen that day.
  */
 
 import type { Sa100Tr2QuestionKey } from "@/config/hmrc-pdf-layout";
 
 /**
- * Sign-off gate. While `false` no hint renders and the form looks exactly as it
- * does today — HMRC's headings alone, which is the state Aaron has already seen.
+ * Sign-off gate. While `false` no hint renders and the form shows HMRC's headings
+ * alone; while `true` every string below is secondary text on a return the subbie
+ * SIGNS — so this one line stays the rollback if any of them turns out wrong.
  *
- * Flip to `true` in ONE line once he has reviewed the nine strings below, and
- * record the date and his words here, the way the other gates in `config/` do.
- *
- * ⛔ NOT SIGNED OFF as of 2026-08-13. Drafted for his review, merged closed so
- * the copy is reviewable in place rather than living in a chat thread.
+ * ✅ SIGNED OFF 2026-08-18 by Aaron (ABLM), reviewing the nine strings below:
+ * "the approach is good and they read well overall. A few changes before they go
+ * live." Seven of the nine are his own replacement wording, quoted verbatim in
+ * that reply; `selfEmployment` and `partnership` are "happy with this as
+ * written". Opened 2026-08-21, once all seven were in (PR #339).
  */
-export const TR2_HINTS_SIGNED_OFF = false;
+export const TR2_HINTS_SIGNED_OFF = true;
 
 /**
  * The nine hints, keyed by question.
