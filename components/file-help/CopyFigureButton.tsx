@@ -9,6 +9,7 @@
  * is a rejected box rather than a cosmetic difference.
  */
 
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -35,7 +36,16 @@ export function CopyFigureButton({ value }: { value: string }) {
       onClick={onCopy}
       className="h-auto self-start rounded-full px-4 py-1.5 text-xs font-semibold"
     >
-      {copied ? "Copied ✓" : "Copy figure"}
+      {/* The icon is aria-hidden so the accessible name stays plain "Copied" — the tick
+          glyph it replaced was announced as "check mark" after the word. */}
+      {copied ? (
+        <>
+          <Check aria-hidden strokeWidth={3} />
+          Copied
+        </>
+      ) : (
+        "Copy figure"
+      )}
     </Button>
   );
 }

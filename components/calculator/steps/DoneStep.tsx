@@ -1,5 +1,6 @@
 "use client";
 
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/config/trades";
@@ -35,8 +36,9 @@ function DoneStep({
 }) {
   return (
     <div className="text-center">
-      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
-        ✓
+      {/* Decorative — aria-hidden, since the heading below carries the message. */}
+      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+        <Check aria-hidden className="size-7" strokeWidth={3} />
       </div>
       {/* "You're on the list" is mailing-list language and promises nothing, at
           the single most fragile point in the journey — the last campaign lost 29

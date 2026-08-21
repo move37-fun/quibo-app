@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
@@ -297,11 +298,13 @@ export default async function Home({
               className="bg-card gap-2 px-4 py-2 text-sm font-medium"
               render={<li />}
             >
+              {/* strokeWidth 4 so the tick still reads as solid — see TrustStrip. This
+                  pill is 16px, a step smaller than the 20px ones elsewhere. */}
               <span
                 aria-hidden
-                className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
+                className="bg-primary text-primary-foreground flex h-4 w-4 items-center justify-center rounded-full"
               >
-                ✓
+                <Check className="size-2.5" strokeWidth={4} />
               </span>
               {item}
             </Badge>
@@ -362,11 +365,12 @@ export default async function Home({
                           key={point}
                           className="flex items-center gap-2 text-sm font-medium"
                         >
+                          {/* strokeWidth 4 so the tick still reads as solid — see TrustStrip. */}
                           <span
                             aria-hidden
-                            className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+                            className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
                           >
-                            ✓
+                            <Check className="size-3" strokeWidth={4} />
                           </span>
                           {point}
                         </li>

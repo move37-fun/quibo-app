@@ -4,6 +4,8 @@
  *  pages use the fixed pSEO copy "fixed fee, never a cut", which quotes no price
  *  and so needs no change when the bands move.) */
 
+import { Check } from "lucide-react";
+
 const POINTS = [
   "Conservative, accountant-set rules",
   "Fixed fee, never a cut",
@@ -20,11 +22,12 @@ export function TrustStripFixed() {
             key={point}
             className="text-muted-foreground flex items-center gap-2 text-sm"
           >
+            {/* strokeWidth 4 so the tick still reads as solid at size-3 — see TrustStrip. */}
             <span
               aria-hidden
-              className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
+              className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
             >
-              ✓
+              <Check className="size-3" strokeWidth={4} />
             </span>
             {point}
           </li>
