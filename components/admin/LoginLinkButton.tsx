@@ -21,7 +21,7 @@
  * it confers nothing the account didn't already have.
  */
 
-import { KeyRound } from "lucide-react";
+import { Check, KeyRound } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,7 +96,15 @@ export function LoginLinkButton({ profileId }: { profileId: string }) {
           className="w-56 font-mono text-xs"
         />
         <Button type="button" variant="outline" size="sm" onClick={copy}>
-          {copied ? "Copied ✓" : "Copy"}
+          {/* aria-hidden so the accessible name stays plain "Copied". */}
+          {copied ? (
+            <>
+              <Check aria-hidden strokeWidth={3} />
+              Copied
+            </>
+          ) : (
+            "Copy"
+          )}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={hide}>
           Hide

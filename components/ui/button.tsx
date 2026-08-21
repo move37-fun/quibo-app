@@ -46,7 +46,17 @@ const buttonVariants = cva(
         // spacing is the call site's job. `gap-2` is for the pending-state spinner:
         // the base cva sets no gap, and only the `default`/`sm` sizes ship one.
         cta: "h-auto w-full gap-2 rounded-full py-3.5 text-base font-bold",
-        // Dimensions for a full-width text action stacked under a CTA.
+        // Dimensions for a full-width TEXT action stacked under a CTA — it pairs with
+        // `variant="subtle-link"`, which is the only variant that paints nothing.
+        //
+        // ⚠️ `p-0` IS THE POINT, AND IT IS ONLY SAFE WITHOUT A BACKGROUND. On a filled or
+        // outlined variant it paints a box around zero padding, so the control's height
+        // collapses to the text's line box (~20px) — well under a 44px touch target, and
+        // it reads as a squashed button rather than the link this size is for. Four call
+        // sites had drifted into exactly that (FilingRouteChoice ×2, AuthorisationFlow ×2)
+        // and were moved to `cta` on 2026-08-21. A full-width action that PAINTS wants
+        // `cta`; do not add padding here to accommodate one, or you inflate every one of
+        // the subtle-link call sites this size actually exists for.
         block: "h-auto w-full p-0 text-sm font-semibold",
       },
     },

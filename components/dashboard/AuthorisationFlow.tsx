@@ -191,7 +191,9 @@ export function AuthorisationFlow({
           <Button
             render={<Link href={preparedReturnHref} />}
             data-slot="prepare-return-cta"
-            size="block"
+            // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
+            // to the height of its own text. See the size's comment in button.tsx.
+            size="cta"
           >
             Prepare my return to print and post
           </Button>
@@ -255,7 +257,9 @@ export function AuthorisationFlow({
           // No in-flight guard needed here, unlike the idle button below: clicking
           // moves state to "saving", which unmounts this whole branch.
           onClick={() => authorise(serverFlags.map((f) => f.code))}
-          size="block"
+          // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
+          // to the height of its own text. See the size's comment in button.tsx.
+          size="cta"
         >
           I&apos;ve checked these — authorise my return
         </Button>

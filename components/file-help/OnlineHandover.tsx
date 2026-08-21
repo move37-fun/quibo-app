@@ -21,6 +21,7 @@
  * Mirrors HmrcBoxGuide's row layout so the two box surfaces read as one design language.
  */
 
+import { ReceiptText } from "lucide-react";
 import { CopyFigureButton } from "@/components/file-help/CopyFigureButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,8 +49,9 @@ export function OnlineHandoverView({
   return (
     <div>
       <div className="text-center">
-        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl font-bold">
-          🧾
+        {/* Decorative brandmark — aria-hidden, since the heading names the screen. */}
+        <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+          <ReceiptText aria-hidden className="size-7" />
         </span>
         <h2 className="mt-4 text-2xl font-bold">
           Your figures for HMRC online
