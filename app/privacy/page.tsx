@@ -39,7 +39,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "6 August 2026";
+const LAST_UPDATED = "21 August 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -231,6 +231,22 @@ export default function Privacy() {
             <SubprocessorItem key={entry.name} entry={entry} />
           ))}
         </ul>
+
+        {/* ABLM is the one active recipient that is not infrastructure, and the
+            bullet list flattens that distinction: a reader skimming five
+            hosting and messaging vendors will not register that one of them is
+            a human accountant reading their bank statements. Deliberately
+            describes the ARRANGEMENT ("inside our own system") rather than
+            promising a mechanism — admin access can mint a document download,
+            so "they keep no copy" would be a reassuring-direction claim we
+            cannot enforce. See config/subprocessors.ts. */}
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          One of these is a person, not a piece of software. ABLM Associates Ltd
+          are chartered certified accountants, and one of their accountants
+          checks the expenses and figures we prepare for you — that is how we
+          make sure a claim is right before you sign it. They review your case
+          inside our own system, rather than us emailing your documents out.
+        </p>
 
         <h3 className="mt-8 text-lg font-semibold">
           Planned, but not in use yet
