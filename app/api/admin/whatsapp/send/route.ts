@@ -1,9 +1,17 @@
 /**
  * Admin-only: send a WhatsApp or SMS reply via Twilio. Guarded by requireAdminApi.
- * WhatsApp is additionally guarded by the 24h customer-service window (free-form
- * only within 24h of the last inbound; outside it Twilio requires an approved
- * template, which isn't built). SMS has no such window. On success the outbound
- * row is inserted with its channel so the thread updates immediately.
+ * On success the outbound row is inserted with its channel so the thread updates
+ * immediately.
+ *
+ * TWO KINDS OF MESSAGE, and the 24h window separates them. Free-form WhatsApp text is
+ * deliverable only within 24 hours of the customer's last inbound message. An APPROVED
+ * TEMPLATE (`contentSid`) is deliverable in or out of that window — which is what makes
+ * a day-2 or day-3 nudge possible, and why the window guard tests `!isTemplate`. SMS has
+ * no window at all, and templates do not exist over SMS.
+ *
+ * The template's sid is re-validated against Twilio's approved list on every request
+ * rather than trusted from the body: see the comment at that check for why an
+ * admin-authenticated caller naming its own sid is not good enough.
  *
  * Every exit after the guards writes an audit row, because this is the only place the
  * app speaks to a customer as a named member of staff: the window refusal is `denied`,
@@ -30,8 +38,13 @@ import {
   senderE164,
   sendSmsMessage,
   sendWhatsAppMessage,
+  sendWhatsAppTemplate,
   smsSenderE164,
 } from "@/lib/whatsapp/send";
+import {
+  fetchSendableTemplates,
+  renderTemplateBody,
+} from "@/lib/whatsapp/templates";
 
 export async function POST(request: NextRequest) {
   const gate = await requireAdminApi();
@@ -43,9 +56,31 @@ export async function POST(request: NextRequest) {
     body?: unknown;
     leadId?: unknown;
     channel?: unknown;
+    contentSid?: unknown;
+    variables?: unknown;
   } | null;
   const to = typeof body?.to === "string" ? body.to.trim() : "";
   const text = typeof body?.body === "string" ? body.body.trim() : "";
+  // A `contentSid` turns this into a TEMPLATE send, which is the one kind of message
+  // deliverable outside the 24h window. Presence of the field is the discriminator.
+  const contentSid =
+    typeof body?.contentSid === "string" ? body.contentSid.trim() : "";
+  const isTemplate = contentSid.length > 0;
+  // Coerce every value to a string: Twilio's ContentVariables is a JSON object of
+  // strings, and a number or null here would render as "[object Object]"-shaped junk
+  // in a message a customer reads.
+  const variables: Record<string, string> = {};
+  if (
+    body?.variables &&
+    typeof body.variables === "object" &&
+    !Array.isArray(body.variables)
+  ) {
+    for (const [k, v] of Object.entries(
+      body.variables as Record<string, unknown>,
+    )) {
+      variables[k] = String(v ?? "");
+    }
+  }
   // Must be uuid-shaped, not merely a string: this reaches two `uuid` columns, and a
   // malformed value would fail the whole INSERT with 22P02 — silently costing us the
   // message row here and the audit row below. Anything unparseable degrades to null.
@@ -57,12 +92,53 @@ export async function POST(request: NextRequest) {
   if (!/^\+\d{6,15}$/.test(contact)) {
     return NextResponse.json({ error: "invalid_to" }, { status: 400 });
   }
-  if (!text) {
+  // Templates are a WhatsApp construct; there is no such thing over SMS.
+  if (isTemplate && channel === "sms") {
+    return NextResponse.json(
+      { error: "template_sms_unsupported" },
+      { status: 400 },
+    );
+  }
+  // A template carries its own wording, so an empty `body` is expected there.
+  if (!isTemplate && !text) {
     return NextResponse.json({ error: "empty_body" }, { status: 400 });
   }
 
-  // 24h window guard — WhatsApp only. SMS has no customer-service window.
-  if (channel === "whatsapp") {
+  // RE-VALIDATE THE TEMPLATE SERVER-SIDE, never trusting the sid from the body. Same
+  // reasoning as /api/dashboard/authorise re-deriving its flags rather than accepting a
+  // boolean: an admin-authenticated caller could otherwise POST any HX sid, including a
+  // MARKETING template that fetchSendableTemplates deliberately excludes. The fetched
+  // record is also what supplies the body used for the render fallback below.
+  let template: { sid: string; name: string; body: string } | null = null;
+  if (isTemplate) {
+    const listed = await fetchSendableTemplates();
+    if (!listed.ok) {
+      return NextResponse.json({ error: listed.error }, { status: 502 });
+    }
+    template = listed.templates.find((t) => t.sid === contentSid) ?? null;
+    if (!template) {
+      // Audited as a denial, like the window refusal: an attempt to send something
+      // outside the approved set is exactly what someone would want to see later.
+      await logAdminAction({
+        action: "message_sent",
+        actor: profile,
+        subjectType: "message",
+        leadId,
+        outcome: "denied",
+        metadata: { channel, reason: "template_not_sendable", contentSid },
+      });
+      return NextResponse.json(
+        { error: "template_not_sendable" },
+        { status: 400 },
+      );
+    }
+  }
+
+  // 24h window guard — FREE-FORM WhatsApp only. A template is deliverable in or out of
+  // the window, which is the entire reason the template path exists; SMS has no
+  // customer-service window at all. So the guard's real subject was always free-form
+  // text, and this condition now says so.
+  if (channel === "whatsapp" && !isTemplate) {
     const thread = threadFor(await getAllMessages(), contact);
     if (!isWindowOpen(thread, Date.now())) {
       // Worth recording: a blocked reply is why a subbie went unanswered.
@@ -77,15 +153,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Outside the 24h window — a free-form reply can't be delivered; an approved template is required (not built).",
+            "Outside the 24h window — a free-form reply can't be delivered; send an approved template instead.",
         },
         { status: 409 },
       );
     }
   }
 
-  const result =
-    channel === "sms"
+  const result = isTemplate
+    ? await sendWhatsAppTemplate(contact, contentSid, variables)
+    : channel === "sms"
       ? await sendSmsMessage(contact, text)
       : await sendWhatsAppMessage(contact, text);
   if (!result.ok) {
@@ -104,6 +181,14 @@ export async function POST(request: NextRequest) {
   }
 
   const sentAt = new Date().toISOString();
+  // WHAT WE ACTUALLY SAID TO THE CUSTOMER, and the reason the template path needed no
+  // migration: Twilio renders the template and returns the final text, so it lands in
+  // the same nullable `body` column as free-form text and the thread reads normally.
+  // renderTemplateBody is only the fallback for a response that omits it — this column
+  // must never be null for a message a real person received.
+  const storedBody = isTemplate
+    ? (result.body ?? renderTemplateBody(template?.body ?? "", variables))
+    : text;
   const { data, error } = await getAdminSupabase()
     .from("whatsapp_messages")
     .insert({
@@ -112,7 +197,7 @@ export async function POST(request: NextRequest) {
       channel,
       from_number: channel === "sms" ? smsSenderE164() : senderE164(),
       to_number: contact,
-      body: text,
+      body: storedBody,
       twilio_sid: result.sid ?? null,
       status: result.status ?? "queued",
       sent_at: sentAt,
@@ -133,13 +218,25 @@ export async function POST(request: NextRequest) {
     subjectType: "message",
     subjectId: persisted ? String(data?.id) : (result.sid ?? null),
     leadId,
-    metadata: sendAuditMetadata({
-      channel,
-      to: contact,
-      body: text,
-      persisted,
-      twilioSid: result.sid ?? null,
-    }),
+    metadata: {
+      ...sendAuditMetadata({
+        channel,
+        to: contact,
+        // The body that actually went out, so `length` describes the real message
+        // rather than an empty string on every template send.
+        body: storedBody,
+        persisted,
+        twilioSid: result.sid ?? null,
+      }),
+      // WHICH template, recorded because sendAuditMetadata deliberately stores only the
+      // body's LENGTH and not its text. Without the name and sid, a template send would
+      // be indistinguishable from any other message in the trail — and the template's
+      // wording lives in Twilio's Console, where no PR reviews a change to it, so the
+      // identity of what was sent is the only durable pointer back to the copy.
+      ...(isTemplate
+        ? { templateSid: contentSid, templateName: template?.name ?? null }
+        : {}),
+    },
   });
 
   if (error) {
