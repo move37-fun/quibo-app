@@ -10,7 +10,9 @@
  */
 
 import { NextResponse } from "next/server";
+import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
+import { findAdoptableCases } from "@/lib/live-questions/adopt";
 
 // Never prerender / cache — this mutates (creates Stripe objects).
 export const dynamic = "force-dynamic";
@@ -19,6 +21,25 @@ const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
 
 export async function POST(request: Request) {
+  // ── The session, FIRST ─────────────────────────────────────────────────────
+  // Until 21 Aug 2026 this route had no session check at all: it took `leadId`
+  // straight from the body, so anyone holding a lead id — and they travel in
+  // `?case=` URLs, so they are not secret — could mint a Stripe Customer, a
+  // SetupIntent and a `payments` row against someone else's case. Attaching
+  // their own card then flipped that lead's server-side `needsCard` to false,
+  // so the real customer reached the authorise step with a mandate they had
+  // never seen and no card step to explain it.
+  //
+  // Same shape as POST /api/dashboard/authorise, deliberately: read the
+  // profile, then RE-DERIVE which leads it owns rather than trusting the body.
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized." },
+      { status: 401 },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -49,9 +70,29 @@ export async function POST(request: Request) {
     );
   }
 
+  // Ownership, re-derived from the VERIFIED session email — never from the body.
+  // A lead this session's own lookup did not return 404s rather than 403s, so the
+  // route does not confirm that someone else's lead exists (the rule
+  // lib/live-questions/adopt.ts's module doc states in caps, and the same answer
+  // the authorise route gives).
+  const leadId = body.leadId.trim();
+  const cases = profile.email ? await findAdoptableCases(profile.email) : [];
+  if (!cases.some((c) => c.leadId === leadId)) {
+    return NextResponse.json(
+      { ok: false, error: "Not found." },
+      { status: 404 },
+    );
+  }
+
   const result = await createMandate({
-    leadId: body.leadId.trim(),
-    email: isNonEmpty(body.email) ? body.email.trim() : undefined,
+    leadId,
+    // The MAGIC-LINK-VERIFIED address, never a body field. It used to come from
+    // the request, which meant the email on a Stripe Customer was whatever the
+    // client typed — and in practice nothing typed one, so every live customer
+    // was created anonymous. Same rule as `cohort`, `campaign` and
+    // `consentMethod`: if it decides what we send to a subprocessor or who gets
+    // charged, the server resolves it.
+    email: profile.email ?? undefined,
     claimPence: body.claimPence as number,
   });
 
