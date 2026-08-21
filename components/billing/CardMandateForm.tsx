@@ -53,7 +53,6 @@ interface SetupIntentResponse {
 
 export function CardMandateForm({
   leadId,
-  email,
   claimPence,
   onSaved,
 }: {
@@ -63,7 +62,6 @@ export function CardMandateForm({
    * the value that decides whether it can be charged.
    */
   leadId: string;
-  email?: string;
   /**
    * The claim being made — estimated refund, in integer pence. Required: the fee
    * is banded by claim size, and the server refuses a mandate without it rather
@@ -90,7 +88,10 @@ export function CardMandateForm({
           headers: { "Content-Type": "application/json" },
           // No cohort: the server resolves it from leadId. Sending one would be
           // ignored, and offering the field at all invites someone to trust it.
-          body: JSON.stringify({ leadId, email, claimPence }),
+          // NO email. The server reads the magic-link-verified address off the
+          // session instead, so there is no client-supplied identity to send —
+          // and nothing here could name a different customer's address.
+          body: JSON.stringify({ leadId, claimPence }),
         });
         const data = (await res.json()) as SetupIntentResponse;
         if (cancelled) return;
@@ -118,7 +119,7 @@ export function CardMandateForm({
     return () => {
       cancelled = true;
     };
-  }, [leadId, email, claimPence]);
+  }, [leadId, claimPence]);
 
   if (error) {
     return (
