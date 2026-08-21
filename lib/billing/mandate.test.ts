@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
     customers: { create: vi.fn() },
     setupIntents: { create: vi.fn() },
   },
-  paymentStore: { createMandate: vi.fn() },
+  paymentStore: { createMandate: vi.fn(), customerForProfile: vi.fn() },
   cohort: { resolveCohortForLead: vi.fn() },
   state: { billingEnabled: true },
 }));
@@ -49,11 +49,19 @@ beforeEach(() => {
     client_secret: "seti_1_secret",
   });
   h.paymentStore.createMandate.mockResolvedValue({ ok: true, id: "pay_1" });
+  // Default to "no existing Customer" so every pre-existing test in this file
+  // (none of which know about profiles) still takes the create-a-Customer branch
+  // instead of failing on an unmocked resolved value.
+  h.paymentStore.customerForProfile.mockResolvedValue(null);
 });
 
 describe("createMandate cohort resolution", () => {
   it("resolves the cohort from the lead, not from the caller", async () => {
-    await createMandate({ leadId: "lead_1", claimPence: 500_000 });
+    await createMandate({
+      leadId: "lead_1",
+      profileId: "profile-1",
+      claimPence: 500_000,
+    });
     expect(h.cohort.resolveCohortForLead).toHaveBeenCalledWith("lead_1");
   });
 
@@ -68,6 +76,7 @@ describe("createMandate cohort resolution", () => {
     h.cohort.resolveCohortForLead.mockResolvedValue("first-20");
     const result = await createMandate({
       leadId: "lead_1",
+      profileId: "profile-1",
       // A £5,000 claim, so the paid cohort's band would be £99 — proving the £10
       // comes from the cohort and not from the claim.
       claimPence: 500_000,
@@ -84,6 +93,7 @@ describe("createMandate cohort resolution", () => {
     h.cohort.resolveCohortForLead.mockResolvedValue("test-3");
     const result = await createMandate({
       leadId: "lead_1",
+      profileId: "profile-1",
       claimPence: 500_000,
     });
     expect(result.ok).toBe(false);
@@ -98,6 +108,7 @@ describe("createMandate cohort resolution", () => {
     h.cohort.resolveCohortForLead.mockResolvedValue(null);
     const result = await createMandate({
       leadId: "lead_1",
+      profileId: "profile-1",
       claimPence: 500_000,
     });
     expect(result.ok).toBe(false);
@@ -106,7 +117,11 @@ describe("createMandate cohort resolution", () => {
 
   it("refuses an unknown lead id", async () => {
     h.cohort.resolveCohortForLead.mockResolvedValue(undefined);
-    const result = await createMandate({ leadId: "nope", claimPence: 500_000 });
+    const result = await createMandate({
+      leadId: "nope",
+      profileId: "profile-1",
+      claimPence: 500_000,
+    });
     expect(result.ok).toBe(false);
   });
 
@@ -114,6 +129,7 @@ describe("createMandate cohort resolution", () => {
     h.state.billingEnabled = false;
     const result = await createMandate({
       leadId: "lead_1",
+      profileId: "profile-1",
       claimPence: 500_000,
     });
     expect(result.ok).toBe(false);
@@ -123,6 +139,7 @@ describe("createMandate cohort resolution", () => {
   it("creates the mandate for a genuine paid-cohort lead, at the published band", async () => {
     const result = await createMandate({
       leadId: "lead_1",
+      profileId: "profile-1",
       claimPence: 500_000,
       email: "subbie@example.com",
     });
@@ -141,5 +158,90 @@ describe("createMandate cohort resolution", () => {
     // later re-checks the same value the mandate was created under.
     const [mandate] = h.paymentStore.createMandate.mock.calls[0];
     expect(mandate.cohort).toBe("test-2");
+  });
+});
+
+describe("createMandate — one Stripe Customer per person", () => {
+  it("REUSES the person's existing Customer instead of creating one", async () => {
+    // The bug this fixes: stripe_customer_id was per payments row, so a second
+    // mandate (a second tax year, or a retry after a decline) minted a second
+    // Stripe Customer for the same human. Asserting against the Stripe client
+    // itself (not our wrapper) is the stronger claim: no Customer object was
+    // created in Stripe at all, not just "our function wasn't called".
+    h.paymentStore.customerForProfile.mockResolvedValue("cus_existing");
+
+    const result = await createMandate({
+      leadId: "lead-2",
+      profileId: "profile-1",
+      claimPence: 82_900,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(h.stripeMock.customers.create).not.toHaveBeenCalled();
+    expect(h.stripeMock.setupIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: "cus_existing" }),
+    );
+  });
+
+  it("creates a Customer for a person who has none", async () => {
+    h.paymentStore.customerForProfile.mockResolvedValue(null);
+
+    const result = await createMandate({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      claimPence: 82_900,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(h.stripeMock.customers.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ profileId: "profile-1" }),
+      }),
+    );
+  });
+
+  it("does NOT reuse across people, even on a matching lead", async () => {
+    // customerForProfile is keyed on the profile; this pins that a different
+    // person never inherits a saved card.
+    h.paymentStore.customerForProfile.mockResolvedValue(null);
+
+    await createMandate({
+      leadId: "lead-1",
+      profileId: "profile-2",
+      claimPence: 82_900,
+    });
+
+    expect(h.paymentStore.customerForProfile).toHaveBeenCalledWith("profile-2");
+    expect(h.stripeMock.customers.create).toHaveBeenCalled();
+  });
+
+  it("persists the profileId on the payment row", async () => {
+    h.paymentStore.customerForProfile.mockResolvedValue(null);
+
+    await createMandate({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      claimPence: 82_900,
+    });
+
+    expect(h.paymentStore.createMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "profile-1" }),
+    );
+  });
+
+  it("still mints a Customer when the lookup FAILS", async () => {
+    // customerForProfile returns null on a read error as well as on a genuine
+    // miss. The duplicate Customer that results is the accepted cost — the
+    // alternative is a customer who cannot pay.
+    h.paymentStore.customerForProfile.mockResolvedValue(null);
+
+    const result = await createMandate({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      claimPence: 82_900,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(h.stripeMock.customers.create).toHaveBeenCalled();
   });
 });

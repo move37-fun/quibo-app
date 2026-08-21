@@ -86,6 +86,10 @@ export async function POST(request: Request) {
 
   const result = await createMandate({
     leadId,
+    // Now required on CreateMandateInput so createMandate can look up (and reuse)
+    // this person's existing Stripe Customer — this route always has a verified
+    // session, so profile.id is always available here.
+    profileId: profile.id,
     // The MAGIC-LINK-VERIFIED address, never a body field. It used to come from
     // the request, which meant the email on a Stripe Customer was whatever the
     // client typed — and in practice nothing typed one, so every live customer

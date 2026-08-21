@@ -2,8 +2,9 @@ import type Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  createCustomerAndSetupIntent,
+  createCustomer,
   createOffSessionPaymentIntent,
+  createSetupIntentForCustomer,
   resolveSetupIntentPaymentMethod,
 } from "./stripe-transport";
 
@@ -28,63 +29,109 @@ function stubStripe(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("createCustomerAndSetupIntent", () => {
-  it("creates the Customer with our back-reference metadata and no card data", async () => {
-    const stripe = stubStripe();
-    await createCustomerAndSetupIntent(stripe as unknown as Stripe, {
+describe("createCustomer", () => {
+  it("carries our ids as metadata and no card data", async () => {
+    const stripe = {
+      customers: { create: vi.fn().mockResolvedValue({ id: "cus_1" }) },
+    } as unknown as Stripe;
+
+    const id = await createCustomer(stripe, {
       email: "subbie@example.com",
-      leadId: "lead_1",
-      cohort: "test-2",
+      leadId: "lead-1",
+      profileId: "profile-1",
+      cohort: "first-20",
     });
-    expect(stripe.customers.create).toHaveBeenCalledWith({
-      email: "subbie@example.com",
-      metadata: { leadId: "lead_1", cohort: "test-2" },
+
+    expect(id).toBe("cus_1");
+    const [params] = (stripe.customers.create as ReturnType<typeof vi.fn>).mock
+      .calls[0];
+    expect(params.email).toBe("subbie@example.com");
+    expect(params.metadata).toEqual({
+      leadId: "lead-1",
+      profileId: "profile-1",
+      cohort: "first-20",
     });
   });
 
-  // usage: off_session is what authenticates the card up front, so the later
-  // merchant-initiated charge doesn't need the subbie back online.
-  it("creates the SetupIntent for off-session use against that Customer", async () => {
-    const stripe = stubStripe();
-    const result = await createCustomerAndSetupIntent(
-      stripe as unknown as Stripe,
-      { leadId: "lead_1", cohort: "test-2" },
-    );
-    expect(stripe.setupIntents.create).toHaveBeenCalledWith({
-      customer: "cus_1",
-      usage: "off_session",
-      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
-      metadata: { leadId: "lead_1" },
+  it("sends empty strings, not undefined, for absent ids", async () => {
+    // Stripe metadata values must be strings; undefined is dropped silently,
+    // which would leave a Customer that cannot be traced back to us.
+    const stripe = {
+      customers: { create: vi.fn().mockResolvedValue({ id: "cus_1" }) },
+    } as unknown as Stripe;
+
+    await createCustomer(stripe, { cohort: "first-20" });
+
+    const [params] = (stripe.customers.create as ReturnType<typeof vi.fn>).mock
+      .calls[0];
+    expect(params.metadata).toEqual({
+      leadId: "",
+      profileId: "",
+      cohort: "first-20",
     });
-    expect(result).toEqual({
+  });
+});
+
+describe("createSetupIntentForCustomer", () => {
+  it("pins allow_redirects to never", async () => {
+    // LOAD-BEARING, found by scripts/stripe-test-probe.mts. Stripe's default
+    // ("always") offers redirect methods that need a return_url CardMandateForm
+    // does not pass, and that cannot be charged off-session later.
+    const stripe = {
+      setupIntents: {
+        create: vi
+          .fn()
+          .mockResolvedValue({ id: "seti_1", client_secret: "seti_1_secret" }),
+      },
+    } as unknown as Stripe;
+
+    await createSetupIntentForCustomer(stripe, { customerId: "cus_1" });
+
+    const [params] = (stripe.setupIntents.create as ReturnType<typeof vi.fn>)
+      .mock.calls[0];
+    expect(params.automatic_payment_methods).toEqual({
+      enabled: true,
+      allow_redirects: "never",
+    });
+    expect(params.usage).toBe("off_session");
+    expect(params.customer).toBe("cus_1");
+  });
+
+  it("returns the id and client secret", async () => {
+    const stripe = {
+      setupIntents: {
+        create: vi
+          .fn()
+          .mockResolvedValue({ id: "seti_1", client_secret: "seti_1_secret" }),
+      },
+    } as unknown as Stripe;
+
+    const result = await createSetupIntentForCustomer(stripe, {
       customerId: "cus_1",
+    });
+
+    expect(result).toEqual({
       setupIntentId: "seti_1",
       clientSecret: "seti_1_secret",
     });
   });
 
-  // Regression: with Stripe's default allow_redirects "always", the SetupIntent
-  // offers redirect-based methods (Klarna, Bancontact, Revolut Pay…). Confirming
-  // one then demands a `return_url` that CardMandateForm does not pass, so the
-  // mandate fails outright — and a saved redirect method could not be charged
-  // off-session later anyway, which is the entire premise of this flow.
-  // scripts/stripe-test-probe.mts caught this against a real sandbox.
-  it("forbids redirect-based payment methods, so the saved method is chargeable off-session", async () => {
-    const stripe = stubStripe();
-    await createCustomerAndSetupIntent(stripe as unknown as Stripe, {
-      cohort: "test-2",
-    });
-    const [params] = stripe.setupIntents.create.mock.calls[0];
-    expect(params.automatic_payment_methods.allow_redirects).toBe("never");
-  });
+  it("passes a null client secret through rather than inventing one", async () => {
+    // The caller treats null as a failure; manufacturing a string here would hide
+    // a broken mandate behind a form that looks ready.
+    const stripe = {
+      setupIntents: {
+        create: vi
+          .fn()
+          .mockResolvedValue({ id: "seti_1", client_secret: null }),
+      },
+    } as unknown as Stripe;
 
-  it("passes an empty leadId rather than undefined — Stripe metadata rejects undefined", async () => {
-    const stripe = stubStripe();
-    await createCustomerAndSetupIntent(stripe as unknown as Stripe, {
-      cohort: "test-2",
+    const result = await createSetupIntentForCustomer(stripe, {
+      customerId: "cus_1",
     });
-    const [customerParams] = stripe.customers.create.mock.calls[0];
-    expect(customerParams.metadata.leadId).toBe("");
+
+    expect(result.clientSecret).toBeNull();
   });
 });
 
