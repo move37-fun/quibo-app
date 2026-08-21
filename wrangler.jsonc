@@ -299,26 +299,26 @@
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
         "EXPENSE_CATEGORISE_ENABLED": "true",
-        // Customer dashboard ON for STAGING ONLY, and deliberately NOT in the
-        // production vars block above. This is the flag that makes /dashboard and
-        // /dashboard/questions resolve at all — the live-questions runner, the
-        // recompute figure and the authorise action are unreachable without it, so
-        // until now the whole of "half B" of the journey was dark in every
-        // environment. Enabling it here is what makes the journey rehearsable.
+        // Customer dashboard ON for staging — and, since the 2026-08-14 release,
+        // in the production vars block above as well. This is the flag that makes
+        // /dashboard and /dashboard/questions resolve at all: the live-questions
+        // runner, the recompute figure and the authorise action are unreachable
+        // without it.
         //
-        // ⚠️ WHY PRODUCTION IS NOT INCLUDED, and why that is not timidity. Since #267
-        // `return_authorisations` is the counter behind the billing cohort, so this
-        // flag opens the only write path to the thing that decides who gets charged —
-        // and since #282 charging is live (£10 introductory) once the twenty free
-        // slots are consumed. An authorisation created while TESTING permanently
-        // spends one of those twenty: the table is append-only and the cohort it
-        // drives is write-once, so it cannot be undone. Rehearse against staging,
-        // which points at quibo-test (jrfyfzmvrepjnlefimwm); production points at
+        // ⚠️ WHAT A REHEARSAL ON PRODUCTION COSTS, now that it is lit there too.
+        // Since #267 `return_authorisations` is the counter behind the billing
+        // cohort, and since #336 the launch cohort is priced at £10 rather than
+        // free — so a walk-through that reaches "authorise" on production writes an
+        // append-only row against a write-once cohort AND charges a real card.
+        // Neither undoes itself, and no flag stands between a rehearsal and the
+        // money any more.
+        //
+        // That is a cost to plan for, not a reason to skip the rehearsal — walking
+        // it before ad spend is how the money path gets proved at all. The route,
+        // the email that keeps the cohort chargeable, and the cleanup are in
+        // docs/production-rehearsal.md. Staging stays the place to break things
+        // first: it points at quibo-test (jrfyfzmvrepjnlefimwm), production at
         // quibo-live (symmsokstcriudmhjdna).
-        //
-        // Turning it on for production is a deliberate, separate go-live decision,
-        // taken once the staging rehearsal has actually been walked end to end by a
-        // real signed-in customer.
         //
         // It also lights /signup, which gates on this flag ALONE (config/google-auth.ts
         // is a separate switch for the Google button). That is intended: a customer

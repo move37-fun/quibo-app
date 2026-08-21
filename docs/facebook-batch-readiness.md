@@ -128,10 +128,14 @@ figure approved — since those are what distinguish a bad ad from a stalled han
 2. **The front door actually delivers.** Signup is magic-link first until the Google consoles
    are enabled, so a rate-limited or junked email kills the batch at step one and looks like
    an ad problem. **Measured 17 Aug — volume passes, Outlook junking does not.** See the log.
-3. **Someone runs parse and categorise.** Both are admin-only routes behind
+3. **Someone runs parse and categorise. — ANSWERED 20 Aug 2026: Gabriel does, from
+   Martinique, with Aaron on the judgement calls.** Both are admin-only routes behind
    `requireAdminApi`, and nothing in the customer upload path triggers them, so every signup
-   needs an operator pass before that customer is asked anything or shown any figure.
-   **Answered 17 Aug** — see the log.
+   needs an operator pass before that customer is asked anything or shown any figure. The
+   17 Aug answer named Gabriel too, but rested on a 31 Aug start that no longer exists; this
+   one is taken **with** the five-hour offset rather than around it. Gabriel, 20 Aug 2026:
+   *"It will still be me, with the help of Aaron. It doesn't matter that I'm in Martinique."*
+   See the log for what that accepts and what it does not authorise.
 4. **The £10 is wired to the right cohort.** **Now done (#336, 19 Aug 2026)**: the launch
    cohort pays £10 and is chargeable, and `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) makes
    crossing twenty a deliberate flip rather than a row count. Cohort assignment is
@@ -163,7 +167,8 @@ settles a date that had moved twice — 24 Aug → **31 Aug** on 17 Aug, then ba
 18 Aug — and which the note truncation had left reading 31 Aug, because the write recording the
 second move was one of the log entries the cap ate.
 
-**One consequence, recorded because two go/no-go items rest on the assumption it removes.**
+**One consequence, recorded because two go/no-go items were settled on the assumption it
+removes.**
 The 17 Aug move to 31 Aug existed so the batch would not run while Gabriel was in Martinique
 (15–26 Aug, **five hours behind** UK — see item 1; earlier notes in this record said four, and
 that was wrong — on reduced hours), and two items were settled *on that basis*:
@@ -174,12 +179,14 @@ that was wrong — on reduced hours), and two items were settled *on that basis*
   no longer follows from the dates".
 
 24 Aug is inside the Martinique window, so both lost the assumption they were resting on.
-**Item 1 has since been answered directly rather than by the calendar — Gabriel answers, and
-that is now settled** (19 Aug). **Item 3 still rests on it**: the once-daily parse pass runs
-from five hours behind on reduced hours for the first three days of the batch, which is the
-form of item 3 that was explicitly rejected on 17 Aug when the alternative was available. The
-decision to run on 24 Aug is taken and is not re-litigated here; what this section exists to
-prevent is someone reading item 3 and believing its stated justification still holds.
+**Both have since been answered directly rather than by the calendar** — item 1 on 19 Aug
+(Gabriel answers WhatsApp) and item 3 on 20 Aug (Gabriel runs the parse pass from
+Martinique, with Aaron on the judgement calls). So neither now depends on where Gabriel is,
+and the arrangement rejected on 17 Aug is the one deliberately adopted on 20 Aug — the
+difference being that a later start is no longer on the table to be preferred to it. The
+decision to run on 24 Aug is taken and is not re-litigated here; this section stays because
+the *stated justification* under both items' 17 Aug wording is dead, and a reader who finds
+that wording elsewhere should know the calendar is no longer what carries them.
 
 **Operating window** — this is what dates the task, not engineering readiness. Run on
 business days and pause Friday through the weekend: WhatsApp only permits a free-form reply
@@ -261,4 +268,30 @@ real form, and the trade pages carry the account hand-off — verified on produc
   **Item 3 did not close with it.** It still rests on the assumption the date change removed —
   the once-daily parse pass running from five hours behind on reduced hours for the batch's
   first three days, which is precisely the arrangement rejected on 17 Aug when a later start
-  was still on the table.
+  was still on the table. *(Closed the next day — see the 20 Aug entry.)*
+
+- **2026-08-20 — item 3 is ANSWERED: Gabriel runs the pass from Martinique, with Aaron on the
+  judgement calls.** Gabriel, 20 Aug 2026: *"It will still be me, with the help of Aaron. It
+  doesn't matter that I'm in Martinique."* This is the last go/no-go item that was open on a
+  staffing question rather than on a build.
+
+  **What it accepts, said plainly rather than left implicit.** The once-daily pass runs on
+  Martinique hours for 24–26 Aug, so a customer who uploads late in the UK day can wait up to
+  roughly a day longer than a UK-hours pass would make them — inside Rich's two-to-three-day
+  window, but eating into it. No local hour is committed to: the constraint is one pass per
+  business day, not a clock time, and pinning an hour we would then miss is worse than
+  naming the window. From 27 Aug the offset is moot.
+
+  **What it does NOT authorise, because this is where the decision could quietly drift.**
+  Aaron helping is not Aaron getting admin on quibo-live. The 17 Aug rejection of a second
+  admin gave two reasons and only one of them is answered here: Aaron plainly *can* judge a
+  categoriser — that is his trade, and it is why his help is worth having — but admin still
+  grants access to every live lead's PII, which his advising does not require. He also is not
+  on the sub-processor list, and `/privacy` §5 tells a data subject we share their data
+  "only with the service providers who help us run Quibo" and then prints that list. So
+  advice on **rules and patterns** ("is this category allowable?", "how do I read a partial
+  reconcile?") needs no customer data to leave and is what this decision covers; putting a
+  **named customer's** statements or proposals in front of him is a disclosure the privacy
+  page currently rules out by its own wording. That is filed as its own task rather than
+  settled here, and it is not hypothetical — Andrew Bain's prepared return was already sent
+  to Aaron on 14 Aug.

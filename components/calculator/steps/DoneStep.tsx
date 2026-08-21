@@ -38,7 +38,13 @@ function DoneStep({
       <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
         ✓
       </div>
-      <h2 className="mt-4 text-2xl font-bold">You&apos;re on the list</h2>
+      {/* "You're on the list" is mailing-list language and promises nothing, at
+          the single most fragile point in the journey — the last campaign lost 29
+          of 30 leads after the click, and this is the screen they were left on.
+          The replacement promises the one thing the subbie came for: his number. */}
+      <h2 className="mt-4 text-2xl font-bold">
+        Got it — we&apos;ll come back with your number
+      </h2>
       <p className="text-muted-foreground mt-2 text-sm">
         We&apos;ll be in touch to confirm exactly what you&apos;re owed as a{" "}
         {trade.name}. Keep your CIS statements handy — they speed things up. If
