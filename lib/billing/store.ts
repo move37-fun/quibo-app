@@ -33,6 +33,15 @@ export type PaymentStatus =
 export interface NewMandate {
   /** Captured lead this payment belongs to, when known. */
   leadId?: string;
+  /**
+   * Signed-in person this mandate belongs to, when known.
+   *
+   * Optional on the TYPE because the one pre-backfill live row has none, but
+   * `createMandate` in lib/billing/mandate.ts requires it — the route always has
+   * a session, and an optional field there would let a future caller silently
+   * re-create the one-Customer-per-mandate bug.
+   */
+  profileId?: string;
   /** Cohort tag (only the paid cohort is ever charged — see config/billing.ts). */
   cohort?: string;
   /** Stripe Customer id (cus_…). */
@@ -49,6 +58,7 @@ export interface NewMandate {
 export interface PaymentRecord {
   id: string;
   leadId: string | null;
+  profileId: string | null;
   cohort: string | null;
   stripeCustomerId: string;
   stripeSetupIntentId: string | null;
@@ -80,6 +90,19 @@ export interface PaymentStore {
    * `/api/dashboard/authorise` recomputing the figure rather than trusting it.
    */
   latestMandateForLead(leadId: string): Promise<PaymentRecord | null>;
+  /**
+   * The most recent Stripe Customer id for a PERSON, or null when they have none.
+   *
+   * Lets `createMandate` reuse one Customer per human instead of minting one per
+   * mandate. Keyed on the profile rather than the lead because adoption is by
+   * verified email, so one person owns several leads across tax years.
+   *
+   * FAILS TOWARD NULL, deliberately — including on a read error. Null means "mint
+   * a new Customer", so the worst outcome of an outage is a duplicate Customer in
+   * Stripe. Throwing instead would stop a customer paying, which is worse. Do not
+   * "harden" this into an error path.
+   */
+  customerForProfile(profileId: string): Promise<string | null>;
   /** Attach the resolved payment method and mark the mandate saved. */
   attachPaymentMethod(id: string, paymentMethodId: string): Promise<SaveResult>;
   /** Record the charge attempt (PaymentIntent id) and mark it charge_pending. */
@@ -100,7 +123,7 @@ export interface PaymentStore {
  * In-memory stub. Persists only for the lifetime of the runtime instance — fine
  * for local dev and wiring up the flow; replaced by Supabase when configured.
  */
-class MemoryPaymentStore implements PaymentStore {
+export class MemoryPaymentStore implements PaymentStore {
   private rows = new Map<string, PaymentRecord>();
   private seq = 0;
 
@@ -109,6 +132,7 @@ class MemoryPaymentStore implements PaymentStore {
     this.rows.set(id, {
       id,
       leadId: mandate.leadId ?? null,
+      profileId: mandate.profileId ?? null,
       cohort: mandate.cohort ?? null,
       stripeCustomerId: mandate.stripeCustomerId,
       stripeSetupIntentId: mandate.stripeSetupIntentId,
@@ -133,6 +157,16 @@ class MemoryPaymentStore implements PaymentStore {
     let found: PaymentRecord | null = null;
     for (const row of this.rows.values()) {
       if (row.leadId === leadId) found = row;
+    }
+    return found;
+  }
+
+  async customerForProfile(profileId: string): Promise<string | null> {
+    // Insertion order is chronological in a Map, so the last match is the newest —
+    // the same assumption latestMandateForLead above makes.
+    let found: string | null = null;
+    for (const row of this.rows.values()) {
+      if (row.profileId === profileId) found = row.stripeCustomerId;
     }
     return found;
   }
@@ -189,6 +223,7 @@ function rowToRecord(row: Record<string, unknown>): PaymentRecord {
   return {
     id: String(row.id),
     leadId: (row.lead_id as string | null) ?? null,
+    profileId: (row.profile_id as string | null) ?? null,
     cohort: (row.cohort as string | null) ?? null,
     stripeCustomerId: String(row.stripe_customer_id),
     stripeSetupIntentId: (row.stripe_setup_intent_id as string | null) ?? null,
@@ -215,6 +250,7 @@ export class SupabasePaymentStore implements PaymentStore {
       .from("payments")
       .insert({
         lead_id: mandate.leadId ?? null,
+        profile_id: mandate.profileId ?? null,
         cohort: mandate.cohort ?? null,
         stripe_customer_id: mandate.stripeCustomerId,
         stripe_setup_intent_id: mandate.stripeSetupIntentId,
@@ -239,7 +275,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
       )
       .eq("id", id)
       .maybeSingle();
@@ -255,7 +291,7 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status",
       )
       .eq("lead_id", leadId)
       .order("created_at", { ascending: false })
@@ -267,6 +303,26 @@ export class SupabasePaymentStore implements PaymentStore {
       return null;
     }
     return data ? rowToRecord(data) : null;
+  }
+
+  async customerForProfile(profileId: string): Promise<string | null> {
+    // ONE column. Same discipline as LeadStore.cohortFor: a billing lookup must
+    // not be able to pull PII into the charge path.
+    const { data, error } = await this.client
+      .from("payments")
+      .select("stripe_customer_id")
+      .eq("profile_id", profileId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      // Null, not a throw — see the interface doc. A duplicate Customer is
+      // untidy; a customer who cannot pay is not.
+      console.error("[billing] supabase customer lookup failed", error.message);
+      return null;
+    }
+    return data ? ((data.stripe_customer_id as string | null) ?? null) : null;
   }
 
   async attachPaymentMethod(

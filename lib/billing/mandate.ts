@@ -20,7 +20,10 @@ import {
 } from "@/config/billing";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
-import { createCustomerAndSetupIntent } from "@/lib/billing/stripe-transport";
+import {
+  createCustomer,
+  createSetupIntentForCustomer,
+} from "@/lib/billing/stripe-transport";
 import { readEnv } from "@/lib/env";
 import { getStripe } from "@/lib/stripe/server";
 
@@ -31,6 +34,13 @@ export interface CreateMandateInput {
    * deliberately no way for a caller to supply a cohort instead.
    */
   leadId: string;
+  /**
+   * Signed-in person this mandate belongs to. REQUIRED, unlike the store's
+   * optional column: the setup-intent route always has a verified session, and an
+   * optional field here would let a future caller silently re-create the
+   * one-Stripe-Customer-per-mandate bug this exists to fix.
+   */
+  profileId: string;
   /** Email to attach to the Stripe Customer (for receipts / dashboard lookup). */
   email?: string;
   /**
@@ -117,19 +127,41 @@ export async function createMandate(
     // The Stripe calls themselves live in ./stripe-transport (ungated, so the
     // probe can exercise them); this function keeps the gate, the persistence and
     // the client-safe error contract.
-    const { customerId, setupIntentId, clientSecret } =
-      await createCustomerAndSetupIntent(stripe, {
+    const store = getPaymentStore();
+
+    // Reuse this PERSON's existing Stripe Customer. Keyed on the profile, not the
+    // lead: one human can hold several leads across tax years, and a Customer per
+    // mandate accumulates duplicates in Stripe for the same person.
+    //
+    // A null here means either "no Customer yet" or "the lookup failed", and both
+    // resolve the same way — mint one. See PaymentStore.customerForProfile for why
+    // that is the deliberate direction.
+    const existingCustomerId = await store.customerForProfile(input.profileId);
+    const customerId =
+      existingCustomerId ??
+      (await createCustomer(stripe, {
         email: input.email,
         leadId: input.leadId,
+        profileId: input.profileId,
         cohort,
-      });
+      }));
+
+    const { setupIntentId, clientSecret } = await createSetupIntentForCustomer(
+      stripe,
+      {
+        customerId,
+        leadId: input.leadId,
+        profileId: input.profileId,
+      },
+    );
 
     if (!clientSecret) {
       return { ok: false, error: "Could not start payment setup." };
     }
 
-    const saved = await getPaymentStore().createMandate({
+    const saved = await store.createMandate({
       leadId: input.leadId,
+      profileId: input.profileId,
       // The RESOLVED cohort, so chargeFilingFee later re-checks the same value this
       // mandate was created under rather than anything a caller supplies.
       cohort,

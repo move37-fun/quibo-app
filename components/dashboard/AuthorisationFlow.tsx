@@ -48,6 +48,7 @@ export function AuthorisationFlow({
   flags,
   needsCard = false,
   preparedReturnHref = null,
+  alreadyAuthorised = false,
 }: {
   leadId: string;
   result: RecomputeResult;
@@ -69,10 +70,24 @@ export function AuthorisationFlow({
    * call site that passes nothing keeps the no-card screen.
    */
   needsCard?: boolean;
+  /**
+   * Whether this lead ALREADY has an authorisation, decided server-side.
+   *
+   * Starts the flow in its "done" state rather than idle. Without it, a reload
+   * re-rendered the authorise button with nothing saying the customer had
+   * already authorised and paid — and clicking it took a second fee. The route
+   * refuses that independently; this is what stops the screen inviting it.
+   *
+   * No receipt line comes with it, and that is correct: `outcome` is null on
+   * this path, so the done branch shows the plain acknowledgement instead of
+   * claiming anything about a card. The charge happened in an earlier request
+   * and this render knows nothing about how it went.
+   */
+  alreadyAuthorised?: boolean;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "done" | "failed"
-  >("idle");
+  >(alreadyAuthorised ? "done" : "idle");
   /**
    * The flags the SERVER said fired, when it refused a first attempt.
    *
