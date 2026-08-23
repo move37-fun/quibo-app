@@ -99,9 +99,12 @@ vi.mock("@/lib/live-questions/store", () => ({
 }));
 
 const saveAuthorisation = vi.fn(async (_i: unknown) => state.saveResult);
+/** Null = this lead has never authorised, which is every pre-existing test. */
+const latestForLead = vi.fn(async (_leadId: string): Promise<unknown> => null);
 vi.mock("@/lib/recompute/authorisation-store", () => ({
   getAuthorisationStore: () => ({
     saveAuthorisation: (i: unknown) => saveAuthorisation(i),
+    latestForLead: (id: string) => latestForLead(id),
   }),
 }));
 
@@ -159,6 +162,49 @@ beforeEach(() => {
   saveAuthorisation.mockClear();
   chargeFilingFee.mockClear();
   latestMandateForLead.mockClear();
+  latestForLead.mockClear();
+  latestForLead.mockResolvedValue(null);
+});
+
+describe("POST /api/dashboard/authorise — one authorisation per lead", () => {
+  it("refuses a second authorisation and takes NO second fee", async () => {
+    // The double-charge path found on production, 21 Aug 2026: the "done" state
+    // lived only in AuthorisationFlow's client state, so a reload re-offered the
+    // authorise button with nothing saying the customer had already paid. A
+    // second POST used to mint a second append-only row AND charge again —
+    // `chargeFilingFee` reads the stored mandate and would create another
+    // PaymentIntent quite happily.
+    latestForLead.mockResolvedValue({ leadId: "lead-1" });
+    state.mandate = { id: "pay-1", amountPence: 1000 };
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "already_authorised",
+    });
+    // Both halves matter: no second row, and — the expensive one — no second charge.
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses BEFORE recompute, so a repeat cannot reach the card", async () => {
+    // Asserted via the mandate lookup rather than by timing: reaching the charge
+    // block at all requires that read, so never touching it proves the guard sits
+    // upstream of everything expensive.
+    latestForLead.mockResolvedValue({ leadId: "lead-1" });
+
+    await POST(post({ leadId: "lead-1" }));
+
+    expect(latestMandateForLead).not.toHaveBeenCalled();
+  });
+
+  it("still authorises a lead that has never authorised", async () => {
+    // The guard must not break the first, normal authorisation.
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    expect(saveAuthorisation).toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/dashboard/authorise — the charge at handover", () => {

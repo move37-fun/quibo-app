@@ -59,6 +59,44 @@ beforeEach(() => {
   h.store.updateChargeStatus.mockResolvedValue({ ok: true });
 });
 
+describe("chargeFilingFee — never twice for the same mandate", () => {
+  // This guard is deliberately INDEPENDENT of the one-authorisation check in
+  // POST /api/dashboard/authorise. That one reads `return_authorisations`, whose
+  // store cannot tell "no row" from "read failed", so it fails open during an
+  // outage. This one reads the payment row being charged, so it holds even then.
+  it("skips a record whose charge already succeeded", async () => {
+    h.store.get.mockResolvedValue({ ...RECORD, status: "succeeded" });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({ status: "skipped" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("skips a record with a charge already in flight", async () => {
+    // charge_pending means a PaymentIntent exists and the webhook has not yet
+    // settled it. Charging again here would take the fee twice for one mandate.
+    h.store.get.mockResolvedValue({ ...RECORD, status: "charge_pending" });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({ status: "skipped" });
+    expect(h.stripeMock.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("DOES charge after a decline — a failed card is a legitimate retry", async () => {
+    // The asymmetry is the point: `failed` means no money was taken and the
+    // authorisation it belongs to is already recorded, so a retry must stay open.
+    // Refusing it would strand a customer who fixed their card.
+    h.store.get.mockResolvedValue({ ...RECORD, status: "failed" });
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_retry",
+      status: "succeeded",
+    });
+    const result = await chargeFilingFee({ paymentId: "pay_1" });
+    expect(result).toEqual({
+      status: "succeeded",
+      paymentIntentId: "pi_retry",
+    });
+  });
+});
+
 describe("chargeFilingFee", () => {
   // The cohort comes off the payment record, so cohort behaviour is proved by the
   // RECORD rather than by stubbing the gate. No caller input can change the

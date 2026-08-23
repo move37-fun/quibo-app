@@ -198,7 +198,7 @@ exactly three resources, leaving every other permission at *None*:
 
 | Resource | Permission | Why it is needed |
 | --- | --- | --- |
-| Customers | Write | `createCustomerAndSetupIntent` creates the Customer |
+| Customers | Write | `createCustomer` creates the Customer |
 | SetupIntents | Write | creates it, and reads the saved method back off it |
 | PaymentIntents | Write | the off-session charge itself |
 

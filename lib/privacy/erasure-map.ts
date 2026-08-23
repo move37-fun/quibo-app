@@ -184,7 +184,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
     name: "payments",
     kind: "table",
-    linkedBy: "lead_id (SET NULL)",
+    linkedBy: "lead_id (SET NULL), profile_id (SET NULL)",
     disposition: "retain",
     why: "RETAIN. Our own statutory accounting records, and Stripe id references rather than card data. Art. 17(3)(b): a legal obligation.",
   },

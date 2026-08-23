@@ -429,3 +429,103 @@ describe("marking a thread as needing no reply", () => {
     expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
   });
 });
+
+/**
+ * The template composer, which replaced a dead end. Before this, a closed window showed
+ * "an approved template is required (not built yet)" and offered nothing — so a day-2
+ * nudge was impossible from the dashboard even once Meta had approved the template.
+ */
+describe("template composer, window closed", () => {
+  const TEMPLATE = {
+    sid: "HX0cff24ada5987b37a488fc16fd54eccf",
+    name: "statements_reminder_day2",
+    language: "en_GB",
+    body: "Hi {{1}}, it's Gabriel at Quibo.",
+    variables: { "1": "Dave" },
+  };
+
+  /** Routes the templates GET and the send POST separately, capturing both. */
+  function stubFetches(
+    templates: unknown[],
+    opts: { failTemplates?: boolean } = {},
+  ) {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        if (String(url).includes("/templates")) {
+          return opts.failTemplates
+            ? {
+                ok: false,
+                json: async () => ({ error: "Could not reach Twilio." }),
+              }
+            : { ok: true, json: async () => ({ templates }) };
+        }
+        return { ok: true, json: async () => ({ ok: true }) };
+      }),
+    );
+    return calls;
+  }
+
+  function renderClosed(templates: unknown[], opts = {}) {
+    const calls = stubFetches(templates, opts);
+    render(
+      <ChatThread
+        contact={CONTACT}
+        leadName="Dave Smith"
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen={false}
+      />,
+    );
+    return calls;
+  }
+
+  it("offers the approved templates instead of the old dead end", async () => {
+    renderClosed([TEMPLATE]);
+    expect(
+      await screen.findByRole("button", { name: /statements_reminder_day2/ }),
+    ).toBeTruthy();
+    // The exact copy that used to be the whole branch.
+    expect(screen.queryByText(/not built yet/i)).toBeNull();
+  });
+
+  it("previews the rendered body, prefilling the lead's first name", async () => {
+    // Single-variable templates get the first name; the preview is the last point a
+    // human reads the wording before a customer does.
+    renderClosed([TEMPLATE]);
+    (
+      await screen.findByRole("button", { name: /statements_reminder_day2/ })
+    ).click();
+    expect(
+      await screen.findByText("Hi Dave, it's Gabriel at Quibo."),
+    ).toBeTruthy();
+  });
+
+  it("posts contentSid and variables, not a body", async () => {
+    const calls = renderClosed([TEMPLATE]);
+    (
+      await screen.findByRole("button", { name: /statements_reminder_day2/ })
+    ).click();
+    (await screen.findByRole("button", { name: /send template/i })).click();
+    (await screen.findByRole("button", { name: /confirm send/i })).click();
+
+    await screen.findByText("Hi Dave, it's Gabriel at Quibo.");
+    const post = calls.find((c) => c.init?.method === "POST");
+    const body = JSON.parse(String(post?.init?.body));
+    expect(body.contentSid).toBe(TEMPLATE.sid);
+    expect(body.variables).toEqual({ "1": "Dave" });
+    expect(body.body).toBeUndefined();
+  });
+
+  it("distinguishes 'could not ask Twilio' from 'nothing to send'", async () => {
+    renderClosed([], { failTemplates: true });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/no approved templates/i)).toBeNull();
+  });
+
+  it("says so plainly when there are no approved templates", async () => {
+    renderClosed([]);
+    expect(await screen.findByText(/no approved templates/i)).toBeTruthy();
+  });
+});

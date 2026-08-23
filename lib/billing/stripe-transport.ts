@@ -24,44 +24,67 @@
 import type Stripe from "stripe";
 import { QUIBO_STATEMENT_DESCRIPTOR_SUFFIX } from "@/config/billing";
 
-export interface CustomerAndSetupIntentInput {
+export interface CustomerInput {
   /** Attached to the Stripe Customer for receipts / dashboard lookup. */
   email?: string;
   /** Our lead id, carried as metadata so a Stripe object points back at us. */
   leadId?: string;
+  /** Our profile id, so a Stripe object resolves to a PERSON as well as a lead. */
+  profileId?: string;
   /** Cohort tag, carried as metadata. The eligibility check happens upstream. */
   cohort: string;
 }
 
-export interface CustomerAndSetupIntent {
+/**
+ * Create the Stripe Customer. Split out from the SetupIntent so the
+ * reuse path in createMandate can skip it — a function named
+ * "createCustomerAndSetupIntent" cannot honestly be called when no Customer is
+ * being created.
+ *
+ * Metadata carries only our own ids — never card data, never refund figures.
+ */
+export async function createCustomer(
+  stripe: Stripe,
+  input: CustomerInput,
+): Promise<string> {
+  const customer = await stripe.customers.create({
+    email: input.email,
+    // Empty strings rather than undefined: Stripe metadata values must be
+    // strings, and undefined is dropped silently — leaving a Customer that
+    // cannot be traced back to us.
+    metadata: {
+      leadId: input.leadId ?? "",
+      profileId: input.profileId ?? "",
+      cohort: input.cohort,
+    },
+  });
+  return customer.id;
+}
+
+export interface SetupIntentInput {
   customerId: string;
+  leadId?: string;
+  profileId?: string;
+}
+
+export interface CreatedSetupIntent {
   setupIntentId: string;
   /** Null if Stripe returned none — the caller treats that as a failure. */
   clientSecret: string | null;
 }
 
 /**
- * Create the Stripe Customer and an off-session SetupIntent against it.
+ * Create an off-session SetupIntent against an existing Customer.
  *
  * `usage: "off_session"` authenticates the card up front so the later
- * merchant-initiated charge doesn't need the customer back online. Metadata
- * carries only our own ids — never card data, never refund figures.
+ * merchant-initiated charge doesn't need the customer back online.
  */
-export async function createCustomerAndSetupIntent(
+export async function createSetupIntentForCustomer(
   stripe: Stripe,
-  input: CustomerAndSetupIntentInput,
-): Promise<CustomerAndSetupIntent> {
-  const customer = await stripe.customers.create({
-    email: input.email,
-    // Empty string rather than undefined: Stripe metadata values must be strings.
-    metadata: {
-      leadId: input.leadId ?? "",
-      cohort: input.cohort,
-    },
-  });
-
+  input: SetupIntentInput,
+): Promise<CreatedSetupIntent> {
   const setupIntent = await stripe.setupIntents.create({
-    customer: customer.id,
+    customer: input.customerId,
     usage: "off_session",
     // allow_redirects: "never" is load-bearing, not a default worth tidying.
     // Stripe's default is "always", which offers redirect-based methods (Klarna,
@@ -73,11 +96,13 @@ export async function createCustomerAndSetupIntent(
     // which a later off-session PaymentIntent can charge. Found by
     // scripts/stripe-test-probe.mts.
     automatic_payment_methods: { enabled: true, allow_redirects: "never" },
-    metadata: { leadId: input.leadId ?? "" },
+    metadata: {
+      leadId: input.leadId ?? "",
+      profileId: input.profileId ?? "",
+    },
   });
 
   return {
-    customerId: customer.id,
     setupIntentId: setupIntent.id,
     clientSecret: setupIntent.client_secret,
   };
