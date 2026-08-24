@@ -68,6 +68,14 @@ npm run probe:stripe     # Prove the saved-card rail (mandate → off-session ch
                          # STRIPE_SECRET_KEY in .dev.vars; REFUSES to run on a live key.
                          # Does NOT touch BILLING_ENABLED, and never the live account.
 
+# Signup-gate batch reading (ops) — READ-ONLY; prints the host + environment it read
+npm run read:signup-batch            # Read capture→account against the PRE-COMMITTED rule in
+                                     # docs/signup-gate-position.md. Window defaults to the
+                                     # instrumentation deploy (page_view / account_prompt_shown
+                                     # are NOT backfillable); excludes the imported July cohort
+                                     # and internal rows, which were never offered an account.
+npm run read:signup-batch -- --since 2026-08-24 --window-days 7
+
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
 # NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
 # New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
