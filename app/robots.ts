@@ -28,7 +28,16 @@ const DISALLOWED_PATHS = [
  * would invite crawling of a full duplicate of the site — competing with
  * production on our own keywords. Anything that is not exactly the production
  * origin, INCLUDING an unset BASE_URL, gets Disallow: / and no sitemap line.
+ *
+ * `BASE_URL` is a wrangler runtime var, not present at `next build` time, so
+ * without `force-dynamic` Next prerenders this route once against an unset
+ * BASE_URL and bakes in `Disallow: /` forever — the fail-closed default with
+ * no way to ever fail back open. Forcing it dynamic re-reads the live Worker
+ * env on every request instead; the function is pure env reading with no I/O,
+ * so the per-request cost is negligible.
  */
+export const dynamic = "force-dynamic";
+
 export default function robots(): MetadataRoute.Robots {
   const base = readEnv("BASE_URL");
 

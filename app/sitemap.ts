@@ -2,10 +2,17 @@ import type { MetadataRoute } from "next";
 import { listSitemapPaths } from "@/lib/content/sitemap";
 import { readEnv } from "@/lib/env";
 
-// Matches the pages it lists: trade/town content and publish state live in
-// Supabase, so the sitemap is re-derived at most every 5 minutes rather than
-// frozen at build time. Publishing a town reaches the sitemap within minutes.
-export const revalidate = 300;
+// `BASE_URL` is a wrangler runtime var, absent at `next build` time, so ISR
+// (`revalidate`) doesn't help here: Next would prerender this route once
+// against an unset BASE_URL and bake in an empty sitemap — a deindexing
+// signal — as the copy every crawler gets until the first revalidation, which
+// is exactly the outcome `listSitemapPaths()` throwing (rather than returning
+// a short list) exists to avoid. `force-dynamic` re-runs the Supabase query on
+// every request instead, trading the at-most-once-per-5-minutes cache for a
+// guarantee that no crawler is ever served a stale or unconfigured copy.
+// Crawlers fetch a sitemap only a handful of times a day, so the added query
+// load is negligible next to that guarantee.
+export const dynamic = "force-dynamic";
 
 /**
  * Absolute-URL sitemap for every published page.
