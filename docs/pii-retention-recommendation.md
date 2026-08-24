@@ -196,23 +196,42 @@ eventually paste a UTR into a WhatsApp message, where it sits unencrypted. Worth
 ## 6. What to tell the subbie at the point of entry
 
 Art. 13 requires this *at the time of collection*, not only in the policy — so it belongs on the
-identity-capture screen itself, not behind a link. Draft copy, for Aaron and Rich to approve:
+identity-capture screen itself, not behind a link.
 
-> **Why we need this, and how long we keep it**
->
-> We need your UTR, National Insurance number, date of birth and address because HMRC requires
-> them on your tax return — we can't file without them.
->
-> We keep the records behind your claim for **six years** after the end of the tax year it covers.
-> That's how long HMRC can ask questions about a return, so it's how long we need to be able to
-> show our workings. After that we delete them.
->
-> We'll also keep your name and mobile number so we can help you again next year. You can tell us
-> to stop at any time, and you can ask us to delete your data — email hello@quibo.co.uk.
+⛔ **SETTLED AND SHIPPED — the draft that used to sit here is the version Aaron REJECTED. Do not
+reinstate it.** It read "We keep **the records behind your claim** for six years after the end of
+the tax year it covers", and on 2026-08-10 he passed the copy with exactly one reservation:
+"That's fine, but you are telling them we keep records which I think sounds like it includes the
+source documentation. We need to make sure it's clear." He was right — to a subcontractor "the
+records behind your claim" is their bank statements and their CIS documents, and on the one screen
+where somebody hands over a UTR and a National Insurance number that is the worst place to be
+imprecise. It also cannot be corrected later: you cannot retrospectively tell someone what you
+were going to do with data they have already given you.
 
-And the `/privacy` retention section should replace the current placeholder with the actual
-schedule — at minimum the six-year figure and the shorter marketing window, because a policy
-that says "only as long as necessary" tells a data subject nothing they can hold us to.
+The live wording therefore states **one period per category**, and the periods themselves now live
+in [config/retention.ts](../config/retention.ts) so the identity screen
+([components/file-help/PrepareReturnForm.tsx](../components/file-help/PrepareReturnForm.tsx)) and
+[app/privacy/page.tsx](../app/privacy/page.tsx) cannot drift apart:
+
+| What | How long | Decided |
+| --- | --- | --- |
+| **Our workings** — the figures in each box and how we got to them | six years after the end of the tax year | Aaron, 2026-08-11 |
+| **Their CIS deduction statements** | six years, same reason | Rich, 2026-08-14 — "Yes we can keep as cost nearly 0" |
+| **Their bank statements and receipts** | **no commitment at all** — they keep their own copies | Rich, 2026-08-14 — handed the sequencing question back ("at present we just do whats easy"), and download-only is the easier build |
+
+Two things that must survive any future edit of that screen. The instruction to **keep their own
+bank statements and receipts** has to read as an instruction, not a disclaimer — the live risk is a
+subbie binning a statement because they assumed we held it, and if HMRC asks to see it, it asks
+them. And the screen must say **nothing about a paid storage tier**: it is a later product, and
+dangling it at sign-up recreates precisely the problem Aaron flagged. `config/retention.test.ts`
+and `PrepareReturnForm.test.tsx` pin both, plus the `null` that encodes "we promise nothing here" —
+turning that `null` into a number is a promise to a data subject and should take a failing test to
+notice, not a quiet edit.
+
+The `/privacy` placeholder is replaced with the same three-way split (§6 there), together with
+Rich's approved line that whatever we hold is stored securely and never sold or rented. The
+**marketing window is deliberately still absent** from both surfaces — decision 3 below is
+unanswered, and an unapproved figure on a policy page is worse than none.
 
 **Keep the two purposes visibly separate in the copy.** One sentence for the tax records with the
 six-year figure, a separate sentence for staying in touch. If they read as one block, the
@@ -222,17 +241,28 @@ retention notice implies we keep their UTR to market to them.
 
 ## 7. Decisions needed
 
-| # | Decision | Owner |
-| --- | --- | --- |
-| 1 | Confirm **six years from the end of the tax year** for return-supporting data | Aaron |
-| 2 | Do we need the **source document images** for the full six years, or does a reconciled figure suffice? | Aaron |
-| 3 | Approve the **24-month** commercial window and the minimal repeat-custom field set | Rich |
-| 4 | Approve the point-of-entry wording in §6 | Aaron + Rich |
-| 5 | Is `employer_ref` ever actually used? If not, stop collecting it | Aaron |
-| 6 | Accept that deletion must be **built** before the promise on `/privacy` is honest | Rich |
+| # | Decision | Owner | State |
+| --- | --- | --- | --- |
+| 1 | Confirm **six years from the end of the tax year** for return-supporting data | Aaron | ✅ Confirmed 2026-08-11 |
+| 2 | Do we need the **source document images** for the full six years, or does a reconciled figure suffice? | Aaron | ✅ Answered by Rich instead, 2026-08-14 — CIS statements kept, bank statements not. See §6 |
+| 3 | Approve the **24-month** commercial window and the minimal repeat-custom field set | Rich | ⏳ Open — and it is why no marketing window is published |
+| 4 | Approve the point-of-entry wording in §6 | Aaron + Rich | ✅ Shipped — reworded per Aaron's reservation, see §6 |
+| 5 | Is `employer_ref` ever actually used? If not, stop collecting it | Aaron | ⏳ Open |
+| 6 | Accept that deletion must be **built** before the promise on `/privacy` is honest | Rich | ⛔ Open, and now load-bearing — see below |
 
-Once 1 and 3 are settled, the published policy, the Plaid retention-policy commitment, and the
-deletion job all take their numbers from the same place.
+Decision 1 is settled, so the published policy and the Plaid retention-policy commitment take
+their six-year figure from `config/retention.ts`. **Decision 3 still gates the marketing window**,
+which is why neither surface states one.
+
+⚠️ **Decision 6 is the gap the reworded copy does not close, and it points the other way from
+Aaron's reservation.** `/privacy` and the identity screen both now say we delete our workings after
+six years, and [lib/privacy/erasure-map.ts](../lib/privacy/erasure-map.ts) records that **no
+deletion mechanism exists** — Storage objects in particular are referenced by path, so no row
+delete has ever removed an uploaded document. That is a pre-existing promise, not one this rewording
+added (the placeholder it replaced already said "After that, it's deleted"), and the new copy was
+written to avoid *widening* it: the bank-statement paragraph deliberately commits to nothing, and
+says only that the customer should keep their own copies. Until a deletion routine exists, "we
+delete them" is an intention rather than a mechanism.
 
 **Two adjacent items, flagged not resolved** — both outside what Aaron asked for, neither safe to
 leave unexamined: whether a **DPIA** is required (financial data about individuals, plus AI
