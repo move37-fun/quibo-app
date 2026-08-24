@@ -87,37 +87,65 @@ mount to protect yet.
 - **The gate never writes the cookie.** It is derived per render from `usePathname()`, so
   a staff member's stored choice survives a visit to `/admin` and is restored on the way
   out. Putting it in the mount effect would fire once and miss every later navigation.
-- **Known limitation, accepted: no runtime teardown.** A full page load of `/admin` never
-  loads the pixel. On a *soft* navigation from a public page where consent was granted,
-  `fbq` stays resident in memory — but *we* fire no `PageView`, because the effect is
-  gated. That's a narrower claim than "no admin URL is transmitted": once `fbevents.js` is
-  resident, Meta's own automatic collection (button-click subscription, automatic advanced
-  matching — both configured server-side in Events Manager) can send the current URL
-  without any call from our code, and a gated `useEffect` cannot prevent that. The
-  load-bearing mitigation **used to be** that the soft-navigation precondition did not
-  exist: no public page contained a `<Link>` or `router.push` into `/admin` or `/login`
-  (`/dashboard` dropped out of this concern in Task 9 — it is no longer suppressed, so a
-  soft navigation there fires `PageView` normally, like any other customer page), so the
-  only entry was a hard navigation
-  ([app/auth/callback/route.ts](../../app/auth/callback/route.ts)'s redirect from an email
-  link). **That is no longer true, and this bullet asserted it for three days after it
-  stopped being true.** `components/site/Navbar.tsx` is shared chrome on every public page
-  and has carried a client-side `<Link href="/login">` behind `CUSTOMER_DASHBOARD_ENABLED`
-  since #302 (14 Aug 2026); corrected here 17 Aug. A visitor who granted consent and then
-  clicks it soft-navigates into `/login` with `fbevents.js` resident, which is precisely
-  the residency path the sentence above says cannot happen.
-  - **What survives of the mitigation, and it is genuinely narrower:** the URL exposed
-    this way is the static `/login`, which carries no record identifier. The fault this
-    whole section exists for was `/admin/leads/<uuid>` telling Meta which customer a staff
-    member had open, and **`/admin` still has no client-side link from any public page.**
-    So the exposure is one fixed path rather than a customer id.
-  - **Teardown is still not built.** That is a decision to take deliberately, not to
-    infer from this correction; it matches the layer's existing revoke policy
-    ("reload-to-clear; no runtime teardown") rather than inventing a second one.
-  - **Before widening that link, price teardown first.** Pointing a signed-in visitor's
-    "My account" straight at `/dashboard`, or adding a "Staff login" footer link, each
-    enlarge what leaks. The 17 Aug session-aware label deliberately did **not** widen it:
-    `AccountNavLink` changes only the wording and keeps the href at `/login`.
+- **DECIDED 24 Aug 2026: no runtime teardown. The boundary is closed at the entry
+  point instead.** A full page load of `/admin` never loads the pixel. On a *soft*
+  navigation from a public page where consent was granted, `fbq` stays resident in
+  memory — and the honest claim stops well short of "no admin URL is transmitted":
+  once `fbevents.js` is resident, Meta's own automatic collection (button-click
+  subscription, automatic advanced matching — both configured server-side in Events
+  Manager) can send the current URL without any call from our code, and a gated
+  `useEffect` cannot prevent that.
+  - **Why not teardown — it is unverifiable, which is the whole argument.**
+    `fbevents.js` ships **no uninstall API**. Deleting `window.fbq`/`_fbq` does not
+    remove the document-level listeners it already installed, so the "unload
+    fbevents and clear its globals" option is best-effort mitigation we could never
+    prove. Meta's supported knobs are real but do not close this either:
+    `fbq('consent','revoke')` is documented **only before `init`**, with no
+    statement that a mid-session call stops automatic collection, and
+    `fbq('set','autoConfig',false,ID)` has to be set at init. So teardown means
+    shipping privacy code whose effect we cannot assert in a test and cannot see in
+    a browser. **Closing the boundary is assertable; teardown is not.** That is why
+    the decision went this way, not cost.
+  - **What we built instead (the minimum that removes the precondition).** Residency
+    requires a *soft* navigation across the boundary — a document navigation
+    discards the page and the pixel with it. So the only two client-side links from
+    a public page into a suppressed route are now plain `<a>`s, not `<Link>`s:
+    `AccountNavLink`'s signed-in "My account" (→ `/login`) and `/signup`'s "Already
+    have an account?". The invariant this section *used to assert* is therefore now
+    true **by construction**, and pinned by
+    [test/no-soft-nav-into-internal-routes.test.ts](../../test/no-soft-nav-into-internal-routes.test.ts),
+    which fails on any public `<Link>` into a `CONSENT.INTERNAL_ROUTE_PREFIXES`
+    path. Nothing about the pixel changed; `MetaPixel` still contains no route
+    logic. **Do not "tidy" either anchor back to `<Link>`.**
+  - **⚠️ The 17 Aug correction understated the exposure — do not repeat its
+    reassurance.** It said what leaked was the static `/login`, "which carries no
+    record identifier", because `/admin` had no client-side link from any public
+    page. Literally true and materially misleading: `/login` **server-redirects**
+    through `signedInHomePath`, and App Router follows a server `redirect()`
+    client-side, so for an **admin** the residency landed on **`/admin`** — one hop,
+    no document load — and then persisted for that document across every subsequent
+    in-admin soft navigation, `/admin/leads/<uuid>` included. That is precisely the
+    original incident, reachable in two clicks. Absence of a `<Link href="/admin">`
+    proved nothing, because nobody had to link to `/admin` to arrive there. **When
+    checking this invariant, follow the redirects — the destination is what matters,
+    not the href.**
+  - **What genuinely shrank, and it is the other half of the story.** #302's link
+    was retargeted to `/signup` for signed-out visitors (the funnel fix), and
+    `/signup` is **public** and deliberately not suppressed. So the large majority
+    of consenting visitors never touch a suppressed route at all, and the residual
+    exposure was always staff-shaped: an **admin-role** user, signed in, on a
+    marketing page, in a browser where they had granted analytics consent. Small
+    population, but the harm is the exact one this whole section exists for — which
+    is why it was closed rather than accepted.
+  - **Revoke is still reload-to-clear.** Unchanged, and consistent: on revoke the
+    choice is persisted and the pixel simply does not load on the next page load.
+    The decision above is about crossing into a suppressed route, not about revoke.
+  - **Before widening that link, re-price this.** Pointing "My account" straight at
+    `/dashboard` is now the *safe* direction (it is public and unsuppressed), but
+    adding a "Staff login" footer link, or any new public affordance reaching
+    `/admin`, reintroduces the precondition — and the structural test only catches
+    the `<Link>` form, not a `router.push` or a new server redirect. Check where the
+    destination *ends up*.
 - **The choice is recorded server-side, and the rejection is the point.** `commit` in
   [lib/consent/context.tsx](../../lib/consent/context.tsx) — the single door `acceptAll`,
   `rejectAll` and `savePreferences` all pass through — fires a `consent_choice` analytics

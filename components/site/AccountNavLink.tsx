@@ -23,6 +23,25 @@
  * and role is read through the service-role client and never from a client
  * claim — an admin would be sent to the customer dashboard.
  *
+ * BUT THE SIGNED-IN BRANCH IS A PLAIN `<a>`, NOT A `<Link>`, AND THAT IS LOAD-
+ * BEARING PRIVACY CODE — do not "tidy" it back to `<Link>` for consistency with
+ * the branch beside it. `/login` is in `CONSENT.INTERNAL_ROUTE_PREFIXES`, so the
+ * consent provider suppresses the Meta Pixel there — but suppression only stops
+ * OUR `PageView`; it cannot unload `fbevents.js`, which has no uninstall API. On
+ * a soft navigation the script stays resident in the same document, and Meta's
+ * own automatic collection (button-click subscription, automatic advanced
+ * matching, both configured server-side in Events Manager) can keep transmitting
+ * the current URL with no call from our code.
+ *
+ * A document navigation is what actually removes it: the browser tears down the
+ * page, so `/login` — and whatever `signedInHomePath` redirects on to — starts
+ * with no pixel at all. That matters most for an ADMIN, because the redirect
+ * lands on `/admin` and residency would then persist across every subsequent
+ * in-admin soft navigation, including `/admin/leads/<uuid>`: the exact
+ * disclosure the consent route gate was built to stop. The cost is one full page
+ * load on a click that was always leaving the marketing site anyway.
+ * See .claude/rules/consent.md and test/no-soft-nav-into-internal-routes.test.ts.
+ *
  * THE SIGNED-OUT HREF IS `/signup`, and this used to be `/login` for both. That
  * made the navbar — the only account affordance on every marketing and trade
  * page — hand every new subbie the one door that cannot create an account:
@@ -81,11 +100,17 @@ export function AccountNavLink({
     };
   }, [url, anonKey]);
 
+  // `/signup` is a public route, so it keeps `<Link>`'s soft navigation and
+  // prefetch. `/login` is consent-suppressed, so it takes a document navigation
+  // instead — see the note above; the asymmetry is deliberate, not an oversight.
+  // biome-ignore lint/a11y/useAnchorContent: this anchor is a `render` target, not the final element — Base UI merges the Button's children ("My account") into it, so the rendered link is never empty.
+  const accountLink = signedIn ? <a href="/login" /> : <Link href="/signup" />;
+
   return (
     <Button
       variant="ghost"
       className="rounded-full px-3 font-semibold sm:px-4"
-      render={<Link href={signedIn ? "/login" : "/signup"} />}
+      render={accountLink}
     >
       {signedIn ? "My account" : "Sign in"}
     </Button>
