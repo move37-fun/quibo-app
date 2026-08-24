@@ -16,6 +16,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import type {
   RegionContent,
   TownContent,
+  TownLink,
   TradeContent,
   TradeExpense,
   TradeFaq,
@@ -76,6 +77,14 @@ interface RegionRow {
   local_block: string | null;
   local_stat_1: string | null;
   local_stat_2: string | null;
+}
+
+interface TownLinkRow {
+  id: string;
+  display_name: string;
+  is_priority: boolean;
+  region_id: string;
+  region: { display_name: string } | { display_name: string }[] | null;
 }
 
 /* ---- Mappers -------------------------------------------------------------- */
@@ -238,4 +247,70 @@ export async function getTownContent(
     isPublished: data.is_published,
     region: regionFromRow(regionRow),
   };
+}
+
+/**
+ * Every published town, for the "areas we cover" internal links.
+ *
+ * These links are what makes a town page reachable at all: nothing else in the
+ * app links to one, and `generated_pages` rows do not create a crawl path. So a
+ * query error THROWS rather than returning `[]` — a silently empty list would
+ * break exactly the internal linking this exists to provide, and it would look
+ * like a design choice rather than an outage.
+ *
+ * Sorted in TypeScript rather than by three chained `.order()` calls: the
+ * ordering is presentational, and keeping one terminal in the query keeps this
+ * testable with the same fake client shape as everything else in this module.
+ */
+export async function listPublishedTowns(): Promise<TownLink[]> {
+  const client = getServiceSupabase();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from("towns")
+    .select(
+      // source_note is intentionally NOT selected — see the note on RegionContent.
+      "id, display_name, is_priority, region_id, region:regions(display_name)",
+    )
+    .eq("is_published", true)
+    .order("region_id", { ascending: true });
+
+  throwOnQueryError("towns list", error);
+
+  // Carry is_priority through as a sort key, then map it away below — it isn't
+  // part of TownLink, which only needs each town's own + region's display name.
+  const towns = ((data as TownLinkRow[] | null) ?? []).flatMap((row) => {
+    // Supabase types an embedded to-one relation as an array; normalise to one row.
+    const region = Array.isArray(row.region) ? row.region[0] : row.region;
+    // No region row means no group and no heading — skip rather than render
+    // "In undefined". towns.region_id is NOT NULL, so this is an integrity guard.
+    if (!region) return [];
+    return [
+      {
+        id: row.id,
+        displayName: row.display_name,
+        regionId: row.region_id,
+        regionDisplayName: region.display_name,
+        isPriority: row.is_priority,
+      },
+    ];
+  });
+
+  // Region, then priority city first, then alphabetical.
+  towns.sort(
+    (a, b) =>
+      a.regionId.localeCompare(b.regionId) ||
+      Number(b.isPriority) - Number(a.isPriority) ||
+      a.displayName.localeCompare(b.displayName),
+  );
+
+  // Built explicitly (rather than destructuring `isPriority` off into a discarded
+  // binding) so Biome's noUnusedVariables has nothing to flag and TownLink's shape
+  // stays exactly the four documented fields.
+  return towns.map((t) => ({
+    id: t.id,
+    displayName: t.displayName,
+    regionId: t.regionId,
+    regionDisplayName: t.regionDisplayName,
+  }));
 }
