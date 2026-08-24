@@ -19,11 +19,18 @@ import type { Trade } from "@/config/trades";
 function DoneStep({
   trade,
   onFileHelp,
+  onAccountPrompt,
   accountsEnabled = false,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
   onFileHelp: () => void;
+  /**
+   * The subbie took the account link. Reported to the container, which owns every
+   * `track()` call — this file may not make one (see the module doc above), and the
+   * payload needs the trade/town this component never receives.
+   */
+  onAccountPrompt?: () => void;
   /**
    * Whether self-serve accounts exist yet. Evaluated SERVER-side in page.tsx
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly like
@@ -74,6 +81,10 @@ function DoneStep({
           variant="subtle-link"
           size="block"
           className="mt-3"
+          // Reported on the CLICK, before /signup loads, so this measures intent to
+          // register rather than a completed signup. The event survives the
+          // navigation because the tracker POSTs with `keepalive`.
+          onClick={onAccountPrompt}
           render={<Link href="/signup" />}
         >
           Create an account to send your statements →

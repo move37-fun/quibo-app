@@ -114,6 +114,14 @@ export function Calculator({
   // when Calculator itself remounts, i.e. a genuinely new subbie session.
   const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
 
+  // Same once-per-session contract as firedFilingRoutesRef above, for the account
+  // prompt on the done screen. "Help me file my return" and Back is a repeatable
+  // route back to that screen, and a subbie who bounces through it is still one
+  // person shown one offer — counting the second would inflate the denominator of
+  // the gate's conversion rate. Resets only when Calculator remounts, i.e. a
+  // genuinely new session.
+  const accountPromptShownRef = useRef(false);
+
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
   // through the same estimateFrom call. The VAT-gate half of `outcome` needs no
@@ -377,6 +385,32 @@ export function Calculator({
     );
   }
 
+  /**
+   * Advance to the done screen, recording that the account prompt was shown.
+   *
+   * EVERY transition into "done" goes through here, and the RESTORE path
+   * deliberately does not — that is the whole design. Firing from a render or an
+   * effect keyed on `step === "done"` would count a refresh as a fresh prompt,
+   * inflating the denominator of the gate's conversion rate; the restore effect's
+   * stated contract is that events record what a subbie did, not what we
+   * re-rendered.
+   *
+   * Only fires when accounts are lit, because DoneStep draws the link only then —
+   * recording a "shown" while the CTA is absent would count visitors as having
+   * declined an offer that was never made.
+   */
+  function goToDone() {
+    if ((accountsEnabled ?? false) && !accountPromptShownRef.current) {
+      accountPromptShownRef.current = true;
+      track(
+        "account_prompt_shown",
+        { product: trade.id, source: trade.slug, town },
+        { sessionId, leadId: leadId ?? undefined },
+      );
+    }
+    setStep("done");
+  }
+
   return (
     <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
       {step === "input" && (
@@ -430,7 +464,8 @@ export function Calculator({
             setLeadId(id || null);
             // Continue into the concierge bank-statement upload step; if we somehow
             // got no lead id back, skip straight to done (the upload can't be bound).
-            setStep(id ? "upload" : "done");
+            if (id) setStep("upload");
+            else goToDone();
           }}
         />
       )}
@@ -443,8 +478,8 @@ export function Calculator({
           // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
           // block only renders with a lead.
-          onDone={() => setStep("done")}
-          onSkip={() => setStep("done")}
+          onDone={goToDone}
+          onSkip={goToDone}
         />
       )}
 
@@ -452,6 +487,19 @@ export function Calculator({
         <DoneStep
           trade={trade}
           accountsEnabled={accountsEnabled ?? false}
+          // Fired here, not in DoneStep: that file may not call track(), and the
+          // payload needs trade/town it never receives — the same reason
+          // file_help_opened and prepared_return_opened are fired from this
+          // component. Not de-duplicated: a subbie who comes back and clicks
+          // again really did choose the account twice, and the "shown" event is
+          // the once-per-session denominator these are read against.
+          onAccountPrompt={() => {
+            track(
+              "account_prompt_clicked",
+              { product: trade.id, source: trade.slug, town },
+              { sessionId, leadId: leadId ?? undefined },
+            );
+          }}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
             // intro component doesn't receive. Mirrors the calc_vat_gate transition —
@@ -472,7 +520,11 @@ export function Calculator({
           // doesn't read it yet, so "" satisfies the string prop until collection is built.
           leadId={leadId ?? ""}
           sessionId={sessionId}
-          onDone={() => setStep("done")}
+          // Through goToDone like every other door into "done", so the
+          // once-per-session guard sees this route too. Coming back from file-help
+          // is a REPEAT view of the prompt, so it records nothing — but it must go
+          // through the one function, or "every transition" stops being true.
+          onDone={goToDone}
           onShowBoxGuide={() => {
             // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
             // monetary/tax figure (that's why it's fired here, not in the child).

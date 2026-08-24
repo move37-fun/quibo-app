@@ -66,7 +66,30 @@ export type TrackEvent =
   // never be joined or counted as distinct visitors. Coverage per actual signup
   // is a different quantity and comes off `lead_captured.consentAnalytics`,
   // not from these counts.
-  | "consent_choice";
+  | "consent_choice"
+  // The account gate — the optional "create an account to send your statements"
+  // prompt on the done screen, which is where the signup gate was decided to sit
+  // (docs/signup-gate-position.md). Bare: trade/town only, never a figure.
+  //
+  // `account_prompt_shown` fires on the TRANSITION into the done screen, not on
+  // rendering it, and only when accounts are lit so DoneStep actually draws the
+  // link. Two consequences a reader counting these needs. A RESTORE into the done
+  // screen fires nothing — a refresh would otherwise inflate the denominator of
+  // the gate's own conversion rate, and the restore effect's contract is that
+  // events record what a subbie did, not what we re-rendered. And it is
+  // de-duplicated per CALCULATOR SESSION, so a subbie who bounces to the
+  // file-help intro and back is one person shown one prompt, not two.
+  //
+  // Together with the account row itself (join `lead_captured`'s email to
+  // auth.users, exactly as findAdoptableCases does) these separate "saw the offer
+  // and declined" from "was never offered" — the distinction the pre-committed
+  // decision rule turns on, and one that no table count can recover after the fact.
+  | "account_prompt_shown"
+  // Fires on the CLICK, before /signup has loaded, so it measures intent to
+  // register rather than a completed signup — the same relationship
+  // filing_route_chosen's "post" has to a delivered PDF. Survives the navigation
+  // because the default tracker POSTs with `keepalive`.
+  | "account_prompt_clicked";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

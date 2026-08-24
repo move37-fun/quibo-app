@@ -14,6 +14,7 @@
  * calculator subtree (and the FAQ accordion) cross into client land.
  */
 
+import { PageView } from "@/components/analytics/PageView";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import type { TownContent, TradeContent } from "@/lib/content/types";
@@ -53,6 +54,18 @@ export function TradeCalculatorPage({
         aria-hidden
         className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
       />
+
+      {/*
+        0 · Landing-page visit — renders nothing.
+
+        Mounted HERE rather than in the root layout on purpose: this event is the
+        denominator for cost-per-visit against Meta spend, and the ads point at
+        trade and town pages. Counting /about, /privacy, /login and the admin
+        shell would inflate it and silently deflate every rate computed against
+        it. `town?.id` is the town SLUG, matching what CalculatorSection threads
+        to the calculator's own events so the two agree.
+      */}
+      <PageView product={trade.id} source={trade.slug} town={town?.id} />
 
       {/* 1 · Header — FIXED */}
       <Navbar />
