@@ -6,7 +6,7 @@
  * stored cookie has to survive a trip through /admin.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONSENT } from "@/config/consent";
 import { CookieConsentProvider, useConsent } from "./context";
@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => mocks.pathname,
 }));
+
+// The provider now reports each choice through track(); assert on the call
+// rather than on a network POST.
+const trackMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics/track", () => ({ track: trackMock }));
 
 /** Write a valid, current-version "analytics granted" cookie. */
 function grantConsentCookie() {
@@ -106,5 +111,135 @@ describe("CookieConsentProvider route gating", () => {
     expect(decodeURIComponent(document.cookie)).toContain(
       '"analytics_ads":true',
     );
+  });
+});
+
+/**
+ * The consent_choice event. The point of these is the REJECTION path: the
+ * `quibo_consent` cookie never leaves the browser, so this event is the only
+ * record that a choice was made, and a consent-gated tracker could never see a
+ * "no". The session-id rules are load-bearing rather than incidental — minting
+ * `qb_sid` here would store a non-essential analytics cookie on the device of
+ * someone who has just refused analytics.
+ */
+describe("CookieConsentProvider consent_choice event", () => {
+  /** Buttons for the two ways a visitor answers the banner. */
+  function Choices() {
+    const { acceptAll, rejectAll } = useConsent();
+    return (
+      <>
+        <button type="button" onClick={acceptAll}>
+          accept
+        </button>
+        <button type="button" onClick={rejectAll}>
+          reject
+        </button>
+      </>
+    );
+  }
+
+  function renderChoices() {
+    render(
+      <CookieConsentProvider>
+        <Choices />
+      </CookieConsentProvider>,
+    );
+  }
+
+  /** The payload of the single consent_choice call. */
+  function payload() {
+    expect(trackMock).toHaveBeenCalledTimes(1);
+    const [event, data, context] = trackMock.mock.calls[0];
+    expect(event).toBe("consent_choice");
+    return { data, context } as {
+      data: Record<string, unknown>;
+      context: { sessionId?: string };
+    };
+  }
+
+  beforeEach(() => {
+    mocks.pathname = "/";
+    trackMock.mockClear();
+  });
+
+  afterEach(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+    document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0`;
+    // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+    document.cookie = "qb_sid=; Path=/; Max-Age=0";
+    cleanup();
+  });
+
+  it("records an acceptance", () => {
+    renderChoices();
+    fireEvent.click(screen.getByText("accept"));
+    expect(payload().data).toMatchObject({
+      granted: true,
+      category: CONSENT.CATEGORIES.ANALYTICS_ADS,
+      version: CONSENT.VERSION,
+    });
+  });
+
+  // The half a consent-gated tracker can never see, and the reason this exists.
+  it("records a rejection", () => {
+    renderChoices();
+    fireEvent.click(screen.getByText("reject"));
+    expect(payload().data).toMatchObject({ granted: false });
+  });
+
+  // Writing an analytics session cookie in response to "no" would store exactly
+  // what the visitor just refused. The event still has to reach the server, so
+  // the id is minted per-POST and never persisted.
+  it("does not mint a session cookie when rejecting", () => {
+    renderChoices();
+    fireEvent.click(screen.getByText("reject"));
+
+    expect(document.cookie).not.toContain("qb_sid");
+    const { data, context } = payload();
+    expect(data).toMatchObject({ sessionKnown: false });
+    // Still non-empty: /api/events rejects a POST without a session id.
+    expect(context.sessionId).toBeTruthy();
+  });
+
+  // Inside the calculator the real session already exists, and reusing it is
+  // what lets the choice be read alongside the rest of that visit.
+  it("reuses an existing session id", () => {
+    // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+    document.cookie = "qb_sid=session-abc; Path=/";
+    renderChoices();
+    fireEvent.click(screen.getByText("accept"));
+
+    const { data, context } = payload();
+    expect(context.sessionId).toBe("session-abc");
+    expect(data).toMatchObject({ sessionKnown: true });
+  });
+
+  it("marks a first decision as unchanged", () => {
+    renderChoices();
+    fireEvent.click(screen.getByText("accept"));
+    expect(payload().data).toMatchObject({ changed: false });
+  });
+
+  // Re-deciding through the footer's "Cookie settings" is one person changing
+  // their mind. Counting it as a fresh visitor would inflate the accept rate.
+  it("marks a re-decision as changed", () => {
+    grantConsentCookie();
+    renderChoices();
+    fireEvent.click(screen.getByText("reject"));
+    expect(payload().data).toMatchObject({ granted: false, changed: true });
+  });
+
+  // The payload is the choice and nothing else — no contact detail, no figure,
+  // and no identifier beyond the session id already on the row.
+  it("carries no identifier beyond the session id", () => {
+    renderChoices();
+    fireEvent.click(screen.getByText("accept"));
+    expect(Object.keys(payload().data).sort()).toEqual([
+      "category",
+      "changed",
+      "granted",
+      "sessionKnown",
+      "version",
+    ]);
   });
 });
