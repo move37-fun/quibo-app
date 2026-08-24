@@ -166,19 +166,41 @@ we ship. Anyone proposing to split ten leads across three variants should be sho
 
 ## Minimum instrumentation for the batch to answer any of this
 
-Not built here — this is a decision record — but the rule above is unreadable without the first
-two, and both are small. Filed as its own task.
+✅ **BOTH EVENTS ARE NOW BUILT** (24 Aug 2026, same day as this record). The rule above was
+unreadable without them, so they landed immediately rather than being left as a follow-up.
 
-1. **A `page_view` call site.** One line. It is the top-of-funnel denominator, it is what makes
-   cost-per-visit computable for the £100 review, and without it option 1 stays permanently
-   unmeasurable.
-2. **`account_prompt_shown` / `account_prompt_clicked` on `DoneStep`.** Distinguishes "never saw
-   the CTA" from "saw it and declined". Without it a low conversion is uninterpretable and the
-   `< 30%` row above cannot be acted on.
+1. ✅ **A `page_view` call site** — [components/analytics/PageView.tsx](../components/analytics/PageView.tsx),
+   mounted in `TradeCalculatorPage` so it covers the canonical trade page and the town variant,
+   and **nowhere else**: this is the denominator for cost-per-visit, and counting `/about`,
+   `/privacy`, `/login` and the admin shell would inflate it and silently deflate every rate
+   computed against it. It uses **`resolveEventSessionId`, never `getOrCreateSessionId`** — this
+   fires on a cold landing page where there is no calc → capture round-trip to carry state
+   across, so the "strictly necessary" argument for `qb_sid` does not apply and minting it would
+   store a non-essential analytics cookie at the moment a visitor may be about to reject
+   analytics. Consequence for whoever reads these rows: **count them, never join them.**
+   `sessionKnown` distinguishes a real session from a one-shot id that exists on that row alone,
+   and both are ordinary here — this component and the calculator mount on the same page, so
+   which runs its effect first is not a guarantee. Deriving "distinct visitors" from these ids
+   would over-count.
+2. ✅ **`account_prompt_shown` / `account_prompt_clicked`** — fired from `Calculator.tsx`, never
+   from `DoneStep`, which may not call `track()` and never receives the trade/town the payload
+   needs. `shown` fires on the **transition** into the done screen through the single
+   `goToDone()` door, **not** on rendering it: a restore fires nothing, because the restore
+   effect's contract is that events record what a subbie did rather than what we re-rendered,
+   and a shown-event keyed on render would inflate this by one per refresh. It is de-duplicated
+   per calculator session (the `filing_route_chosen` precedent), and it stays silent when
+   accounts are dark, since recording a "shown" with no CTA rendered would count visitors as
+   having declined an offer never made. `clicked` fires on the click, before `/signup` loads —
+   intent to register, not a completed signup — and survives the navigation via the tracker's
+   `keepalive`.
 3. **Nothing needed for the account count itself** — join `lead_captured`'s email to
    `auth.users` by email, exactly as `findAdoptableCases` already does. Record
    `raw_app_meta_data->>'provider'` while doing it: that makes Rich's "Google is less effort"
    claim testable for free, against magic link, on real strangers.
+
+⚠️ **These count from the moment they deployed, not from when the ads switched on.** Neither
+number can be backfilled, so a batch that started before the deploy has a partial denominator —
+report the window, not a flat rate.
 
 ## For Rich — the argument for gating early that is stronger than the one he made
 
