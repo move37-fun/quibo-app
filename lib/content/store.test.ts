@@ -50,6 +50,7 @@ const TOWN_ROW = {
   id: "newcastle",
   display_name: "Newcastle",
   is_published: true,
+  local_intro: "Newcastle's build-out along the Quayside keeps subbies busy.",
   region: {
     display_name: "North East",
     local_block: null,
@@ -144,6 +145,16 @@ describe("getTownContent — infra error vs not-found", () => {
     const town = await getTownContent("newcastle");
     expect(town?.displayName).toBe("Newcastle");
     expect(town?.region.displayName).toBe("North East");
+  });
+
+  it("carries the town's own intro copy through to the page model", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({ towns: { data: TOWN_ROW, error: null } }),
+    );
+    const town = await getTownContent("newcastle");
+    expect(town?.localIntro).toBe(
+      "Newcastle's build-out along the Quayside keeps subbies busy.",
+    );
   });
 });
 

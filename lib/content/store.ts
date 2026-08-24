@@ -69,6 +69,7 @@ interface TownRow {
   id: string;
   display_name: string;
   is_published: boolean;
+  local_intro: string | null;
   region: RegionRow | RegionRow[] | null;
 }
 
@@ -229,7 +230,7 @@ export async function getTownContent(
     .select(
       // source_note is intentionally NOT selected — it's an internal audit field
       // that must never reach the page (see RegionContent in lib/content/types.ts).
-      "id, display_name, is_published, region:regions(display_name, local_block, local_stat_1, local_stat_2)",
+      "id, display_name, is_published, local_intro, region:regions(display_name, local_block, local_stat_1, local_stat_2)",
     )
     .eq("id", townId)
     .maybeSingle<TownRow>();
@@ -245,6 +246,7 @@ export async function getTownContent(
     id: data.id,
     displayName: data.display_name,
     isPublished: data.is_published,
+    localIntro: data.local_intro,
     region: regionFromRow(regionRow),
   };
 }

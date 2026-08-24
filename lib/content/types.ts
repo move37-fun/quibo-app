@@ -67,6 +67,9 @@ export interface TownContent {
   displayName: string;
   /** Publish gate — the town page 404s unless this AND the trade are published. */
   isPublished: boolean;
+  /** Optional town-specific intro, rendered above the region block. Nullable so
+   *  a town with no bespoke copy still renders correctly. */
+  localIntro?: string | null;
   /** Region this town rolls up to (source of the local block). */
   region: RegionContent;
 }
