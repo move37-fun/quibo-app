@@ -125,8 +125,9 @@ function tradeContentFromConfig(slug: string): TradeContent | null {
 
 /** Surface a Supabase query error as a thrown 500 instead of a silent null/404.
  *  An auth/infra failure (e.g. a 401 from a rotated key) must never masquerade as
- *  "content not found" — that hid a multi-day outage. A missing ROW is still null. */
-function throwOnQueryError(
+ *  "content not found" — that hid a multi-day outage. A missing ROW is still null.
+ *  Exported so the sitemap shares one definition of "an infra error is fatal". */
+export function throwOnQueryError(
   scope: string,
   error: { message: string } | null,
 ): void {
