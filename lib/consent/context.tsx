@@ -18,7 +18,6 @@ import { CONSENT } from "@/config/consent";
 import { track } from "@/lib/analytics/track";
 import { readConsent, writeConsent } from "@/lib/consent/cookie";
 import { isInternalRoute } from "@/lib/consent/routes";
-import { resolveEventSessionId } from "@/lib/session";
 
 interface ConsentContextValue {
   /** True once a choice exists (cookie present). Fresh visit = false. */
@@ -92,21 +91,19 @@ export function CookieConsentProvider({
     // precisely what lets this capture a REJECTION — `quibo_consent` is a
     // client-only cookie that never reaches us, so without this row the Pixel's
     // coverage is unmeasurable in both directions. Bare payload: the choice and
-    // nothing else. See `resolveEventSessionId` for why this must not mint
-    // `qb_sid` — doing so would store a non-essential analytics cookie at the
-    // moment someone rejects analytics.
-    const session = resolveEventSessionId();
-    track(
-      "consent_choice",
-      {
-        granted: analyticsAds,
-        category: CONSENT.CATEGORIES.ANALYTICS_ADS,
-        version: CONSENT.VERSION,
-        changed: previous !== null,
-        sessionKnown: session.known,
-      },
-      { sessionId: session.id },
-    );
+    // nothing else.
+    //
+    // Fired AFTER writeConsent, so `track()` resolves the session against the
+    // choice just made: accepting mints and reports a joinable id from this row
+    // onwards, rejecting reports an unstitched one and stores nothing. Getting
+    // that order wrong would store an analytics cookie for someone who had just
+    // declined analytics.
+    track("consent_choice", {
+      granted: analyticsAds,
+      category: CONSENT.CATEGORIES.ANALYTICS_ADS,
+      version: CONSENT.VERSION,
+      changed: previous !== null,
+    });
   }, []);
 
   const value = React.useMemo<ConsentContextValue>(

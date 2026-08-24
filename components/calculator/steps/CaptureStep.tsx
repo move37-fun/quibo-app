@@ -24,6 +24,7 @@ import type { TaxRegion } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import { useConsent } from "@/lib/consent/context";
+import { getOrCreateFunctionalSessionId } from "@/lib/session";
 
 /**
  * Screen 3 — lead capture.
@@ -66,7 +67,6 @@ function CaptureStep({
   trade,
   town,
   refValue,
-  sessionId,
   taxYear,
   region,
   assetPurchases,
@@ -77,7 +77,6 @@ function CaptureStep({
   trade: Trade;
   town?: string;
   refValue?: string;
-  sessionId: string;
   /** Chosen tax year, persisted on the lead (capture-only; never affects the estimate). */
   taxYear: string;
   /**
@@ -118,6 +117,14 @@ function CaptureStep({
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
+
+    // Mint the functional session id HERE, not at calculator mount. This is the
+    // first moment the subbie has asked for anything — they are handing over
+    // their details and will be offered the statement upload next, which is the
+    // service this cookie exists to bind them to. Minting it earlier put a
+    // cookie on every trade-page visitor before they had asked for or agreed to
+    // anything. See lib/session.ts.
+    const sessionId = getOrCreateFunctionalSessionId();
 
     let result: { ok: boolean; id?: string; error?: string };
     try {
@@ -185,7 +192,7 @@ function CaptureStep({
         consentAnalytics: analyticsGranted,
       },
       // Now we know the lead — link the event to it and the same session.
-      { sessionId, leadId: result.id },
+      { leadId: result.id },
     );
 
     // Meta Pixel Lead — fires ONLY with analytics/ads consent and ONLY after the

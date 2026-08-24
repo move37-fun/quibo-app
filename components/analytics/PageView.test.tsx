@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CONSENT } from "@/config/consent";
 import {
+  type ResolvedTrackContext,
   setTracker,
-  type TrackContext,
   type TrackEvent,
   type TrackPayload,
 } from "@/lib/analytics/track";
@@ -16,15 +17,20 @@ afterEach(cleanup);
 interface Call {
   event: TrackEvent;
   payload?: TrackPayload;
-  context?: TrackContext;
+  context?: ResolvedTrackContext;
 }
 
 const calls: Call[] = [];
 
-/** Clear `qb_sid` between cases — it is a cookie, so it outlives a render. */
+/**
+ * Clear every cookie a case here can set — they outlive a render, and a leaked
+ * consent choice would silently make a later "no consent" case assert nothing.
+ */
 function clearSessionCookie() {
-  // biome-ignore lint/suspicious/noDocumentCookie: test fixture — document.cookie is the correct sync API here; the async CookieStore has no place in a jsdom setup helper (lib/session.ts carries the same ignore for the production write)
-  document.cookie = "qb_sid=; path=/; Max-Age=0";
+  for (const name of ["qb_sid", "qb_asid", CONSENT.COOKIE_NAME]) {
+    // biome-ignore lint/suspicious/noDocumentCookie: test fixture — document.cookie is the correct sync API here; the async CookieStore has no place in a jsdom setup helper (lib/session.ts carries the same ignore for the production write)
+    document.cookie = `${name}=; path=/; Max-Age=0`;
+  }
 }
 
 beforeEach(() => {
@@ -85,31 +91,44 @@ describe("PageView", () => {
     expect(pageViews().length).toBe(1);
   });
 
-  it("NEVER mints the qb_sid analytics cookie", () => {
-    // The whole reason this uses resolveEventSessionId and not
-    // getOrCreateSessionId. This fires on a cold landing page, where there is no
-    // flow to carry state across and so no "strictly necessary" argument — and it
-    // fires at the exact moment a visitor may be about to reject analytics.
+  it("stores no cookie at all without analytics consent", () => {
+    // This fires on a cold landing page, at the exact moment a visitor may be
+    // about to reject analytics, so it must store nothing either way.
     render(<PageView product="plumber" source="plumber-tax-calculator" />);
 
     expect(document.cookie).not.toContain("qb_sid");
+    expect(document.cookie).not.toContain("qb_asid");
     expect(pageViews()[0]?.payload).toMatchObject({ sessionKnown: false });
     // Still sends an id: events.session_id is NOT NULL and /api/events rejects a
     // POST without one. It is one-shot and stored nowhere.
     expect(pageViews()[0]?.context?.sessionId).toBeTruthy();
   });
 
-  it("reuses the real session when the calculator has already minted one", () => {
-    // Then the row DOES join to the rest of that visitor's funnel, and
-    // sessionKnown says so — the flag travels with the id so the two can never
-    // disagree.
-    // biome-ignore lint/suspicious/noDocumentCookie: test fixture — seeding the real cookie is the point of this case; it proves the id is REUSED rather than re-minted
+  it("does NOT stitch the visit onto the functional qb_sid cookie", () => {
+    // A returning subbie who captured a lead earlier holds `qb_sid`. That cookie
+    // is strictly necessary for their statement upload — it is NOT consent to be
+    // measured, so this visit must stay unstitched. Reusing it here is the exact
+    // conflation the two-cookie split removes, and it would look identical to
+    // consented traffic in the events table.
+    // biome-ignore lint/suspicious/noDocumentCookie: test fixture — seeding the functional cookie is the point of this case
     document.cookie = "qb_sid=session-abc; path=/; SameSite=Lax";
 
     render(<PageView product="plumber" source="plumber-tax-calculator" />);
 
-    expect(pageViews()[0]?.context?.sessionId).toBe("session-abc");
+    expect(pageViews()[0]?.context?.sessionId).not.toBe("session-abc");
+    expect(pageViews()[0]?.payload).toMatchObject({ sessionKnown: false });
+  });
+
+  it("stitches the visit once analytics consent is granted", () => {
+    // biome-ignore lint/suspicious/noDocumentCookie: test fixture — seeding a stored consent choice
+    document.cookie = `${CONSENT.COOKIE_NAME}=${encodeURIComponent(
+      JSON.stringify({ v: CONSENT.VERSION, analytics_ads: true, ts: 0 }),
+    )}; Path=/`;
+
+    render(<PageView product="plumber" source="plumber-tax-calculator" />);
+
     expect(pageViews()[0]?.payload).toMatchObject({ sessionKnown: true });
+    expect(document.cookie).toContain("qb_asid");
   });
 
   it("carries no figure — trade, town and the session flag only", () => {
