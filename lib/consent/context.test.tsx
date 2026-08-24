@@ -187,31 +187,39 @@ describe("CookieConsentProvider consent_choice event", () => {
     expect(payload().data).toMatchObject({ granted: false });
   });
 
-  // Writing an analytics session cookie in response to "no" would store exactly
-  // what the visitor just refused. The event still has to reach the server, so
-  // the id is minted per-POST and never persisted.
-  it("does not mint a session cookie when rejecting", () => {
-    renderChoices();
-    fireEvent.click(screen.getByText("reject"));
+  // The session id itself is resolved inside `track()` (see
+  // lib/analytics/track.test.ts) — this file mocks track, so it cannot and
+  // should not assert on ids. What IS this provider's job is the ORDERING: the
+  // choice must already be stored when the event fires, or `track()` would
+  // resolve the session against the PREVIOUS choice. Rejecting would then still
+  // be stitched, and accepting would not be.
+  it("stores the choice before firing the event", () => {
+    let consentAtFireTime: string | undefined;
+    trackMock.mockImplementation(() => {
+      consentAtFireTime = document.cookie;
+    });
 
-    expect(document.cookie).not.toContain("qb_sid");
-    const { data, context } = payload();
-    expect(data).toMatchObject({ sessionKnown: false });
-    // Still non-empty: /api/events rejects a POST without a session id.
-    expect(context.sessionId).toBeTruthy();
-  });
-
-  // Inside the calculator the real session already exists, and reusing it is
-  // what lets the choice be read alongside the rest of that visit.
-  it("reuses an existing session id", () => {
-    // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
-    document.cookie = "qb_sid=session-abc; Path=/";
     renderChoices();
     fireEvent.click(screen.getByText("accept"));
 
-    const { data, context } = payload();
-    expect(context.sessionId).toBe("session-abc");
-    expect(data).toMatchObject({ sessionKnown: true });
+    expect(consentAtFireTime).toContain(CONSENT.COOKIE_NAME);
+    expect(consentAtFireTime).toContain(
+      encodeURIComponent('"analytics_ads":true'),
+    );
+  });
+
+  it("stores a rejection before firing the event too", () => {
+    let consentAtFireTime: string | undefined;
+    trackMock.mockImplementation(() => {
+      consentAtFireTime = document.cookie;
+    });
+
+    renderChoices();
+    fireEvent.click(screen.getByText("reject"));
+
+    expect(consentAtFireTime).toContain(
+      encodeURIComponent('"analytics_ads":false'),
+    );
   });
 
   it("marks a first decision as unchanged", () => {
@@ -234,11 +242,12 @@ describe("CookieConsentProvider consent_choice event", () => {
   it("carries no identifier beyond the session id", () => {
     renderChoices();
     fireEvent.click(screen.getByText("accept"));
+    // `sessionKnown` is no longer listed here: `track()` stamps it, so it is not
+    // part of what this provider passes. lib/analytics/track.test.ts asserts it.
     expect(Object.keys(payload().data).sort()).toEqual([
       "category",
       "changed",
       "granted",
-      "sessionKnown",
       "version",
     ]);
   });

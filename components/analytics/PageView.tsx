@@ -15,17 +15,15 @@
  * and town pages; counting /about, /privacy, /login and the admin shell would
  * inflate it and silently deflate every conversion rate computed against it.
  *
- * ⚠️ COUNT THESE ROWS, NEVER JOIN THEM. It uses `resolveEventSessionId`, so a
- * visit that arrives before the calculator has minted `qb_sid` carries a
- * one-shot id that exists on that row alone — `sessionKnown` says which. Both
- * cases are ordinary here: this component and the calculator mount on the same
- * page, so which one runs its effect first is not a guarantee worth relying on.
- * Deriving "distinct visitors" from these ids would therefore over-count.
+ * ⚠️ COUNT THESE ROWS, JOIN THEM ONLY WHERE `sessionKnown` IS TRUE. `track()`
+ * resolves the id, and without analytics consent that id is minted for this row
+ * alone — so on a page where most visitors have not accepted, most rows are
+ * unjoinable by design. `sessionKnown` says which. Deriving "distinct visitors"
+ * from these ids without filtering on it would badly over-count.
  */
 
 import { useEffect, useRef } from "react";
 import { track } from "@/lib/analytics/track";
-import { resolveEventSessionId } from "@/lib/session";
 
 export function PageView({
   product,
@@ -51,16 +49,11 @@ export function PageView({
     if (firedFor.current === key) return;
     firedFor.current = key;
 
-    // NEVER getOrCreateSessionId here. This fires on a cold landing page, where
-    // there is no calc → capture round-trip to carry state across and so no
-    // "strictly necessary" argument for the cookie — and it fires at the exact
-    // moment a visitor may be about to reject analytics. See resolveEventSessionId.
-    const session = resolveEventSessionId();
-    track(
-      "page_view",
-      { product, source, town, sessionKnown: session.known },
-      { sessionId: session.id },
-    );
+    // No session id is passed: `track()` resolves one, and only mints a cookie
+    // for it where analytics consent has been given. This fires on a cold
+    // landing page, at the exact moment a visitor may be about to reject
+    // analytics, so it must never be the thing that stores an identifier.
+    track("page_view", { product, source, town });
   }, [product, source, town]);
 
   return null;

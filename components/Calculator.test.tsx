@@ -429,12 +429,16 @@ describe("Calculator — filing_route_chosen", () => {
       source: "plumber-tax-calculator",
       town: undefined,
       route: "online",
+      // Stamped by track() on every event: whether the id on this row joins to
+      // the rest of the session. False here — no analytics consent in this test.
+      sessionKnown: false,
     });
     // Trade and town + the route only — never a monetary, tax or personal figure,
     // even though this screen is displaying the subbie's real return figures.
     expect(Object.keys(fired[0]?.payload as object).sort()).toEqual([
       "product",
       "route",
+      "sessionKnown",
       "source",
       "town",
     ]);
@@ -618,5 +622,32 @@ describe("Calculator — account prompt events", () => {
     });
 
     expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);
+  });
+});
+
+describe("Calculator cookie behaviour", () => {
+  /** Session cookies this component could plausibly write. */
+  const sessionCookies = () =>
+    document.cookie
+      .split("; ")
+      .map((c) => c.split("=")[0])
+      .filter((name) => name === "qb_sid" || name === "qb_asid");
+
+  beforeEach(() => {
+    for (const entry of document.cookie.split("; ")) {
+      const name = entry.split("=")[0];
+      if (!name) continue;
+      // biome-ignore lint/suspicious/noDocumentCookie: test setup needs raw cookie access
+      document.cookie = `${name}=; Path=/; Max-Age=0`;
+    }
+  });
+
+  it("stores no session cookie on mount", async () => {
+    // The calculator mounts on every trade page, so anything it wrote here would
+    // land before the visitor had answered the banner or asked for anything.
+    // `qb_sid` is minted at capture instead, and `qb_asid` only on consent.
+    await mountAt(`/${trade.slug}`);
+
+    expect(sessionCookies()).toEqual([]);
   });
 });

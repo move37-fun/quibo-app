@@ -173,15 +173,15 @@ unreadable without them, so they landed immediately rather than being left as a 
    mounted in `TradeCalculatorPage` so it covers the canonical trade page and the town variant,
    and **nowhere else**: this is the denominator for cost-per-visit, and counting `/about`,
    `/privacy`, `/login` and the admin shell would inflate it and silently deflate every rate
-   computed against it. It uses **`resolveEventSessionId`, never `getOrCreateSessionId`** — this
-   fires on a cold landing page where there is no calc → capture round-trip to carry state
-   across, so the "strictly necessary" argument for `qb_sid` does not apply and minting it would
-   store a non-essential analytics cookie at the moment a visitor may be about to reject
-   analytics. Consequence for whoever reads these rows: **count them, never join them.**
-   `sessionKnown` distinguishes a real session from a one-shot id that exists on that row alone,
-   and both are ordinary here — this component and the calculator mount on the same page, so
-   which runs its effect first is not a guarantee. Deriving "distinct visitors" from these ids
-   would over-count.
+   computed against it. It passes **no session id at all** — `track()` resolves one, and only
+   mints a cookie for it where analytics consent has been given (the two-cookie split of
+   24 Aug 2026; see [.claude/rules/analytics-events.md](../.claude/rules/analytics-events.md)).
+   This fires on a cold landing page at the exact moment a visitor may be about to reject
+   analytics, so it must never be the thing that stores an identifier. Consequence for whoever
+   reads these rows: **count them, and join them only where `sessionKnown` is true.** On a
+   landing page most visitors have not accepted, so most rows here are unjoinable by design —
+   deriving "distinct visitors" from these ids without filtering on that flag would badly
+   over-count.
 2. ✅ **`account_prompt_shown` / `account_prompt_clicked`** — fired from `Calculator.tsx`, never
    from `DoneStep`, which may not call `track()` and never receives the trade/town the payload
    needs. `shown` fires on the **transition** into the done screen through the single

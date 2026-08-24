@@ -156,14 +156,30 @@ mount to protect yet.
   which a consent-gated tracker could never do. This is closer to a GDPR Art. 7(1)
   accountability record than to analytics: it stores **nothing** on the device and carries
   no identifier beyond the session id already on the row.
-  - **It must not mint `qb_sid`.** `events.session_id` is `not null`, but the banner is
-    usually answered on a landing page where no session exists, and
-    `getOrCreateSessionId()` there would store a non-essential analytics cookie on the
-    device of someone who may be rejecting analytics. `resolveEventSessionId`
-    ([lib/session.ts](../../lib/session.ts)) reuses a real session when there is one and
-    otherwise returns a **one-shot, never-persisted** id, flagged on the payload as
-    `sessionKnown: false` so nobody joins or counts those rows. Tested in
-    `lib/consent/context.test.tsx`, including that rejecting leaves no `qb_sid` behind.
+  - **It stores nothing, and cannot.** `events.session_id` is `not null`, so the row needs
+    an id — but the banner is usually answered by someone who may be *rejecting*
+    analytics, so minting a cookie to satisfy a NOT NULL constraint would store exactly
+    what they just refused. Since 24 Aug 2026 that is structural rather than careful:
+    `track()` is the only door an id comes through, it resolves one per event from the
+    consent choice standing at that moment, and without consent the id is generated for
+    that POST alone and written nowhere. `sessionKnown: false` marks those rows so nobody
+    joins or counts them.
+  - ⚠️ **`resolveEventSessionId` carries its OWN route check, and must keep it.** `track()`
+    does not go through the provider, so it cannot read `suppressed` — and `quibo_consent`
+    is `Path=/`, so a staff member who accepted analytics on the marketing site carries
+    that grant onto `/admin`. Without the check, the provider would report
+    `analyticsGranted: false` on an internal route while `track()` minted `qb_asid` there
+    anyway: the same domain-wide-cookie fault as the Pixel incident in the Traps below,
+    in a second place. It reads `window.location.pathname` (current across soft
+    navigations) through the same `isInternalRoute` the provider uses, so the two can
+    never drift apart. **No `track()` call site exists on an internal route today** — this
+    is the guard that keeps the first one from being a leak. Pinned by `lib/session.test.ts`.
+  - **Ordering is the provider's job.** `commit` fires the event **after** `writeConsent`,
+    so `track()` resolves against the choice just made — accepting is stitched from that
+    row onwards, rejecting is not. Reversing those two lines would store an analytics
+    cookie for someone who had just declined, and would be invisible in review. Pinned by
+    `lib/consent/context.test.tsx` ("stores the choice before firing the event"); the id
+    behaviour itself is pinned in `lib/analytics/track.test.ts`, which is where it lives.
   - **Coverage itself is measured elsewhere** — `lead_captured.consentAnalytics`, read from
     the same `analyticsGranted` that gates the `Lead` pixel event beside it. `consent_choice`
     answers "what do visitors choose"; that field answers "what fraction of real signups does

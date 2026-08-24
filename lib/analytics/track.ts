@@ -8,6 +8,8 @@
  * `setTracker()` once, at app start — no call sites change.
  */
 
+import { resolveEventSessionId } from "@/lib/session";
+
 export type TrackEvent =
   | "calc_done"
   | "lead_captured"
@@ -95,19 +97,26 @@ export type TrackEvent =
 export type TrackPayload = Record<string, unknown>;
 
 /**
- * Who/what the event belongs to. `sessionId` is the anonymous browser session
- * (see lib/session.ts); `leadId` is set once the lead is known (lead_captured).
+ * Who the event belongs to. `leadId` is set once the lead is known.
+ *
+ * There is deliberately NO `sessionId` here: `track()` resolves it (see below),
+ * so a call site cannot supply one. That is what stops a component holding an
+ * id minted before consent was given and stamping it on every event.
  */
 export interface TrackContext {
-  sessionId?: string;
   leadId?: string;
+}
+
+/** What actually reaches a Tracker — the caller's context plus the resolved session. */
+export interface ResolvedTrackContext extends TrackContext {
+  sessionId: string;
 }
 
 export interface Tracker {
   track(
     event: TrackEvent,
     payload?: TrackPayload,
-    context?: TrackContext,
+    context?: ResolvedTrackContext,
   ): void;
 }
 
@@ -145,11 +154,34 @@ export function setTracker(tracker: Tracker): void {
   activeTracker = tracker;
 }
 
-/** Emit an analytics event through the active tracker. */
+/**
+ * Emit an analytics event through the active tracker.
+ *
+ * THE ONE DOOR the analytics session id comes through. Callers do not supply
+ * it: it is resolved here, at fire time, from the consent choice standing at
+ * that moment (see lib/session.ts). Two things follow that the old
+ * caller-supplied shape could not give us.
+ *
+ * A component can no longer hold an id minted before the banner was answered —
+ * which is exactly what the calculator used to do, stamping a non-consented
+ * `qb_sid` on every event from `calc_done` onwards. And because consent is read
+ * per event rather than per mount, someone who accepts or withdraws mid-visit
+ * is honoured from the next event, with no remount needed.
+ *
+ * `sessionKnown` is stamped into the payload from the same resolution that
+ * produced the id, so the two can never disagree. It is false on rows whose id
+ * was minted for that event alone: count those, never join them, and never read
+ * them as distinct visitors.
+ */
 export function track(
   event: TrackEvent,
   payload?: TrackPayload,
   context?: TrackContext,
 ): void {
-  activeTracker.track(event, payload, context);
+  const session = resolveEventSessionId();
+  activeTracker.track(
+    event,
+    { ...payload, sessionKnown: session.known },
+    { ...context, sessionId: session.id },
+  );
 }
