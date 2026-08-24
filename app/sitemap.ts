@@ -22,8 +22,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // listSitemapPaths) — this is an unconfigured environment, not a broken one.
   if (!base) return [];
 
+  // BASE_URL is hand-maintained per environment and documented as having no
+  // trailing slash, but nothing validates that — so normalise, as every other
+  // absolute-URL builder in this repo does (see lib/whatsapp/webhook-url.ts).
+  const origin = base.replace(/\/$/, "");
   const paths = await listSitemapPaths();
   return paths.map((path) => ({
-    url: path === "/" ? base : `${base}${path}`,
+    url: path === "/" ? origin : `${origin}${path}`,
   }));
 }
