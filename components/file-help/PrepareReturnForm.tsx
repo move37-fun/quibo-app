@@ -65,6 +65,10 @@ import {
   SA100_TR2_QUESTIONS,
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
+import {
+  isRetainedForCustomer,
+  RETURN_RECORD_RETENTION_PERIOD,
+} from "@/config/retention";
 import type { TaxRegion } from "@/config/tax-rates";
 import { tr2HintFor } from "@/config/tr2-hints";
 import type { PreparePane } from "@/lib/calculator/steps";
@@ -687,6 +691,68 @@ export function PrepareReturnForm({
           from your figures. Once they're ready, you choose how to file — we
           don't file on your behalf.
         </p>
+
+        {/* ART. 13 AT THE POINT OF COLLECTION — on the screen itself, not behind a link.
+            This is where the UTR and National Insurance number are handed over, and a
+            retention promise made here cannot be corrected afterwards: you cannot
+            retrospectively tell someone what you were going to do with data they have
+            already given you.
+
+            THE STATEMENTS ARE DELIBERATELY SEPARATE, ONE PER CATEGORY. Aaron passed an
+            earlier draft on 2026-08-10 with one reservation — "you are telling them we
+            keep records which I think sounds like it includes the source documentation" —
+            and he was right: "the records behind your claim" reads to a subbie as their
+            own bank statements. So our workings and their CIS statements each get their
+            own sentence, and the last paragraph is the one that must not be missed. The
+            live risk is a subbie binning a statement because they assumed we held it.
+            Periods come from config/retention.ts, never as literals here, because
+            app/privacy states the same figures and a figure written twice drifts.
+
+            TWO WHITESPACE HAZARDS, both handled the way the rest of the flow handles them
+            (see .claude/rules/design-system.md). The period is wrapped in <strong> rather
+            than interpolated bare into the prose, so Biome owns the wrap and keeps the
+            space around it — a bare expression that Biome pushes to its own line loses the
+            space and ships "six yearsafter". And the apostrophes in that same paragraph
+            are literal, not entities: an entity in a node that wraps after an expression
+            loses its leading space under Turbopack, which no test catches because Vitest
+            transforms with esbuild and esbuild keeps it. */}
+        <div className="border-border bg-muted mt-6 rounded-2xl border p-4 text-sm">
+          <p className="font-semibold">
+            Why we need this, and how long we keep it
+          </p>
+          <p className="text-muted-foreground mt-2">
+            We need your UTR, National Insurance number, date of birth and
+            address because HMRC requires them on your tax return — we
+            can&apos;t file without them.
+          </p>
+          <p className="text-muted-foreground mt-2">
+            We keep <strong>our workings</strong> — the figures that go in each
+            box, and how we got to them — for{" "}
+            <strong>{RETURN_RECORD_RETENTION_PERIOD}</strong> after the end of
+            the tax year they cover. That's how long HMRC can ask questions
+            about a return, so it's how long we need to be able to show how your
+            figures were reached. After that we delete them.
+          </p>
+          <p className="text-muted-foreground mt-2">
+            We keep your <strong>CIS deduction statements</strong> for that same
+            period, because they&apos;re the proof of the tax already taken off
+            you.
+          </p>
+          {/* Shown exactly while we make no promise about the customer's own documents,
+              so if a storage product ever lands this warning disappears rather than
+              becoming a lie. Nothing here mentions such a tier: promising it at sign-up
+              recreates the problem Aaron flagged. */}
+          {!isRetainedForCustomer("customer_source_documents") && (
+            <p className="mt-2">
+              <strong>Keep your own bank statements and receipts.</strong>{" "}
+              <span className="text-muted-foreground">
+                We use them to work out your figures, but they&apos;re not part
+                of the record above — so don&apos;t throw them away. If HMRC
+                asks to see them, it asks you.
+              </span>
+            </p>
+          )}
+        </div>
 
         <FieldSet className="mt-6">
           <FieldLegend>Your details</FieldLegend>

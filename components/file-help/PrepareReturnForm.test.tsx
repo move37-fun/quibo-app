@@ -34,6 +34,7 @@ import "../../test/dom-stubs";
 import { PrepareReturnForm } from "@/components/file-help/PrepareReturnForm";
 import { DECLARATION_STATEMENT_IDS } from "@/config/declaration";
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import { RETURN_RECORD_RETENTION_PERIOD } from "@/config/retention";
 import type { PreparePane } from "@/lib/calculator/steps";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
@@ -343,6 +344,72 @@ describe("PrepareReturnForm — the personal details", () => {
     ]) {
       expect(labelled(label)?.tagName).toBe("INPUT");
     }
+  });
+});
+
+/**
+ * The Art. 13 retention notice. Aaron passed an earlier draft with one reservation — that
+ * telling a subbie we keep "the records behind your claim" sounds like it covers the
+ * documents they uploaded — so what these tests pin is the SEPARATION, not the presence of
+ * some retention wording. The dangerous failure is a single sentence that reads as a
+ * six-year promise over their bank statements, on the screen where they hand over a UTR
+ * and a National Insurance number and where nothing can be corrected afterwards.
+ */
+describe("PrepareReturnForm — the retention notice", () => {
+  /**
+   * The whole notice as one string. Read from the container rather than per-paragraph,
+   * because an over-promise assembled across two elements would still read as one
+   * sentence to the subbie and must still fail these tests.
+   */
+  function noticeText(): string {
+    const heading = screen.getByText(
+      "Why we need this, and how long we keep it",
+    );
+    return heading.parentElement?.textContent ?? "";
+  }
+
+  it("says why HMRC needs these details, on the screen that collects them", () => {
+    // Art. 13 wants this at the time of collection, not behind a link to /privacy.
+    renderForm();
+    expect(noticeText()).toContain(
+      "We need your UTR, National Insurance number, date of birth and address",
+    );
+    expect(noticeText()).toContain("we can't file without them");
+  });
+
+  it("gives our workings the enquiry-window period, from config", () => {
+    renderForm();
+    const text = noticeText();
+    expect(text).toContain("our workings");
+    expect(text).toContain(RETURN_RECORD_RETENTION_PERIOD);
+    expect(text).toContain("After that we delete them");
+  });
+
+  it("keeps their CIS statements too — the one document carve-out", () => {
+    // Rich approved this outright ("Yes we can keep as cost nearly 0"), so it is the one
+    // source document we DO commit to, and it has to be named rather than implied.
+    renderForm();
+    expect(noticeText()).toContain("CIS deduction statements");
+  });
+
+  it("tells them plainly to keep their own bank statements and receipts", () => {
+    // The live risk the whole notice exists to prevent: a subbie binning a statement
+    // because they assumed we held it. It must be an instruction, not a disclaimer.
+    renderForm();
+    const text = noticeText();
+    expect(text).toContain("Keep your own bank statements and receipts");
+    expect(text).toContain("not part of the record above");
+    expect(text).toContain("If HMRC asks to see them, it asks you");
+  });
+
+  it("never promises to keep their bank statements, and never sells a storage tier", () => {
+    // Two opposite over-promises. The first is Aaron's reservation. The second is the
+    // paid storage product, which must not be dangled at the point of collection.
+    renderForm();
+    const text = noticeText();
+    expect(text).not.toMatch(/we keep your bank statements/i);
+    expect(text).not.toMatch(/store (?:them|your documents) for you/i);
+    expect(text).not.toMatch(/storage plan|subscription|upgrade/i);
   });
 });
 

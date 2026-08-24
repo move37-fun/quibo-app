@@ -13,6 +13,7 @@ import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { RETURN_RECORD_RETENTION_PERIOD } from "@/config/retention";
 import {
   ANTHROPIC_NAME,
   requiresTransferSafeguard,
@@ -302,11 +303,45 @@ export default function Privacy() {
           <h2 className="text-2xl font-bold sm:text-3xl">
             How long we keep it
           </h2>
-          {/* TODO: insert the specific retention period (months/years) once settled and confirmed by the legal review. */}
+          {/* ONE PERIOD PER CATEGORY — deliberately no single "how long we keep your
+              data" figure. Aaron's reservation on the point-of-entry draft (2026-08-10)
+              was that telling someone we keep "the records behind your claim" sounds
+              like it covers the source documents they uploaded, so separating the two is
+              the whole purpose of this section. The identity screen
+              (components/file-help/PrepareReturnForm.tsx) states the same split at the
+              point of collection, and both read config/retention.ts so the figures
+              cannot drift apart. The period is wrapped in <strong> rather than
+              interpolated bare into the prose so Biome keeps the space around it. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We keep your data only as long as necessary to provide the service
-            and to cover any HMRC enquiry window that could apply to your claim.
-            After that, it&apos;s deleted.
+            It depends on what the data is. Our own workings and your source
+            documents are not the same thing, so they are not kept for the same
+            length of time.
+          </p>
+          <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-3 pl-5">
+            <li>
+              <strong>Our workings</strong> — the figures that go in each box of
+              your return, and how we arrived at them. We keep these for{" "}
+              <strong>{RETURN_RECORD_RETENTION_PERIOD}</strong> after the end of
+              the tax year they cover, because that is how long HMRC can ask
+              questions about a return and so how long we need to be able to
+              show how your figures were reached. After that we delete them.
+            </li>
+            <li>
+              <strong>Your CIS deduction statements</strong> — the proof of the
+              tax already taken off you. We keep these for the same period, for
+              the same reason: they are the evidence the whole claim rests on.
+            </li>
+            <li>
+              <strong>Your bank statements and receipts</strong> — we use these
+              to work out your figures, and they are not part of the record
+              above. We do not undertake to hold them for you, so keep your own
+              copies: if HMRC asks to see them, it asks you, not us. You can ask
+              us to delete anything you have uploaded at any time.
+            </li>
+          </ul>
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            Whatever we do hold is stored securely, and we never sell or rent
+            your data.
           </p>
         </div>
       </section>
