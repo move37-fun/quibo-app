@@ -172,6 +172,17 @@ function CaptureStep({
         // Which income tax regime the estimate used, so Scottish and rUK cohorts
         // are separable in analytics.
         region,
+        // Whether the Meta Pixel was allowed to see this signup — the SAME value
+        // that gates the `Lead` event fired a few lines below, read once so the
+        // two can never disagree. This is what makes the Pixel's coverage
+        // knowable: the fraction of real captures carrying `true` IS the share
+        // Meta sees, which is the number otherwise guessed at. `consent_choice`
+        // cannot answer it — the accept rate among people who ANSWERED the banner
+        // is a different quantity, and a choice made on a landing page carries no
+        // joinable session. This field also counts the third group that event
+        // cannot see at all: a visitor who never answered the banner (no Pixel,
+        // no `consent_choice` row) lands here as `false`, correctly.
+        consentAnalytics: analyticsGranted,
       },
       // Now we know the lead — link the event to it and the same session.
       { sessionId, leadId: result.id },

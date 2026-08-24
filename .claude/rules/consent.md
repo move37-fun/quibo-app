@@ -118,6 +118,29 @@ mount to protect yet.
     "My account" straight at `/dashboard`, or adding a "Staff login" footer link, each
     enlarge what leaks. The 17 Aug session-aware label deliberately did **not** widen it:
     `AccountNavLink` changes only the wording and keeps the href at `/login`.
+- **The choice is recorded server-side, and the rejection is the point.** `commit` in
+  [lib/consent/context.tsx](../../lib/consent/context.tsx) — the single door `acceptAll`,
+  `rejectAll` and `savePreferences` all pass through — fires a `consent_choice` analytics
+  event (see [.claude/rules/analytics-events.md](analytics-events.md) for the payload).
+  `quibo_consent` is client-only and never reaches us, so this row is the only record that
+  a choice was made at all; without it the Pixel's coverage was unmeasurable in both
+  directions. It can carry a "no" precisely because `/api/events` is **not** consent-gated,
+  which a consent-gated tracker could never do. This is closer to a GDPR Art. 7(1)
+  accountability record than to analytics: it stores **nothing** on the device and carries
+  no identifier beyond the session id already on the row.
+  - **It must not mint `qb_sid`.** `events.session_id` is `not null`, but the banner is
+    usually answered on a landing page where no session exists, and
+    `getOrCreateSessionId()` there would store a non-essential analytics cookie on the
+    device of someone who may be rejecting analytics. `resolveEventSessionId`
+    ([lib/session.ts](../../lib/session.ts)) reuses a real session when there is one and
+    otherwise returns a **one-shot, never-persisted** id, flagged on the payload as
+    `sessionKnown: false` so nobody joins or counts those rows. Tested in
+    `lib/consent/context.test.tsx`, including that rejecting leaves no `qb_sid` behind.
+  - **Coverage itself is measured elsewhere** — `lead_captured.consentAnalytics`, read from
+    the same `analyticsGranted` that gates the `Lead` pixel event beside it. `consent_choice`
+    answers "what do visitors choose"; that field answers "what fraction of real signups does
+    Meta actually see", which is the question, and it is the only one of the two that also
+    counts the visitor who never answers the banner.
 - **Hard limits on pixel events** (also in `config/consent.ts`): `PageView` and `Lead`
   only — no `CompleteRegistration`/`Purchase`/custom events, and never any monetary or tax
   figure as an event parameter. Both are bare events.

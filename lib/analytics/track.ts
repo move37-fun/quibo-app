@@ -43,7 +43,30 @@ export type TrackEvent =
   // a subbie who leaves and comes back to choose the same route again is still one subbie
   // making one choice, and counting them again would inflate the metric. So this is a count
   // of subbies choosing a route, not of button presses.
-  | "filing_route_chosen";
+  | "filing_route_chosen"
+  // Fired once when the cookie banner is ANSWERED — accept, reject, or a saved
+  // preference — carrying `granted`, the `category`, the cookie `version`, plus
+  // `changed` and `sessionKnown`. Bare: the choice and nothing else, no
+  // identifier beyond the session id on the row.
+  //
+  // This is the only record that a choice was made at all. `quibo_consent` is a
+  // client-only cookie that is never sent to us, so without this event the Meta
+  // Pixel's coverage is unmeasurable in BOTH directions — we can neither say
+  // what fraction of visitors it sees nor sanity-check Meta's own reporting
+  // against ours. It reaches the server because /api/events is NOT itself
+  // consent-gated, which is what lets it record the REJECTION: the half that
+  // matters, and the half a consent-gated tracker can never see.
+  //
+  // Two things a reader needs before counting these rows. `changed` is true when
+  // a stored choice already existed, i.e. someone re-opened the banner from the
+  // footer and decided again — count first decisions only, or one person shows
+  // up as several. And `sessionKnown` is false when the banner was answered
+  // outside the calculator, where no `qb_sid` exists: those rows carry a
+  // one-shot id minted for that POST alone (see lib/session.ts), so they must
+  // never be joined or counted as distinct visitors. Coverage per actual signup
+  // is a different quantity and comes off `lead_captured.consentAnalytics`,
+  // not from these counts.
+  | "consent_choice";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;
