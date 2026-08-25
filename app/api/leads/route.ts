@@ -7,7 +7,10 @@
  */
 
 import { NextResponse } from "next/server";
-import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import {
+  WEB_CONSENT_STATEMENT,
+  WHATSAPP_OPT_IN_STATEMENT,
+} from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
@@ -78,6 +81,14 @@ export async function POST(request: Request) {
     );
   }
 
+  // The subbie's own answer, so this one IS read from the body — unlike consentMethod,
+  // the client is the only thing that knows it. Only a real boolean counts: an absent or
+  // malformed field stays undefined ("never asked"), never false. Coercing silence into a
+  // refusal would invent a decision nobody made, and a refusal is the one state that
+  // stops a message.
+  const whatsappOptIn =
+    typeof body.whatsappOptIn === "boolean" ? body.whatsappOptIn : undefined;
+
   const lead: Lead = {
     product: body.product.trim(),
     source: body.source.trim(),
@@ -101,6 +112,14 @@ export async function POST(request: Request) {
     // renders that wording, but it doesn't get to say which version it rendered.
     consentMethod: "web_form",
     consentStatementVersion: WEB_CONSENT_STATEMENT.version,
+    whatsappOptIn,
+    // Server-determined, exactly like consentStatementVersion above: the client renders
+    // this wording but does not get to say which version it showed. Stamped only when an
+    // answer was actually given, so a never-asked lead carries no version either.
+    whatsappOptInStatementVersion:
+      whatsappOptIn === undefined
+        ? undefined
+        : WHATSAPP_OPT_IN_STATEMENT.version,
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
     // Best-effort: links this lead to its anonymous calc_done events. Optional.
     sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,

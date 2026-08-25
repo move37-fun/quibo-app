@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WHATSAPP_OPT_IN_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 
 /**
@@ -15,12 +16,12 @@ import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
  * `LeadStore` interface, so capturing `save` is both simpler and more precise.
  */
 const saved = vi.hoisted(() => ({
-  leads: [] as { taxYear?: unknown }[],
+  leads: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({
-    save: async (lead: { taxYear?: unknown }) => {
+    save: async (lead: Record<string, unknown>) => {
       saved.leads.push(lead);
       return { ok: true, id: "lead_1" };
     },
@@ -114,5 +115,59 @@ describe("POST /api/leads — the tax year is mandatory", () => {
     const res = await POST(post(body({ taxYear: ` ${TAX_YEAR} ` })));
     expect(res.status).toBe(400);
     expect(saved.leads).toHaveLength(0);
+  });
+});
+
+/**
+ * The WhatsApp opt-in is the subbie's own answer, so unlike consent_method it IS read
+ * from the request body. Two things must still hold: the wording version is stamped from
+ * config (a caller must not be able to claim it showed different copy), and an absent
+ * field stays undefined rather than becoming false — "never asked" and "declined" are
+ * different records, and only one of them stops a message.
+ */
+describe("POST /api/leads — the WhatsApp opt-in", () => {
+  it("records a ticked opt-in with the wording version from config", async () => {
+    const res = await POST(post(body({ whatsappOptIn: true })));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({
+      whatsappOptIn: true,
+      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
+    });
+  });
+
+  it("records a declined opt-in, and still captures the lead", async () => {
+    // A "no" must never cost us the lead: the marketing consent is what gates capture.
+    const res = await POST(post(body({ whatsappOptIn: false })));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({
+      whatsappOptIn: false,
+      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
+    });
+  });
+
+  it("leaves the opt-in undefined when the field is absent — never false", async () => {
+    await POST(post(body()));
+    expect(saved.leads[0].whatsappOptIn).toBeUndefined();
+    expect(saved.leads[0].whatsappOptInStatementVersion).toBeUndefined();
+  });
+
+  it("ignores a non-boolean opt-in rather than coercing it", async () => {
+    // "yes" is truthy; coercing it would manufacture a consent nobody gave.
+    await POST(post(body({ whatsappOptIn: "yes" })));
+    expect(saved.leads[0].whatsappOptIn).toBeUndefined();
+  });
+
+  it("ignores a client-supplied wording version", async () => {
+    await POST(
+      post(
+        body({
+          whatsappOptIn: true,
+          whatsappOptInStatementVersion: "forged-v9",
+        }),
+      ),
+    );
+    expect(saved.leads[0]).toMatchObject({
+      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
+    });
   });
 });

@@ -68,6 +68,28 @@ export interface Lead {
    */
   consentStatementVersion?: string;
   /**
+   * Whether the subbie agreed to be messaged on WhatsApp specifically.
+   *
+   * THREE-STATE, and the absent case is the reason this is not a plain boolean:
+   * absent/null means NEVER ASKED — every lead captured before this shipped, and every
+   * imported cohort — while `false` is a decision we must honour. The admin send route
+   * refuses only on an explicit `false`; see lib/whatsapp/opt-in.ts.
+   *
+   * OPTIONAL rather than required like `taxYear`, because the cohort importer has no
+   * answer to give and never will. A default of `false` would convert people who were
+   * never asked into people who said no, which is a false record in the direction that
+   * looks responsible.
+   */
+  whatsappOptIn?: boolean;
+  /**
+   * Which version of the WhatsApp opt-in wording they were shown
+   * (config/consent-statements.ts → `WHATSAPP_OPT_IN_STATEMENT.version`). Recorded for a
+   * DECLINE as well as an agreement: proving what someone was shown when they said no is
+   * the same Art. 7(1) problem as proving it when they said yes. Server-determined —
+   * never read from a request body, for the same reason as `consentStatementVersion`.
+   */
+  whatsappOptInStatementVersion?: string;
+  /**
    * The `lead_import_batches` row carrying this lead's cohort-level provenance (form,
    * campaign, consent wording, export file, who imported it). Absent for organic web
    * captures.
@@ -236,6 +258,12 @@ export class SupabaseLeadStore implements LeadStore {
         consent_method: lead.consentMethod,
         consent_evidence_ref: lead.consentEvidenceRef ?? null,
         consent_statement_version: lead.consentStatementVersion ?? null,
+        // WhatsApp channel opt-in. NULL = never asked (every pre-existing row and every
+        // import), true = opted in, false = declined. Listed explicitly with `?? null`
+        // because this insert names its columns — an omitted key is silently dropped.
+        whatsapp_opt_in: lead.whatsappOptIn ?? null,
+        whatsapp_opt_in_statement_version:
+          lead.whatsappOptInStatementVersion ?? null,
         import_batch_id: lead.importBatchId ?? null,
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,
