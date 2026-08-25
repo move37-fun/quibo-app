@@ -32,6 +32,8 @@ const state = vi.hoisted(() => ({
     mobile: string | null;
     whatsapp_opt_in: boolean | null;
   }[],
+  /** When set, the mocked `leads` select fails instead of returning leadRows. */
+  leadsError: null as { message: string } | null,
 }));
 
 const PROFILE = { id: "u-1", email: "gabriel@move37.fun", role: "admin" };
@@ -58,7 +60,11 @@ vi.mock("@/lib/admin/data", () => ({
           select: () => ({
             // biome-ignore lint/suspicious/noThenProperty: mimics Supabase's thenable query builder, which is what the route's unfiltered select awaits.
             then: (resolve: (v: unknown) => unknown) =>
-              resolve({ data: state.leadRows, error: null }),
+              resolve(
+                state.leadsError
+                  ? { data: null, error: state.leadsError }
+                  : { data: state.leadRows, error: null },
+              ),
           }),
         };
       }
@@ -127,6 +133,7 @@ beforeEach(() => {
   state.templatesOk = true;
   state.inserted = null;
   state.leadRows = [];
+  state.leadsError = null;
   logAdminAction.mockClear();
   sendWhatsAppTemplate.mockClear();
   sendWhatsAppMessage.mockClear();
@@ -363,5 +370,27 @@ describe("the WhatsApp opt-in gate", () => {
     expect(await res.json()).toMatchObject({
       error: "whatsapp_opt_in_declined",
     });
+    // The denial must be attributable to the lead who actually declined, not to the
+    // stale id from the request body (which points at nothing) — otherwise this refusal
+    // is invisible on every lead detail page, including the one it should appear on.
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadId: "lead-real",
+        outcome: "denied",
+      }),
+    );
+  });
+
+  it("allows the send but marks the audit row when the opt-in lookup itself fails", async () => {
+    // A Supabase error is "we don't know", not "no record" — the send still goes ahead
+    // (fail open, same as a genuine no-match), but the audit trail must be able to tell
+    // the two apart rather than reading identically to an ordinary allowed send.
+    state.leadsError = { message: "connection reset" };
+    const res = await POST(req({ to: CONTACT, body: "hello" }));
+    expect(res.status).toBe(200);
+    const entry = logAdminAction.mock.calls.at(-1)?.[0] as {
+      metadata?: Record<string, unknown>;
+    };
+    expect(entry.metadata?.optInLookupFailed).toBe(true);
   });
 });

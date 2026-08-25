@@ -27,14 +27,21 @@
 /** What the caller's lookup produced: the column value, or undefined if no lead matched. */
 export type WhatsAppOptInState = boolean | null | undefined;
 
-export interface OptInDecision {
-  allowed: boolean;
-  /**
-   * Machine-readable refusal reason, used BOTH as the API error code and as the audit
-   * metadata `reason`. One string so the trail and the response can never disagree.
-   */
-  reason?: "whatsapp_opt_in_declined";
-}
+// Discriminated union rather than `{ allowed: boolean; reason?: ... }`: with the flat
+// shape `reason` was `string | undefined` even in the `allowed: false` branch, so
+// nothing stopped a caller type-checking into a 403 with an empty/undefined reason.
+// Narrowing on `allowed` now makes `reason` required wherever it's actually read.
+export type OptInDecision =
+  | { allowed: true }
+  | {
+      allowed: false;
+      /**
+       * Machine-readable refusal reason, used BOTH as the API error code and as the
+       * audit metadata `reason`. One string so the trail and the response can never
+       * disagree.
+       */
+      reason: "whatsapp_opt_in_declined";
+    };
 
 export function whatsAppSendAllowed(state: WhatsAppOptInState): OptInDecision {
   // Strict `=== false`: null and undefined are both "no answer on record", and a loose

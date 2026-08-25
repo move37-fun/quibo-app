@@ -46,6 +46,16 @@ export type { WhatsAppTemplate };
  *     in-flight request is defensible on that consent; a marketing one is not. Widen
  *     this only alongside the consent wording.
  *
+ *     ⚠️ The `WHATSAPP_OPT_IN_STATEMENT` this branch adds (lib/whatsapp/opt-in.ts) does
+ *     NOT clear that bar on its own — do not read its existence as "the consent wording
+ *     changed, widen away". The legacy cohort's `whatsapp_opt_in` is `NULL` (never
+ *     asked), and `whatsAppSendAllowed`'s not-`false` rule treats `NULL` as ALLOW, so
+ *     widening this rule today would send MARKETING templates to the ~28 leads who never
+ *     opted in to anything we can produce evidence of. Widening still needs (a) its own
+ *     sign-off on the marketing wording, AND (b) swapping the gate's `!== false` check
+ *     for a strict `=== true` — the not-`false` rule that is correct for a utility
+ *     message about the customer's own request is the wrong rule for marketing.
+ *
  * Anything malformed is skipped rather than thrown on: a single odd content must not
  * empty the whole picker.
  */
