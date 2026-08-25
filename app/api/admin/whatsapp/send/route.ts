@@ -29,11 +29,16 @@ import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { isUuid, sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { getAdminSupabase } from "@/lib/admin/data";
+import { normalizeE164 } from "@/lib/admin/phone";
 import {
   getAllMessages,
   isWindowOpen,
   threadFor,
 } from "@/lib/whatsapp/conversations";
+import {
+  type WhatsAppOptInState,
+  whatsAppSendAllowed,
+} from "@/lib/whatsapp/opt-in";
 import {
   senderE164,
   sendSmsMessage,
@@ -45,6 +50,42 @@ import {
   fetchSendableTemplates,
   renderTemplateBody,
 } from "@/lib/whatsapp/templates";
+
+/**
+ * This lead's WhatsApp opt-in state, or `undefined` when we cannot identify the lead.
+ *
+ * ONE unfiltered select serves both lookups. `leads.mobile` is free text ("07…",
+ * "+44 7…", with spaces), so there is no SQL predicate that would match it reliably —
+ * normalising in code is the same rule the inbound webhook already uses
+ * (app/api/twilio/incoming/route.ts). Volume is tiny (tens of leads), so a full select is
+ * fine; if `leads` ever grows, give the id path its own `.eq("id", …)` query rather than
+ * paginating this one.
+ *
+ * Prefers the id when the caller supplied one — the admin UI always does — and falls back
+ * to the number, because `leadId` is optional on this endpoint and degrades to null when
+ * malformed.
+ */
+async function whatsAppOptInFor(
+  leadId: string | null,
+  contact: string,
+): Promise<WhatsAppOptInState> {
+  const e164 = normalizeE164(contact);
+  const { data } = await getAdminSupabase()
+    .from("leads")
+    .select("id, mobile, whatsapp_opt_in");
+  const rows = (data ?? []) as {
+    id: string;
+    mobile: string | null;
+    whatsapp_opt_in: boolean | null;
+  }[];
+  const match = rows.find((lead) =>
+    leadId
+      ? lead.id === leadId
+      : e164 !== null && normalizeE164(lead.mobile) === e164,
+  );
+  // No row: undefined, meaning "no record either way" — never a refusal.
+  return match ? (match.whatsapp_opt_in ?? null) : undefined;
+}
 
 export async function POST(request: NextRequest) {
   const gate = await requireAdminApi();
@@ -131,6 +172,33 @@ export async function POST(request: NextRequest) {
         { error: "template_not_sendable" },
         { status: 400 },
       );
+    }
+  }
+
+  // CONSENT GATE — WhatsApp only, and templates included. A template is deliverable
+  // outside the 24h window, which is exactly the nudge a declined lead must not receive,
+  // so gating only free-form text would leave the rule bypassable by the message that
+  // matters most.
+  //
+  // NOT applied to SMS, deliberately: the main consent statement already covers "phone,
+  // text or email", so refusing a text on the strength of a WhatsApp answer would
+  // withdraw a consent the subbie never withdrew.
+  if (channel === "whatsapp") {
+    const decision = whatsAppSendAllowed(
+      await whatsAppOptInFor(leadId, contact),
+    );
+    if (!decision.allowed) {
+      // Audited as a denial, like the window refusal above: a message we chose NOT to
+      // send is exactly what someone will later need to find.
+      await logAdminAction({
+        action: "message_sent",
+        actor: profile,
+        subjectType: "message",
+        leadId,
+        outcome: "denied",
+        metadata: { channel, reason: decision.reason },
+      });
+      return NextResponse.json({ error: decision.reason }, { status: 403 });
     }
   }
 
