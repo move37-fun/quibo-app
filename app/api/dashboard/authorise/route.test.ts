@@ -68,6 +68,17 @@ const state = vi.hoisted(() => ({
       kind: "disposal_proceeds",
       proceedsPence: 0,
     },
+    // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
+    // rather than only of a case with categorised motor spend, because no bank
+    // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
+    // "I didn't use a vehicle" answer, and — like the zeroes above — a case is
+    // not final until it is given, since an unanswered roster may be hiding a
+    // mileage claim or a capital allowance.
+    {
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    },
   ] as unknown[],
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
   // Empty by default so every other test here exercises the unflagged path. Note
@@ -343,6 +354,13 @@ describe("POST /api/dashboard/authorise", () => {
         questionId: "disposal_proceeds",
         kind: "disposal_proceeds",
         proceedsPence: 0,
+      },
+      // The empty roster — "I didn't use a vehicle". Unconditional since
+      // 2026-08-25, so a case is not final without it; see the shared fixture.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
       },
     ];
   });

@@ -299,10 +299,19 @@ function isValidRosterInput(value: unknown): value is RosterInput {
     return false;
   }
   if (!Array.isArray(v.vehicles)) return false;
-  // At least one vehicle: the roster question is only ever asked when there IS
-  // motor spend, so an empty roster would leave that spend permanently
-  // unattributable and every motor question unaskable.
-  if (v.vehicles.length === 0 || v.vehicles.length > MAX_VEHICLES) return false;
+  // EMPTY IS A VALID ANSWER — "I didn't use a vehicle". The roster is now asked
+  // of everyone rather than only of a case with categorised motor spend (see
+  // buildQuestions), so a subbie with no vehicle needs a way to settle the
+  // question; refusing empty here is what would leave them on a dead-end screen.
+  //
+  // It cannot strand motor spend, and that is enforced upstream rather than
+  // here: `buildQuestions` offers the "no vehicle" answer only when there is no
+  // motor spend, and re-asks the roster whenever motor spend exists with an
+  // empty roster. So an empty roster posted against a case with fuel lines —
+  // by a stale client or a hand-rolled POST — is self-healing: the customer is
+  // simply asked again. Re-adding a length check here would instead 400 a
+  // legitimate "no vehicle" answer.
+  if (v.vehicles.length > MAX_VEHICLES) return false;
   return v.vehicles.every((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return false;
     const e = entry as Record<string, unknown>;
