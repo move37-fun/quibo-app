@@ -124,10 +124,12 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
 ## south-east
 
 **local_stat_1 (rendered):**
-Construction accounts for around 369,000 jobs in the South East — about 7.3% of all jobs in the region, the largest construction workforce of any UK region.
+Construction accounts for around 369,000 jobs in the South East — about 7.3% of all jobs in the region, the largest construction workforce of any English region.
 
 **source_note fragment:**
-local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 369,000 jobs = 7.3% of total workforce jobs in the South East; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265928/report.aspx). Retrieved 2026-08-25. The "largest of any UK region" clause compares the eleven rows in this file (next largest: London 294,000, East of England 284,000) and EXCLUDES Scotland, which we do not serve and did not fetch — so the claim is scoped to regions we hold figures for. If that is too loose for review, drop the clause; the figure stands without it.
+local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 369,000 jobs = 7.3% of total workforce jobs in the South East; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265928/report.aspx). Retrieved 2026-08-25. The "largest of any English region" clause compares the nine English rows in this file (next largest: London 294,000, East of England 284,000) and is our arithmetic on those figures, not an ONS claim.
+
+⚠️ This clause said "any UK region" until independent verification flagged it. The check behind it never covered Scotland, and that exclusion sat only in this internal note — where no reader could see it — while the rendered sentence asserted a UK-wide superlative. Narrowed to "English", which holds on figures we actually hold and needs no unverified exclusion. **Do not widen it back to "UK" without fetching Scotland's profile**, which this project otherwise has no reason to hold.
 
 ## south-west
 
@@ -167,7 +169,17 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
 - **Two rendered sentences carry a comparative clause** (`east-of-england`,
   `south-east`) that is our own arithmetic across the rows above rather than an
   ONS statement. Both are flagged in their own `source_note`, and both survive
-  deletion of the clause if a reviewer would rather not assert a ranking.
+  deletion of the clause if a reviewer would rather not assert a ranking. Both
+  are now scoped to **English** regions, which is the widest scope these eleven
+  rows actually support — the South East clause originally claimed "any UK
+  region" while its check excluded Scotland, and independent verification caught
+  that the exclusion was invisible to the reader.
+- **Every figure independently re-verified** on 2026-08-25 by a second pass that
+  re-fetched all eleven URLs and checked each jobs count, percentage, period
+  label and reported region name against the source. All eleven confirmed, no
+  mismatches. Two regions were cross-checked by pulling their full twenty-row
+  industry breakdown, to confirm the fetches were live reads rather than the
+  figures being echoed back.
 - **Plausibility.** The eleven figures sum to roughly 2.14 million construction
   jobs across the UK excluding Scotland, which is the right order of magnitude
   for a UK construction workforce of about 2.3 million including Scotland and the
