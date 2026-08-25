@@ -54,6 +54,40 @@ describe("the lg size scale", () => {
   });
 });
 
+/**
+ * A size's classes are emitted UNPREFIXED so a call site can override them. While
+ * they shipped as `data-[size=…]:` variants, that attribute selector outranked any
+ * plain utility passed via className (0,2,0 vs 0,1,0), and twMerge kept both — a
+ * modifier puts them in different groups — so the override was silently dead.
+ * These assert the absence of the prefixed class, because that is the bug: the
+ * override itself was always present in the class list, just never winning.
+ */
+describe("a call site's padding override", () => {
+  it("is not outranked by the default size", () => {
+    // The admin table's search box parks an icon in the left gutter and pushes the
+    // text past it with pl-8; when this regressed, the placeholder ran under it.
+    render(<Input aria-label="search" className="pl-8" />);
+    const cls = screen.getByLabelText("search").className;
+    expect(cls).toContain("pl-8");
+    expect(cls).not.toContain("data-[size=default]:px-2.5");
+  });
+
+  it("is not outranked by the large size either", () => {
+    // The upload forms nudge their file input's button down with pt-2.5.
+    render(<Input size="lg" aria-label="large pad" className="pt-2.5" />);
+    const cls = screen.getByLabelText("large pad").className;
+    expect(cls).toContain("pt-2.5");
+    expect(cls).not.toContain("data-[size=lg]:py-2");
+  });
+
+  it("still scales an un-overridden large input", () => {
+    render(<Input size="lg" aria-label="large plain" />);
+    const cls = screen.getByLabelText("large plain").className;
+    expect(cls).toContain("h-11");
+    expect(cls).toContain("px-3");
+  });
+});
+
 describe("the cta Button size", () => {
   it("renders a full-width pill", () => {
     render(<Button size="cta">Work out my refund</Button>);
