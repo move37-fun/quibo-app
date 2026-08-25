@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
-import { getTradeContent } from "@/lib/content/store";
+import { getTradeContent, listPublishedTowns } from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
 // Dynamic SSR: trade content + publish state live in Supabase, so we render per
@@ -40,7 +40,10 @@ export default async function TradePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const content = await getTradeContent(slug);
+  const [content, areas] = await Promise.all([
+    getTradeContent(slug),
+    listPublishedTowns(),
+  ]);
 
   // Publish gate (separate from the £-figure gate): unpublished or unknown → 404.
   if (!content?.isPublished) notFound();
@@ -57,6 +60,7 @@ export default async function TradePage({
       // Read from config here, server-side, for the same reason as the flag
       // above: a client-read value would offer a /signup that 404s.
       accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+      areas={areas}
     />
   );
 }
