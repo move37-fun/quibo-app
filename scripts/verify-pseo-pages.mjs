@@ -15,15 +15,31 @@
 const args = process.argv.slice(2);
 const baseUrl = args[args.indexOf("--base-url") + 1];
 
-if (!args.includes("--base-url") || !baseUrl?.startsWith("http")) {
+if (!args.includes("--base-url")) {
   console.error(
     "usage: npm run verify:pseo -- --base-url https://staging.quibo.co.uk",
   );
   process.exit(2);
 }
 
-const origin = new URL(baseUrl).origin;
-const host = new URL(baseUrl).host;
+// `startsWith("http")` is not enough: "http" and "http://" both pass it and then
+// throw on `new URL`, before the host line is printed — and an unset env var in a
+// CI job renders exactly as "http://". Parse it here so every malformed input
+// exits the same documented way instead of a raw stack trace.
+let origin;
+let host;
+try {
+  const parsed = new URL(baseUrl);
+  if (!parsed.host) throw new Error("no host");
+  origin = parsed.origin;
+  host = parsed.host;
+} catch {
+  console.error(
+    "usage: npm run verify:pseo -- --base-url https://staging.quibo.co.uk",
+  );
+  process.exit(2);
+}
+
 console.log(`Probing host: ${host}`);
 
 try {
