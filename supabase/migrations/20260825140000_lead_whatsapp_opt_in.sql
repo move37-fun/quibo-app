@@ -34,9 +34,11 @@ alter table public.leads
 comment on column public.leads.whatsapp_opt_in is
   'Whether this person agreed to be messaged on WhatsApp specifically. NULL = never '
   'asked (pre-existing rows and every imported cohort), true = opted in, false = '
-  'declined. POST /api/admin/whatsapp/send refuses ONLY on an explicit false — see '
-  'lib/whatsapp/opt-in.ts. Scoped to WhatsApp: it does not govern SMS, which the main '
-  'consent statement already covers.';
+  'declined -- the one state that must stop a WhatsApp send. NOT YET ENFORCED: the '
+  'guard (lib/whatsapp/opt-in.ts, wired into POST /api/admin/whatsapp/send) lands '
+  'later in this same branch; until it does, this column records the answer without '
+  'acting on it. Scoped to WhatsApp: it does not govern SMS, which the main consent '
+  'statement already covers.';
 
 comment on column public.leads.whatsapp_opt_in_statement_version is
   'Which version of the WhatsApp opt-in wording was shown '

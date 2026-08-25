@@ -72,8 +72,11 @@ export interface Lead {
    *
    * THREE-STATE, and the absent case is the reason this is not a plain boolean:
    * absent/null means NEVER ASKED — every lead captured before this shipped, and every
-   * imported cohort — while `false` is a decision we must honour. The admin send route
-   * refuses only on an explicit `false`; see lib/whatsapp/opt-in.ts.
+   * imported cohort — while `false` is a decision we must honour: it is the one state
+   * that must stop a WhatsApp send. NOT YET ENFORCED — the guard
+   * (lib/whatsapp/opt-in.ts, wired into POST /api/admin/whatsapp/send) lands later in
+   * this same branch; until it does, this column records the answer without acting on
+   * it.
    *
    * OPTIONAL rather than required like `taxYear`, because the cohort importer has no
    * answer to give and never will. A default of `false` would convert people who were
