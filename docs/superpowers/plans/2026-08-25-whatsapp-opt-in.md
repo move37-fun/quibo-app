@@ -828,6 +828,18 @@ import {
 
 Add this helper above `export async function POST`:
 
+> ⚠️ **SUPERSEDED — do NOT implement the code below.** This is the plan as it was
+> written, kept for history rather than silently rewritten. The `rows.find(...)` shape —
+> prefer `leadId` and stop looking the moment it has an answer — is exactly the lookup
+> commit `db80323` removed as a live bypass during this task's own implementation: when a
+> stale, deleted, or duplicate `leadId` matched no row, it returned `undefined` (allow)
+> even though a DIFFERENT row for the SAME phone number was on file as declined. The
+> docstring's "prefers the id… and falls back to the number" is no longer true of the
+> shipped route for the same reason. The implemented version collects every row matching
+> EITHER key and lets a decline on ANY of them win — see
+> `app/api/admin/whatsapp/send/route.ts`'s `whatsAppOptInFor`, and its own docstring,
+> for the rule actually shipped.
+
 ```ts
 /**
  * This lead's WhatsApp opt-in state, or `undefined` when we cannot identify the lead.

@@ -1,7 +1,7 @@
 # Capturing a WhatsApp opt-in, and honouring a "no"
 
 **Date:** 2026-08-25
-**Status:** design approved, implementation pending
+**Status:** implemented — shipped on this branch (`docs/whatsapp-opt-in-spec`)
 **Task:** Things — "Wire the productised WhatsApp opt-in at signup" (`FPeob341aUKUBmuzQk8uhP`, project: Self-filing engine, due 2026-08-26)
 
 ## The problem, restated correctly
@@ -152,12 +152,18 @@ manufacture the same false record the nullable column exists to avoid.
 A pure module, `lib/whatsapp/opt-in.ts`, so the rule is unit-testable away from the route and
 away from Supabase. Given a resolved lead row it returns allow or refuse with a reason.
 
-The route resolves the lead by `leadId` when the body carries one, falling back to
-`normalizeE164` ([lib/admin/phone.ts](../../../lib/admin/phone.ts)) matched against
-`leads.mobile`. The fallback is needed because `leadId` is optional on this endpoint and
-degrades to `null` when malformed, and it reuses the pattern already proven at
+The route resolves the lead by matching **either** `leadId` **or** the normalised phone
+(`normalizeE164` from [lib/admin/phone.ts](../../../lib/admin/phone.ts) against `leads.mobile`
+— reusing the pattern already proven at
 [app/api/twilio/incoming/route.ts:93](../../../app/api/twilio/incoming/route.ts) rather than
-inventing a second phone-matching rule.
+inventing a second one), collecting **every** row either key matches, and a decline on **any**
+matched row wins. This is not the "prefer `leadId`, fall back to the number" rule the design
+originally specified: during implementation that version proved to be a live bypass — a stale,
+deleted, or duplicate `leadId` that matched no row returned "no record" (allow) even when a
+DIFFERENT row for the same phone number was on file as declined — and commit `db80323` closed
+it by matching both keys and letting the decline win. See
+[app/api/admin/whatsapp/send/route.ts](../../../app/api/admin/whatsapp/send/route.ts)'s
+`whatsAppOptInFor` for the rule as shipped.
 
 ```
 opt_in IS NULL    -> allow  (legacy, never asked)
