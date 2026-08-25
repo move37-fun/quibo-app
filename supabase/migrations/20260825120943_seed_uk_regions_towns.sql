@@ -166,8 +166,15 @@ on conflict (id) do update set
   is_priority  = excluded.is_priority,
   is_published = excluded.is_published;
 
--- Mark the existing North East lead city, which predates is_priority being used.
-update public.towns set is_priority = true where id = 'newcastle';
+-- Make the North East match every other region: exactly one lead city.
+-- The original seed (20260626120000) marked all three of its towns as priority,
+-- so raising newcastle alone was a no-op that left three set — which sorts
+-- Middlesbrough ahead of Newcastle in listPublishedTowns' region → priority →
+-- name ordering. Set the whole region explicitly so the outcome does not depend
+-- on what an earlier migration happened to leave behind.
+update public.towns
+   set is_priority = (id = 'newcastle')
+ where region_id = 'north-east';
 
 -- Rebuild the whole ledger from what is actually published: one canonical row per
 -- trade (town_id null) plus one row per trade × town. Derived from the tables, not
