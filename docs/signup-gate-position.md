@@ -89,13 +89,23 @@ observations of a stranger at that step.
 > the conclusion those docs draw survives — but anyone counting the batch off a raw
 > `count(*) from payments` now starts at 1 and will over-report by one customer.
 
-### Option 1 is the only option we cannot measure, before or after
+### Option 1 was the only option we could not measure — and this is why the counter exists
 
-`page_view` is declared in the `TrackEvent` union and **has no call site anywhere in the app**,
-so we hold no first-party count of landing-page visits. A gate at the very start is judged by
-exactly one number — how many arrivals it turns away — and that number is not computable today.
-Shipping option 1 now would cost leads *and* produce no evidence about whether the cost was
-worth paying.
+When this decision was taken, `page_view` was declared in the `TrackEvent` union with **no call
+site anywhere in the app**, so we held no first-party count of landing-page visits. A gate at the
+very start is judged by exactly one number — how many arrivals it turns away — and that number was
+not computable. Shipping option 1 then would have cost leads *and* produced no evidence about
+whether the cost was worth paying.
+
+⚠️ **That premise no longer holds — do not quote the paragraph above as the state of the code.**
+The call site landed the same day, precisely because of this argument: `page_view` fires from
+[components/analytics/PageView.tsx](../components/analytics/PageView.tsx), mounted in
+`TradeCalculatorPage` — see
+[Minimum instrumentation](#minimum-instrumentation-for-the-batch-to-answer-any-of-this) below,
+which records it as built. Two things it does **not** change. The decision stands: option 1 stays
+unshipped on the two arguments below, neither of which ever depended on measurability. And the
+counter only runs **forward** — `page_view` is not backfillable, so it can judge a gate we
+introduce from here on, and says nothing about the arrivals that preceded the deploy.
 
 ### The permissive position is the only one that yields data about the others
 
