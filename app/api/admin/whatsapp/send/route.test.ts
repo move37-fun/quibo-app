@@ -267,10 +267,13 @@ describe("what gets recorded", () => {
  */
 describe("the WhatsApp opt-in gate", () => {
   it("refuses a WhatsApp send to a lead who declined, and audits the denial", async () => {
-    // Exercises the ID path: the row's id MUST equal the leadId sent, or the lookup
-    // misses, returns undefined, and allows — which would pass for the wrong reason.
+    // Exercises the ID path IN ISOLATION: the matched row's mobile is deliberately a
+    // DIFFERENT number from the request's `to`, so this only passes if the id branch
+    // itself is doing the work — a phone-number fallback could not rescue it.
     const LEAD_ID = "11111111-1111-4111-8111-111111111111";
-    state.leadRows = [{ id: LEAD_ID, mobile: CONTACT, whatsapp_opt_in: false }];
+    state.leadRows = [
+      { id: LEAD_ID, mobile: "07911 000111", whatsapp_opt_in: false },
+    ];
     const res = await POST(
       req({ to: CONTACT, body: "hello", leadId: LEAD_ID }),
     );
@@ -341,5 +344,24 @@ describe("the WhatsApp opt-in gate", () => {
       req({ to: CONTACT, contentSid: SID, variables: { "1": "Dave" } }),
     );
     expect(res.status).toBe(403);
+  });
+
+  it("refuses when a stale leadId matches no row but the number belongs to a lead who declined", async () => {
+    // THE BYPASS THIS FIX CLOSES. A leadId that resolves to nothing (stale, deleted,
+    // duplicate) must not let a decline recorded against the SAME PHONE NUMBER, on a
+    // different row, go unheard. Preferring the id and stopping there — as the first
+    // version of this guard did — would return `undefined` (no record either way) and
+    // allow, for exactly the person who said no.
+    const STALE_LEAD_ID = "99999999-9999-4999-8999-999999999999";
+    state.leadRows = [
+      { id: "lead-real", mobile: CONTACT, whatsapp_opt_in: false },
+    ];
+    const res = await POST(
+      req({ to: CONTACT, body: "hello", leadId: STALE_LEAD_ID }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: "whatsapp_opt_in_declined",
+    });
   });
 });

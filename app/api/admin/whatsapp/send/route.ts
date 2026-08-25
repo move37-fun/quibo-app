@@ -61,9 +61,12 @@ import {
  * fine; if `leads` ever grows, give the id path its own `.eq("id", …)` query rather than
  * paginating this one.
  *
- * Prefers the id when the caller supplied one — the admin UI always does — and falls back
- * to the number, because `leadId` is optional on this endpoint and degrades to null when
- * malformed.
+ * MATCHES ON BOTH KEYS, NEVER JUST ONE. An earlier version of this function preferred
+ * `leadId` and stopped looking the moment it had an answer — so a stale, deleted, or
+ * duplicate lead id that matched no row returned `undefined` (allow) even when a
+ * DIFFERENT row for the same phone number was on file as declined. That is a live bypass
+ * of the one rule this module exists to enforce, so every row matching EITHER the id OR
+ * the normalised number is collected, and a decline on ANY of them wins — see below.
  */
 async function whatsAppOptInFor(
   leadId: string | null,
@@ -78,13 +81,29 @@ async function whatsAppOptInFor(
     mobile: string | null;
     whatsapp_opt_in: boolean | null;
   }[];
-  const match = rows.find((lead) =>
-    leadId
-      ? lead.id === leadId
-      : e164 !== null && normalizeE164(lead.mobile) === e164,
+  const matches = rows.filter(
+    (lead) =>
+      (leadId !== null && lead.id === leadId) ||
+      (e164 !== null && normalizeE164(lead.mobile) === e164),
   );
-  // No row: undefined, meaning "no record either way" — never a refusal.
-  return match ? (match.whatsapp_opt_in ?? null) : undefined;
+  if (matches.length === 0) {
+    // No row on either key: undefined, meaning "no record either way" — never a refusal.
+    return undefined;
+  }
+  // A DECLINE ON ANY MATCHED ROW WINS, even if a different matched row disagrees. The
+  // two failure modes are not symmetric: wrongly refusing costs a blocked message staff
+  // can see in the UI and the audit trail and can escalate, while wrongly sending to
+  // someone who declined is an unrecoverable compliance breach. When the id and the
+  // number point at different answers, the safer one wins.
+  if (matches.some((lead) => lead.whatsapp_opt_in === false)) {
+    return false;
+  }
+  // No decline on record. Prefer the id-matched row's value — `leadId` is the caller's
+  // stated intent (the admin UI always supplies it) — so `true`/`null` still read as
+  // that specific lead's answer rather than whichever matched row happened first.
+  const byId =
+    leadId !== null ? matches.find((lead) => lead.id === leadId) : undefined;
+  return (byId ?? matches[0]).whatsapp_opt_in ?? null;
 }
 
 export async function POST(request: NextRequest) {
