@@ -68,6 +68,14 @@ npm run probe:stripe     # Prove the saved-card rail (mandate → off-session ch
                          # STRIPE_SECRET_KEY in .dev.vars; REFUSES to run on a live key.
                          # Does NOT touch BILLING_ENABLED, and never the live account.
 
+# Signup-gate batch reading (ops) — READ-ONLY; prints the host + environment it read
+npm run read:signup-batch            # Read capture→account against the PRE-COMMITTED rule in
+                                     # docs/signup-gate-position.md. Window defaults to the
+                                     # instrumentation deploy (page_view / account_prompt_shown
+                                     # are NOT backfillable); excludes the imported July cohort
+                                     # and internal rows, which were never offered an account.
+npm run read:signup-batch -- --since 2026-08-24 --window-days 7
+
 # Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
 # NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
 # New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
@@ -147,6 +155,8 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 - [config/trades.ts](config/trades.ts) is the single trade list. Each `Trade` has an `id`, a full `slug` (`<trade>-tax-calculator`), display copy (`headline`, `subhead`, `plural`), a brand `accent` (`amber` | `pink` | `green`), and `photoAlt`. Helpers: `getTradeBySlug`, `getTradeById`, `allTradeSlugs`.
 - Add a trade here and its page is served automatically (dynamic SSR + ISR) once the matching `trades` row is published in Supabase. The `id` is also the lookup key into `TRADE_EXPENSE_RATES` in `tax-rates.ts` — keep them in sync.
+- **Discovery.** [app/sitemap.ts](app/sitemap.ts) serves `/sitemap.xml`, deriving every URL from `trades.is_published` × `towns.is_published` — the **same predicate the routes gate on** — so the sitemap structurally cannot list a 404. `generated_pages` is **not** the source: it is the IndexNow ping ledger (`last_pinged`), and wiring the sitemap back to it would create a second source of truth that drifts. Its table comment says so. A query error **throws** rather than returning a short list, because a truncated sitemap is a deindexing signal; a `?? []` there would be the bug that behaviour exists to prevent. [app/robots.ts](app/robots.ts) is **fail-closed** — anything other than `BASE_URL === "https://quibo.co.uk"`, an unset value included, serves `Disallow: /` with no sitemap line, so staging can never be indexed as a duplicate of production competing on our own keywords.
+- **Town pages are reachable ONLY through [components/pseo/AreasWeCover.tsx](components/pseo/AreasWeCover.tsx)** — nothing else in the app links to one, and a `generated_pages` row does not create a crawl path. The canonical trade page lists every published town grouped by region; a town page lists only its regional siblings plus a link back up. That asymmetry is deliberate: 55 outbound links repeated across every town page reads as boilerplate link-farming. Note the homepage's trade links come from `config/trades.ts`, **not** Supabase, so a trade published in Supabase alone gets a crawlable page with no link to it.
 
 ## Design System and Styling
 
@@ -156,7 +166,11 @@ The engine is **pure, framework-agnostic, and dependency-free** (it imports only
 
 ## Analytics & Events
 
-All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`, POSTed fire-and-forget to [app/api/events/route.ts](app/api/events/route.ts) and persisted to the server-only `events` table via the `EventStore` (swap providers via the `Tracker` interface + `setTracker()`). Events: **`calc_done`** (result shown), **`calc_vat_gate`** (£90k gate blocks the calc), **`lead_captured`** (capture succeeds); `?ref=` is threaded into `lead_captured` + the lead. There is **no case-shaped record** — calculator figures live only in the `calc_done` payload, not in `leads`.
+All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analytics/track.ts) `track(event, payload, context)`, POSTed fire-and-forget to [app/api/events/route.ts](app/api/events/route.ts) and persisted to the server-only `events` table via the `EventStore` (swap providers via the `Tracker` interface + `setTracker()`). Events: **`calc_done`** (result shown), **`calc_vat_gate`** (£90k gate blocks the calc), **`lead_captured`** (capture succeeds), **`consent_choice`** (the cookie banner is answered); `?ref=` is threaded into `lead_captured` + the lead. There is **no case-shaped record** — calculator figures live only in the `calc_done` payload, not in `leads`.
+
+**Meta Pixel coverage is measured on `lead_captured`, NOT on `consent_choice`.** `consent_choice` records the banner answer — including the **rejection**, which only reaches us because `/api/events` is not itself consent-gated — but it counts people who *answered the banner*, a different population from people who *signed up*, and it is blind to the visitor who never answers at all. The coverage number is **`lead_captured.consentAnalytics`**: the share of real captures carrying `true` **is** the share Meta sees, replacing the "20–40%" that has been asserted everywhere with no source. Two traps live on `consent_choice` itself — `changed: true` marks a re-decision through the footer's Cookie settings (count first decisions only, or one person shows up as several), and `sessionKnown: false` marks a row whose `session_id` was **minted for that single POST and never stored on the device**, so it must never be joined or counted as a distinct visitor.
+
+⚠️ **`sessionKnown` is now on EVERY event, and most rows are unjoinable.** There are **two** browser session cookies as of 24 Aug 2026, split because they answer to different law: **`qb_sid`** is functional and strictly necessary (binds a captured lead to this browser so the statement upload can prove ownership) and is minted **at capture**, not on page load; **`qb_asid`** is the analytics id and exists **only while consent is granted**. `track()` is the one door — it resolves the id per event and stamps `sessionKnown` from the same resolution — and `TrackContext` deliberately has **no `sessionId` field** so no call site can hand it one. Without consent every event gets a fresh, unstored id, so joining on `session_id` without filtering `sessionKnown` over-counts visitors badly. **Never fall back to `qb_sid` for analytics**: a subbie who captured a lead holds it, and stitching by it would measure someone who declined, indistinguishably from consented traffic. Both cookies are declared on [/cookie-policy](app/cookie-policy/page.tsx) — change either one's name, lifetime or purpose and that page changes in the same commit. Full detail → [.claude/rules/analytics-events.md](.claude/rules/analytics-events.md).
 
 > Per-event payload fields and the full rationale → [.claude/rules/analytics-events.md](.claude/rules/analytics-events.md).
 

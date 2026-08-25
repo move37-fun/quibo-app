@@ -14,7 +14,6 @@
  * copy differs — this one speaks to someone who has just used the calculator.
  */
 
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { SignupForm } from "@/components/auth/SignupForm";
@@ -95,11 +94,17 @@ export default async function SignupPage() {
                 </>
               ) : null}
 
+              {/* A plain `<a>`, not `<Link>`: /login is consent-suppressed
+                  (CONSENT.INTERNAL_ROUTE_PREFIXES), and a soft navigation would
+                  carry a resident fbevents.js onto it — suppression stops our
+                  PageView but cannot unload Meta's script. A document
+                  navigation starts the next page with no pixel at all. See
+                  .claude/rules/consent.md. */}
               <p className="text-sm text-muted-foreground">
                 Already have an account?{" "}
-                <Link href="/login" className="underline underline-offset-4">
+                <a href="/login" className="underline underline-offset-4">
                   Sign in
-                </Link>
+                </a>
               </p>
             </div>
           ) : (

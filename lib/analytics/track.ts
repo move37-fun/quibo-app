@@ -8,6 +8,8 @@
  * `setTracker()` once, at app start — no call sites change.
  */
 
+import { resolveEventSessionId } from "@/lib/session";
+
 export type TrackEvent =
   | "calc_done"
   | "lead_captured"
@@ -43,25 +45,78 @@ export type TrackEvent =
   // a subbie who leaves and comes back to choose the same route again is still one subbie
   // making one choice, and counting them again would inflate the metric. So this is a count
   // of subbies choosing a route, not of button presses.
-  | "filing_route_chosen";
+  | "filing_route_chosen"
+  // Fired once when the cookie banner is ANSWERED — accept, reject, or a saved
+  // preference — carrying `granted`, the `category`, the cookie `version`, plus
+  // `changed` and `sessionKnown`. Bare: the choice and nothing else, no
+  // identifier beyond the session id on the row.
+  //
+  // This is the only record that a choice was made at all. `quibo_consent` is a
+  // client-only cookie that is never sent to us, so without this event the Meta
+  // Pixel's coverage is unmeasurable in BOTH directions — we can neither say
+  // what fraction of visitors it sees nor sanity-check Meta's own reporting
+  // against ours. It reaches the server because /api/events is NOT itself
+  // consent-gated, which is what lets it record the REJECTION: the half that
+  // matters, and the half a consent-gated tracker can never see.
+  //
+  // Two things a reader needs before counting these rows. `changed` is true when
+  // a stored choice already existed, i.e. someone re-opened the banner from the
+  // footer and decided again — count first decisions only, or one person shows
+  // up as several. And `sessionKnown` is false when the banner was answered
+  // outside the calculator, where no `qb_sid` exists: those rows carry a
+  // one-shot id minted for that POST alone (see lib/session.ts), so they must
+  // never be joined or counted as distinct visitors. Coverage per actual signup
+  // is a different quantity and comes off `lead_captured.consentAnalytics`,
+  // not from these counts.
+  | "consent_choice"
+  // The account gate — the optional "create an account to send your statements"
+  // prompt on the done screen, which is where the signup gate was decided to sit
+  // (docs/signup-gate-position.md). Bare: trade/town only, never a figure.
+  //
+  // `account_prompt_shown` fires on the TRANSITION into the done screen, not on
+  // rendering it, and only when accounts are lit so DoneStep actually draws the
+  // link. Two consequences a reader counting these needs. A RESTORE into the done
+  // screen fires nothing — a refresh would otherwise inflate the denominator of
+  // the gate's own conversion rate, and the restore effect's contract is that
+  // events record what a subbie did, not what we re-rendered. And it is
+  // de-duplicated per CALCULATOR SESSION, so a subbie who bounces to the
+  // file-help intro and back is one person shown one prompt, not two.
+  //
+  // Together with the account row itself (join `lead_captured`'s email to
+  // auth.users, exactly as findAdoptableCases does) these separate "saw the offer
+  // and declined" from "was never offered" — the distinction the pre-committed
+  // decision rule turns on, and one that no table count can recover after the fact.
+  | "account_prompt_shown"
+  // Fires on the CLICK, before /signup has loaded, so it measures intent to
+  // register rather than a completed signup — the same relationship
+  // filing_route_chosen's "post" has to a delivered PDF. Survives the navigation
+  // because the default tracker POSTs with `keepalive`.
+  | "account_prompt_clicked";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;
 
 /**
- * Who/what the event belongs to. `sessionId` is the anonymous browser session
- * (see lib/session.ts); `leadId` is set once the lead is known (lead_captured).
+ * Who the event belongs to. `leadId` is set once the lead is known.
+ *
+ * There is deliberately NO `sessionId` here: `track()` resolves it (see below),
+ * so a call site cannot supply one. That is what stops a component holding an
+ * id minted before consent was given and stamping it on every event.
  */
 export interface TrackContext {
-  sessionId?: string;
   leadId?: string;
+}
+
+/** What actually reaches a Tracker — the caller's context plus the resolved session. */
+export interface ResolvedTrackContext extends TrackContext {
+  sessionId: string;
 }
 
 export interface Tracker {
   track(
     event: TrackEvent,
     payload?: TrackPayload,
-    context?: TrackContext,
+    context?: ResolvedTrackContext,
   ): void;
 }
 
@@ -99,11 +154,34 @@ export function setTracker(tracker: Tracker): void {
   activeTracker = tracker;
 }
 
-/** Emit an analytics event through the active tracker. */
+/**
+ * Emit an analytics event through the active tracker.
+ *
+ * THE ONE DOOR the analytics session id comes through. Callers do not supply
+ * it: it is resolved here, at fire time, from the consent choice standing at
+ * that moment (see lib/session.ts). Two things follow that the old
+ * caller-supplied shape could not give us.
+ *
+ * A component can no longer hold an id minted before the banner was answered —
+ * which is exactly what the calculator used to do, stamping a non-consented
+ * `qb_sid` on every event from `calc_done` onwards. And because consent is read
+ * per event rather than per mount, someone who accepts or withdraws mid-visit
+ * is honoured from the next event, with no remount needed.
+ *
+ * `sessionKnown` is stamped into the payload from the same resolution that
+ * produced the id, so the two can never disagree. It is false on rows whose id
+ * was minted for that event alone: count those, never join them, and never read
+ * them as distinct visitors.
+ */
 export function track(
   event: TrackEvent,
   payload?: TrackPayload,
   context?: TrackContext,
 ): void {
-  activeTracker.track(event, payload, context);
+  const session = resolveEventSessionId();
+  activeTracker.track(
+    event,
+    { ...payload, sessionKnown: session.known },
+    { ...context, sessionId: session.id },
+  );
 }

@@ -10,14 +10,21 @@ export function LocalBlock({ town }: { town: TownContent }) {
     (s): s is string => Boolean(s?.trim()),
   );
 
-  // Nothing meaningful to show for this region — skip rather than render an empty box.
-  if (!region.localBlock && stats.length === 0) return null;
+  // Nothing meaningful to show for this town or region — skip rather than render
+  // an empty box. localIntro counts: a town may carry copy where its region has none.
+  if (!town.localIntro && !region.localBlock && stats.length === 0) return null;
 
   return (
     <section className="mx-auto w-full max-w-3xl px-5 py-14">
       <h2 className="text-2xl font-bold sm:text-3xl">
         CIS refunds in {town.displayName}
       </h2>
+
+      {/* Town-specific copy first: it is the only part of this section that
+          differs between towns in the same region. */}
+      {town.localIntro && (
+        <p className="text-muted-foreground mt-3 max-w-xl">{town.localIntro}</p>
+      )}
 
       {region.localBlock && (
         <p className="text-muted-foreground mt-3 max-w-xl">
