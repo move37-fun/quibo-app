@@ -53,14 +53,33 @@ our own records instead — cost per signup and cost per authorised return again
 spend — and use Meta only for what it counts regardless of consent: spend, impressions,
 clicks.
 
-Three limits on that, all verified in code on 19 Aug 2026:
+Three limits on that, all verified in code on 19 Aug 2026. **Two of the three have since
+been fixed in code** — struck through below, with what replaces them:
 
-- **The Pixel's undercount cannot be quantified.** Nothing records the consent choice: there
-  is no consent event in the `TrackEvent` union and `quibo_consent` is a client-only cookie.
-  So "the Pixel sees 20-40%" is unfounded in either direction.
-- **We hold no first-party landing-page-visit count.** `page_view` is declared in the
-  `TrackEvent` union but has no call site anywhere, so cost per visit can only ever be
-  Meta's click number.
+- ~~**The Pixel's undercount cannot be quantified.**~~ **FIXED in code on 24 Aug 2026.**
+  `quibo_consent` is still a client-only cookie that never reaches us, but two events now
+  record what it holds: `consent_choice` (the banner answer, including the **rejection** —
+  only visible because `/api/events` is not itself consent-gated) and, the one to actually
+  quote, **`lead_captured.consentAnalytics`**. Coverage per signup is the share of real
+  captures carrying `true`; the banner-answer counts are a different population and cannot
+  see the visitor who never answers. Either way, "the Pixel sees 20-40%" was unfounded and
+  is now simply measurable — **do not restate the 20-40% from this doc's history.**
+- ~~**We hold no first-party landing-page-visit count.**~~ **FIXED in code on 24 Aug 2026.**
+  `page_view` now has a call site — [components/analytics/PageView.tsx](../components/analytics/PageView.tsx),
+  mounted in `TradeCalculatorPage` and **nowhere else**, so it counts arrivals on exactly the
+  trade and town pages the ads point at. Cost per visit is computable against Meta spend
+  without depending on Meta's click number.
+  - ⚠️ **Count these rows; join them only where `sessionKnown` is true.** Without analytics
+    consent `track()` mints an id for that single row and stores it nowhere, so on a cold
+    landing page most rows are unjoinable by design and "distinct visitors" read off these
+    ids would over-count badly.
+- ⚠️ **Both fixes are on `develop` only and neither has produced a production row yet.**
+  Checked on quibo-live 25 Aug 2026: `events` holds `calc_done`, `lead_captured`,
+  `file_help_opened`, `prepared_return_opened` and `hmrc_box_guide_opened` — **zero**
+  `page_view` and **zero** `consent_choice`. Neither event is backfillable, so the batch can
+  only be judged on these numbers from the release forward. **If the campaign is switched on
+  before `develop` is promoted to `main`, the arrivals it buys are uncounted** — that is the
+  one readiness item on this page with a deadline attached to someone else's action.
 - **Attribution needs the ad URLs tagged.** `/api/leads` deliberately refuses a `campaign`
   from the request body (it would let a caller fabricate attribution), so `?ref=`, read off
   `window.location` on Calculator mount, is the only on-site tie back to the ad. The 28 live
