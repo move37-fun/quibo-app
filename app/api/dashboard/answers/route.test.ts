@@ -411,6 +411,30 @@ describe("POST /api/dashboard/answers", () => {
 
   // REFUSED, not defaulted. Defaulting an absent kind to car/van is exactly how
   // a motorcycle would land on the 45p rate without anyone choosing it.
+  // "I didn't use a vehicle" — a real answer since the roster became
+  // unconditional (2026-08-25), and the route used to 400 it. Refusing it here
+  // is what would leave a subbie with no vehicle on a screen whose only button
+  // is disabled. It cannot strand motor spend: buildQuestions offers the empty
+  // answer only when there is none, and re-asks the roster if one turns up.
+  it("ACCEPTS an empty roster as the no-vehicle answer", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [],
+        },
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls[0] as [
+      { answer: { vehicles: unknown[] } },
+    ];
+    expect(saved.answer.vehicles).toEqual([]);
+  });
+
   it("rejects a roster entry with no vehicle kind", async () => {
     const res = await POST(
       post({
