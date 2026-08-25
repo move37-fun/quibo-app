@@ -90,12 +90,23 @@ than the task note implies:
 **Two constraints discovered while reading the render path**, both of which
 would be got wrong by omission:
 
-- **`regions.display_name` is never rendered.** `LocalBlock` uses
-  `town.displayName` for its `<h2>` and otherwise renders only `local_block`,
-  `local_stat_1` and `local_stat_2`. The comment on `RegionContent.displayName`
-  in `lib/content/types.ts` ("drops straight into a sentence") describes intent,
-  not current behaviour. Consequence: **each region's `local_block` prose must
-  name its own region**, because nothing else on the page does.
+- **`regions.display_name` is never rendered — UPDATE: no longer true.** This
+  was accurate when written: `LocalBlock` uses `town.displayName` for its
+  `<h2>` and otherwise renders only `local_block`, `local_stat_1` and
+  `local_stat_2` — `display_name` never reaches it, and that is still the case
+  today. But this branch's internal-linking work (§5, `AreasWeCover`) added a
+  second path onto the page: `TownLink.regionDisplayName` (sourced from
+  `regions.display_name` — see `lib/content/types.ts`) drops into two sentence
+  frames, "In {region}" on the canonical page (grouping towns by region) and
+  "Other areas in {region}" on a town page (the regional-siblings heading). All
+  eleven `display_name` values were checked against both frames and read
+  correctly in each — e.g. "In the North East", "Other areas in Wales". The
+  comment on `RegionContent.displayName` in `lib/content/types.ts` ("drops
+  straight into a sentence") was describing intent, not current behaviour, when
+  this note was written; it is accurate now, via `AreasWeCover` rather than
+  `LocalBlock`. The consequence for `LocalBlock` itself is unchanged: **each
+  region's `local_block` prose must still name its own region**, because
+  `LocalBlock` renders nothing else that does.
 - **`source_note` is deliberately absent from `RegionContent`**, so citations
   can never reach the page. Keep it that way — do not add it to the type to
   "show sources".
@@ -107,7 +118,7 @@ would be got wrong by omission:
 Eleven total: the nine English ITL1 regions, plus Wales, plus Northern Ireland.
 `north-east` exists, so **ten new rows**.
 
-| `id` | `display_name` (authoring only — not rendered) |
+| `id` | `display_name` (rendered — via `AreasWeCover`/`TownLink.regionDisplayName`, in "In {region}" and "Other areas in {region}"; still not read by `LocalBlock`, so `local_block` prose must keep naming its own region) |
 | --- | --- |
 | `north-east` | the North East *(exists)* |
 | `north-west` | the North West |

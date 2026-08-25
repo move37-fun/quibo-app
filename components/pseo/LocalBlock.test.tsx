@@ -29,7 +29,7 @@ const TOWN: TownContent = {
     displayName: "the North East",
     localBlock: "The North East has a long CIS construction history.",
     localStat1: "12,000+ subcontractors registered",
-    localStat2: "£1,200 average refund",
+    localStat2: "Construction accounts for around 86,000 jobs in the region.",
   },
 };
 
@@ -115,7 +115,11 @@ describe("LocalBlock — stats filter", () => {
     const { container } = render(<LocalBlock town={town} />);
 
     expect(screen.getByText("12,000+ subcontractors registered")).toBeTruthy();
-    expect(screen.queryByText("£1,200 average refund")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Construction accounts for around 86,000 jobs in the region.",
+      ),
+    ).toBeNull();
     // One stat card in the grid, not two (the second would be an empty box).
     expect(container.querySelectorAll(".grid > div").length).toBe(1);
   });

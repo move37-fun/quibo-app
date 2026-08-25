@@ -68,7 +68,7 @@ cited as: four-year overpayment-relief time limit (para 3, Schedule 1AB TMA
 ## north-east
 
 **local_stat_1 (rendered):**
-Construction accounts for around 86,000 jobs in the North East — about 7% of all jobs in the region.
+Construction accounts for around 86,000 jobs in the North East — about 7.0% of all jobs in the region.
 
 **source_note fragment:**
 local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 86,000 jobs = 7.0% of total workforce jobs in the North East; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265921/report.aspx). Retrieved 2026-08-25.
@@ -92,7 +92,7 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
 ## east-midlands
 
 **local_stat_1 (rendered):**
-Construction accounts for around 175,000 jobs in the East Midlands — about 7% of all jobs in the region.
+Construction accounts for around 175,000 jobs in the East Midlands — about 7.0% of all jobs in the region.
 
 **source_note fragment:**
 local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 175,000 jobs = 7.0% of total workforce jobs in the East Midlands; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265924/report.aspx). Retrieved 2026-08-25.
@@ -108,10 +108,10 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
 ## east-of-england
 
 **local_stat_1 (rendered):**
-Construction accounts for around 284,000 jobs in the East of England — about 8.5% of all jobs in the region, the highest share of any English region.
+Construction accounts for around 284,000 jobs in the East of England — about 8.5% of all jobs in the region.
 
 **source_note fragment:**
-local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 284,000 jobs = 8.5% of total workforce jobs in the area Nomis labels "East"; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265926/report.aspx). Retrieved 2026-08-25. The "highest share of any English region" clause is a comparison across the nine English rows in this file (next highest: South East 7.3%, North East 7.0%, East Midlands 7.0%) — it is our arithmetic on the sourced figures, not a claim made by ONS.
+local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 284,000 jobs = 8.5% of total workforce jobs in the area Nomis labels "East"; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265926/report.aspx). Retrieved 2026-08-25.
 
 ## london
 
@@ -124,12 +124,12 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
 ## south-east
 
 **local_stat_1 (rendered):**
-Construction accounts for around 369,000 jobs in the South East — about 7.3% of all jobs in the region, the largest construction workforce of any English region.
+Construction accounts for around 369,000 jobs in the South East — about 7.3% of all jobs in the region.
 
 **source_note fragment:**
-local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 369,000 jobs = 7.3% of total workforce jobs in the South East; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265928/report.aspx). Retrieved 2026-08-25. The "largest of any English region" clause compares the nine English rows in this file (next largest: London 294,000, East of England 284,000) and is our arithmetic on those figures, not an ONS claim.
+local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adjusted, March 2026 — Section F Construction 369,000 jobs = 7.3% of total workforce jobs in the South East; via Nomis labour market profile (https://www.nomisweb.co.uk/reports/lmp/gor/2013265928/report.aspx). Retrieved 2026-08-25.
 
-⚠️ This clause said "any UK region" until independent verification flagged it. The check behind it never covered Scotland, and that exclusion sat only in this internal note — where no reader could see it — while the rendered sentence asserted a UK-wide superlative. Narrowed to "English", which holds on figures we actually hold and needs no unverified exclusion. **Do not widen it back to "UK" without fetching Scotland's profile**, which this project otherwise has no reason to hold.
+⚠️ This clause said "any UK region" until independent verification flagged it. The check behind it never covered Scotland, and that exclusion sat only in this internal note — where no reader could see it — while the rendered sentence asserted a UK-wide superlative. Narrowed to "English" first; then, in final review (2026-08-25), deleted from the rendered sentence entirely rather than left resting on an invisible `source_note` caveat (see "Checks run against this file" below). **If a comparative clause is ever restored here, do not widen it back to "UK" without fetching Scotland's profile**, which this project otherwise has no reason to hold.
 
 ## south-west
 
@@ -166,14 +166,29 @@ local_stat_1: ONS workforce jobs by industry section (SIC 2007), seasonally adju
   Scotland. `isSupportedTaxRegion` is closed, so we do not serve that market.
 - **Every figure carries a URL** in its `source_note` fragment, plus the series,
   period and retrieval date.
-- **Two rendered sentences carry a comparative clause** (`east-of-england`,
-  `south-east`) that is our own arithmetic across the rows above rather than an
-  ONS statement. Both are flagged in their own `source_note`, and both survive
-  deletion of the clause if a reviewer would rather not assert a ranking. Both
-  are now scoped to **English** regions, which is the widest scope these eleven
-  rows actually support — the South East clause originally claimed "any UK
-  region" while its check excluded Scotland, and independent verification caught
-  that the exclusion was invisible to the reader.
+- **`local_block` values were reviewed too** (final review, 2026-08-25) — not just
+  the stat fields above. Checked for: uncited devolved-tax-law claims (Wales and
+  Northern Ireland both had one, asserting their income tax rates and bands match
+  England's, which is a Senedd/Stormont matter this product has no sign-off on and
+  a 2025/26 coincidence rather than a rule — both rewritten to drop the tax claim);
+  uncited superlatives (London's "densest concentration of construction work in
+  the UK" had no `source_note` entry and sat next to a stat showing London's
+  jobs share as the *lowest* of the eleven — dropped); and the contractor-deducts
+  framing required by `20260820130000_rewrite_trade_hero_copy.sql` (two blocks —
+  East of England, London — had regressed to "subbies lose" / "CIS takes"
+  phrasing and were rewritten to the contractor-deducts form).
+- **Two rendered sentences originally carried a comparative clause**
+  (`east-of-england`, `south-east`) that was our own arithmetic across the rows
+  above rather than an ONS statement. Both were flagged only in their own
+  `source_note` — internal, never rendered — so the disclosure was invisible to
+  the reader and silently depended on re-checking the ranking after any ONS
+  revision. Final review (2026-08-25) deleted both clauses rather than leave
+  them resting on that invisible caveat; the jobs counts and percentages under
+  them are untouched. Before deletion they were scoped to **English** regions,
+  the widest scope these eleven rows actually support — the South East clause
+  originally claimed "any UK region" while its check excluded Scotland, and
+  independent verification caught that the exclusion was invisible to the
+  reader.
 - **Every figure independently re-verified** on 2026-08-25 by a second pass that
   re-fetched all eleven URLs and checked each jobs count, percentage, period
   label and reported region name against the source. All eleven confirmed, no
