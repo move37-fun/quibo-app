@@ -82,6 +82,22 @@ function YesNo({ value }: { value: unknown }) {
   );
 }
 
+/**
+ * Three-state opt-in badge. Deliberately NOT `YesNo`, which renders null as "No" — the
+ * distinction between "never asked" and "declined" is the entire point of the column,
+ * and collapsing it here would tell an operator that 33 legacy leads refused us.
+ */
+function OptInBadge({ value }: { value: unknown }) {
+  if (value === null || value === undefined) {
+    return <Badge variant="outline">Never asked</Badge>;
+  }
+  return (
+    <Badge variant={value ? "default" : "destructive"}>
+      {value ? "Opted in" : "Declined"}
+    </Badge>
+  );
+}
+
 /** Coloured status badge (payment/declaration states) via lib/admin/status.ts. */
 function StatusBadge({ value }: { value: unknown }) {
   const s = statusStyle(value);
@@ -257,6 +273,14 @@ export default async function LeadDetailPage({
                     "—"
                   )
                 }
+              />
+              <Field
+                label="WhatsApp"
+                value={<OptInBadge value={lead.whatsapp_opt_in} />}
+              />
+              <Field
+                label="WhatsApp wording version"
+                value={fmt(lead.whatsapp_opt_in_statement_version)}
               />
             </dl>
 

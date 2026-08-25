@@ -180,8 +180,25 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — S
 otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`, and both require a `taxYear`** — `leads.tax_year` is NOT NULL with **no default** (12 Aug 2026), required on the `Lead` type, and validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). It stays out of the estimate, which is always computed on the signed-off 2025/26 rates, but it decides which year's rules a claim runs under downstream, so a lead without one couldn't be worked.
 Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
-through a script that **refuses to run without the provenance arguments**. **Still not built:** consent
-**withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
+through a script that **refuses to run without the provenance arguments**.
+
+A **WhatsApp channel opt-in** is captured on the same step and stored three-state:
+`leads.whatsapp_opt_in` is **nullable with no default**, because `NULL` means *never
+asked* — the 33 rows that predate it, and every import — and must stay distinguishable
+from a `false` that means *declined*. `POST /api/admin/whatsapp/send` refuses **only** an
+explicit `false` (403 `whatsapp_opt_in_declined`, audited as `denied`), so no existing
+lead was blocked when this shipped, and it is scoped to **WhatsApp only** — the main
+consent statement already covers "phone, text or email", so a WhatsApp refusal must never
+block an SMS. The wording is versioned separately (`WHATSAPP_OPT_IN_STATEMENT`) so the two
+statements can be re-worded independently. Note this was the send route's **first** consent
+check of any kind. The lookup resolves every row matching **either** the supplied `leadId`
+**or** the normalised phone number, and **a recorded decline on any matched row wins** over
+an ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
+visible, escalatable blocked message, while wrongly sending to someone who declined is an
+unrecoverable breach. Still NOT built: **STOP/opt-out handling** — nothing in the inbound
+webhook honours a later "no", which is a WhatsApp Business Policy gap, not merely a nicety.
+
+**Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
 deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
 13 Aug 2026, is [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts): a pure, tested declaration of
 every store holding lead data and what must happen to each. **It deletes nothing** — it is the reviewable

@@ -38,6 +38,22 @@ Why the 400 matters more than it looks: without it a missing year would reach th
 - **`lead_import_batches`** — cohort-level provenance recorded **once per import**: form/campaign ids, the **verbatim** consent wording, export filename + SHA-256, `imported_by`, `row_count`. **Append-only (trigger-enforced)** and RLS-on/no-policies like every other table; a correction is a new row via `supersedes_batch_id`, never an edit. `consent_statement` is nullable *only* alongside `consent_statement_source = 'not_captured'` (CHECK-paired) — so an absence can never be dressed up as verbatim evidence.
 - **Imports go through [scripts/import-lead-cohort.ts](scripts/import-lead-cohort.ts)** (`npm run import:lead-cohort`, `tsx`), which **refuses to run without the provenance arguments** — that refusal is the fix-at-cause, since the First-20 cohort was imported by ad-hoc SQL and that's exactly how 28 rows ended up unattributable. It also requires `--yes` for a real write and prints the target host first. Idempotent: skip / **adopt** (stamp an existing pre-provenance row) / insert. **`--batch-id` backfills into an existing batch** instead of minting one — that's the mode for the historical First-20 rows, which already have a batch and need only their evidence ids; it takes no wording args (the batch is append-only, so restating wording means a *superseding* row) and aborts on an insert, since the batch's `row_count` couldn't be corrected. Mapping is pure + tested in [lib/leads/cohort-import.ts](lib/leads/cohort-import.ts) (with [lib/csv/parse.ts](lib/csv/parse.ts) — the export has quoted fields with **embedded newlines**, so a naive split shears rows).
 - **Web wording is versioned** in [config/consent-statements.ts](config/consent-statements.ts) (distinct from [config/consent.ts](config/consent.ts), which is cookie/PECR). Our copy lives in git so a version key suffices; a third-party form can't be re-read historically, so imports snapshot bytes instead. The interim wording still awaits legal sign-off — **bump the version, don't edit the text in place**.
+- **The WhatsApp channel opt-in is a SEPARATE, three-state record.** `leads.whatsapp_opt_in`
+  is nullable with no default: `NULL` = *never asked* (every pre-existing row and every
+  import), `true` = opted in, `false` = declined. The distinction is load-bearing — a
+  `NOT NULL DEFAULT false` would recast people who were never asked as people who refused.
+  `whatsappOptIn` **is** read from the request body (unlike `consent_method` and `campaign`)
+  because it is the subbie's own answer, but only a real boolean counts: an absent or
+  malformed field stays `undefined`, never `false`. Its wording version
+  (`WHATSAPP_OPT_IN_STATEMENT`, versioned independently of `WEB_CONSENT_STATEMENT`) is
+  server-determined and stamped for a **decline** as well as an agreement. Enforced at
+  `POST /api/admin/whatsapp/send`, which refuses **only** an explicit `false` — 403
+  `whatsapp_opt_in_declined`, audited as `denied` — and only on the WhatsApp channel, since
+  the main statement already covers "phone, text or email". The route resolves the lead by
+  matching every row against **either** the supplied lead id **or** the normalised phone
+  number, and **a recorded decline on any matched row wins** over an ambiguous match: wrongly
+  refusing costs a visible, escalatable blocked message, while wrongly sending to someone who
+  declined is an unrecoverable breach.
 - Read it at `/admin/lead-imports` and on the lead detail's **Consent & provenance** card.
 - **Known limit, deliberately recorded rather than papered over:** the First-20 batch is `not_captured`. The export has no consent column at all, and the form is already named `-updated` with no version history, so the wording those leads saw isn't recoverable.
 - **Not built:** consent **withdrawal**. The privacy page promises "withdraw your consent at any time" and there is no mechanism — see [docs/consent-withdrawal.md](docs/consent-withdrawal.md).
