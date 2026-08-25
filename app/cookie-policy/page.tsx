@@ -6,8 +6,13 @@
  * product uses cookies + the Meta Pixel today; MUST be reviewed by a solicitor
  * before launch (tracked with the /terms + /privacy legal review).
  *
- * The cookie name and expiry here are reconciled to the real consent code
- * (config/consent.ts): quibo_consent, COOKIE_MAX_AGE_DAYS = 182 ≈ 6 months.
+ * The cookie names and expiries here are reconciled to the real code:
+ * quibo_consent + COOKIE_MAX_AGE_DAYS = 182 ≈ 6 months (config/consent.ts), and
+ * the two session cookies in lib/session.ts — qb_sid (strictly necessary, set at
+ * capture) and qb_asid (analytics, set only on consent). This page is the
+ * declaration those two are lawful under, so if either changes name, lifetime or
+ * purpose, change it HERE in the same commit: an undeclared cookie is a PECR
+ * problem however well the code behaves.
  * Content only — no consent hook, no pixel, no scripts on this page.
  */
 
@@ -85,23 +90,46 @@ export default function CookiePolicy() {
           <h2 className="text-2xl font-bold sm:text-3xl">The cookies we use</h2>
           <p className="text-muted-foreground mt-4 max-w-xl">
             <strong>Strictly necessary</strong> — always on. These make the site
-            work: they remember your cookie choices and keep the site secure and
-            functional. They can&apos;t be switched off, and we don&apos;t need
-            your consent for them because the site can&apos;t run without them.
-            This includes the cookie that records your consent choice
-            (quibo_consent), which lasts 6 months (182 days). This category also
-            includes a copy of your calculator progress, which we keep in your
-            browser&apos;s session storage so that reloading the page
-            doesn&apos;t lose your progress. That copy never leaves your device
-            and is cleared when you close the tab.
+            work. They can&apos;t be switched off, and we don&apos;t need your
+            consent for them because the site can&apos;t run without them. There
+            are two, plus one thing that isn&apos;t a cookie at all:
           </p>
-          <p className="text-muted-foreground mt-4 max-w-xl">
+          <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+            <li>
+              <strong>quibo_consent</strong> — records your cookie choice so we
+              don&apos;t ask again on every page. Lasts 6 months (182 days).
+            </li>
+            <li>
+              <strong>qb_sid</strong> — set only when you submit your details to
+              get your exact figure, never just for browsing. It links your
+              claim to this browser, so that when you send us your bank
+              statements we can attach them to the right claim. Deleted when you
+              close your browser.
+            </li>
+            <li>
+              A copy of your calculator progress, kept in your browser&apos;s
+              session storage so that reloading the page doesn&apos;t lose it.
+              That copy never leaves your device and is cleared when you close
+              the tab.
+            </li>
+          </ul>
+          <p className="text-muted-foreground mt-6 max-w-xl">
             <strong>Analytics &amp; advertising</strong> — off until you turn
             them on. These help us understand how people find and use Quibo, and
             measure the performance of our advertising. They only run if you
             accept them, and you can change your mind at any time. This category
-            includes the Meta (Facebook) Pixel — see below.
+            is:
           </p>
+          <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
+            <li>
+              <strong>qb_asid</strong> — set only if you accept this category.
+              It joins up the pages you see within a single visit, so we can
+              tell where people get stuck. Deleted when you close your browser.
+              If you don&apos;t accept, it is never set: we still count the
+              visit, but we can&apos;t link it to anything else you do.
+            </li>
+            <li>The Meta (Facebook) Pixel — see below.</li>
+          </ul>
         </div>
       </section>
 

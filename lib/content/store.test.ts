@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { getTownContent, getTradeContent } from "./store";
+import { getTownContent, getTradeContent, listPublishedTowns } from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
 
@@ -50,6 +50,7 @@ const TOWN_ROW = {
   id: "newcastle",
   display_name: "Newcastle",
   is_published: true,
+  local_intro: "Newcastle's build-out along the Quayside keeps subbies busy.",
   region: {
     display_name: "North East",
     local_block: null,
@@ -144,5 +145,79 @@ describe("getTownContent — infra error vs not-found", () => {
     const town = await getTownContent("newcastle");
     expect(town?.displayName).toBe("Newcastle");
     expect(town?.region.displayName).toBe("North East");
+  });
+
+  it("carries the town's own intro copy through to the page model", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({ towns: { data: TOWN_ROW, error: null } }),
+    );
+    const town = await getTownContent("newcastle");
+    expect(town?.localIntro).toBe(
+      "Newcastle's build-out along the Quayside keeps subbies busy.",
+    );
+  });
+});
+
+describe("listPublishedTowns — internal-link source", () => {
+  const ROWS = [
+    {
+      id: "sunderland",
+      display_name: "Sunderland",
+      is_priority: false,
+      region_id: "north-east",
+      region: { display_name: "the North East" },
+    },
+    {
+      id: "newcastle",
+      display_name: "Newcastle",
+      is_priority: true,
+      region_id: "north-east",
+      region: { display_name: "the North East" },
+    },
+    {
+      id: "leeds",
+      display_name: "Leeds",
+      is_priority: true,
+      region_id: "yorkshire-humber",
+      region: { display_name: "Yorkshire and the Humber" },
+    },
+  ];
+
+  it("orders by region, then priority, then name", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({ towns: { data: ROWS, error: null } }),
+    );
+    const towns = await listPublishedTowns();
+    expect(towns.map((t) => t.id)).toEqual([
+      "newcastle",
+      "sunderland",
+      "leeds",
+    ]);
+    expect(towns[0].regionDisplayName).toBe("the North East");
+  });
+
+  it("skips a town whose region row is missing rather than labelling it undefined", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({
+        towns: {
+          data: [{ ...ROWS[1], region: null }, ROWS[2]],
+          error: null,
+        },
+      }),
+    );
+    const towns = await listPublishedTowns();
+    expect(towns.map((t) => t.id)).toEqual(["leeds"]);
+  });
+
+  it("throws on a query error rather than silently dropping every link", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ towns: ERR }));
+    await expect(listPublishedTowns()).rejects.toThrow(
+      /towns list fetch failed/,
+    );
+  });
+
+  it("returns an empty list when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+    await expect(listPublishedTowns()).resolves.toEqual([]);
   });
 });

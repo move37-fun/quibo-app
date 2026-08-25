@@ -60,6 +60,12 @@ describe("AccountNavLink", () => {
     // an authenticated visitor to their own home per role, which the browser
     // cannot decide (role is never a client claim).
     expect(link.getAttribute("href")).toBe("/login");
+    // The ELEMENT also matters — a plain <a> rather than <Link>, so /login is a
+    // document navigation and no resident fbevents.js crosses into it (or on to
+    // /admin, where signedInHomePath sends an admin). That property is NOT
+    // assertable here: `<Link>` renders an anchor with this same href in jsdom,
+    // so nothing on the rendered node distinguishes the two. It is pinned at the
+    // source level instead, by test/no-soft-nav-into-internal-routes.test.ts.
   });
 
   it("renders Sign in on the first paint even for a signed-in visitor", async () => {

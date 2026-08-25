@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { interpolateTown } from "@/components/pseo/interpolate";
 import { TradeCalculatorPage } from "@/components/pseo/TradeCalculatorPage";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
-import { getTownContent, getTradeContent } from "@/lib/content/store";
+import {
+  getTownContent,
+  getTradeContent,
+  listPublishedTowns,
+} from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
 // Town variant: /{trade}-tax-calculator/{town}. Same dynamic-SSR + ISR model as
@@ -40,9 +44,10 @@ export default async function TownTradePage({
   params: Promise<{ slug: string; town: string }>;
 }) {
   const { slug, town } = await params;
-  const [content, townContent] = await Promise.all([
+  const [content, townContent, areas] = await Promise.all([
     getTradeContent(slug),
     getTownContent(town),
+    listPublishedTowns(),
   ]);
 
   // Publish gate: the trade AND the town must both be published.
@@ -60,6 +65,7 @@ export default async function TownTradePage({
       paperPostEnabled={paperPostEnabled}
       // Server-side, same reason as the flag above.
       accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+      areas={areas}
     />
   );
 }

@@ -8,9 +8,11 @@ plus how the batch is measured.
 This narrative lived in the note of the Things task "Restart the Facebook campaign in
 controlled batches of ten signups" (`UnqvrYCqjHQAJsSjacxXQD`). That note **exceeded the
 Things write cap and was silently truncated**: it ended mid-word, at `IF THE FIXES S`, in
-the middle of the 17 Aug deliverability entry. Writes through the Things URL scheme are cut
-at roughly 10,000 URL-encoded bytes and still report success, so nothing warned anyone and
-the task looked complete in the app.
+the middle of the 17 Aug deliverability entry. Writes are cut at roughly 10,000 **characters**
+and still report success, so nothing warned anyone and the task looked complete in the app.
+(This line used to say "10,000 URL-encoded bytes"; the 24 Aug 2026 sweep measured every note
+in the database and falsified that — see
+[magic-link-signup-probe.md](magic-link-signup-probe.md#the-measurement-rule-corrected).)
 
 **Some content is unrecoverable.** The tail past `IF THE FIXES S` is gone — there is no
 version history to recover it from, and it is not reconstructed here, because inventing a

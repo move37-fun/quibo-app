@@ -35,7 +35,7 @@ import {
 } from "@/lib/calculator/resume";
 import { useStepUrl } from "@/lib/calculator/use-step-url";
 import { parseMoney } from "@/lib/format";
-import { getOrCreateSessionId } from "@/lib/session";
+import { getOrCreateFunctionalSessionId } from "@/lib/session";
 
 /* ------------------------------------------------------------------ */
 /* Container                                                           */
@@ -78,10 +78,12 @@ export function Calculator({
   // sessionStorage for resume. null until the first successful calculate.
   const [submitted, setSubmitted] = useState<ResumeFigures | null>(null);
   const [ref, setRef] = useState<string | undefined>(undefined);
-  // Anonymous session id minted once on first render (client-side). Reused for every
-  // event in the calc → capture flow and stamped on the lead so anonymous `calc_done`
-  // events can be joined back to the lead. Lazy initializer → runs once.
-  const [sessionId] = useState(getOrCreateSessionId);
+  // NO session id is minted here any more. This component mounts on every trade
+  // and town page, so a mount-time cookie landed on visitors who had asked for
+  // nothing and answered no banner. The analytics id is now resolved per event
+  // inside `track()` (and only with consent), and the functional `qb_sid` is
+  // minted at capture by CaptureStep. See lib/session.ts.
+  //
   // Set once the lead is captured; needed to bind the bank-statement upload step to it.
   const [leadId, setLeadId] = useState<string | null>(null);
   // True once a lead has been captured. Distinct from leadId, which stays null when a
@@ -113,6 +115,14 @@ export function Calculator({
   // inflate the metric exactly as the simpler back-and-forth case would. It resets only
   // when Calculator itself remounts, i.e. a genuinely new subbie session.
   const firedFilingRoutesRef = useRef<Set<"online" | "post">>(new Set());
+
+  // Same once-per-session contract as firedFilingRoutesRef above, for the account
+  // prompt on the done screen. "Help me file my return" and Back is a repeatable
+  // route back to that screen, and a subbie who bounces through it is still one
+  // person shown one offer — counting the second would inflate the denominator of
+  // the gate's conversion rate. Resets only when Calculator remounts, i.e. a
+  // genuinely new session.
+  const accountPromptShownRef = useRef(false);
 
   // Estimate, DERIVED from the submitted figures rather than held separately. One
   // source of truth means a restored result can't drift from a live one: both go
@@ -308,19 +318,15 @@ export function Calculator({
       // This event is the ONLY trace a gated subbie leaves: they never reach calc_done
       // and no lead row is written, so without it refused demand for a market we have
       // declined would be invisible.
-      track(
-        "calc_region_gate",
-        {
-          product: trade.id,
-          source: trade.slug,
-          town,
-          // Which region was refused — read off the outcome, not the state variable,
-          // so it cannot disagree with the decision that produced this screen.
-          region: result.region,
-          total: parseMoney(values.total) ?? 0,
-        },
-        { sessionId },
-      );
+      track("calc_region_gate", {
+        product: trade.id,
+        source: trade.slug,
+        town,
+        // Which region was refused — read off the outcome, not the state variable,
+        // so it cannot disagree with the decision that produced this screen.
+        region: result.region,
+        total: parseMoney(values.total) ?? 0,
+      });
       setStep("region");
       return;
     }
@@ -330,16 +336,12 @@ export function Calculator({
       // for a self-serve estimate. Record the gate hit — this segment never reaches
       // calc_done, so without its own event we'd have no visibility of (likely
       // high-value) VAT-registered subbies.
-      track(
-        "calc_vat_gate",
-        {
-          product: trade.id,
-          source: trade.slug,
-          town,
-          total: parseMoney(values.total) ?? 0,
-        },
-        { sessionId },
-      );
+      track("calc_vat_gate", {
+        product: trade.id,
+        source: trade.slug,
+        town,
+        total: parseMoney(values.total) ?? 0,
+      });
       setStep("vat");
       return;
     }
@@ -373,8 +375,33 @@ export function Calculator({
         region: result.estimate.breakdown.region,
       },
       // Anonymous — no leadId yet; the session id ties this to a later capture.
-      { sessionId },
     );
+  }
+
+  /**
+   * Advance to the done screen, recording that the account prompt was shown.
+   *
+   * EVERY transition into "done" goes through here, and the RESTORE path
+   * deliberately does not — that is the whole design. Firing from a render or an
+   * effect keyed on `step === "done"` would count a refresh as a fresh prompt,
+   * inflating the denominator of the gate's conversion rate; the restore effect's
+   * stated contract is that events record what a subbie did, not what we
+   * re-rendered.
+   *
+   * Only fires when accounts are lit, because DoneStep draws the link only then —
+   * recording a "shown" while the CTA is absent would count visitors as having
+   * declined an offer that was never made.
+   */
+  function goToDone() {
+    if ((accountsEnabled ?? false) && !accountPromptShownRef.current) {
+      accountPromptShownRef.current = true;
+      track(
+        "account_prompt_shown",
+        { product: trade.id, source: trade.slug, town },
+        { leadId: leadId ?? undefined },
+      );
+    }
+    setStep("done");
   }
 
   return (
@@ -415,7 +442,6 @@ export function Calculator({
           trade={trade}
           town={town}
           refValue={ref}
-          sessionId={sessionId}
           taxYear={taxYear}
           region={region}
           // Capture-only capital items, remembered from the input step (undefined
@@ -430,7 +456,8 @@ export function Calculator({
             setLeadId(id || null);
             // Continue into the concierge bank-statement upload step; if we somehow
             // got no lead id back, skip straight to done (the upload can't be bound).
-            setStep(id ? "upload" : "done");
+            if (id) setStep("upload");
+            else goToDone();
           }}
         />
       )}
@@ -439,12 +466,23 @@ export function Calculator({
         <StatementUploadForm
           // In-calculator upload: the browser holds both halves of the session proof.
           // The tokenised upload page passes the other member of this union instead.
-          ownership={{ kind: "session", leadId, sessionId }}
+          //
+          // Read from the cookie rather than from state: this step is reachable
+          // by a RESTORE after a reload, and resume persists `leadId` but not the
+          // session id, so state would be empty on that path. Capture already
+          // minted it, so this is a plain read — and if it somehow isn't there,
+          // minting is still right, because the upload is the very service the
+          // cookie exists for.
+          ownership={{
+            kind: "session",
+            leadId,
+            sessionId: getOrCreateFunctionalSessionId(),
+          }}
           // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
           // block only renders with a lead.
-          onDone={() => setStep("done")}
-          onSkip={() => setStep("done")}
+          onDone={goToDone}
+          onSkip={goToDone}
         />
       )}
 
@@ -452,6 +490,19 @@ export function Calculator({
         <DoneStep
           trade={trade}
           accountsEnabled={accountsEnabled ?? false}
+          // Fired here, not in DoneStep: that file may not call track(), and the
+          // payload needs trade/town it never receives — the same reason
+          // file_help_opened and prepared_return_opened are fired from this
+          // component. Not de-duplicated: a subbie who comes back and clicks
+          // again really did choose the account twice, and the "shown" event is
+          // the once-per-session denominator these are read against.
+          onAccountPrompt={() => {
+            track(
+              "account_prompt_clicked",
+              { product: trade.id, source: trade.slug, town },
+              { leadId: leadId ?? undefined },
+            );
+          }}
           onFileHelp={() => {
             // Fire from here (not FileHelpIntro): the payload needs trade/town, which the
             // intro component doesn't receive. Mirrors the calc_vat_gate transition —
@@ -459,7 +510,7 @@ export function Calculator({
             track(
               "file_help_opened",
               { product: trade.id, source: trade.slug, town },
-              { sessionId, leadId: leadId ?? undefined },
+              { leadId: leadId ?? undefined },
             );
             setStep("file_help");
           }}
@@ -471,15 +522,18 @@ export function Calculator({
           // leadId may be null (a capture with no id skips straight to "done"); the shell
           // doesn't read it yet, so "" satisfies the string prop until collection is built.
           leadId={leadId ?? ""}
-          sessionId={sessionId}
-          onDone={() => setStep("done")}
+          // Through goToDone like every other door into "done", so the
+          // once-per-session guard sees this route too. Coming back from file-help
+          // is a REPEAT view of the prompt, so it records nothing — but it must go
+          // through the one function, or "every transition" stops being true.
+          onDone={goToDone}
           onShowBoxGuide={() => {
             // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
             // monetary/tax figure (that's why it's fired here, not in the child).
             track(
               "hmrc_box_guide_opened",
               { product: trade.id, source: trade.slug, town },
-              { sessionId, leadId: leadId ?? undefined },
+              { leadId: leadId ?? undefined },
             );
             setStep("box_guide");
           }}
@@ -495,7 +549,7 @@ export function Calculator({
                   track(
                     "prepared_return_opened",
                     { product: trade.id, source: trade.slug, town },
-                    { sessionId, leadId: leadId ?? undefined },
+                    { leadId: leadId ?? undefined },
                   );
                   // Route via the declaration gate FIRST — the return can't be prepared until
                   // the four statements are confirmed (DeclarationGate → then "prepare_return").
@@ -602,7 +656,7 @@ export function Calculator({
               track(
                 "filing_route_chosen",
                 { product: trade.id, source: trade.slug, town, route },
-                { sessionId, leadId: leadId ?? undefined },
+                { leadId: leadId ?? undefined },
               );
             }}
           />
