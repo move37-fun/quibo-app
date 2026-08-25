@@ -19,9 +19,18 @@
  * There is deliberately NO route check here. The provider forces
  * `analyticsGranted` false on internal staff routes (lib/consent/routes.ts), so
  * this component is already correct on /admin — a second check would duplicate
- * the route list. Note the pixel is not torn down on a soft navigation away from
- * a public page: `fbq` stays resident, but no PageView fires because the effect
- * is gated, so no admin URL is transmitted. Same reload-to-clear policy as revoke.
+ * the route list.
+ *
+ * THERE IS STILL NO RUNTIME TEARDOWN, and the honest version of that limit is:
+ * on a soft navigation away from a public page `fbevents.js` stays resident, and
+ * while no PageView of OURS fires, Meta's automatic collection can still
+ * transmit the current URL. So the old claim here — "so no admin URL is
+ * transmitted" — was never something this gate could deliver, and it is gone.
+ * What makes it true instead is that no public page can soft-navigate into a
+ * suppressed route: those links are plain `<a>`s, pinned by
+ * test/no-soft-nav-into-internal-routes.test.ts. Teardown was considered and
+ * REJECTED (24 Aug 2026) — fbevents has no uninstall API, so it cannot be
+ * verified; closing the boundary can. See .claude/rules/consent.md.
  */
 
 import { usePathname } from "next/navigation";

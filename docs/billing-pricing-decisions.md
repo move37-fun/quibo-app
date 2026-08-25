@@ -11,9 +11,11 @@ Companion docs: [stripe-go-live.md](stripe-go-live.md) for the account and go-li
 
 This history lived in the note of the Things task "Build the Stripe flat-fee charge for the
 paid cohort" (`59Pt8Dsbc11uFj22E7APqt`). That note **exceeded the Things write cap and was
-silently truncated**, ending mid-word at `if after £100 spend we dont hav`. Writes go through
-the Things URL scheme and are cut at roughly 10,000 URL-encoded bytes while still reporting
-success, so nothing warned anyone.
+silently truncated**, ending mid-word at `if after £100 spend we dont hav`. Writes are cut at
+roughly 10,000 **characters** while still reporting success, so nothing warned anyone. (This
+line used to say "10,000 URL-encoded bytes"; the 24 Aug 2026 sweep measured every note in the
+database and falsified that — see
+[magic-link-signup-probe.md](magic-link-signup-probe.md#the-measurement-rule-corrected).)
 
 **In this case the lost text is recoverable, and it is restored below** — unlike the
 [Facebook batch record](facebook-batch-readiness.md), where it was not. The cut fell inside a

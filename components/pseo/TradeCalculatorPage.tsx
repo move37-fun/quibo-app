@@ -14,9 +14,11 @@
  * calculator subtree (and the FAQ accordion) cross into client land.
  */
 
+import { PageView } from "@/components/analytics/PageView";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import type { TownContent, TradeContent } from "@/lib/content/types";
+import type { TownContent, TownLink, TradeContent } from "@/lib/content/types";
+import { AreasWeCover } from "./AreasWeCover";
 import { CalculatorSection } from "./CalculatorSection";
 import { FaqSection } from "./FaqSection";
 import { FinalCta } from "./FinalCta";
@@ -32,6 +34,7 @@ export function TradeCalculatorPage({
   town,
   paperPostEnabled,
   accountsEnabled,
+  areas,
 }: {
   content: TradeContent;
   /** Present on the town variant; omit for the canonical trade page. */
@@ -41,6 +44,9 @@ export function TradeCalculatorPage({
   paperPostEnabled?: boolean;
   /** Same server-side-only treatment as paperPostEnabled — see Calculator. */
   accountsEnabled?: boolean;
+  /** Published towns for the internal-link section. Fetched in page.tsx and
+   *  prop-drilled, so this template stays a pure render with no data access. */
+  areas?: TownLink[];
 }) {
   const { trade } = content;
   const townName = town?.displayName;
@@ -53,6 +59,18 @@ export function TradeCalculatorPage({
         aria-hidden
         className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
       />
+
+      {/*
+        0 · Landing-page visit — renders nothing.
+
+        Mounted HERE rather than in the root layout on purpose: this event is the
+        denominator for cost-per-visit against Meta spend, and the ads point at
+        trade and town pages. Counting /about, /privacy, /login and the admin
+        shell would inflate it and silently deflate every rate computed against
+        it. `town?.id` is the town SLUG, matching what CalculatorSection threads
+        to the calculator's own events so the two agree.
+      */}
+      <PageView product={trade.id} source={trade.slug} town={town?.id} />
 
       {/* 1 · Header — FIXED */}
       <Navbar />
@@ -84,6 +102,13 @@ export function TradeCalculatorPage({
 
       {/* 7 · Local block — TOWN (omitted entirely on the canonical page) */}
       {town && <LocalBlock town={town} />}
+
+      {/* 7b · Areas we cover — TOWN LINKS (the only crawl path to a town page) */}
+      <AreasWeCover
+        tradeSlug={trade.slug}
+        towns={areas ?? []}
+        currentTownId={town?.id}
+      />
 
       {/* 8 · How it works — FIXED */}
       <HowItWorks />

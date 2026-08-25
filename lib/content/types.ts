@@ -67,6 +67,27 @@ export interface TownContent {
   displayName: string;
   /** Publish gate — the town page 404s unless this AND the trade are published. */
   isPublished: boolean;
+  /** Optional town-specific intro, rendered above the region block. Nullable so
+   *  a town with no bespoke copy still renders correctly. */
+  localIntro?: string | null;
   /** Region this town rolls up to (source of the local block). */
   region: RegionContent;
+}
+
+/**
+ * A published town reduced to what internal linking needs: its own identity plus
+ * its region's, for grouping and for the "In {region}" heading.
+ *
+ * Note this is the ONE place a region's display name reaches the page — the town
+ * page's local block renders only the region's prose and stats.
+ */
+export interface TownLink {
+  /** Town slug / URL segment, e.g. "newcastle". */
+  id: string;
+  /** Display name, e.g. "Newcastle". */
+  displayName: string;
+  /** Region id, used only for grouping. */
+  regionId: string;
+  /** Region display name, e.g. "the North East" — reads inside a sentence. */
+  regionDisplayName: string;
 }

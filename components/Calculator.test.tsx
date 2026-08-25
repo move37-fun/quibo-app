@@ -69,7 +69,11 @@ function seed(state: ResumeState) {
 }
 
 /** Mount at a URL, flushing the mount effects that perform the restore. */
-async function mountAt(url: string, paperPostEnabled = false) {
+async function mountAt(
+  url: string,
+  paperPostEnabled = false,
+  accountsEnabled = false,
+) {
   window.history.replaceState(null, "", url);
   await act(async () => {
     render(
@@ -78,6 +82,7 @@ async function mountAt(url: string, paperPostEnabled = false) {
           trade={trade}
           expenseRate={0.25}
           paperPostEnabled={paperPostEnabled}
+          accountsEnabled={accountsEnabled}
         />
       </CookieConsentProvider>,
     );
@@ -424,12 +429,16 @@ describe("Calculator — filing_route_chosen", () => {
       source: "plumber-tax-calculator",
       town: undefined,
       route: "online",
+      // Stamped by track() on every event: whether the id on this row joins to
+      // the rest of the session. False here — no analytics consent in this test.
+      sessionKnown: false,
     });
     // Trade and town + the route only — never a monetary, tax or personal figure,
     // even though this screen is displaying the subbie's real return figures.
     expect(Object.keys(fired[0]?.payload as object).sort()).toEqual([
       "product",
       "route",
+      "sessionKnown",
       "source",
       "town",
     ]);
@@ -537,5 +546,108 @@ describe("Calculator — filing_route_chosen", () => {
     expect(
       events.filter((event) => event === "filing_route_chosen").length,
     ).toBe(1);
+  });
+});
+
+/**
+ * The account gate's own instrumentation.
+ *
+ * The gate — the optional "create an account to send your statements" prompt on
+ * the done screen — is where the funnel was decided to sit
+ * (docs/signup-gate-position.md), and NOTHING recorded it. Without these two
+ * events a low capture-to-account conversion cannot be told apart from a CTA
+ * nobody was shown, which is exactly the distinction the pre-committed decision
+ * rule turns on.
+ */
+describe("Calculator — account prompt events", () => {
+  /** Drive a captured calculator from the upload step to "done" by skipping. */
+  async function skipUploadToDone(accountsEnabled: boolean) {
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=upload`, false, accountsEnabled);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /i'll do this later/i }),
+      );
+    });
+  }
+
+  it("records the prompt when the done screen offers an account", async () => {
+    await skipUploadToDone(true);
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
+  });
+
+  it("records NO prompt when accounts are dark, because none is rendered", async () => {
+    // CUSTOMER_DASHBOARD_ENABLED unset means DoneStep renders no account link at
+    // all. Recording a "shown" there would invent a denominator: every one of
+    // those visitors would count as having declined an offer never made.
+    await skipUploadToDone(false);
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
+  });
+
+  it("records NO prompt on a restore into the done screen", async () => {
+    // The invariant the restore effect states in caps: "Fires NO analytics —
+    // events record what a subbie did, not what we re-rendered." A shown-event
+    // keyed on RENDERING done would inflate this by one per refresh, and it is
+    // the denominator of the gate's conversion rate.
+    seed(stored({ captured: true, leadId: "lead-1" }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
+  });
+
+  it("records the prompt once per session, not once per visit to the screen", async () => {
+    // "Help me file my return" and back is a repeatable route to this screen —
+    // the same trap filing_route_chosen already guards against.
+    await skipUploadToDone(true);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /help me file my return/i }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    });
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
+  });
+
+  it("records the click when the subbie takes the account link", async () => {
+    await skipUploadToDone(true);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /create an account/i }),
+      );
+    });
+
+    expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);
+  });
+});
+
+describe("Calculator cookie behaviour", () => {
+  /** Session cookies this component could plausibly write. */
+  const sessionCookies = () =>
+    document.cookie
+      .split("; ")
+      .map((c) => c.split("=")[0])
+      .filter((name) => name === "qb_sid" || name === "qb_asid");
+
+  beforeEach(() => {
+    for (const entry of document.cookie.split("; ")) {
+      const name = entry.split("=")[0];
+      if (!name) continue;
+      // biome-ignore lint/suspicious/noDocumentCookie: test setup needs raw cookie access
+      document.cookie = `${name}=; Path=/; Max-Age=0`;
+    }
+  });
+
+  it("stores no session cookie on mount", async () => {
+    // The calculator mounts on every trade page, so anything it wrote here would
+    // land before the visitor had answered the banner or asked for anything.
+    // `qb_sid` is minted at capture instead, and `qb_asid` only on consent.
+    await mountAt(`/${trade.slug}`);
+
+    expect(sessionCookies()).toEqual([]);
   });
 });

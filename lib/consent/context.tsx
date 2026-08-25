@@ -14,6 +14,8 @@
 
 import { usePathname } from "next/navigation";
 import * as React from "react";
+import { CONSENT } from "@/config/consent";
+import { track } from "@/lib/analytics/track";
 import { readConsent, writeConsent } from "@/lib/consent/cookie";
 import { isInternalRoute } from "@/lib/consent/routes";
 
@@ -70,11 +72,38 @@ export function CookieConsentProvider({
     }
   }, []);
 
+  // The single door every choice passes through — `acceptAll`, `rejectAll` and
+  // `savePreferences` all land here, which is why the analytics event is fired
+  // here and not in the banner: a future fourth way to decide inherits it.
   const commit = React.useCallback((analyticsAds: boolean) => {
+    // Read the stored choice BEFORE overwriting it. Re-opening the banner from
+    // the footer and deciding again is one person changing their mind, not a
+    // second visitor, and counting it as one would inflate the accept rate this
+    // event exists to measure.
+    const previous = readConsent();
+
     writeConsent(analyticsAds);
     setAnalyticsGranted(analyticsAds);
     setDecided(true);
     setBannerOpen(false);
+
+    // Record the choice server-side. /api/events is NOT consent-gated, which is
+    // precisely what lets this capture a REJECTION — `quibo_consent` is a
+    // client-only cookie that never reaches us, so without this row the Pixel's
+    // coverage is unmeasurable in both directions. Bare payload: the choice and
+    // nothing else.
+    //
+    // Fired AFTER writeConsent, so `track()` resolves the session against the
+    // choice just made: accepting mints and reports a joinable id from this row
+    // onwards, rejecting reports an unstitched one and stores nothing. Getting
+    // that order wrong would store an analytics cookie for someone who had just
+    // declined analytics.
+    track("consent_choice", {
+      granted: analyticsAds,
+      category: CONSENT.CATEGORIES.ANALYTICS_ADS,
+      version: CONSENT.VERSION,
+      changed: previous !== null,
+    });
   }, []);
 
   const value = React.useMemo<ConsentContextValue>(

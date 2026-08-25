@@ -7,13 +7,23 @@
  * cannot be defended under Art. 7(1).
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
+import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { getTradeById, type Trade } from "@/config/trades";
 import { CookieConsentProvider } from "@/lib/consent/context";
+
+const trackMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics/track", () => ({ track: trackMock }));
 
 const found = getTradeById("plumber");
 if (!found)
@@ -25,7 +35,6 @@ function renderStep(over: { trade?: Trade } = {}) {
     <CookieConsentProvider>
       <CaptureStep
         trade={over.trade ?? trade}
-        sessionId="s-1"
         taxYear="2025/26"
         region="rest_of_uk"
         onBack={() => {}}
@@ -49,6 +58,10 @@ function labelled(text: string | RegExp) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // vi.fn() from vi.hoisted isn't covered by restoreAllMocks, and the capture
+  // helper reads the FIRST lead_captured call — a stale one would let a test
+  // assert against the previous test's payload.
+  trackMock.mockClear();
 });
 
 describe("CaptureStep", () => {
@@ -86,6 +99,64 @@ describe("CaptureStep", () => {
     cleanup();
     renderStep({ trade: other });
     expect(labelled(/what.s your trade/i)?.tagName).toBe("INPUT");
+  });
+
+  /**
+   * `lead_captured.consentAnalytics` is what makes the Meta Pixel's coverage
+   * knowable: the share of real captures carrying `true` IS the share Meta sees.
+   * It has to track the same `analyticsGranted` that gates the `Lead` pixel
+   * event a few lines below it in the component, or the metric would describe a
+   * different population than the one actually reported to Meta.
+   */
+  describe("consent state on lead_captured", () => {
+    /** Fill the form, tick consent, submit against a stubbed 201. */
+    async function captureLead() {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      renderStep();
+      fireEvent.change(labelled("Full name") as HTMLInputElement, {
+        target: { value: "Dave Smith" },
+      });
+      fireEvent.change(labelled("Mobile number") as HTMLInputElement, {
+        target: { value: "07700900123" },
+      });
+      fireEvent.change(labelled("Email") as HTMLInputElement, {
+        target: { value: "dave@example.com" },
+      });
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(submit());
+
+      await waitFor(() =>
+        expect(
+          trackMock.mock.calls.some(([event]) => event === "lead_captured"),
+        ).toBe(true),
+      );
+      const call = trackMock.mock.calls.find(
+        ([event]) => event === "lead_captured",
+      );
+      return call?.[1] as Record<string, unknown>;
+    }
+
+    it("records that the pixel did not see an unconsented capture", async () => {
+      // No stored choice: the visitor either rejected or never answered the
+      // banner. Both are invisible to Meta, and both must land here as false.
+      expect(await captureLead()).toMatchObject({ consentAnalytics: false });
+    });
+
+    it("records that the pixel saw a consented capture", async () => {
+      const value = { v: CONSENT.VERSION, analytics_ads: true, ts: 0 };
+      // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+      document.cookie = `${CONSENT.COOKIE_NAME}=${encodeURIComponent(
+        JSON.stringify(value),
+      )}; Path=/`;
+      expect(await captureLead()).toMatchObject({ consentAnalytics: true });
+      // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
+      document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0`;
+    });
   });
 
   it("posts nothing while consent is unticked", () => {

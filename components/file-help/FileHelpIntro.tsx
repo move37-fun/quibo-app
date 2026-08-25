@@ -28,13 +28,19 @@ export function FileHelpIntro({
   onPrepareReturn,
 }: {
   /**
-   * The lead this filing step belongs to, and the anonymous browser session. Both are
-   * threaded in ready for the future collection step to bind to; the informational shell
-   * doesn't read them yet, so they're intentionally left out of the destructure to avoid
-   * an unused-variable lint error.
+   * The lead this filing step belongs to, threaded in ready for the future
+   * collection step to bind to; the informational shell doesn't read it yet, so
+   * it's intentionally left out of the destructure to avoid an unused-variable
+   * lint error.
+   *
+   * A `sessionId` used to be threaded alongside it and was never read either.
+   * It is gone because its source is: the calculator no longer holds a
+   * mount-time session id to pass down. If the collection step needs the
+   * functional binding, it should call `getOrCreateFunctionalSessionId()` at
+   * the point of use rather than have one threaded through screens that don't
+   * use it.
    */
   leadId: string;
-  sessionId: string;
   /** Return to the DoneView. */
   onDone: () => void;
   /**
