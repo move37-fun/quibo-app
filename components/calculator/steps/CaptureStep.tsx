@@ -19,7 +19,10 @@ import {
 } from "@/components/ui/form";
 import { Spinner } from "@/components/ui/spinner";
 import { CONSENT } from "@/config/consent";
-import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
+import {
+  WEB_CONSENT_STATEMENT,
+  WHATSAPP_OPT_IN_STATEMENT,
+} from "@/config/consent-statements";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
@@ -56,6 +59,9 @@ const captureSchema = z.object({
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can get back to you.",
   }),
+  // OPTIONAL channel opt-in — a plain boolean with no `.refine`, unlike `consent` above.
+  // That difference is the whole point: declining WhatsApp must not block the capture.
+  whatsappOptIn: z.boolean(),
   // Optional free-text trade, shown only on the Other calculator. Follow-up
   // metadata only — never blocks submit and never feeds the calculation.
   selfDescribedTrade: z.string().trim().max(80).optional(),
@@ -102,6 +108,8 @@ function CaptureStep({
       mobile: "",
       email: "",
       consent: false,
+      // Unticked, like consent: no pre-ticking a consent of any kind.
+      whatsappOptIn: false,
       selfDescribedTrade: "",
     },
   });
@@ -138,6 +146,10 @@ function CaptureStep({
           mobile: values.mobile,
           email: values.email,
           consent: values.consent,
+          // Optional WhatsApp channel opt-in. Always sent as a real boolean, so the row
+          // records a decision either way — the route only treats an ABSENT field as
+          // "never asked", which a web capture never is.
+          whatsappOptIn: values.whatsappOptIn,
           ref: refValue,
           // Stamped onto the lead so anonymous calc_done events join back to it.
           sessionId,
@@ -279,6 +291,30 @@ function CaptureStep({
                       is still awaiting legal sign-off) can't retroactively change what
                       past consents meant. */}
                   {WEB_CONSENT_STATEMENT.text}
+                </FormLabel>
+                <FormMessage />
+              </FieldContent>
+            </FormItem>
+          )}
+        />
+
+        {/* Optional WhatsApp opt-in. Deliberately AFTER the consent box and visually
+            identical, but it carries no submit gate — see the schema comment. Its own
+            versioned wording, so the two statements can be re-worded independently. */}
+        <FormField
+          control={form.control}
+          name="whatsappOptIn"
+          render={({ field }) => (
+            <FormItem orientation="horizontal" className="mt-3">
+              <FormControl>
+                <Checkbox
+                  checked={field.value}
+                  onCheckedChange={(v) => field.onChange(v === true)}
+                />
+              </FormControl>
+              <FieldContent>
+                <FormLabel className="text-muted-foreground font-normal leading-snug">
+                  {WHATSAPP_OPT_IN_STATEMENT.text}
                 </FormLabel>
                 <FormMessage />
               </FieldContent>
