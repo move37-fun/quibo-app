@@ -1906,7 +1906,13 @@ git commit -m "feat(mfa): add audited admin recovery for a lost authenticator"
 
 ---
 
-### Task 8: Analytics
+### Task 8: Analytics — DONE INSIDE TASK 4
+
+> **Pulled forward during execution.** The three `track(...)` call sites are written in Tasks 4 and
+> 5, so leaving the union extension until here meant a knowingly-red `npm run typecheck` at two
+> intermediate commits — which the repo's **no green, no commit** rule forbids. The union was
+> therefore extended in Task 4 and committed with it. The steps below are the record of what was
+> done, not work still outstanding.
 
 **Files:**
 - Modify: `lib/analytics/track.ts` — extend `TrackEvent`

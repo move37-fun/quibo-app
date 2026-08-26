@@ -1,6 +1,6 @@
 # Multi-factor authentication for the customer dashboard — design
 
-**Date:** 2026-08-26 · **Status:** design, awaiting review · **Branch:** `feature/customer-dashboard-mfa`
+**Date:** 2026-08-26 · **Status:** implemented, both flags default-closed · **Branch:** `feature/customer-dashboard-mfa`
 
 Closes, when its gate is flipped, **Plaid attestation 4** — "MFA on the consumer-facing
 application where Plaid Link is deployed". Not attestation 8 (internal-systems MFA), which was
@@ -119,7 +119,18 @@ differently:
 - `requireCustomerSession()` — for Server Components. `redirect()`s to `/login`, `/login/verify`
   or `/dashboard/security` per the decision.
 - `requireCustomerApiSession()` — for Route Handlers. Returns `403 { error: "mfa_required" }`.
-  Routes must not redirect.
+  Routes must not redirect: an XHR would follow it and get HTML.
+
+**It returns three states, and signed-out carries no response** — a change made during
+implementation, once the three routes were actually read. They do not agree on their signed-out
+body: `/answers` and `/authorise` return `{ error: "unauthorized" }`, while
+`/bank-statements/submit` returns `{ ok: false, error: "Please sign in and try again." }` *and* also
+401s a session with no email, since ownership is derived from that address. Each of those is that
+route's own published contract, and rewriting a customer API's error body as a side effect of adding
+MFA is exactly the unrelated change that does not belong here. So the caller keeps owning its 401
+and the gate owns the MFA refusal — the part that is new, and the part that must be identical
+everywhere. (`unauthorized` keeps its American spelling: it is a wire-level error code, which the
+repo's naming rule exempts.)
 
 **`getCurrentProfile()`'s behaviour is not changed.** It is shared with the admin surface, and
 teaching it about MFA would alter staff behaviour as a side effect of a customer feature. It is
