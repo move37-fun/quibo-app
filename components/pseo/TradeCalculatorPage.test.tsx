@@ -2,8 +2,14 @@ import type { ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { PageView } from "@/components/analytics/PageView";
 import { getTradeById, type Trade } from "@/config/trades";
-import type { TownContent, TownLink, TradeContent } from "@/lib/content/types";
+import type {
+  TownContent,
+  TownLink,
+  TradeContent,
+  TradeLink,
+} from "@/lib/content/types";
 import { AreasWeCover } from "./AreasWeCover";
+import { OtherTrades } from "./OtherTrades";
 import { TradeCalculatorPage } from "./TradeCalculatorPage";
 
 // Declared type is Trade (not Trade | undefined) so the narrowing survives
@@ -147,6 +153,63 @@ describe("TradeCalculatorPage — areas we cover wiring", () => {
 
     expect(findElement(tree, AreasWeCover)?.props).toMatchObject({
       towns: [],
+    });
+  });
+});
+
+/** Two published trades, one of them the page's own — the filtering itself is
+ *  OtherTrades' job and is covered in OtherTrades.test.tsx. */
+function trades(): TradeLink[] {
+  return [
+    { id: "plumber", slug: "plumber-tax-calculator", plural: "plumbers" },
+    {
+      id: "electrician",
+      slug: "electrician-tax-calculator",
+      plural: "electricians",
+    },
+  ];
+}
+
+/**
+ * Cross-trade links are TOWN-ONLY, and that asymmetry is the whole point: with
+ * no town there is nothing to hold fixed while changing trade, and the footer
+ * already links every trade's canonical page from every page. Mounting it on the
+ * canonical page would duplicate the footer; omitting it from a town page leaves
+ * the gap this section was built to close. Same wiring-test rationale as above.
+ */
+describe("TradeCalculatorPage — cross-trade link wiring", () => {
+  it("mounts OtherTrades on a town page, carrying the current trade and town", () => {
+    const tree = TradeCalculatorPage({
+      content: content(),
+      town: town(),
+      trades: trades(),
+    });
+
+    const otherTrades = findElement(tree, OtherTrades);
+    expect(otherTrades).not.toBeNull();
+    expect(otherTrades?.props).toMatchObject({
+      currentTradeId: "plumber",
+      currentTradeName: "plumber",
+      townId: "newcastle",
+      townDisplayName: "Newcastle",
+      trades: trades(),
+    });
+  });
+
+  it("does NOT mount OtherTrades on the canonical page — the footer covers that axis", () => {
+    const tree = TradeCalculatorPage({ content: content(), trades: trades() });
+
+    expect(findElement(tree, OtherTrades)).toBeNull();
+  });
+
+  it("passes an empty trade list when trades is omitted, so OtherTrades renders nothing", () => {
+    // OtherTrades early-returns null on an empty list (see its own test); what
+    // matters HERE is that the template's `trades ?? []` fallback feeds it an
+    // array rather than leaving the prop undefined.
+    const tree = TradeCalculatorPage({ content: content(), town: town() });
+
+    expect(findElement(tree, OtherTrades)?.props).toMatchObject({
+      trades: [],
     });
   });
 });

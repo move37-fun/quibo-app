@@ -20,6 +20,7 @@ import type {
   TradeContent,
   TradeExpense,
   TradeFaq,
+  TradeLink,
 } from "./types";
 
 /** The literal suffix every trade URL carries, e.g. `electrician-tax-calculator`. */
@@ -86,6 +87,13 @@ interface TownLinkRow {
   is_priority: boolean;
   region_id: string;
   region: { display_name: string } | { display_name: string }[] | null;
+}
+
+/** Narrower than TradeRow on purpose: cross-trade links need only the id (to
+ *  derive the slug and exclude the current trade) and the display plural. */
+interface TradeLinkRow {
+  id: string;
+  display_plural: string;
 }
 
 /* ---- Mappers -------------------------------------------------------------- */
@@ -314,5 +322,41 @@ export async function listPublishedTowns(): Promise<TownLink[]> {
     displayName: t.displayName,
     regionId: t.regionId,
     regionDisplayName: t.regionDisplayName,
+  }));
+}
+
+/**
+ * Every published trade, for the town pages' cross-trade links.
+ *
+ * Reads `trades.is_published` rather than the static TRADES config on purpose.
+ * The slug is derivable from config, but publish state is NOT — it lives only in
+ * Supabase, and app/[slug]/[town]/page.tsx 404s on it. Linking from config would
+ * therefore emit links that look valid and 404, on every town page at once. The
+ * sitemap makes the same choice for the same reason (lib/content/sitemap.ts).
+ *
+ * THROWS on a query error, matching listPublishedTowns: a silently empty list
+ * would remove the whole section and read as a design choice rather than an
+ * outage. This adds no new failure surface — the town page already fails when
+ * the `trades` query fails, since getTradeContent reads the same table.
+ *
+ * Ordered by id in the query, so the render order is stable across requests
+ * rather than whatever Postgres returns.
+ */
+export async function listPublishedTrades(): Promise<TradeLink[]> {
+  const client = getServiceSupabase();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from("trades")
+    .select("id, display_plural")
+    .eq("is_published", true)
+    .order("id", { ascending: true });
+
+  throwOnQueryError("trades list", error);
+
+  return ((data as TradeLinkRow[] | null) ?? []).map((row) => ({
+    id: row.id,
+    slug: slugForTradeId(row.id),
+    plural: row.display_plural,
   }));
 }
