@@ -153,9 +153,49 @@ URL — not a second problem.)
 3. **Microsoft SNDS + JMRP** (free) — `Nh7wGbwpsF8EvPVQ4iR5QU`. The only way to see or
    influence Outlook reputation. We would never have learned about this junking without a
    human checking a junk folder.
-4. **DMARC `rua`** — `BvBX8cRD4oT1tMEBRfLEdr`. Still absent, so no reporting anywhere.
-   `p=none` did **not** cause the junking (`dmarc=pass`), so this is visibility now and
-   possible enforcement later.
+4. **DMARC `rua`** — `BvBX8cRD4oT1tMEBRfLEdr`. **Present since 18 Aug 2026, and reports are
+   arriving** — `p=none` did **not** cause the junking (`dmarc=pass`), so this was always
+   visibility now and possible enforcement later, never the deliverability fix. ⚠️ This
+   bullet said "still absent, so no reporting anywhere" for eight days after it stopped
+   being true; the wrong direction to be stale in, because it invites re-adding a `rua`
+   that already exists and a **second** `_dmarc` TXT voids DMARC entirely. Verified
+   authoritatively (`joaquin.ns.cloudflare.com`, 26 Aug 2026), exactly one record:
+
+   ```
+   _dmarc.quibo.co.uk. 300 IN TXT "v=DMARC1; p=none; rua=mailto:hello@quibo.co.uk;"
+   ```
+
+   **Receipt is confirmed, so the "the address is the suspect" check is closed:** four
+   aggregate reports have landed in `hello@quibo.co.uk` — google.com on 18, 21 and 24 Aug
+   (not daily; Google reports only on days it saw our mail) and protection.outlook.com on
+   20 Aug covering 18 Aug. Both receivers that matter are reporting.
+
+   **What is still NOT delivered is the reading, and that is the whole point of the task.**
+   Each report is a `.xml.gz` attachment arriving beside real customer mail in the support
+   inbox; two of the four were still unread at 26 Aug, and the Gmail connector exposes an
+   attachment id but no download, so an agent cannot open them either. A dedicated
+   analyser address is being appended to the `rua` list — additive, since `rua` takes a
+   comma-separated list, so `hello@` stays and no receiver's reporting clock resets.
+   **Nothing needs adding on our side for an external destination:** the
+   `<our-domain>._report._dmarc.<their-domain>` authorisation record is published by the
+   *analyser*, and Postmark's wildcard (`*._report._dmarc.dmarc.postmarkapp.com`) already
+   answers `v=DMARC1;`. Do **not** use Cloudflare's DMARC Management for this — it rides on
+   Email Routing, which adds MX at the apex, and Google Workspace owns those.
+
+   **Stick to `rua`; never add `ruf`.** Aggregate reports carry sending IPs, counts and
+   auth results only, which is why an analyser here processes no customer personal data
+   and `config/subprocessors.ts` and `/privacy` are unaffected. Failure reports carry
+   recipient addresses and message detail, and would change that answer.
+
+   **Only two streams can send as this domain, so step 2 is narrower than filed.** A DNS
+   sweep on 26 Aug found DKIM selectors `google`, `s1` and `s2` and nothing else: Google
+   Workspace (apex `include:_spf.google.com`) and SendGrid (`em1602.quibo.co.uk` →
+   `u111324503.wl004.sendgrid.net`, `v=spf1 include:sendgrid.net ~all`). The apex
+   `twilio-domain-verification` TXT is a bare ownership token with **no** MX, SPF or DKIM
+   beside it, so there is no Twilio email stream to align — the reports should confirm
+   this rather than being read as if a third stream were missing. There is also still no
+   `link.quibo.co.uk`, so link branding (item 1) remains undone, and no `sp=`, so
+   subdomains inherit `p=none` — set `sp=` explicitly whenever `p=` moves.
 
 ### The operational mitigation for the batch of ten — already built, no code needed
 

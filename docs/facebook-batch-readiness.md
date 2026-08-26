@@ -274,7 +274,9 @@ real form, and the trade pages carry the account hand-off — verified on produc
 
   *(The remainder of this entry was lost to the Things note cap — see "Why this file
   exists". Per commit 3e60ef0, turning off SendGrid click tracking resolved the junking, so
-  the branded-link fix is no longer the load-bearing one.)*
+  the branded-link fix is no longer the load-bearing one. The DMARC `rua` named here as
+  pending was added on 18 Aug 2026 and reports are arriving; what is still missing is
+  anything that reads them — see `docs/magic-link-signup-probe.md` §3 item 4.)*
 
 - **2026-08-19 — item 1 is ANSWERED: Gabriel answers WhatsApp.** The largest single risk on
   this list, and it closes as a naming decision rather than a build. He covers the first reply
