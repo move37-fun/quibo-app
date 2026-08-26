@@ -325,6 +325,17 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 
 ### Task 2: The checkbox on the capture step
 
+> ⚠️ **SUPERSEDED 2026-08-26 — do NOT implement the second checkbox described below.**
+> Gabriel asked whether we could force leads to tick this box; we can't (UK GDPR Art.
+> 7(4) — consent gating the service is not freely given, and Recital 32 rules out a
+> pre-ticked box entirely). The design that replaces this task folds WhatsApp into the
+> **existing** required consent statement instead of adding a second, optional one — see
+> the 2026-08-26 addendum at the foot of
+> [docs/superpowers/specs/2026-08-25-whatsapp-opt-in-design.md](../specs/2026-08-25-whatsapp-opt-in-design.md)
+> and [task-5-brief.md](../../../.superpowers/sdd/2026-08-25-whatsapp-opt-in/task-5-brief.md).
+> There is now one checkbox on `CaptureStep`, not two, and `WHATSAPP_OPT_IN_STATEMENT` is
+> deleted. Kept here for history rather than silently rewritten.
+
 Asks the question. A second, unticked-by-default checkbox that never blocks submission.
 
 **Files:**

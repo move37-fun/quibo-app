@@ -1,7 +1,9 @@
 # Capturing a WhatsApp opt-in, and honouring a "no"
 
 **Date:** 2026-08-25
-**Status:** implemented — shipped on this branch (`docs/whatsapp-opt-in-spec`)
+**Status:** superseded 2026-08-26 for the capture design — see the dated addendum at the
+foot of this document. The enforcement half below (three-state rule, send-path gate)
+still describes the shipped code unchanged.
 **Task:** Things — "Wire the productised WhatsApp opt-in at signup" (`FPeob341aUKUBmuzQk8uhP`, project: Self-filing engine, due 2026-08-26)
 
 ## The problem, restated correctly
@@ -241,3 +243,53 @@ Named explicitly so none of these looks handled.
 - **`/signup` untouched.**
 - **No backfill.** The 33 legacy rows stay `NULL`. That is the honest record, and inventing a
   value for them is precisely what the task warned against.
+
+## 2026-08-26 addendum — WhatsApp folded into the main consent statement
+
+**This supersedes the capture design above — the separate checkbox, `WHATSAPP_OPT_IN_STATEMENT`,
+and the wording-version columns are all removed.** The reasoning above (why a separate record
+existed, why three states, why the send path needed its own gate) is kept rather than deleted:
+it is what the enforcement half of this document still describes correctly, and it is the
+context that makes the change below intelligible rather than arbitrary.
+
+**Why.** Gabriel asked whether we could force leads to tick the WhatsApp box — i.e. make it a
+condition of submitting the capture form, the same way the marketing consent already is. We
+can't: under UK GDPR Art. 7(4), consent that is a condition of getting the service is not
+freely given, and Recital 32 rules out a pre-ticked box as consent at all. Either would fill
+`whatsapp_opt_in` with `true` values that mean nothing — and on rows that, once captured,
+cannot be repaired later (there is no re-consent flow).
+
+**The legitimate route to the same outcome.** The two `false` findings above were about
+*forcing* an answer, not about whether WhatsApp could be part of the required consent at all.
+`WEB_CONSENT_STATEMENT` already asks the subbie to agree to being contacted "by phone, text or
+email" about the service they came here for — that is not itself objectionable bundling,
+because being contacted about your own claim *is* the service. WhatsApp is simply a fourth
+channel for the same purpose. Naming it in that sentence, rather than carving it out into an
+optional second checkbox, is not the Art. 7(4) problem the task originally avoided: nothing
+about the required consent widens beyond "the ways we may reach you about the thing you asked
+for", and there is no separate, unrelated purpose being bundled in.
+
+**What changes, concretely:**
+- The separate checkbox and `WHATSAPP_OPT_IN_STATEMENT` are deleted. One checkbox remains: the
+  existing required consent, reworded to name WhatsApp (`WEB_CONSENT_STATEMENT`, version bumped
+  to `web-2026-08-whatsapp`).
+- `leads.whatsapp_opt_in` stops being a capture-time *answer* and becomes the live *permission
+  state*: `true` for every new web capture (the statement they agreed to names the channel),
+  `NULL` for imports and every pre-existing row (never asked under this statement), `false`
+  only via a future STOP or staff action.
+- `whatsapp_opt_in_statement_version` (and the matching migration column/comment) is dropped —
+  the wording version doing that job is now `consentStatementVersion`, already recorded.
+- The send guard (`lib/whatsapp/opt-in.ts`, `POST /api/admin/whatsapp/send`) is **unchanged**.
+  Its three-state rule (`null`/`undefined` allow, `true` allows, `false` refuses) already
+  behaves correctly under the new model — it never needed to know *why* a lead is `true` or
+  `null`, only whether either is `false`.
+
+**A defect this also fixes.** Under the old design an unticked optional box recorded `false` —
+*declined, permanently* — which could not distinguish "I don't want WhatsApp" from "I didn't
+read that second line". Under the new model there is no second line to miss: the only way to
+reach `whatsappOptIn: true` is to tick the one consent box that already gates submission, so
+`false` is reserved for an actual future withdrawal rather than being manufactured out of
+inattention on day one.
+
+See [task-5-brief.md](../../../.superpowers/sdd/2026-08-25-whatsapp-opt-in/task-5-brief.md) for
+the implementation brief this addendum accompanies.
