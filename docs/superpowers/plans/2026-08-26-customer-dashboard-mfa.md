@@ -29,10 +29,13 @@
 
 **Files:**
 - Create: `config/mfa.ts`
+- Modify: `lib/env.ts` — declare `CUSTOMER_MFA_ENABLED` and `CUSTOMER_MFA_REQUIRED` on `AppEnv`
 - Test: `config/mfa.test.ts`
 
 **Interfaces:**
 - Consumes: `readEnv` from `@/lib/env`.
+
+> `readEnv` takes `keyof AppEnv`, not `string`, so **both vars must be declared on the `AppEnv` interface in `lib/env.ts` or this task does not typecheck** (`TS2345: not assignable to parameter of type 'keyof AppEnv'`). The unit test mocks `@/lib/env`, so it passes green without them — the failure only surfaces at `npm run typecheck`. Declare them with the same doc-comment style as `CUSTOMER_DASHBOARD_ENABLED`.
 - Produces: `CUSTOMER_MFA_ENABLED: boolean`, `CUSTOMER_MFA_REQUIRED: boolean`.
 
 - [ ] **Step 1: Write the failing test**

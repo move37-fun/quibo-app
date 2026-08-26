@@ -76,6 +76,27 @@ export interface AppEnv {
    */
   CUSTOMER_DASHBOARD_ENABLED?: string;
   /**
+   * Per-environment gate for the customer MFA enrolment surface
+   * (/dashboard/security). Unset/absent ⇒ off (that page 404s and nobody can
+   * enrol). NON-secret. See config/mfa.ts.
+   *
+   * It does NOT gate per-user enforcement: a customer who already holds a
+   * verified factor is still challenged when this is unset, because switching
+   * the feature off must withdraw the enrolment UI without silently
+   * downgrading someone who relies on the factor they enrolled.
+   */
+  CUSTOMER_MFA_ENABLED?: string;
+  /**
+   * Whether EVERY customer must hold an MFA factor. Unset/absent ⇒ off, and
+   * DERIVED in config/mfa.ts as `REQUIRED && ENABLED` so setting this alone
+   * cannot demand a factor while the page to enrol one is dark. NON-secret.
+   *
+   * This is the flag that changes the funnel, so it is not ours to flip
+   * unilaterally — it waits on what Plaid requires for attestation 4, and it is
+   * the only thing that makes that attestation tickable.
+   */
+  CUSTOMER_MFA_REQUIRED?: string;
+  /**
    * Per-environment gate for the "Continue with Google" button on /login and
    * /signup. Unset/absent ⇒ off (the button does not render; the magic link is
    * the only route). NON-secret.
