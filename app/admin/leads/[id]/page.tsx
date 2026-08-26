@@ -84,17 +84,21 @@ function YesNo({ value }: { value: unknown }) {
 
 /**
  * Three-state opt-in badge. Deliberately NOT `YesNo`, which renders null as "No" — the
- * distinction between "never agreed" and "declined" is the entire point of the column,
+ * distinction between "never asked" and "declined" is the entire point of the column,
  * and collapsing it here would tell an operator that 33 legacy leads refused us.
  *
- * "Not yet agreed" rather than the old "Never asked": under the folded-in consent model
- * every new web capture is asked (it's the main consent checkbox), so `null` no longer
- * means the question was skipped — it means the lead predates WhatsApp being named in
- * that statement, which is a different claim about why no answer is on file.
+ * "Never asked" still holds under the folded-in consent model, for BOTH populations
+ * behind a null: pre-bump web leads were never asked about WhatsApp specifically (their
+ * consent predates the wording naming it), and imported leads were never shown
+ * WEB_CONSENT_STATEMENT at all — they agreed to a Meta lead-ads form's own wording
+ * instead. Neither is "one tick away from agreeing" the way the earlier "Not yet
+ * agreed" label implied, and an operator acts on both identically (no permission on
+ * record ⇒ the send guard allows), so one honest label covers both rather than
+ * threading `consent_method`/`import_batch_id` into this component to split them.
  */
 function OptInBadge({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
-    return <Badge variant="outline">Not yet agreed</Badge>;
+    return <Badge variant="outline">Never asked</Badge>;
   }
   return (
     <Badge variant={value ? "default" : "destructive"}>
