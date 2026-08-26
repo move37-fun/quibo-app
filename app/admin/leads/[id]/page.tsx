@@ -84,12 +84,17 @@ function YesNo({ value }: { value: unknown }) {
 
 /**
  * Three-state opt-in badge. Deliberately NOT `YesNo`, which renders null as "No" — the
- * distinction between "never asked" and "declined" is the entire point of the column,
+ * distinction between "never agreed" and "declined" is the entire point of the column,
  * and collapsing it here would tell an operator that 33 legacy leads refused us.
+ *
+ * "Not yet agreed" rather than the old "Never asked": under the folded-in consent model
+ * every new web capture is asked (it's the main consent checkbox), so `null` no longer
+ * means the question was skipped — it means the lead predates WhatsApp being named in
+ * that statement, which is a different claim about why no answer is on file.
  */
 function OptInBadge({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
-    return <Badge variant="outline">Never asked</Badge>;
+    return <Badge variant="outline">Not yet agreed</Badge>;
   }
   return (
     <Badge variant={value ? "default" : "destructive"}>
@@ -277,10 +282,6 @@ export default async function LeadDetailPage({
               <Field
                 label="WhatsApp"
                 value={<OptInBadge value={lead.whatsapp_opt_in} />}
-              />
-              <Field
-                label="WhatsApp wording version"
-                value={fmt(lead.whatsapp_opt_in_statement_version)}
               />
             </dl>
 

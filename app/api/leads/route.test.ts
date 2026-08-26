@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WHATSAPP_OPT_IN_STATEMENT } from "@/config/consent-statements";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 
 /**
@@ -119,55 +119,41 @@ describe("POST /api/leads — the tax year is mandatory", () => {
 });
 
 /**
- * The WhatsApp opt-in is the subbie's own answer, so unlike consent_method it IS read
- * from the request body. Two things must still hold: the wording version is stamped from
- * config (a caller must not be able to claim it showed different copy), and an absent
- * field stays undefined rather than becoming false — "never asked" and "declined" are
- * different records, and only one of them stops a message.
+ * The WhatsApp opt-in is no longer a separate answer: WEB_CONSENT_STATEMENT now names
+ * WhatsApp as one of the channels for the service, so a successful capture (which already
+ * requires `consent: true`) agrees to it as part of that one statement. The route sets
+ * `whatsappOptIn: true` unconditionally, server-side — there is no client-supplied value
+ * to trust or distrust.
  */
-describe("POST /api/leads — the WhatsApp opt-in", () => {
-  it("records a ticked opt-in with the wording version from config", async () => {
-    const res = await POST(post(body({ whatsappOptIn: true })));
+describe("POST /api/leads — the WhatsApp permission rides the main consent", () => {
+  it("records whatsappOptIn: true on every successful capture", async () => {
+    const res = await POST(post(body()));
     expect(res.status).toBe(201);
-    expect(saved.leads[0]).toMatchObject({
-      whatsappOptIn: true,
-      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
-    });
+    expect(saved.leads[0]).toMatchObject({ whatsappOptIn: true });
   });
 
-  it("records a declined opt-in, and still captures the lead", async () => {
-    // A "no" must never cost us the lead: the marketing consent is what gates capture.
+  it("ignores a client-supplied whatsappOptIn: false — it cannot suppress the permission", async () => {
+    // The field is server-determined now, exactly like consentMethod: a caller must not
+    // be able to talk its way out of a permission the statement it just agreed to grants.
     const res = await POST(post(body({ whatsappOptIn: false })));
     expect(res.status).toBe(201);
-    expect(saved.leads[0]).toMatchObject({
-      whatsappOptIn: false,
-      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
-    });
+    expect(saved.leads[0]).toMatchObject({ whatsappOptIn: true });
   });
 
-  it("leaves the opt-in undefined when the field is absent — never false", async () => {
+  it("writes no whatsappOptInStatementVersion — that field no longer exists", async () => {
     await POST(post(body()));
-    expect(saved.leads[0].whatsappOptIn).toBeUndefined();
-    expect(saved.leads[0].whatsappOptInStatementVersion).toBeUndefined();
+    expect(saved.leads[0]).not.toHaveProperty("whatsappOptInStatementVersion");
   });
+});
 
-  it("ignores a non-boolean opt-in rather than coercing it", async () => {
-    // "yes" is truthy; coercing it would manufacture a consent nobody gave.
-    await POST(post(body({ whatsappOptIn: "yes" })));
-    expect(saved.leads[0].whatsappOptIn).toBeUndefined();
-  });
-
-  it("ignores a client-supplied wording version", async () => {
-    await POST(
-      post(
-        body({
-          whatsappOptIn: true,
-          whatsappOptInStatementVersion: "forged-v9",
-        }),
-      ),
-    );
-    expect(saved.leads[0]).toMatchObject({
-      whatsappOptInStatementVersion: WHATSAPP_OPT_IN_STATEMENT.version,
-    });
+/**
+ * TRIPWIRE, not a feature test: /api/leads records a WhatsApp permission purely on the
+ * strength of WEB_CONSENT_STATEMENT.text naming the channel. If a future rewording drops
+ * "WhatsApp" from that sentence, `whatsappOptIn: true` above becomes an unfounded record —
+ * this test fails first and says why, rather than the drift going unnoticed.
+ */
+describe("WEB_CONSENT_STATEMENT — must name WhatsApp", () => {
+  it("mentions WhatsApp in the text a lead agrees to", () => {
+    expect(WEB_CONSENT_STATEMENT.text).toMatch(/WhatsApp/);
   });
 });

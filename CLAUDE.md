@@ -182,18 +182,25 @@ Consent *provenance* is recorded too, because `consent = true` alone can't be de
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
 through a script that **refuses to run without the provenance arguments**.
 
-A **WhatsApp channel opt-in** is captured on the same step and stored three-state:
-`leads.whatsapp_opt_in` is **nullable with no default**, because `NULL` means *never
-asked* — the 33 rows that predate it, and every import — and must stay distinguishable
-from a `false` that means *declined*. `POST /api/admin/whatsapp/send` refuses **only** an
-explicit `false` (403 `whatsapp_opt_in_declined`, audited as `denied`), so no existing
-lead was blocked when this shipped, and it is scoped to **WhatsApp only** — the main
-consent statement already covers "phone, text or email", so a WhatsApp refusal must never
-block an SMS. The wording is versioned separately (`WHATSAPP_OPT_IN_STATEMENT`) so the two
-statements can be re-worded independently. Note this was the send route's **first** consent
-check of any kind. The lookup resolves every row matching **either** the supplied `leadId`
-**or** the normalised phone number, and **a recorded decline on any matched row wins** over
-an ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
+**WhatsApp is one of the channels named in the main consent statement, not a separate
+opt-in.** An earlier design asked a second, optional checkbox; it was replaced on 26 Aug
+2026 after Gabriel asked whether leads could be forced to tick it — they can't (UK GDPR
+Art. 7(4): consent gating the service is not freely given; Recital 32 rules out
+pre-ticking). `WEB_CONSENT_STATEMENT` ([config/consent-statements.ts](config/consent-statements.ts))
+now names WhatsApp alongside phone, text and email as a channel for the service already
+being asked for, so `leads.whatsapp_opt_in` is set `true` server-side on every successful
+web capture — the client cannot suppress it. It is still **nullable, three-state, and the
+LIVE permission state rather than a capture-time answer**: `NULL` means *never asked under
+this statement* — the rows that predate the bump, and every import — and must stay
+distinguishable from a `false` that means *withdrawn* via some future STOP or staff
+action. `POST /api/admin/whatsapp/send` refuses **only** an explicit `false` (403
+`whatsapp_opt_in_declined`, audited as `denied`) — that guard is **unchanged** by this
+redesign, since it never needed to know *why* a lead is `true` or `null`, only whether
+either is `false` — and it is scoped to **WhatsApp only**, since the main consent
+statement covers every channel it names, so a WhatsApp refusal must never block an SMS.
+The lookup resolves every row matching **either** the supplied `leadId` **or** the
+normalised phone number, and **a recorded decline on any matched row wins** over an
+ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
 visible, escalatable blocked message, while wrongly sending to someone who declined is an
 unrecoverable breach. Still NOT built: **STOP/opt-out handling** — nothing in the inbound
 webhook honours a later "no", which is a WhatsApp Business Policy gap, not merely a nicety.

@@ -68,16 +68,23 @@ export interface Lead {
    */
   consentStatementVersion?: string;
   /**
-   * Whether the subbie agreed to be messaged on WhatsApp specifically.
+   * The LIVE permission state for messaging this subbie on WhatsApp — not merely a
+   * capture-time answer, because the statement that grants it can outlive the row it was
+   * given on (a future STOP or staff action can move it to `false` later).
    *
    * THREE-STATE, and the absent case is the reason this is not a plain boolean:
-   * absent/null means NEVER ASKED — every lead captured before this shipped, and every
-   * imported cohort — while `false` is a decision we must honour: it is the one state
-   * that must stop a WhatsApp send. ENFORCED by lib/whatsapp/opt-in.ts, wired into
-   * POST /api/admin/whatsapp/send: an explicit `false` refuses the send with a 403,
-   * `null`/`undefined` allow, and the rule governs the WhatsApp channel only — a decline
-   * never blocks an SMS, since the main consent statement already covers "phone, text or
-   * email".
+   *   true  = agreed via WEB_CONSENT_STATEMENT, which now names WhatsApp as one of the
+   *           channels for the service — every new web capture since the 2026-08-26
+   *           version bump sets this unconditionally, because reaching `/api/leads` with
+   *           `consent: true` means they agreed to that exact sentence.
+   *   null  = NEVER ASKED — every pre-existing row and every imported cohort, whose
+   *           consent wording (where recoverable at all) predates WhatsApp being named.
+   *   false = withdrawn, via a future STOP or staff action — the one state that must
+   *           stop a WhatsApp send.
+   * ENFORCED by lib/whatsapp/opt-in.ts, wired into POST /api/admin/whatsapp/send: an
+   * explicit `false` refuses the send with a 403, `null`/`undefined` allow, and the rule
+   * governs the WhatsApp channel only — a decline never blocks an SMS, since the main
+   * consent statement already covers "phone, text, WhatsApp or email".
    *
    * OPTIONAL rather than required like `taxYear`, because the cohort importer has no
    * answer to give and never will. A default of `false` would convert people who were
@@ -85,14 +92,6 @@ export interface Lead {
    * looks responsible.
    */
   whatsappOptIn?: boolean;
-  /**
-   * Which version of the WhatsApp opt-in wording they were shown
-   * (config/consent-statements.ts → `WHATSAPP_OPT_IN_STATEMENT.version`). Recorded for a
-   * DECLINE as well as an agreement: proving what someone was shown when they said no is
-   * the same Art. 7(1) problem as proving it when they said yes. Server-determined —
-   * never read from a request body, for the same reason as `consentStatementVersion`.
-   */
-  whatsappOptInStatementVersion?: string;
   /**
    * The `lead_import_batches` row carrying this lead's cohort-level provenance (form,
    * campaign, consent wording, export file, who imported it). Absent for organic web
@@ -262,12 +261,11 @@ export class SupabaseLeadStore implements LeadStore {
         consent_method: lead.consentMethod,
         consent_evidence_ref: lead.consentEvidenceRef ?? null,
         consent_statement_version: lead.consentStatementVersion ?? null,
-        // WhatsApp channel opt-in. NULL = never asked (every pre-existing row and every
-        // import), true = opted in, false = declined. Listed explicitly with `?? null`
-        // because this insert names its columns — an omitted key is silently dropped.
+        // WhatsApp permission state. NULL = never asked (every pre-existing row and every
+        // import), true = agreed via the consent statement (every new web capture), false
+        // = withdrawn. Listed explicitly with `?? null` because this insert names its
+        // columns — an omitted key is silently dropped.
         whatsapp_opt_in: lead.whatsappOptIn ?? null,
-        whatsapp_opt_in_statement_version:
-          lead.whatsappOptInStatementVersion ?? null,
         import_batch_id: lead.importBatchId ?? null,
         ref: lead.ref ?? null,
         session_id: lead.sessionId ?? null,

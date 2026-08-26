@@ -18,10 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import { CONSENT } from "@/config/consent";
-import {
-  WEB_CONSENT_STATEMENT,
-  WHATSAPP_OPT_IN_STATEMENT,
-} from "@/config/consent-statements";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { getTradeById, type Trade } from "@/config/trades";
 import { CookieConsentProvider } from "@/lib/consent/context";
 
@@ -70,8 +67,9 @@ afterEach(() => {
 describe("CaptureStep", () => {
   it("pre-ticks nothing and keeps submit disabled until consent is given", () => {
     renderStep();
-    // By name, not position: there are two checkboxes on this step now, and only this
-    // one gates submit.
+    // Back to one checkbox on this step (the separate WhatsApp opt-in is gone), but the
+    // query stays name-scoped rather than reverting to a bare role query — it survives a
+    // future field added to this form without silently starting to match the wrong box.
     const box = screen.getByRole("checkbox", {
       name: /I agree that Quibo/i,
     });
@@ -175,76 +173,5 @@ describe("CaptureStep", () => {
     renderStep();
     fireEvent.submit(submit().closest("form") as HTMLFormElement);
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  /**
-   * The WhatsApp opt-in is OPTIONAL and must behave unlike the consent box beside it:
-   * unticked by default (no pre-ticking, same Art. 7 rule), but never a second gate on
-   * submit. A subbie who declines WhatsApp still gets their figure.
-   */
-  describe("the WhatsApp opt-in", () => {
-    /** Fill the form and submit against a stubbed 201; returns the posted JSON body. */
-    async function submitCapture(tickWhatsApp: boolean) {
-      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
-          status: 201,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
-      renderStep();
-      fireEvent.change(labelled("Full name") as HTMLInputElement, {
-        target: { value: "Dave Smith" },
-      });
-      fireEvent.change(labelled("Mobile number") as HTMLInputElement, {
-        target: { value: "07700900123" },
-      });
-      fireEvent.change(labelled("Email") as HTMLInputElement, {
-        target: { value: "dave@example.com" },
-      });
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
-      );
-      if (tickWhatsApp) {
-        fireEvent.click(
-          screen.getByRole("checkbox", { name: /Message me on WhatsApp/i }),
-        );
-      }
-      fireEvent.click(submit());
-
-      await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
-      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
-      return JSON.parse(String(init.body)) as Record<string, unknown>;
-    }
-
-    it("is not pre-ticked, and does not gate submit", () => {
-      renderStep();
-      const wa = screen.getByRole("checkbox", {
-        name: /Message me on WhatsApp/i,
-      });
-      expect(wa.getAttribute("aria-checked")).toBe("false");
-      // Marketing consent ALONE enables submit. If this ever fails, the opt-in has
-      // become a second gate and an optional channel is blocking the service.
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
-      );
-      expect(submit().disabled).toBe(false);
-    });
-
-    it("renders the opt-in wording from config, not a retyped copy", () => {
-      // The lead row stores WHATSAPP_OPT_IN_STATEMENT.version; a hard-coded string here
-      // would let the shown wording drift from the recorded one.
-      renderStep();
-      expect(screen.getByText(WHATSAPP_OPT_IN_STATEMENT.text)).toBeTruthy();
-    });
-
-    it("posts false when the opt-in is left unticked, and still captures", async () => {
-      expect(await submitCapture(false)).toMatchObject({
-        whatsappOptIn: false,
-      });
-    });
-
-    it("posts true when the opt-in is ticked", async () => {
-      expect(await submitCapture(true)).toMatchObject({ whatsappOptIn: true });
-    });
   });
 });

@@ -41,20 +41,21 @@ export type { WhatsAppTemplate };
  *     have seen options that no longer appear anywhere in our own history of the thread.
  *  3. `category === "UTILITY"` — drops the two MARKETING `first20_refund_followup`
  *     templates. Deliberate and default-closed: marketing templates carry stricter
- *     opt-in requirements, and WEB_CONSENT_STATEMENT does not name WhatsApp at all
- *     (it says "phone, text or email"). A utility message about the customer's own
- *     in-flight request is defensible on that consent; a marketing one is not. Widen
- *     this only alongside the consent wording.
+ *     opt-in requirements. A utility message about the customer's own in-flight request
+ *     is defensible on the main consent (WEB_CONSENT_STATEMENT — "phone, text, WhatsApp
+ *     or email" as of the 2026-08-26 version bump); a marketing one is not. Widen this
+ *     only alongside its own sign-off.
  *
- *     ⚠️ The `WHATSAPP_OPT_IN_STATEMENT` this branch adds (lib/whatsapp/opt-in.ts) does
- *     NOT clear that bar on its own — do not read its existence as "the consent wording
- *     changed, widen away". The legacy cohort's `whatsapp_opt_in` is `NULL` (never
- *     asked), and `whatsAppSendAllowed`'s not-`false` rule treats `NULL` as ALLOW, so
+ *     ⚠️ WEB_CONSENT_STATEMENT now naming WhatsApp does NOT clear that bar on its own —
+ *     do not read the version bump as "the consent wording changed, widen away". The
+ *     legacy cohort's `whatsapp_opt_in` is `NULL` (never asked, consent predates the
+ *     bump), and `whatsAppSendAllowed`'s not-`false` rule treats `NULL` as ALLOW, so
  *     widening this rule today would send MARKETING templates to the ~28 leads who never
- *     opted in to anything we can produce evidence of. Widening still needs (a) its own
+ *     agreed to anything we can produce evidence of. Widening still needs (a) its own
  *     sign-off on the marketing wording, AND (b) swapping the gate's `!== false` check
  *     for a strict `=== true` — the not-`false` rule that is correct for a utility
- *     message about the customer's own request is the wrong rule for marketing.
+ *     message about the customer's own request is the wrong rule for marketing, and
+ *     `=== true` is also the only check that correctly excludes those ~28 `NULL` rows.
  *
  * Anything malformed is skipped rather than thrown on: a single odd content must not
  * empty the whole picker.
