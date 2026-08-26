@@ -289,11 +289,22 @@ describe("customerGateDecision", () => {
     ).toBe("allow");
   });
 
-  // Not reachable in practice (aal2 implies a factor was used), so this pins
-  // that the function answers rather than throwing on a state we do not expect.
-  it("allows an unenrolled customer somehow at aal2", () => {
+  // aal2 WITHOUT a factor is reachable, not hypothetical: enrol, reach aal2,
+  // then unenrol. The session keeps the assurance level it earned while the
+  // factor it earned it with is gone.
+  //
+  // So the level must not be read as evidence of a factor. Under mandatory MFA
+  // that customer owes a new one — answering "allow" here would let them sit
+  // indefinitely with no factor, which is the hole in mandatory mode.
+  it("asks a customer who unenrolled mid-session to enrol again when mandatory", () => {
     expect(
       customerGateDecision({ enrolled: false, level: "aal2", required: true }),
+    ).toBe("enrol");
+  });
+
+  it("allows a customer who unenrolled mid-session while MFA is optional", () => {
+    expect(
+      customerGateDecision({ enrolled: false, level: "aal2", required: false }),
     ).toBe("allow");
   });
 });

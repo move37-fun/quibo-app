@@ -78,7 +78,15 @@ lib/auth/mfa-gate.ts   (pure, no I/O, exhaustively unit-tested)
 | false | aal1 | true | `enrol` | Mandatory: route to enrolment, do **not** lock out. |
 | true | aal1 | any | `challenge` | **The load-bearing row.** A verified factor exists, so it is enforced regardless of `required` — otherwise the factor exists and protects nothing. |
 | true | aal2 | any | `allow` | Second factor presented. |
-| false | aal2 | any | `allow` | Not reachable in practice; allowed rather than erroring. |
+| false | aal2 | false | `allow` | Unenrolled mid-session — see below. |
+| false | aal2 | true | `enrol` | Same state, but they owe a factor. |
+
+**The last two rows were corrected by writing the test.** The spec first called
+`enrolled: false, level: aal2` unreachable and allowed it outright. It is reachable — enrol, reach
+`aal2`, then unenrol; the session keeps the assurance level it earned while the factor that earned
+it is gone. So **the level must never be read as evidence that a factor exists**, and under
+mandatory MFA that customer owes a new one. Allowing them would have let a mandatory-MFA customer
+sit indefinitely with no factor, which is the hole in mandatory mode.
 
 **Unverified factors are ignored entirely.** A customer who opens the QR code and closes the tab
 has an `unverified` factor; treating that as `enrolled` would lock them out of their own tax
