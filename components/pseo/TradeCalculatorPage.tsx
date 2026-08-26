@@ -17,7 +17,12 @@
 import { PageView } from "@/components/analytics/PageView";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import type { TownContent, TownLink, TradeContent } from "@/lib/content/types";
+import type {
+  TownContent,
+  TownLink,
+  TradeContent,
+  TradeLink,
+} from "@/lib/content/types";
 import { AreasWeCover } from "./AreasWeCover";
 import { CalculatorSection } from "./CalculatorSection";
 import { FaqSection } from "./FaqSection";
@@ -25,6 +30,7 @@ import { FinalCta } from "./FinalCta";
 import { Hero } from "./Hero";
 import { HowItWorks } from "./HowItWorks";
 import { LocalBlock } from "./LocalBlock";
+import { OtherTrades } from "./OtherTrades";
 import { TrustStripFixed } from "./TrustStripFixed";
 import { WhatYouCanClaim } from "./WhatYouCanClaim";
 import { WorkedExample } from "./WorkedExample";
@@ -35,6 +41,7 @@ export function TradeCalculatorPage({
   paperPostEnabled,
   accountsEnabled,
   areas,
+  trades,
 }: {
   content: TradeContent;
   /** Present on the town variant; omit for the canonical trade page. */
@@ -47,6 +54,10 @@ export function TradeCalculatorPage({
   /** Published towns for the internal-link section. Fetched in page.tsx and
    *  prop-drilled, so this template stays a pure render with no data access. */
   areas?: TownLink[];
+  /** Published trades for the cross-trade links. Fetched only by the TOWN route —
+   *  the canonical page holds no town to link across, and the footer already
+   *  covers trade-level linking, so it passes nothing. */
+  trades?: TradeLink[];
 }) {
   const { trade } = content;
   const townName = town?.displayName;
@@ -109,6 +120,19 @@ export function TradeCalculatorPage({
         towns={areas ?? []}
         currentTownId={town?.id}
       />
+
+      {/* 7c · Other trades in this town — CROSS-TRADE TOWN LINKS.
+          Town pages only: without a town there is nothing to hold fixed, and the
+          footer already links every trade's canonical page. */}
+      {town && (
+        <OtherTrades
+          currentTradeId={trade.id}
+          currentTradeName={trade.name}
+          townId={town.id}
+          townDisplayName={town.displayName}
+          trades={trades ?? []}
+        />
+      )}
 
       {/* 8 · How it works — FIXED */}
       <HowItWorks />

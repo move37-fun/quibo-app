@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -68,10 +68,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const profile = await getCurrentProfile();
-  if (!profile) {
+  // Session AND assurance level. The 401 body is this route's own published
+  // contract, so the gate reports signed-out without dictating one; the MFA
+  // refusal is a 403, because the caller IS authenticated and only owes a
+  // factor. Both must land before any authorisation or charge happens.
+  const gate = await requireCustomerApiSession();
+  if (gate.status === "signed-out") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (gate.status === "mfa-required") return gate.response;
+  const { profile } = gate;
 
   let body: { leadId?: unknown; acknowledgedFlagCodes?: unknown };
   try {

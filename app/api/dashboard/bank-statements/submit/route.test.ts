@@ -27,8 +27,29 @@ const state = vi.hoisted(() => ({
   cases: [{ leadId: "lead-1" }] as { leadId: string }[],
 }));
 
-vi.mock("@/lib/admin/session", () => ({
-  getCurrentProfile: async () => state.profile,
+/**
+ * The route now gates on session AND assurance level. Whether the MFA half
+ * refuses is a knob rather than derived from fake factors — the decision is
+ * covered exhaustively in lib/auth/mfa-gate.test.ts, so this file only has to
+ * prove the route HONOURS a refusal.
+ *
+ * Note this gate reports signed-out WITHOUT a response body: this route's 401 is
+ * `{ ok: false, error: "Please sign in and try again." }`, its own contract,
+ * and it also 401s a session with no email — both stay the route's business.
+ */
+const mfaGateRefuses = vi.fn(() => false);
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () => {
+    if (!state.profile) return { status: "signed-out" };
+    if (mfaGateRefuses()) {
+      const { NextResponse } = await import("next/server");
+      return {
+        status: "mfa-required",
+        response: NextResponse.json({ error: "mfa_required" }, { status: 403 }),
+      };
+    }
+    return { status: "ok", profile: state.profile };
+  },
 }));
 
 const findAdoptableCases = vi.hoisted(() => vi.fn());
@@ -117,6 +138,16 @@ describe("POST /api/dashboard/bank-statements/submit", () => {
     state.profile = null;
     const res = await POST(post("lead-1"));
     expect(res.status).toBe(401);
+    expect(submitStatementsForVerifiedCase).not.toHaveBeenCalled();
+  });
+
+  // 403 rather than 401, and nothing stored: the caller is a known customer who
+  // has not presented their second factor. A statement upload is exactly the
+  // kind of thing a stolen magic link should not reach.
+  it("403s a caller who owes a second factor, and stores nothing", async () => {
+    mfaGateRefuses.mockReturnValueOnce(true);
+    const res = await POST(post("lead-1"));
+    expect(res.status).toBe(403);
     expect(submitStatementsForVerifiedCase).not.toHaveBeenCalled();
   });
 

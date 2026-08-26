@@ -60,8 +60,22 @@ const getCurrentProfile = vi.fn(async () => ({
   display_name: null,
   avatar_url: null,
 }));
-vi.mock("@/lib/admin/session", () => ({
-  getCurrentProfile: () => getCurrentProfile(),
+/**
+ * The page now gates through requireCustomerSession, which resolves the profile
+ * AND the MFA assurance level. This stub keeps `getCurrentProfile` as the knob
+ * every test below already drives, and reproduces only the signed-out redirect
+ * — the MFA decisions are asserted where they live, in
+ * lib/auth/customer-session.test.ts.
+ */
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerSession: async () => {
+    const profile = await getCurrentProfile();
+    if (!profile) {
+      const { redirect } = await import("next/navigation");
+      redirect("/login");
+    }
+    return profile;
+  },
 }));
 
 const findAdoptableCases = vi.fn(

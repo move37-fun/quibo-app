@@ -80,7 +80,20 @@ export type AuditAction =
    * the same afterwards. `outcome` is always "success" — the refusals here are a bad
    * request or a failed write, not a guard denying a permitted action.
    */
-  | "thread_handled";
+  | "thread_handled"
+  /**
+   * An admin cleared a CUSTOMER's MFA factor. Recorded because it is an MFA
+   * BYPASS: afterwards an emailed magic link on its own re-opens that person's
+   * claim. Same class of event as login_link_generated — a way in was created —
+   * which is why that route is fail-closed on this row.
+   *
+   * It exists at all because Supabase issues no recovery codes and customer
+   * sign-in is magic-link only, so a lost authenticator has no self-service
+   * route back. Confirming the caller really is the account holder is a HUMAN
+   * step; this row records which admin vouched for it, which is what makes that
+   * judgement auditable rather than invisible.
+   */
+  | "customer_mfa_unenrolled";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

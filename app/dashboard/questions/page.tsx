@@ -21,7 +21,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -51,8 +51,9 @@ export default async function QuestionsPage({
   // POST /api/dashboard/answers, which is the surface that actually writes.
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
+  // Session AND assurance level — see app/dashboard/page.tsx for why this sits
+  // after the flag checks rather than before them.
+  const profile = await requireCustomerSession();
 
   // VERIFIED session email ONLY — never a request param, exactly as
   // app/dashboard/page.tsx does it (see lib/live-questions/adopt.ts's module
