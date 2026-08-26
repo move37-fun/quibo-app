@@ -97,7 +97,7 @@ jobs:
       - name: Setup Supabase CLI
         # Pin to an exact version once the flow is validated (avoids a CLI release
         # silently changing `db push` prompt/flag behaviour).
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           version: latest
 
