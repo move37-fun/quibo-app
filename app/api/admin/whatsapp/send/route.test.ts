@@ -26,6 +26,14 @@ const state = vi.hoisted(() => ({
   ],
   templatesOk: true,
   inserted: null as Record<string, unknown> | null,
+  /** Rows the mocked `leads` select returns — the opt-in lookup reads these. */
+  leadRows: [] as {
+    id: string;
+    mobile: string | null;
+    whatsapp_opt_in: boolean | null;
+  }[],
+  /** When set, the mocked `leads` select fails instead of returning leadRows. */
+  leadsError: null as { message: string } | null,
 }));
 
 const PROFILE = { id: "u-1", email: "gabriel@move37.fun", role: "admin" };
@@ -44,16 +52,33 @@ vi.mock("@/lib/admin/audit", () => ({
 
 vi.mock("@/lib/admin/data", () => ({
   getAdminSupabase: () => ({
-    from: () => ({
-      insert: (row: Record<string, unknown>) => {
-        state.inserted = row;
+    from: (table: string) => {
+      if (table === "leads") {
+        // `select(...)` is awaited directly (no filter — lead mobiles are free text, so
+        // matching happens in code), hence a thenable rather than a plain object.
         return {
           select: () => ({
-            single: async () => ({ data: { id: "m1", ...row }, error: null }),
+            // biome-ignore lint/suspicious/noThenProperty: mimics Supabase's thenable query builder, which is what the route's unfiltered select awaits.
+            then: (resolve: (v: unknown) => unknown) =>
+              resolve(
+                state.leadsError
+                  ? { data: null, error: state.leadsError }
+                  : { data: state.leadRows, error: null },
+              ),
           }),
         };
-      },
-    }),
+      }
+      return {
+        insert: (row: Record<string, unknown>) => {
+          state.inserted = row;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: "m1", ...row }, error: null }),
+            }),
+          };
+        },
+      };
+    },
   }),
 }));
 
@@ -107,6 +132,8 @@ beforeEach(() => {
   state.windowOpen = true;
   state.templatesOk = true;
   state.inserted = null;
+  state.leadRows = [];
+  state.leadsError = null;
   logAdminAction.mockClear();
   sendWhatsAppTemplate.mockClear();
   sendWhatsAppMessage.mockClear();
@@ -237,5 +264,133 @@ describe("what gets recorded", () => {
       metadata?: Record<string, unknown>;
     };
     expect(entry.metadata).not.toHaveProperty("templateSid");
+  });
+});
+
+/**
+ * THE CONSENT GATE. Before this, the route consulted no consent state whatsoever — admin
+ * auth, the 24h window and template approval were the only guards. The rule refuses ONLY
+ * an explicit decline, so every legacy lead (opt-in null) keeps working.
+ */
+describe("the WhatsApp opt-in gate", () => {
+  it("refuses a WhatsApp send to a lead who declined, and audits the denial", async () => {
+    // Exercises the ID path IN ISOLATION: the matched row's mobile is deliberately a
+    // DIFFERENT number from the request's `to`, so this only passes if the id branch
+    // itself is doing the work — a phone-number fallback could not rescue it.
+    const LEAD_ID = "11111111-1111-4111-8111-111111111111";
+    state.leadRows = [
+      { id: LEAD_ID, mobile: "07911 000111", whatsapp_opt_in: false },
+    ];
+    const res = await POST(
+      req({ to: CONTACT, body: "hello", leadId: LEAD_ID }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: "whatsapp_opt_in_declined",
+    });
+    // Nothing was sent, and the refusal is on the record.
+    expect(state.inserted).toBeNull();
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "denied",
+        metadata: expect.objectContaining({
+          reason: "whatsapp_opt_in_declined",
+        }),
+      }),
+    );
+  });
+
+  it("allows a WhatsApp send to a lead who opted in", async () => {
+    state.leadRows = [{ id: "lead-1", mobile: CONTACT, whatsapp_opt_in: true }];
+    const res = await POST(req({ to: CONTACT, body: "hello" }));
+    expect(res.status).toBe(200);
+  });
+
+  it("allows a WhatsApp send to a lead who was never asked", async () => {
+    state.leadRows = [{ id: "lead-1", mobile: CONTACT, whatsapp_opt_in: null }];
+    const res = await POST(req({ to: CONTACT, body: "hello" }));
+    expect(res.status).toBe(200);
+  });
+
+  it("allows a WhatsApp send when no lead matches the number", async () => {
+    state.leadRows = [];
+    const res = await POST(req({ to: CONTACT, body: "hello" }));
+    expect(res.status).toBe(200);
+  });
+
+  it("matches a declined lead whose mobile is stored as free text", async () => {
+    // leads.mobile is whatever the subbie typed. A raw compare would miss this row and
+    // silently message someone who said no.
+    // NB: a real-format UK mobile (07911…), not the 07700 900xxx Ofcom "drama" range —
+    // that range parses but is isValid()=false (see lib/admin/phone.test.ts), so it
+    // would (correctly) fail to normalise and defeat the very match this test proves.
+    state.leadRows = [
+      { id: "lead-1", mobile: "07911 123456", whatsapp_opt_in: false },
+    ];
+    const res = await POST(req({ to: "+447911123456", body: "hello" }));
+    expect(res.status).toBe(403);
+  });
+
+  it("still TEXTS a lead who declined WhatsApp", async () => {
+    // The main consent statement covers "phone, text or email". A WhatsApp refusal must
+    // not withdraw a consent the subbie never withdrew.
+    state.leadRows = [
+      { id: "lead-1", mobile: CONTACT, whatsapp_opt_in: false },
+    ];
+    const res = await POST(req({ to: CONTACT, body: "hello", channel: "sms" }));
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a TEMPLATE send to a lead who declined", async () => {
+    // A template is deliverable outside the 24h window, so without this the gate would
+    // be bypassable by exactly the nudge it most needs to stop.
+    state.leadRows = [
+      { id: "lead-1", mobile: CONTACT, whatsapp_opt_in: false },
+    ];
+    const res = await POST(
+      req({ to: CONTACT, contentSid: SID, variables: { "1": "Dave" } }),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses when a stale leadId matches no row but the number belongs to a lead who declined", async () => {
+    // THE BYPASS THIS FIX CLOSES. A leadId that resolves to nothing (stale, deleted,
+    // duplicate) must not let a decline recorded against the SAME PHONE NUMBER, on a
+    // different row, go unheard. Preferring the id and stopping there — as the first
+    // version of this guard did — would return `undefined` (no record either way) and
+    // allow, for exactly the person who said no.
+    const STALE_LEAD_ID = "99999999-9999-4999-8999-999999999999";
+    state.leadRows = [
+      { id: "lead-real", mobile: CONTACT, whatsapp_opt_in: false },
+    ];
+    const res = await POST(
+      req({ to: CONTACT, body: "hello", leadId: STALE_LEAD_ID }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: "whatsapp_opt_in_declined",
+    });
+    // The denial must be attributable to the lead who actually declined, not to the
+    // stale id from the request body (which points at nothing) — otherwise this refusal
+    // is invisible on every lead detail page, including the one it should appear on.
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadId: "lead-real",
+        outcome: "denied",
+      }),
+    );
+  });
+
+  it("allows the send but marks the audit row when the opt-in lookup itself fails", async () => {
+    // A Supabase error is "we don't know", not "no record" — the send still goes ahead
+    // (fail open, same as a genuine no-match), but the audit trail must be able to tell
+    // the two apart rather than reading identically to an ordinary allowed send.
+    state.leadsError = { message: "connection reset" };
+    const res = await POST(req({ to: CONTACT, body: "hello" }));
+    expect(res.status).toBe(200);
+    const entry = logAdminAction.mock.calls.at(-1)?.[0] as {
+      metadata?: Record<string, unknown>;
+    };
+    expect(entry.metadata?.optInLookupFailed).toBe(true);
   });
 });

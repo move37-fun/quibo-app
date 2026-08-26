@@ -40,18 +40,24 @@
  *  obvious later implementation — reducing the pool by the restricted amount —
  *  inflates every subsequent year's allowance, and would reconcile perfectly.
  *
- *  ⚠️ A STATED LIMITATION, INHERITED RATHER THAN CHOSEN HERE: this whole feature
- *  is only ever REACHED when the case has at least one `motor_and_fuel` bank
- *  line (`hasMotorSpend` in lib/live-questions/questions.ts gates the vehicle
- *  roster, and every question in this file's flow — method, acquisition, CO2,
- *  private use — sits behind that roster). A subbie who bought a car this year
- *  but pays for fuel in cash, or whose statement never shows a motor merchant,
- *  is never asked any of these questions, gets no allowance and produces no
- *  withheld reason either — the case looks exactly like one with no car at
- *  all. This is a product decision about the gate itself, not something this
- *  module can fix by computing harder: the fix would be asking the roster
- *  question unconditionally, the way `use_of_home_hours` and
- *  `turnover_declared` already are, and that is out of scope for this file.
+ *  ✅ THE `motor_and_fuel` GATE THAT USED TO LIMIT THIS FEATURE IS GONE
+ *  (2026-08-25). It is recorded here because the limitation was stated here,
+ *  and a reader who finds the old wording elsewhere should treat it as stale.
+ *  This flow used to be reachable ONLY when the case had at least one
+ *  `motor_and_fuel` bank line: `hasMotorSpend` gated the vehicle roster, and
+ *  every question in this file's flow — method, acquisition, CO2, private use —
+ *  sits behind that roster. So a subbie who bought a car but pays for fuel in
+ *  cash was never asked, got no allowance, and produced no withheld reason
+ *  either — indistinguishable from a subbie with no car. Worse, parsing and
+ *  categorisation are admin-triggered and default off, so on quibo-live the gate
+ *  had never once opened (33 leads, 0 parsed statements, 0 proposals).
+ *
+ *  The roster is now asked UNCONDITIONALLY, the way `use_of_home_hours` and
+ *  `turnover_declared` are, with an explicit "no vehicle" answer as the way out
+ *  — see the reasoning at the gate in lib/live-questions/questions.ts. What is
+ *  reachable is therefore decided by the customer's own answer, not by what the
+ *  categoriser happened to see. Everything else about this module is unchanged:
+ *  it still withholds per vehicle rather than estimating.
  */
 import { canonicalTaxYear } from "@/config/live-questions";
 import type { Pence } from "@/lib/statement-parse/money";

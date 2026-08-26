@@ -82,6 +82,31 @@ function YesNo({ value }: { value: unknown }) {
   );
 }
 
+/**
+ * Three-state opt-in badge. Deliberately NOT `YesNo`, which renders null as "No" — the
+ * distinction between "never asked" and "declined" is the entire point of the column,
+ * and collapsing it here would tell an operator that 33 legacy leads refused us.
+ *
+ * "Never asked" still holds under the folded-in consent model, for BOTH populations
+ * behind a null: pre-bump web leads were never asked about WhatsApp specifically (their
+ * consent predates the wording naming it), and imported leads were never shown
+ * WEB_CONSENT_STATEMENT at all — they agreed to a Meta lead-ads form's own wording
+ * instead. Neither is "one tick away from agreeing" the way the earlier "Not yet
+ * agreed" label implied, and an operator acts on both identically (no permission on
+ * record ⇒ the send guard allows), so one honest label covers both rather than
+ * threading `consent_method`/`import_batch_id` into this component to split them.
+ */
+function OptInBadge({ value }: { value: unknown }) {
+  if (value === null || value === undefined) {
+    return <Badge variant="outline">Never asked</Badge>;
+  }
+  return (
+    <Badge variant={value ? "default" : "destructive"}>
+      {value ? "Opted in" : "Declined"}
+    </Badge>
+  );
+}
+
 /** Coloured status badge (payment/declaration states) via lib/admin/status.ts. */
 function StatusBadge({ value }: { value: unknown }) {
   const s = statusStyle(value);
@@ -257,6 +282,10 @@ export default async function LeadDetailPage({
                     "—"
                   )
                 }
+              />
+              <Field
+                label="WhatsApp"
+                value={<OptInBadge value={lead.whatsapp_opt_in} />}
               />
             </dl>
 
