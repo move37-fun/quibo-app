@@ -174,13 +174,40 @@ URL — not a second problem.)
    Each report is a `.xml.gz` attachment arriving beside real customer mail in the support
    inbox; two of the four were still unread at 26 Aug, and the Gmail connector exposes an
    attachment id but no download, so an agent cannot open them either. A dedicated
-   analyser address is being appended to the `rua` list — additive, since `rua` takes a
-   comma-separated list, so `hello@` stays and no receiver's reporting clock resets.
+   analyser address is going on the `rua` list. Postmark DMARC Digests was chosen, and the
+   record to apply is:
+
+   ```
+   v=DMARC1; p=none; pct=100; rua=mailto:re+fd5skrion9z@dmarc.postmarkapp.com; sp=none; aspf=r;
+   ```
+
    **Nothing needs adding on our side for an external destination:** the
    `<our-domain>._report._dmarc.<their-domain>` authorisation record is published by the
-   *analyser*, and Postmark's wildcard (`*._report._dmarc.dmarc.postmarkapp.com`) already
-   answers `v=DMARC1;`. Do **not** use Cloudflare's DMARC Management for this — it rides on
-   Email Routing, which adds MX at the apex, and Google Workspace owns those.
+   *analyser*, and `quibo.co.uk._report._dmarc.dmarc.postmarkapp.com` already answers
+   `v=DMARC1;` through Postmark's wildcard. Do **not** use Cloudflare's DMARC Management for
+   this — it rides on Email Routing, which adds MX at the apex, and Google Workspace owns
+   those.
+
+   ⚠️ **Two things about that record are worth knowing before anyone reads it as a no-op.**
+
+   **It REPLACES `hello@quibo.co.uk` rather than appending to it** — `rua` takes a
+   comma-separated list, and this record carries one entry, so the Quibo-side copy stops.
+   That is a genuine trade, not an oversight: it fixes the actual complaint (zips landing
+   beside customer support mail) at the cost of any fallback, so if the Postmark account
+   ever lapses we go blind **and nothing tells us**, which is precisely the failure this
+   task exists to end. Keeping both is one line and costs only the clutter —
+   `rua=mailto:hello@quibo.co.uk,mailto:re+fd5skrion9z@dmarc.postmarkapp.com;` — and the
+   tidier long-run answer is a dedicated `dmarc@quibo.co.uk` alias rather than dropping the
+   in-domain copy altogether. TTL is 300, so reversing either way takes five minutes.
+
+   **`pct=100`, `aspf=r` and `sp=none` change nothing today — they spell out the defaults
+   the bare record was already taking.** But `sp=none` stops being a no-op at step 3: it is
+   now **explicit**, so moving `p=` to `quarantine` will **not** carry subdomains with it,
+   where previously they inherited whatever `p=` said. Anyone doing step 3 will otherwise
+   believe they enforced the whole domain and have enforced only the apex. In practice no
+   Quibo mail has a header-From at a subdomain — DMARC keys off the header From, not
+   SendGrid's `em1602` envelope — so this leaves subdomains spoofable after enforcement
+   rather than breaking a live stream. Set `sp=` deliberately when `p=` moves.
 
    **Stick to `rua`; never add `ruf`.** Aggregate reports carry sending IPs, counts and
    auth results only, which is why an analyser here processes no customer personal data
