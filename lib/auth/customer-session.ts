@@ -107,7 +107,10 @@ export async function requireCustomerApiSession(): Promise<CustomerApiGate> {
   if (!gate.signedIn) {
     return {
       ok: false,
-      response: NextResponse.json({ error: "unauthenticated" }, { status: 401 }),
+      response: NextResponse.json(
+        { error: "unauthenticated" },
+        { status: 401 },
+      ),
     };
   }
   if (gate.decision !== "allow") {
