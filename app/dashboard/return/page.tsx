@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 
@@ -47,8 +47,9 @@ export default async function PreparedReturnPage({
   // questions flow, which is itself dark while the taxonomy is unsigned.
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
+  // Session AND assurance level — see app/dashboard/page.tsx for why this sits
+  // after the flag checks rather than before them.
+  const profile = await requireCustomerSession();
 
   // VERIFIED session email ONLY, never a request param — findAdoptableCases has
   // no session of its own and trusts this call site to have verified it.

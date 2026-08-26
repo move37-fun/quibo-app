@@ -1,7 +1,8 @@
 /**
  * POST /api/dashboard/answers — persist one live-question answer.
  *
- * Session-gated customer endpoint (Supabase auth cookie via getCurrentProfile,
+ * Session-gated customer endpoint (Supabase auth cookie via
+ * requireCustomerApiSession, which also enforces the MFA assurance level,
  * not the admin gate — this is /dashboard, not /admin). Called once per Answer
  * produced by components/dashboard/QuestionRunner.tsx: a single individual
  * question, or one call per merchant group out of the batch sweep — this route
@@ -30,7 +31,7 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import {
   isVehicleKind,
@@ -354,10 +355,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const profile = await getCurrentProfile();
-  if (!profile) {
+  // Session AND assurance level. The 401 body is this route's own published
+  // contract, so the gate reports signed-out without dictating one; a caller
+  // who owes a second factor gets 403, because they ARE authenticated.
+  const gate = await requireCustomerApiSession();
+  if (gate.status === "signed-out") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (gate.status === "mfa-required") return gate.response;
+  const { profile } = gate;
 
   let body: { leadId?: unknown; answer?: unknown };
   try {

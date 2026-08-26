@@ -91,7 +91,24 @@ export type TrackEvent =
   // register rather than a completed signup — the same relationship
   // filing_route_chosen's "post" has to a delivered PDF. Survives the navigation
   // because the default tracker POSTs with `keepalive`.
-  | "account_prompt_clicked";
+  | "account_prompt_clicked"
+  // A customer turned two-step sign-in on or off, and a failed challenge.
+  //
+  // These three exist to answer ONE question: what share of customers actually
+  // enrol while MFA is optional. That adoption rate is the input to the
+  // deferred mandatory-vs-optional decision (config/mfa.ts), so measuring it
+  // is what makes that call answerable with data rather than a guess — and
+  // `mfa_challenge_failed` is the counterweight, since an enrolment rate worth
+  // acting on has to come with the friction it causes.
+  //
+  // NO PAYLOAD, deliberately. A factor id is session material, and an
+  // enrolment count is derivable from the rows themselves. These fire from
+  // /dashboard and /login/verify, which are not consent-suppressed, so they
+  // carry `sessionKnown` like everything else — expect most rows to be
+  // unjoinable and count them rather than joining them.
+  | "mfa_enrolled"
+  | "mfa_unenrolled"
+  | "mfa_challenge_failed";
 
 /** Arbitrary, JSON-serialisable event payload. */
 export type TrackPayload = Record<string, unknown>;

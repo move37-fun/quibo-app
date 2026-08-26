@@ -31,6 +31,12 @@ const state = vi.hoisted(() => ({
     id: string;
     email: string | null;
   } | null,
+  /**
+   * Whether the MFA gate refuses this caller. The decision itself is covered
+   * exhaustively in lib/auth/mfa-gate.test.ts and lib/auth/customer-session.
+   * test.ts, so this route only needs to prove it HONOURS the refusal.
+   */
+  mfaRequired: false,
   cases: [
     {
       leadId: "lead-1",
@@ -92,9 +98,24 @@ vi.mock("@/lib/recompute/second-check", () => ({
   runSecondCheck: () => state.secondCheckFlags,
 }));
 
-vi.mock("@/lib/admin/session", () => ({
-  getCurrentProfile: async () => state.profile,
-}));
+vi.mock("@/lib/auth/customer-session", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    requireCustomerApiSession: async () => {
+      if (!state.profile) return { status: "signed-out" };
+      if (state.mfaRequired) {
+        return {
+          status: "mfa-required",
+          response: NextResponse.json(
+            { error: "mfa_required" },
+            { status: 403 },
+          ),
+        };
+      }
+      return { status: "ok", profile: state.profile };
+    },
+  };
+});
 vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: async () => state.cases,
 }));
@@ -157,6 +178,7 @@ beforeEach(() => {
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   state.profile = { id: "profile-1", email: "subbie@example.com" };
+  state.mfaRequired = false;
   state.cases = [
     {
       leadId: "lead-1",
@@ -178,6 +200,17 @@ beforeEach(() => {
 });
 
 describe("POST /api/dashboard/authorise — one authorisation per lead", () => {
+  // The sharpest place for the MFA gate to hold: this route authorises a real
+  // tax return AND can charge a saved card, so a caller who owes a second
+  // factor must be refused BEFORE any of that — and with a status, never a
+  // redirect, since the dashboard calls it with fetch.
+  it("403s a caller who owes a second factor, before authorising or charging", async () => {
+    state.mfaRequired = true;
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "mfa_required" });
+  });
+
   it("refuses a second authorisation and takes NO second fee", async () => {
     // The double-charge path found on production, 21 Aug 2026: the "done" state
     // lived only in AuthorisationFlow's client state, so a reload re-offered the
