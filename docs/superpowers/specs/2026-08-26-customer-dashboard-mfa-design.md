@@ -113,8 +113,14 @@ differently:
 - `requireCustomerApiSession()` — for Route Handlers. Returns `403 { error: "mfa_required" }`.
   Routes must not redirect.
 
-**`getCurrentProfile()` is not modified.** It is shared with the admin surface, and changing what
-it means would alter staff behaviour as a side effect of a customer feature.
+**`getCurrentProfile()`'s behaviour is not changed.** It is shared with the admin surface, and
+teaching it about MFA would alter staff behaviour as a side effect of a customer feature. It is
+*refactored* though, and the distinction matters: its profile lookup is extracted into an exported
+`profileForUserId(user)` which `getCurrentProfile` then calls, so the gate can reuse the role
+resolution — including its least-privilege fallback for a missing `profiles` row — without a
+second `getUser()` round trip, having already fetched the user for `factors`. The extraction is
+behaviour-preserving and is proven so by the existing tests passing **unedited**; if one needs
+changing, the extraction was wrong.
 
 **Enforcement lives in one place only.** `/auth/callback` is deliberately left alone: it keeps
 redirecting to `signedInHomePath()`, and the gate on the destination bounces to the challenge.
