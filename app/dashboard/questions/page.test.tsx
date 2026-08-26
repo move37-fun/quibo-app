@@ -289,6 +289,15 @@ describe("/dashboard/questions", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -342,6 +351,15 @@ describe("/dashboard/questions", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
 
@@ -390,6 +408,15 @@ describe("/dashboard/questions", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
+      },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
       },
     ]);
 

@@ -190,11 +190,14 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // FOUR unconditional questions with zero proposals: use_of_home_hours,
-    // turnover_declared, cis_materials_declared and disposal_proceeds. None can
-    // be answered by a bank line — a sale is money IN, so the categoriser never
-    // sees it either, and the CIS materials figure is on paper we never read.
-    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
+    // FIVE unconditional questions with zero proposals: use_of_home_hours,
+    // turnover_declared, cis_materials_declared, disposal_proceeds and — since
+    // 2026-08-25 — vehicle_roster. None can be answered by a bank line: a sale
+    // is money IN, so the categoriser never sees it; the CIS materials figure is
+    // on paper we never read; and a vehicle bought or run in cash leaves no
+    // merchant group at all, which is exactly why the roster stopped being gated
+    // on categorised motor spend.
+    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -232,6 +235,15 @@ describe("/dashboard", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
+      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
@@ -257,8 +269,10 @@ describe("/dashboard", () => {
     render(element);
     // buildQuestions([proposal], [], null) => confirm_batch +
     // use_of_home_hours + turnover_declared + cis_materials_declared +
-    // disposal_proceeds = 5.
-    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
+    // disposal_proceeds + vehicle_roster = 6. The roster joined the
+    // unconditional set on 2026-08-25; this proposal is a builders' merchant,
+    // so there is no motor spend and the roster is offered with a way out.
+    expect(screen.getByText(/6 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("button", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -295,6 +309,15 @@ describe("/dashboard", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
+      },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -352,6 +375,15 @@ describe("/dashboard", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
+      },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
       },
     ]);
     loadCaseProposals.mockResolvedValue({
@@ -426,6 +458,15 @@ describe("/dashboard", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
+      },
+      // Unconditional since 2026-08-25: an EMPTY roster is the "no vehicle"
+      // answer. Nothing in a bank statement reveals a vehicle bought or run
+      // in cash, so it is asked of everyone rather than only of a case with
+      // categorised motor spend.
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [],
       },
     ]);
     loadCaseProposals.mockResolvedValue({

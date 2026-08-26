@@ -67,7 +67,12 @@ afterEach(() => {
 describe("CaptureStep", () => {
   it("pre-ticks nothing and keeps submit disabled until consent is given", () => {
     renderStep();
-    const box = screen.getByRole("checkbox");
+    // Back to one checkbox on this step (the separate WhatsApp opt-in is gone), but the
+    // query stays name-scoped rather than reverting to a bare role query — it survives a
+    // future field added to this form without silently starting to match the wrong box.
+    const box = screen.getByRole("checkbox", {
+      name: /I agree that Quibo/i,
+    });
     expect(box.getAttribute("aria-checked")).toBe("false");
     expect(submit().disabled).toBe(true);
     fireEvent.click(box);
@@ -127,7 +132,9 @@ describe("CaptureStep", () => {
       fireEvent.change(labelled("Email") as HTMLInputElement, {
         target: { value: "dave@example.com" },
       });
-      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
+      );
       fireEvent.click(submit());
 
       await waitFor(() =>

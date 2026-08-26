@@ -113,13 +113,58 @@ export function buildQuestions(
   // question below, and neither can be skipped — HMRC's rule is per vehicle, so
   // "what did you choose?" has nothing to hang on until "which vehicles?" is
   // answered.
+  //
+  // UNCONDITIONAL, like use_of_home_hours and turnover_declared below, and for
+  // the same reason: NO BANK LINE CAN ANSWER IT. Owning a vehicle is not a
+  // merchant group, so gating the roster on `motorSpend` — the categoriser
+  // having produced a `motor_and_fuel` group — answered "does this subbie
+  // drive?" with evidence that cannot contain the answer. A subbie who buys fuel
+  // in cash, or whose car predates the statements, was never asked, got no
+  // mileage claim and no allowance, and produced no withheld reason either:
+  // silent in both directions. The gate also made the whole vehicle feature
+  // unreachable in practice — parsing and categorisation are admin-triggered and
+  // default off, so on quibo-live `motorSpend` had been false for every lead
+  // there has ever been (33 leads, 0 parsed statements, 0 proposals,
+  // 2026-08-25). Mileage is computed from these ANSWERS alone (see
+  // `computeExpenses`), never from a bank line, so the gate suppressed a claim
+  // its evidence had no bearing on — at 45p/mile the largest deduction this
+  // product can produce for most subbies. Decided 2026-08-25 (the to-do "Decide
+  // whether the car capital-allowance questions should fire without categorised
+  // motor spend"); do not "fix" this back into a gated question.
+  //
+  // `allowNone` is what makes it safe to ask everyone: with no motor spend the
+  // customer can answer "no vehicle" and move on, and that empty answer is a
+  // settled "no" rather than an outstanding question. With motor spend it stays
+  // false and today's behaviour is unchanged — that spend has to belong to a
+  // vehicle, so an empty roster is re-asked rather than accepted.
   const roster = rosteredVehicles(byId);
+  const rosterId = questionId("vehicle_roster");
   if (motorSpend && roster.length === 0) {
-    const id = questionId("vehicle_roster");
-    questions.push({ id, kind: "vehicle_roster", known: knownVehicles });
+    questions.push({
+      id: rosterId,
+      kind: "vehicle_roster",
+      known: knownVehicles,
+      allowNone: false,
+    });
     // Nothing motor-related can be asked until this is answered, and asking the
     // rest out of order would show questions we may be about to withdraw.
     return questions;
+  }
+  if (!motorSpend && !answered.has(rosterId)) {
+    questions.push({
+      id: rosterId,
+      kind: "vehicle_roster",
+      known: knownVehicles,
+      allowNone: true,
+    });
+    // DELIBERATELY NO EARLY RETURN, unlike the motor-spend branch above. That
+    // return exists so we don't show motor questions we may be about to
+    // withdraw — but there is no motor spend here, so the only questions below
+    // are the case-level ones (use of home, turnover, CIS materials, disposal),
+    // and no roster answer can withdraw any of them. Returning here instead
+    // would put every subbie through a lone vehicle screen before they could
+    // reach the questions that were previously their whole flow. The motor
+    // block below is skipped on its own, since an unanswered roster is empty.
   }
 
   // A method (and this year's miles) for every rostered vehicle. Gated on
@@ -128,7 +173,14 @@ export function buildQuestions(
   // the locked method stated rather than offered (see the Question type). Gating
   // on the lock instead would carry the method forward correctly and silently
   // drop the mileage, which is the more expensive half.
-  if (motorSpend) {
+  //
+  // Gated on the ROSTER, not on `motorSpend`: a vehicle the customer has just
+  // listed needs a method whether or not the categoriser ever saw a fuel line —
+  // that is the whole point of asking the roster unconditionally, since mileage
+  // is computed from this answer alone. When there IS motor spend the roster is
+  // non-empty by the early return above, so nothing changes for a case that
+  // could reach here before.
+  if (roster.length > 0) {
     for (const vehicle of roster) {
       const id = questionId("motor_method", vehicle.id);
       if (answered.has(id)) continue;
@@ -399,16 +451,21 @@ export function buildQuestions(
   }
 
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
-  // ABSENCE is a question, not a conclusion. Only on actuals, and only when
-  // there is evidence of a vehicle at all — including a vehicle the customer
-  // revealed by answering a cash withdrawal or unknown merchant as fuel.
+  // ABSENCE is a question, not a conclusion. Only on actuals, and only for a
+  // vehicle the customer has actually rostered.
+  //
+  // "Evidence of a vehicle" is now the ROSTER ANSWER, not a bank line. It used
+  // to be `motorSpend`, which meant the subbie most likely to have unrecorded
+  // tax/MOT/insurance — the one whose statements show no motor spend at all —
+  // was the one never asked about it. A car bought and run in cash is exactly
+  // the case Aaron's point is about, and it was the case the gate excluded.
   //
   // ONE PER ACTUALS VEHICLE, not one per case: two vans on actual costs have two
   // sets of tax/MOT/insurance, and a single case-level question would collect
   // one figure for both — an under-claim that reads as a complete answer. The
   // mileage vehicles of a mixed-method subbie are skipped entirely, since the
   // flat rate already covers their running costs.
-  if (motorSpend) {
+  if (roster.length > 0) {
     for (const vehicleId of vehiclesOnMethod(caseMethods, "actuals")) {
       const vehicle = roster.find((v) => v.id === vehicleId);
       if (!vehicle) continue;
