@@ -175,11 +175,23 @@ URL — not a second problem.)
    inbox; two of the four were still unread at 26 Aug, and the Gmail connector exposes an
    attachment id but no download, so an agent cannot open them either. A dedicated
    analyser address is going on the `rua` list. Postmark DMARC Digests was chosen, and the
-   record to apply is:
+   record is **applied and verified live** as of 26 Aug 2026:
 
    ```
    v=DMARC1; p=none; pct=100; rua=mailto:re+fd5skrion9z@dmarc.postmarkapp.com; sp=none; aspf=r;
    ```
+
+   Verified identical on **both** authoritative nameservers (`joaquin` and `maya`) **and**
+   both `1.1.1.1` and `8.8.8.8`, so it had already propagated. **Exactly one `_dmarc` TXT
+   record**, so the two-record trap was avoided. Sending config confirmed untouched: apex
+   SPF, the `s1` DKIM CNAME and the `em1602` SPF all intact.
+
+   ⚠️ **DNS is verified; delivery to Postmark is NOT yet proven, and those are different
+   claims.** This is the same shape as a Worker secret that is listed by name but empty —
+   the record is provably correct, and the **first digest is the first evidence the pipeline
+   works end to end**. Receivers batch per UTC day, so the first reports under the new
+   address are due 27-28 Aug. If none has arrived by 29 Aug, suspect the Postmark side, not
+   the DNS.
 
    **Nothing needs adding on our side for an external destination:** the
    `<our-domain>._report._dmarc.<their-domain>` authorisation record is published by the
@@ -190,8 +202,11 @@ URL — not a second problem.)
 
    ⚠️ **Two things about that record are worth knowing before anyone reads it as a no-op.**
 
-   **It REPLACES `hello@quibo.co.uk` rather than appending to it** — `rua` takes a
-   comma-separated list, and this record carries one entry, so the Quibo-side copy stops.
+   **It REPLACED `hello@quibo.co.uk` rather than appending to it** — `rua` takes a
+   comma-separated list, and this record carries one entry, so the Quibo-side copy has
+   stopped, and the external-destination record above is now **load-bearing** where it was
+   previously irrelevant: with no in-domain address left, if Postmark ever drops that
+   authorisation, reporting stops **silently**.
    That is a genuine trade, not an oversight: it fixes the actual complaint (zips landing
    beside customer support mail) at the cost of any fallback, so if the Postmark account
    ever lapses we go blind **and nothing tells us**, which is precisely the failure this
