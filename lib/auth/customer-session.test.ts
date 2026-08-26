@@ -137,16 +137,14 @@ describe("requireCustomerSession", () => {
 });
 
 describe("requireCustomerApiSession", () => {
-  it("401s a signed-out caller", async () => {
+  // Signed-out deliberately carries NO response: the three existing customer
+  // routes each publish their own 401 body, and this feature does not rewrite
+  // them. Pinning that here is what stops someone "tidying up" by giving this
+  // branch a response and silently changing three customer APIs.
+  it("reports signed-out without dictating a response body", async () => {
     const { requireCustomerApiSession } = await import("./customer-session");
     const gate = await requireCustomerApiSession();
-    expect(gate.ok).toBe(false);
-    if (!gate.ok) {
-      expect(gate.response.status).toBe(401);
-      await expect(gate.response.json()).resolves.toEqual({
-        error: "unauthenticated",
-      });
-    }
+    expect(gate).toEqual({ status: "signed-out" });
   });
 
   // A route must never redirect — an XHR would follow it and get HTML back
@@ -155,8 +153,8 @@ describe("requireCustomerApiSession", () => {
     state.user = { ...SIGNED_IN, factors: [{ status: "verified" }] };
     const { requireCustomerApiSession } = await import("./customer-session");
     const gate = await requireCustomerApiSession();
-    expect(gate.ok).toBe(false);
-    if (!gate.ok) {
+    expect(gate.status).toBe("mfa-required");
+    if (gate.status === "mfa-required") {
       expect(gate.response.status).toBe(403);
       await expect(gate.response.json()).resolves.toEqual({
         error: "mfa_required",
@@ -170,15 +168,19 @@ describe("requireCustomerApiSession", () => {
     state.required = true;
     const { requireCustomerApiSession } = await import("./customer-session");
     const gate = await requireCustomerApiSession();
-    expect(gate.ok).toBe(false);
-    if (!gate.ok) expect(gate.response.status).toBe(403);
+    expect(gate.status).toBe("mfa-required");
+    if (gate.status === "mfa-required") {
+      expect(gate.response.status).toBe(403);
+    }
   });
 
   it("passes an allowed caller through with their profile", async () => {
     state.user = { ...SIGNED_IN, factors: [] };
     const { requireCustomerApiSession } = await import("./customer-session");
     const gate = await requireCustomerApiSession();
-    expect(gate.ok).toBe(true);
-    if (gate.ok) expect(gate.profile.email).toBe("subbie@example.com");
+    expect(gate.status).toBe("ok");
+    if (gate.status === "ok") {
+      expect(gate.profile.email).toBe("subbie@example.com");
+    }
   });
 });

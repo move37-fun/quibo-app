@@ -95,32 +95,38 @@ export async function requireCustomerSession(): Promise<Profile> {
 }
 
 export type CustomerApiGate =
-  | { ok: true; profile: Profile }
-  | { ok: false; response: NextResponse };
+  | { status: "signed-out" }
+  | { status: "mfa-required"; response: NextResponse }
+  | { status: "ok"; profile: Profile };
 
 /**
- * Gate a customer Route Handler. Mirrors requireAdminApi's shape so call sites
- * read the same way: `if (!gate.ok) return gate.response;`.
+ * Gate a customer Route Handler.
+ *
+ * THREE STATES, NOT TWO, AND SIGNED-OUT CARRIES NO RESPONSE. This does not
+ * mirror requireAdminApi's `{ ok, response }` shape, because the three existing
+ * customer routes do not agree on their signed-out body — `/answers` and
+ * `/authorise` return `{ error: "unauthorized" }` while
+ * `/bank-statements/submit` returns `{ ok: false, error: "Please sign in and
+ * try again." }`. Each of those is that route's own published contract, and
+ * rewriting a customer API's error body as a side effect of adding MFA is
+ * exactly the kind of unrelated change that does not belong here. So the caller
+ * keeps owning its 401, and this owns the MFA refusal — the part that is new,
+ * and the part that must be identical everywhere.
+ *
+ * (`unauthorized` keeps its American spelling deliberately: it is a wire-level
+ * error code, which the repo's naming rule exempts from British spelling.)
  */
 export async function requireCustomerApiSession(): Promise<CustomerApiGate> {
   const gate = await readCustomerGate();
-  if (!gate.signedIn) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: "unauthenticated" },
-        { status: 401 },
-      ),
-    };
-  }
+  if (!gate.signedIn) return { status: "signed-out" };
   if (gate.decision !== "allow") {
     // 403, not 401: they ARE authenticated, they simply have not presented the
     // factor. A 401 would invite the client to re-run sign-in, which would land
     // them back here at aal1 — a loop rather than a fix.
     return {
-      ok: false,
+      status: "mfa-required",
       response: NextResponse.json({ error: "mfa_required" }, { status: 403 }),
     };
   }
-  return { ok: true, profile: gate.profile };
+  return { status: "ok", profile: gate.profile };
 }
