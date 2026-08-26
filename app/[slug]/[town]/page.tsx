@@ -7,6 +7,7 @@ import {
   getTownContent,
   getTradeContent,
   listPublishedTowns,
+  listPublishedTrades,
 } from "@/lib/content/store";
 import { readEnv } from "@/lib/env";
 
@@ -44,10 +45,13 @@ export default async function TownTradePage({
   params: Promise<{ slug: string; town: string }>;
 }) {
   const { slug, town } = await params;
-  const [content, townContent, areas] = await Promise.all([
+  // Four parallel reads, all cached together by the route's 300s ISR window, so
+  // the cross-trade list costs no extra round trip in the critical path.
+  const [content, townContent, areas, trades] = await Promise.all([
     getTradeContent(slug),
     getTownContent(town),
     listPublishedTowns(),
+    listPublishedTrades(),
   ]);
 
   // Publish gate: the trade AND the town must both be published.
@@ -66,6 +70,7 @@ export default async function TownTradePage({
       // Server-side, same reason as the flag above.
       accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
       areas={areas}
+      trades={trades}
     />
   );
 }
