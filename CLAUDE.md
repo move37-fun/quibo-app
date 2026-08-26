@@ -180,8 +180,32 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — S
 otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`, and both require a `taxYear`** — `leads.tax_year` is NOT NULL with **no default** (12 Aug 2026), required on the `Lead` type, and validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). It stays out of the estimate, which is always computed on the signed-off 2025/26 rates, but it decides which year's rules a claim runs under downstream, so a lead without one couldn't be worked.
 Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
-through a script that **refuses to run without the provenance arguments**. **Still not built:** consent
-**withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
+through a script that **refuses to run without the provenance arguments**.
+
+**WhatsApp is one of the channels named in the main consent statement, not a separate
+opt-in.** An earlier design asked a second, optional checkbox; it was replaced on 26 Aug
+2026 after Gabriel asked whether leads could be forced to tick it — they can't (UK GDPR
+Art. 7(4): consent gating the service is not freely given; Recital 32 rules out
+pre-ticking). `WEB_CONSENT_STATEMENT` ([config/consent-statements.ts](config/consent-statements.ts))
+now names WhatsApp alongside phone, text and email as a channel for the service already
+being asked for, so `leads.whatsapp_opt_in` is set `true` server-side on every successful
+web capture — the client cannot suppress it. It is still **nullable, three-state, and the
+LIVE permission state rather than a capture-time answer**: `NULL` means *never asked under
+this statement* — the rows that predate the bump, and every import — and must stay
+distinguishable from a `false` that means *withdrawn* via some future STOP or staff
+action. `POST /api/admin/whatsapp/send` refuses **only** an explicit `false` (403
+`whatsapp_opt_in_declined`, audited as `denied`) — that guard is **unchanged** by this
+redesign, since it never needed to know *why* a lead is `true` or `null`, only whether
+either is `false` — and it is scoped to **WhatsApp only**, since the main consent
+statement covers every channel it names, so a WhatsApp refusal must never block an SMS.
+The lookup resolves every row matching **either** the supplied `leadId` **or** the
+normalised phone number, and **a recorded decline on any matched row wins** over an
+ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
+visible, escalatable blocked message, while wrongly sending to someone who declined is an
+unrecoverable breach. Still NOT built: **STOP/opt-out handling** — nothing in the inbound
+webhook honours a later "no", which is a WhatsApp Business Policy gap, not merely a nicety.
+
+**Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
 deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
 13 Aug 2026, is [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts): a pure, tested declaration of
 every store holding lead data and what must happen to each. **It deletes nothing** — it is the reviewable
@@ -288,8 +312,9 @@ on a row count. Hold both, because each alone reads misleadingly:
   `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
   absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
   19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
-  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 3 `internal`,
-  both refused. The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
+  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 5 `internal`
+  (33 rows — two more rehearsal leads were relabelled `internal` by PR #397, up from the 3 below), both refused.
+  The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
   is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
 - Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
   **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
@@ -309,7 +334,9 @@ APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and
 were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
 `INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
 cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
-the write; the 28 Meta rows were untouched then, and have since moved to `first-20-free` — see below). This landed with hours to spare rather than by luck: NULL was
+the write; the 28 Meta rows were untouched then, and have since moved to `first-20-free` — see below).
+**Since risen to 5 `internal` (33 rows total)** — PR #397 relabelled two more rehearsal leads `internal`; this
+paragraph's 3 is a point-in-time count from the 19 Aug write, not the current one. This landed with hours to spare rather than by luck: NULL was
 **not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
 that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
 save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
@@ -329,7 +356,8 @@ that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, w
 not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026 and
 verified: **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**. That last reading holds only
 until the first new lead arrives, which will be assigned `first-20` and IS chargeable at £10 — intended, not
-drift. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
+drift. The `internal` count has since moved too, but for a different reason than drift: PR #397 relabelled
+two more rehearsal leads `internal`, so the census is now **28 `first-20-free` + 5 `internal` = 33**. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
 [docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
 paragraph — same §8.
 
