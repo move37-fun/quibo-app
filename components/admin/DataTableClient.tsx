@@ -33,22 +33,30 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  type ColumnDef,
   type ColumnFiltersState,
   type ColumnOrderState,
   type ColumnSizingState,
+  // v9 renamed VisibilityState; the shape (Record<string, boolean>) is unchanged.
+  type ColumnVisibilityState,
   flexRender,
+  type PaginationState,
+  type SortingState,
+} from "@tanstack/react-table";
+// react-table v9 replaced the `getXRowModel` factories and `useReactTable` with a
+// new `useTable` API. TanStack ships `/legacy` as the supported bridge, exposing
+// the v8 surface unchanged, so the bump lands without rewriting this table's
+// sorting, filtering, pagination and column-visibility wiring in the same commit.
+// Migrating to the native v9 API is tracked separately.
+import {
   getCoreRowModel,
   getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
-  type Header,
-  type PaginationState,
-  type SortingState,
-  type Row as TanStackRow,
-  useReactTable,
-  type VisibilityState,
-} from "@tanstack/react-table";
+  type LegacyColumnDef,
+  type LegacyHeader,
+  type LegacyRow,
+  useLegacyTable,
+} from "@tanstack/react-table/legacy";
 import {
   ChevronDown,
   ChevronLeft,
@@ -128,7 +136,7 @@ function measureText(text: string, font: string): number {
 
 interface PersistedPrefs {
   columnOrder?: ColumnOrderState;
-  columnVisibility?: VisibilityState;
+  columnVisibility?: ColumnVisibilityState;
   columnSizing?: ColumnSizingState;
   pageSize?: number;
 }
@@ -158,7 +166,7 @@ export function DataTableClient({
 }) {
   const router = useRouter();
 
-  const columns = React.useMemo<ColumnDef<AdminRow>[]>(
+  const columns = React.useMemo<LegacyColumnDef<AdminRow>[]>(
     () =>
       view.columns.map((col) => ({
         id: col.key,
@@ -185,7 +193,7 @@ export function DataTableClient({
   );
   const [globalFilter, setGlobalFilter] = React.useState(initialSearch ?? "");
   const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>({});
+    React.useState<ColumnVisibilityState>({});
   const [columnOrder, setColumnOrder] =
     React.useState<ColumnOrderState>(defaultOrder);
   const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>({});
@@ -253,7 +261,7 @@ export function DataTableClient({
     pagination.pageSize,
   ]);
 
-  const table = useReactTable({
+  const table = useLegacyTable({
     data: rows,
     columns,
     columnResizeMode: "onChange",
@@ -384,7 +392,7 @@ export function DataTableClient({
   }
 
   // Where a row click should go, if anywhere.
-  function rowHref(row: TanStackRow<AdminRow>): string | undefined {
+  function rowHref(row: LegacyRow<AdminRow>): string | undefined {
     const r = row.original;
     if (view.rowHrefBase && r.id) return `${view.rowHrefBase}/${String(r.id)}`;
     if (r.lead_id) return `/admin/leads/${String(r.lead_id)}`;
@@ -666,7 +674,7 @@ function DraggableHeader({
   sized,
   onAutoSize,
 }: {
-  header: Header<AdminRow, unknown>;
+  header: LegacyHeader<AdminRow, unknown>;
   /** Whether the user has explicitly resized/auto-fit this column. */
   sized: boolean;
   onAutoSize: (columnId: string) => void;
