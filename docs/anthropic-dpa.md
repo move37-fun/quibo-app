@@ -116,14 +116,14 @@ recurring re-read, not a closed question: if either date ever differs from the t
 record what was seen instead of the expectation, because a changed DPA can change the
 transfer route this document relies on.
 
-**Still open — the archive.** Archived copies (PDF snapshots of both pages, showing the two
-effective dates above) belong in a durable location outside this repo. CONFIRM: where the
-archived Commercial Terms and DPA PDFs are stored (e.g. a compliance drive or the Anthropic
-Console's own document history) and that both PDFs were actually saved with those dates
-visible on them. Note the distinction that keeps this separate from the dates themselves:
-a date read on a live page is evidence *today*, whereas a dated snapshot is evidence of what
-the terms said *when we accepted them* — only the snapshot survives Anthropic revising the
-page.
+✅ **The archive — DONE, 27 Aug 2026.** PDF snapshots of both pages, each showing its effective
+date, are filed in Move37's Google Drive at **Quibo / Compliance / Sub-processor agreements /
+Anthropic/**, with a `README` carrying their SHA-256 checksums. They live outside this repo on
+purpose — they are a third party's legal documents, not source. Full detail, and the
+never-overwrite rule, in item 6 of [What stays open](#what-stays-open) below. Note the
+distinction that keeps this separate from the dates themselves: a date read on a live page is
+evidence *today*, whereas a dated snapshot is evidence of what the terms said *when we accepted
+them* — only the snapshot survives Anthropic revising the page.
 
 ## The recurring obligation
 
@@ -247,9 +247,10 @@ Fable 5 requires 30-day retention.
 
 ## What stays open
 
-Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only item 6 is
-still open** — everything else has been resolved, and it cannot invalidate the DPA: it is about
-evidencing the agreement, not about whether it is in place.
+Every `CONFIRM` marker above, collected in one place so nothing gets missed. ✅ **NOTHING IS
+STILL OPEN** as of 27 Aug 2026 — item 6, the last one, closed when the archived PDFs were
+filed. Keep the resolved entries rather than deleting them: each records what was actually
+checked and when, which is what makes a later re-verification possible.
 
 Item 7 is now resolved in full, with nothing left for a human: an owner exists, the control
 works (a committed baseline and a monthly scheduled diff, both landed 26 Aug 2026), and
@@ -273,9 +274,25 @@ See "The recurring obligation" above.
    **24 Feb 2025**, confirmed 10 Aug 2026 and consistent with the date cited in
    `config/subprocessors.ts`. Re-read on any material change: the pages are revised without
    notice.
-6. ⚠️ **STILL OPEN — where the archived PDF copies are stored**, and that each snapshot shows
-   its effective date. Separate from item 5 on purpose: item 5 is what the live pages say
-   today, this is durable evidence of what they said when we accepted them.
+6. ~~Where the archived PDF copies are stored, and that each snapshot shows its effective
+   date.~~ **RESOLVED: 27 Aug 2026.** Both are filed in Move37's Google Drive at
+   **Quibo / Compliance / Sub-processor agreements / Anthropic/**, alongside a `README` that
+   records their SHA-256 checksums so any copy can be re-verified with `shasum -a 256`:
+   - `anthropic-commercial-terms_eff-2025-06-17_captured-2026-08-27.pdf` — 15 pages, effective
+     date visible on every page in the footer.
+   - `anthropic-dpa_eff-2025-02-24_captured-2026-08-27.pdf` — 22 pages, same.
+
+   Captured by rendering the live pages in a real browser; each page carries a header naming
+   the source URL and a footer with the capture timestamp and effective date. Separate from
+   item 5 on purpose: item 5 is what the live pages say today, this is durable evidence of what
+   they said when we accepted them.
+
+   ⚠️ **The rule that keeps this evidence worth holding: when Anthropic revises either
+   document, ADD the new version — never overwrite.** A claim processed in August 2026 was
+   processed under the 24 Feb 2025 DPA whatever supersedes it, so overwriting destroys the only
+   copy of the terms actually accepted. The one exception, recorded in the folder's README, is
+   replacing a defective *capture* of the same document — which happened once on 27 Aug 2026,
+   when a first render printed the site's cookie banner over the clauses.
 7. ~~A named owner for the monthly sub-processor-list check.~~ **RESOLVED: Gabriel Guérin**,
    10 Aug 2026, and **the control itself now works** as of 26 Aug 2026: a committed baseline
    ([docs/evidence/anthropic-subprocessors.json](evidence/anthropic-subprocessors.json), 20
