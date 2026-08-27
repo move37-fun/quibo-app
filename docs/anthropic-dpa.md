@@ -3,8 +3,11 @@
 **Status: DPA in place by incorporation, and Anthropic is now an `active` sub-processor that
 does process customer documents.** The transport landed on 6 Aug 2026 (PR #215): the
 admin-only route `POST /api/admin/bank-statements/[batchId]/parse` sends stored statements to
-Anthropic behind `AI_PARSE_ENABLED`, which is set on **staging only** (`wrangler.jsonc`
-preview vars) — production remains a separate decision. The Anthropic entry in
+Anthropic behind `AI_PARSE_ENABLED`, which is set in **BOTH staging and production**
+([wrangler.jsonc](../wrangler.jsonc) — production vars since **12 Aug 2026**, preview before
+that). ⚠️ This document said "staging only, production remains a separate decision" until
+27 Aug 2026; that was written at the 10 Aug verification and went stale two days later. The
+Anthropic entry in
 [config/subprocessors.ts](../config/subprocessors.ts) is `status: "active"` accordingly.
 This document is the evidence that the *DPA* half of the
 [document-intake](../.claude/rules/document-intake.md) gate is satisfied. The *naming* half
@@ -150,9 +153,15 @@ is theoretical, so this is now a **mechanism rather than a reminder** (26 Aug 20
 - **Owner: Gabriel Guérin** (confirmed 10 Aug 2026). Still named, but the naming is no longer
   what the control rests on — the cron is. He holds the account email above, so the person
   reading any Anthropic notice is the person the issue is assigned to.
-- **Cadence trigger that remains human:** re-check **before enabling `AI_PARSE_ENABLED` for
-  production**. The other release-shaped trigger — "before the release that flips the entry
-  from `planned` to `active`" — has **passed**: the transport shipped 6 Aug 2026.
+- ⚠️ **BOTH release-shaped triggers have now PASSED, and the second one passed UN-EXERCISED.**
+  "Before the release that flips the entry from `planned` to `active`" went on 6 Aug 2026 with
+  the transport. "Before enabling `AI_PARSE_ENABLED` for production" went on **12 Aug 2026** —
+  and no re-check happened, because there was no baseline to re-check against until 26 Aug.
+  Recorded rather than quietly dropped: this is precisely the gap the cron closes, and writing
+  it as a future safeguard would misdescribe a control that was absent when it was needed.
+  What limits the exposure is that quibo-live had run **zero** parses (0 batches, 0 proposals,
+  18 Aug 2026), so no customer document had actually reached Anthropic from production in the
+  interval. **There is no remaining human cadence trigger** — the monthly cron is the control.
 - ✅ **The two premises flagged on 10 Aug 2026 have both been settled, and one was WRONG.**
   Verified in a real browser on 26 Aug 2026:
   1. **A subscription mechanism DOES exist** — the Trust Center offers "Subscribe to updates".
@@ -223,11 +232,18 @@ flip was a deliberate act enforced by a CI gate (`test/subprocessors-gate.test.t
 fails if a transport enters the tree while the entry still says `planned`, so the disclosure
 cannot silently lag the code.
 
-What is **not** authorised here is **production**. `AI_PARSE_ENABLED` is set in the preview
-(staging) vars only; enabling it for production is a separate decision, and `wrangler.jsonc`
-records the two things wanted first — an effort sweep against a real corpus of statements, and
-zero data retention on the Anthropic account (see below). Nothing in this document should be
-read as clearing that step.
+⚠️ **This section used to say production was NOT authorised. That lapsed on 12 Aug 2026** and
+the paragraph was not updated, so for a fortnight this record understated where the transport
+was live. `AI_PARSE_ENABLED` is now `"true"` in the production vars too, so the admin-triggered
+parse route is reachable on quibo-live.
+
+The two conditions `wrangler.jsonc` recorded as wanted first are **not both met**, and that is
+worth reading before anyone runs the first production parse: an effort sweep against a real
+corpus of statements (which could not happen — quibo-live held zero bank-statement batches),
+and **zero data retention on the Anthropic account, still OUTSTANDING**. Under the 30-day
+default retention the posture remains lawful under the DPA's SCCs (see Retention below); ZDR
+would tighten it, and a ZDR organisation must parse with an Opus- or Sonnet-tier model, since
+Fable 5 requires 30-day retention.
 
 ## What stays open
 
