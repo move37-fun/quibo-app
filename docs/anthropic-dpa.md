@@ -162,8 +162,13 @@ is theoretical, so this is now a **mechanism rather than a reminder** (26 Aug 20
      document previously assumed.** The Updates feed publishes compliance and accessibility
      notices, and **none** of the entries visible on 26 Aug 2026 concerned a sub-processor
      change — so subscribing may never fire on the one event that matters. Treat it as a
-     complement of unproven coverage. **Gabriel to subscribe `gabriel@move37.fun` by hand**
-     (it needs an email confirmation, so it cannot be scripted).
+     complement of unproven coverage. ✅ **DONE — `gabriel@move37.fun` is subscribed**
+     (Gabriel, 27 Aug 2026; Vanta's "Anthropic has shared their Trust Center with you" mail to
+     that address the same morning, which also granted access to Anthropic's private SOC 2
+     Type 2 / CSA STAR L2 and SOC 3 reports). ⚠️ **Being subscribed is not evidence the feed
+     covers sub-processor changes** — that remains untested until a real change occurs, and the
+     first one to arrive should be checked against what the cron reports. If a change is caught
+     by the diff and NOT by an email, this is the record that says so.
   2. **The 15-day clock is countable.** <https://trust.anthropic.com/updates> stamps every
      entry `Published <date>`. The check prints a deadline counted from *today*, which can only
      ever overstate how long is left — so on a real change, read the published date and count
@@ -230,10 +235,10 @@ Every `CONFIRM` marker above, collected in one place so nothing gets missed. **O
 still open** — everything else has been resolved, and it cannot invalidate the DPA: it is about
 evidencing the agreement, not about whether it is in place.
 
-Item 7 is now resolved in full: an owner exists **and** the control works — a committed baseline
-and a monthly scheduled diff, both landed 26 Aug 2026. See "The recurring obligation" above. The
-one part still needing a human is subscribing to the Trust Center updates, which requires an
-email confirmation and so cannot be scripted.
+Item 7 is now resolved in full, with nothing left for a human: an owner exists, the control
+works (a committed baseline and a monthly scheduled diff, both landed 26 Aug 2026), and
+`gabriel@move37.fun` is subscribed to the Trust Center updates as a complement (27 Aug 2026).
+See "The recurring obligation" above.
 
 1. ~~The Anthropic organisation id.~~ **RESOLVED: `01cd0e9b-52d0-458b-9f39-ee165ec8646c`**,
    read from the Anthropic Console on 10 Aug 2026.
