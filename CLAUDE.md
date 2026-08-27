@@ -68,6 +68,16 @@ npm run probe:stripe     # Prove the saved-card rail (mandate → off-session ch
                          # STRIPE_SECRET_KEY in .dev.vars; REFUSES to run on a live key.
                          # Does NOT touch BILLING_ENABLED, and never the live account.
 
+# Anthropic sub-processor watch (compliance) — READ-ONLY; prints the URL it read
+npm run check:subprocessors           # Render trust.anthropic.com/subprocessors in a real
+                                      # browser and diff it against the committed baseline in
+                                      # docs/evidence/anthropic-subprocessors.json. Exit 0 = no
+                                      # change, 1 = CHANGED (a 15-day DPA §C.1/§C.3 objection
+                                      # window may be running), 2 = could not check. Runs
+                                      # monthly via .github/workflows/subprocessor-check.yml,
+                                      # which opens an issue on 1 or 2.
+npm run check:subprocessors -- --write # Re-baseline after an ACCEPTED change, then commit it.
+
 # Signup-gate batch reading (ops) — READ-ONLY; prints the host + environment it read
 npm run read:signup-batch            # Read capture→account against the PRE-COMMITTED rule in
                                      # docs/signup-gate-position.md. Window defaults to the

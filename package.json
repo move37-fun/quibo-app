@@ -27,6 +27,7 @@
     "probe:stripe": "tsx scripts/stripe-test-probe.mts",
     "probe:truelayer": "tsx scripts/truelayer-sandbox-probe.mts",
     "verify:pseo": "node scripts/verify-pseo-pages.mjs",
+    "check:subprocessors": "tsx scripts/snapshot-anthropic-subprocessors.mts",
     "db:push": "supabase db push --linked",
     "db:types": "supabase gen types typescript --linked > lib/supabase/database.types.ts",
     "git:prune": "bash scripts/git-sync-prune.sh",
