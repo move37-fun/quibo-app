@@ -30,15 +30,30 @@ npm run import:lead-cohort -- --create-batch \
   inaccurate snapshot silently mis-decides whether WhatsApp may be used for every lead
   this batch ever accounts for.
 - **Eyeball the derived value on the FIRST lead of a new batch, before letting the rest
-  of the batch flow.** `consentNamesWhatsApp` (`lib/lead-form/consent-wording.ts`) reads
-  the snapshotted wording and decides whether the unattended sender may open WhatsApp at
-  all; it errs towards **not** sending, so an oddly-phrased but perfectly valid statement
-  can come back `false` and the whole batch will be captured silently with
-  `messageSent: false` and no WhatsApp. Check the first row's `messageSent` in the sheet
-  (and `whatsapp_opt_in` on the lead: `true` = the wording named the channel, `NULL` =
-  it did not) against what the form actually says. If it reads `false` on a wording you
-  believe does permit WhatsApp, that is a matcher problem to fix in code — **never** a
-  reason to reword the snapshot, which must stay verbatim.
+  of the batch flow — and check it in BOTH directions.** `consentNamesWhatsApp`
+  (`lib/lead-form/consent-wording.ts`) reads the snapshotted wording and decides whether
+  the unattended sender may open WhatsApp at all. Read the first row's `messageSent` in
+  the sheet, and `whatsapp_opt_in` on the lead (`true` = the wording named the channel,
+  `NULL` = it did not), against what the form actually says. The two directions are not
+  the same job and only one of them is recoverable:
+
+  - **A `true` is the one that can hurt someone.** Do not accept it because it looks
+    right — read the snapshotted wording and satisfy yourself it names WhatsApp as a
+    channel **we** may use to contact **them**, **unconditionally**. A wrong `true`
+    means we message people on a channel their consent never covered: not a nuisance,
+    an unlawful send under UK GDPR Art. 6/7 and a WhatsApp Business Policy breach, and
+    it cannot be taken back once the message lands. The wordings that look like consent
+    and are not: an inbound offer ("you can message **us** on WhatsApp"), a separate
+    field's label ("would you like us to message you on WhatsApp?"), a channel offered
+    only to people who **separately opt in**, and a **third party** named as the sender.
+    If the wording is any of those, stop the batch — do not let the rest flow.
+  - **A `false` costs a message, not a person.** The matcher errs towards not sending,
+    so an oddly-phrased but perfectly valid statement can come back `false` and the
+    whole batch is captured silently with `messageSent: false` and no WhatsApp. Known
+    cases: a "reply STOP to stop WhatsApp messages" line, and a statement that both
+    grants the channel and separately offers it as an inbound one. That is a matcher
+    problem to fix in code — **never** a reason to reword the snapshot, which must stay
+    verbatim.
 - `--consent-statement-source` is `meta_form_definition` if the wording was read
   straight from the form (preferred) or `operator_attestation` if a human is attesting
   to it (`not_captured` is not offered — a batch minted today has no excuse for not

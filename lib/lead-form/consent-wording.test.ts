@@ -102,6 +102,91 @@ describe("consentNamesWhatsApp", () => {
     expect(consentNamesWhatsApp("")).toBe(false);
   });
 
+  // ---- DIRECTION: who is contacting whom ---------------------------------
+  //
+  // Every miss in this group was a FALSE POSITIVE — the unrecoverable direction —
+  // because a clause can name WhatsApp, carry a contact verb and no negation at all
+  // while granting nothing. The first version of the matcher passed all six.
+
+  it("REFUSES an inbound channel offered to the subbie", () => {
+    // Us being contactable, not permission to initiate. Note the trailing "if you
+    // have any questions": a `you` IS present in the clause, which is why the object
+    // of the verb is inspected in a short window rather than the whole tail.
+    expect(
+      consentNamesWhatsApp(
+        "You can message us on WhatsApp if you have any questions.",
+      ),
+    ).toBe(false);
+  });
+
+  it("REFUSES a bare inbound instruction with a number", () => {
+    expect(consentNamesWhatsApp("Message us on WhatsApp: 07700 900123.")).toBe(
+      false,
+    );
+  });
+
+  it("REFUSES a question — a form-field label is not a grant", () => {
+    // A separate optional field's label. The clause survives negation, direction and
+    // conditionality; only the "?" tells it apart from consent.
+    expect(
+      consentNamesWhatsApp("Would you like us to message you on WhatsApp?"),
+    ).toBe(false);
+  });
+
+  it("REFUSES a third party as the sender", () => {
+    // Says nothing about what Quibo may do — if anything it discloses that the data
+    // goes elsewhere.
+    expect(
+      consentNamesWhatsApp("Third parties will contact you on WhatsApp."),
+    ).toBe(false);
+  });
+
+  // ---- VERB-CARRIED NEGATION ---------------------------------------------
+
+  it("REFUSES a negation carried by the verb rather than a particle", () => {
+    // No "not", "never" or "n't" anywhere in it.
+    expect(
+      consentNamesWhatsApp("We will refrain from contacting you on WhatsApp."),
+    ).toBe(false);
+  });
+
+  it("REFUSES 'we will no longer' and 'we have ceased'", () => {
+    expect(
+      consentNamesWhatsApp("We will no longer message you on WhatsApp."),
+    ).toBe(false);
+    expect(
+      consentNamesWhatsApp("We have ceased contacting customers on WhatsApp."),
+    ).toBe(false);
+  });
+
+  // ---- CONDITIONALITY ------------------------------------------------------
+
+  it("REFUSES permission made conditional on a separate opt-in", () => {
+    // Conditional read as unconditional was the subtlest of the six: naming a channel
+    // behind a further tick is not naming it as a channel for the service.
+    expect(
+      consentNamesWhatsApp(
+        "We will only send WhatsApp messages to customers who separately opt in.",
+      ),
+    ).toBe(false);
+  });
+
+  it("REFUSES 'only if' and optionality framing", () => {
+    expect(
+      consentNamesWhatsApp("We will contact you on WhatsApp only if you ask."),
+    ).toBe(false);
+    expect(
+      consentNamesWhatsApp(
+        "We can message you on WhatsApp if you choose that option.",
+      ),
+    ).toBe(false);
+    expect(
+      consentNamesWhatsApp(
+        "Should you wish, we will send your link on WhatsApp.",
+      ),
+    ).toBe(false);
+  });
+
   it("keeps the opt-out sentence from vetoing the channel list", () => {
     // "opt out" / "unsubscribe" describe a right the subbie keeps, not a channel we
     // may not use — treating them as exclusions would reject nearly every compliant
