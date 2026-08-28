@@ -35,10 +35,12 @@
 | `lib/leads/store.ts` | MODIFY — `taxYearSource` on `Lead`; persist it; detect duplicate evidence ref |
 | `app/api/leads/route.ts` | MODIFY — web capture writes `taxYearSource: "stated"` |
 | `scripts/import-lead-cohort.mjs` | MODIFY — `--create-batch` mode (no CSV) |
-| `lib/lead-form/intake.ts` | CREATE — the pure sequence: lead → link → audit → send |
+| `lib/lead-form/intake.ts` | CREATE — the sequence: account → lead → link → audit → send |
 | `app/api/leads/from-lead-form/route.ts` | CREATE — auth, parse, delegate to `intake.ts` |
 | `app/api/admin/cis-documents/revoke/route.ts` | CREATE — admin revoke, fail-closed on audit |
-| `components/upload/NextStepsPanel.tsx` | CREATE — post-upload "what happens next" + £10 + account CTA |
+| `lib/privacy/erasure-map.ts` | MODIFY — declare `auth.users` as a store holding lead data |
+| `app/api/upload/sign-in-link/route.ts` | CREATE — token → fresh magic link, emailed |
+| `components/upload/NextStepsPanel.tsx` | CREATE — post-upload steps, £10, one-tap sign-in |
 | `components/cis-documents/CisUploadForm.tsx` | MODIFY — render the panel on success |
 | `docs/n8n-lead-form-runbook.md` | CREATE — the workflow, secrets, and the go-live order |
 
@@ -485,7 +487,7 @@ The Facebook form's consent wording is third-party text that cannot be re-read h
 
 **Files:**
 - Modify: `scripts/import-lead-cohort.mjs`
-- Create: `docs/n8n-lead-form-runbook.md` (started here, finished in Task 9)
+- Create: `docs/n8n-lead-form-runbook.md` (started here, finished in Task 11)
 
 **Interfaces:**
 - Produces: a `lead_import_batches.id` (UUID) that Task 6's endpoint requires as `batchId`.
@@ -546,7 +548,7 @@ Expected: non-zero exit, naming the missing arguments. If it inserts anything, s
 
 - [ ] **Step 5: Start the runbook**
 
-Create `docs/n8n-lead-form-runbook.md` with a "Before the first lead" section recording the exact `--create-batch` command and where the resulting id goes (Task 9 finishes the file).
+Create `docs/n8n-lead-form-runbook.md` with a "Before the first lead" section recording the exact `--create-batch` command and where the resulting id goes (Task 11 finishes the file).
 
 - [ ] **Step 6: Commit**
 
@@ -674,6 +676,30 @@ import { sendWhatsAppTemplate } from "@/lib/whatsapp/send";
 export async function runLeadFormIntake(
   input: LeadFormIntakeInput,
 ): Promise<LeadFormIntakeResult> {
+  // Create the customer's auth account UP FRONT, so they never meet a signup form.
+  //
+  // ⚠️ THIS IS NOT WHAT REMOVES THE FRICTION, and it must not be mistaken for it.
+  // /signup asks for no password and no name — it is signInWithOtp with
+  // shouldCreateUser: true — so an existing account saves the subbie nothing on its
+  // own. What it buys is: no signup CONCEPT, an account email guaranteed to match the
+  // Facebook form's exactly (no typo, no mismatch against findAdoptableCases), and the
+  // ability to greet them by name. The step it removes is delivered by Task 8's
+  // one-tap sign-in link, not by this.
+  //
+  // email_confirm: true because the address came from Meta's form, not from someone
+  // typing it here, and no mail is sent at this point — the sign-in link is minted
+  // later, on demand.
+  //
+  // NOT fatal if it fails. A lead with no account can still upload through the token
+  // and sign in later via shouldCreateUser: true, so refusing the whole intake here
+  // would throw away a real lead to protect a convenience.
+  const account = await createCustomerAccount(input.email, input.name);
+  if (!account.ok) {
+    console.error("[lead-form] account pre-creation failed; continuing", {
+      reason: account.reason,
+    });
+  }
+
   const saved = await getLeadStore().save({
     product: "cis-refund",
     source: "meta_lead_ads",
@@ -876,7 +902,244 @@ git commit -m "feat(api): accept Facebook lead-form submissions"
 
 ---
 
-### Task 8: Make the route to payment obvious
+### Task 8: Create the customer account, and declare it for erasure
+
+Pre-creating accounts adds a **new store of personal data**, for every lead including the majority who never engage. `lib/privacy/erasure-map.ts` is the tested declaration of every store holding lead data, and it exists because the obvious erasure implementation reports success while leaving data behind. A store it does not name is precisely that failure.
+
+**Files:**
+- Create: `lib/auth/customer-account.ts`
+- Create: `lib/auth/customer-account.test.ts`
+- Modify: `lib/privacy/erasure-map.ts`
+- Test: `lib/privacy/erasure-map.test.ts`
+
+**Interfaces:**
+- Produces: `createCustomerAccount(email: string, name: string): Promise<{ ok: boolean; userId?: string; reason?: "exists" | "not_configured" | "failed" }>` — consumed by Task 6's `runLeadFormIntake`.
+
+- [ ] **Step 1: Write the failing erasure test**
+
+```ts
+it("declares auth users as a store holding lead data", () => {
+  const store = ERASURE_MAP.find((s) => s.store.includes("auth.users"));
+  // Pre-created accounts mean an auth user exists for every Facebook lead. If the
+  // map does not name it, an erasure run reports success and leaves the account —
+  // the exact class of failure this map was written to make impossible.
+  expect(store).toBeDefined();
+  expect(store?.action).toBe("delete");
+});
+```
+
+- [ ] **Step 2: Run it and confirm it fails**
+
+Run: `rtk proxy npx vitest run lib/privacy/erasure-map.test.ts -t "auth users"`
+Expected: FAIL — `expected undefined to be defined`.
+
+- [ ] **Step 3: Read the map's existing entry shape**
+
+Run: `rtk proxy grep -n "store:\|action:\|reason:" lib/privacy/erasure-map.ts | head -30`
+
+Match it exactly. Note that `admin_audit_log` and `payments` are declared as **must survive** under Art. 17(3)(b)/(e) — do not disturb those.
+
+- [ ] **Step 4: Add the entry**
+
+Follow the file's existing shape, with a note explaining that the account is created at lead intake by the Facebook lead-form automation and is therefore present for leads that never signed in.
+
+- [ ] **Step 5: Write `createCustomerAccount`**
+
+```ts
+/**
+ * Create a customer's Supabase auth account from a lead-form submission.
+ *
+ * `email_confirm: true` because the address came from Meta's form rather than from
+ * someone typing it into ours, and because NO mail is sent here — the sign-in link is
+ * minted on demand later (see app/api/upload/sign-in-link). Sending a magic link now
+ * would be useless: they expire in about an hour and subbies reply in days.
+ *
+ * An already-existing account is a SUCCESS, not an error: the same person can fill the
+ * Facebook form twice, or have signed up through the calculator earlier.
+ */
+export async function createCustomerAccount(
+  email: string,
+  name: string,
+): Promise<{ ok: boolean; userId?: string; reason?: "exists" | "not_configured" | "failed" }> {
+  const svc = getAdminSupabase();
+  if (!svc) return { ok: false, reason: "not_configured" };
+
+  const { data, error } = await svc.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { full_name: name },
+  });
+
+  if (error) {
+    // Supabase reports a duplicate address as an error; for us it is the happy path.
+    if (/already (been )?registered|exists/i.test(error.message)) {
+      return { ok: true, reason: "exists" };
+    }
+    return { ok: false, reason: "failed" };
+  }
+  return { ok: true, userId: data.user?.id };
+}
+```
+
+- [ ] **Step 6: Test the duplicate path explicitly**
+
+```ts
+it("treats an existing address as success, not failure", async () => {
+  h.svc.auth.admin.createUser.mockResolvedValue({
+    data: { user: null },
+    error: { message: "A user with this email address has already been registered" },
+  });
+  await expect(createCustomerAccount("a@b.com", "Dave")).resolves.toMatchObject({
+    ok: true,
+    reason: "exists",
+  });
+});
+```
+
+- [ ] **Step 7: Run tests, commit**
+
+```bash
+rtk proxy npx vitest run lib/auth/customer-account.test.ts lib/privacy/erasure-map.test.ts
+git add lib/auth/customer-account.ts lib/auth/customer-account.test.ts lib/privacy/erasure-map.ts lib/privacy/erasure-map.test.ts
+git commit -m "feat(auth): create customer accounts at lead intake and declare them for erasure"
+```
+
+---
+
+### Task 9: One-tap sign-in link from the upload page
+
+The subbie is already holding a valid upload token. Pressing one button emails them a fresh magic link — no signup form, no typing an address.
+
+**Files:**
+- Create: `app/api/upload/sign-in-link/route.ts`
+- Create: `app/api/upload/sign-in-link/route.test.ts`
+
+**Interfaces:**
+- Consumes: `findLeadForUnexpiredToken(token)` (existing).
+- Produces: `POST /api/upload/sign-in-link`, body `{ token: string }` → `{ ok: true, maskedEmail: string }`. Consumed by Task 10's panel.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+it("returns only a MASKED address, never the full one", async () => {
+  h.lead.email = "dave.smith@hotmail.co.uk";
+  const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+  const body = await res.json();
+  // The upload page exposes no PII by design. A mask is enough for the subbie to
+  // spot a typo'd or stale address, without turning a forwardable link into an
+  // address-disclosure oracle.
+  expect(body.maskedEmail).toBe("d••••••••••@hotmail.co.uk");
+  expect(JSON.stringify(body)).not.toContain("dave.smith@");
+});
+
+it("gives the same answer for an unknown token as for a known one", async () => {
+  h.store.findLeadForUnexpiredToken.mockResolvedValue(null);
+  const res = await POST(jsonRequest({ token: "nonsense" }));
+  // No enumeration: a bogus token must not be distinguishable from a real one.
+  expect(res.status).toBe(200);
+});
+
+it("reports the rate limit honestly rather than as a generic failure", async () => {
+  h.auth.signInWithOtp.mockResolvedValue({ error: { status: 429 } });
+  const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+  expect(await res.json()).toMatchObject({ ok: false, error: "rate_limited" });
+});
+```
+
+- [ ] **Step 2: Run and confirm they fail**
+
+Run: `rtk proxy npx vitest run app/api/upload/sign-in-link/route.test.ts`
+Expected: FAIL — module not found.
+
+- [ ] **Step 3: Implement the route**
+
+```ts
+/**
+ * POST /api/upload/sign-in-link — email a fresh magic link to the holder of an upload token.
+ *
+ * WHY THIS EXISTS. The upload page was a cul-de-sac and its only way onward asked the
+ * subbie to type their email into /signup and wait for mail. This removes the typing:
+ * the token already identifies the lead, so we send to the address we hold.
+ *
+ * ON DEMAND, NEVER AT INTAKE. Supabase magic links expire in about an hour and subbies
+ * reply in days, so a link minted when the Facebook form was submitted would be dead
+ * before it was tapped.
+ *
+ * EMAIL, NOT WHATSAPP — Gabriel's decision, 2026-08-28. A session opens the dashboard
+ * (UTR, NI number, date of birth, address, bank details, prepared returns) and
+ * CUSTOMER_MFA_ENABLED is off by default, so there is no second factor behind it. The
+ * upload token stays the only thing that travels over WhatsApp, and it exposes almost
+ * no PII by design.
+ *
+ * ⚠️ AUTH MAIL TO OUTLOOK IS KNOWN TO BE JUNKED (SCL 5) despite SPF/DKIM/DMARC all
+ * passing; rewriting the content did not move it, and SendGrid click tracking is the
+ * standing suspect. Hotmail and Outlook addresses are common among subbies, so this is
+ * the likeliest silent failure in the whole journey. The panel therefore names the junk
+ * folder, shows a masked address, and a WhatsApp nudge follows if nobody signs in.
+ * Do not remove any of the three without replacing the others.
+ */
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+  if (!isNonEmpty(body?.token)) {
+    return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+  }
+
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(body.token.trim());
+  // A bogus, expired or revoked token gets the SAME response as a good one. Anything
+  // else turns this into an oracle for probing which tokens are live.
+  if (!leadId) return NextResponse.json({ ok: true, maskedEmail: null }, { status: 200 });
+
+  const email = await getLeadStore().emailFor(leadId);
+  if (!email) return NextResponse.json({ ok: true, maskedEmail: null }, { status: 200 });
+
+  // shouldCreateUser: false — the account was created at lead intake (Task 8). If it
+  // somehow does not exist, sending nothing is right: this endpoint is authenticated
+  // only by a forwardable upload link, so it must never CREATE an account.
+  const { error } = await getAnonSupabase().auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: false, emailRedirectTo: `${baseUrl()}/auth/callback` },
+  });
+
+  if (error?.status === 429) {
+    // The project limit is a measured 30 auth emails an hour. A batch of leads all
+    // pressing this inside one hour can reach it, and "something went wrong" would
+    // send them to support for a problem that fixes itself.
+    return NextResponse.json({ ok: false, error: "rate_limited" }, { status: 429 });
+  }
+  if (error) return NextResponse.json({ ok: false, error: "failed" }, { status: 502 });
+
+  return NextResponse.json({ ok: true, maskedEmail: maskEmail(email) }, { status: 200 });
+}
+```
+
+- [ ] **Step 4: Add `emailFor` to the lead store**
+
+Add `emailFor(leadId: string): Promise<string | null>` to `LeadStore`, selecting only the email column. Narrow on purpose, exactly like the existing cohort lookup: a general `get(id)` would hand this route the name, mobile and consent record it has no use for.
+
+- [ ] **Step 5: Write `maskEmail` with tests**
+
+```ts
+/** "dave.smith@hotmail.co.uk" -> "d••••••••••@hotmail.co.uk". Keeps the domain, which
+ *  is what lets someone spot they gave the wrong address. */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!domain || local.length === 0) return "•••";
+  return `${local[0]}${"•".repeat(Math.max(local.length - 1, 1))}@${domain}`;
+}
+```
+
+- [ ] **Step 6: Run tests, typecheck, lint, commit**
+
+```bash
+rtk proxy npx vitest run app/api/upload/sign-in-link
+rtk proxy npm run typecheck && rtk proxy npm run lint
+git add app/api/upload/sign-in-link lib/leads/store.ts
+git commit -m "feat(upload): email a one-tap sign-in link from the upload page"
+```
+
+---
+
+### Task 10: Make the route to payment obvious
 
 The payment rail is already live. This task is the join: today a subbie uploads and stops, because the only route onward is a footnote offering to "follow your claim".
 
@@ -893,15 +1156,26 @@ The payment rail is already live. This task is the join: today a subbie uploads 
 - [ ] **Step 1: Write the failing test**
 
 ```tsx
-it("names the fee and its trigger, and leads with the account step", () => {
-  render(<NextStepsPanel />);
+it("names the fee and its trigger, and offers one-tap sign-in", () => {
+  render(<NextStepsPanel token="tok_1" />);
   // The fee comes from config, never a literal: £10 is INTRODUCTORY_FEE_AMOUNT,
   // and PAID_COHORT_ASSIGNMENT_ENABLED being false makes it the only reachable price.
   expect(screen.getByText(/£10/)).toBeInTheDocument();
   expect(screen.getByText(/only.*when your return is ready/i)).toBeInTheDocument();
-  expect(
-    screen.getByRole("link", { name: /create your account/i }),
-  ).toHaveAttribute("href", "/signup");
+  // A BUTTON, not a link to /signup: the subbie types nothing.
+  expect(screen.getByRole("button", { name: /see my refund/i })).toBeInTheDocument();
+});
+
+it("names the junk folder and shows the masked address after sending", async () => {
+  server.post("/api/upload/sign-in-link", { ok: true, maskedEmail: "d••••@hotmail.co.uk" });
+  render(<NextStepsPanel token="tok_1" />);
+  await userEvent.click(screen.getByRole("button", { name: /see my refund/i }));
+
+  expect(await screen.findByText(/d••••@hotmail\.co\.uk/)).toBeInTheDocument();
+  // Load-bearing, not politeness: Outlook junks Quibo's auth mail at SCL 5 despite
+  // SPF/DKIM/DMARC passing, and Hotmail addresses are common among subbies. Without
+  // this sentence the commonest failure is completely silent.
+  expect(screen.getByText(/junk|spam/i)).toBeInTheDocument();
 });
 ```
 
@@ -930,12 +1204,35 @@ Expected: FAIL — module not found.
  * fee is named, and the fee is named with its trigger ("only when your return is ready")
  * so the card step later confirms something already understood rather than surprising
  * them. CardMandateForm carries the binding wording; this is the plain-English preview.
+ *
+ * A BUTTON, NOT A LINK TO /signup. Their account already exists — it is created at lead
+ * intake — and the address is one we hold, so there is nothing for them to type. Pressing
+ * this emails a fresh magic link (see app/api/upload/sign-in-link for why it is minted on
+ * demand and sent by email rather than WhatsApp).
  */
-import Link from "next/link";
+"use client";
+
+import { useState } from "react";
 import { INTRODUCTORY_FEE_AMOUNT } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
-export function NextStepsPanel() {
+export function NextStepsPanel({ token }: { token: string }) {
+  const [state, setState] = useState<
+    { kind: "idle" } | { kind: "sending" } | { kind: "sent"; maskedEmail: string | null } | { kind: "rateLimited" }
+  >({ kind: "idle" });
+
+  async function requestLink() {
+    setState({ kind: "sending" });
+    const res = await fetch("/api/upload/sign-in-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const json = (await res.json()) as { ok: boolean; error?: string; maskedEmail?: string | null };
+    if (json.error === "rate_limited") return setState({ kind: "rateLimited" });
+    setState({ kind: "sent", maskedEmail: json.maskedEmail ?? null });
+  }
+
   return (
     <div className="border-border bg-card rounded-3xl border p-8 shadow-sm">
       <h2 className="text-2xl font-bold">Got them — here&apos;s what happens next</h2>
@@ -949,12 +1246,30 @@ export function NextStepsPanel() {
         when your return is ready to file. If we can&apos;t get you a return, you
         pay nothing.
       </p>
-      <Link
-        href="/signup"
-        className="bg-primary text-primary-foreground mt-6 inline-flex rounded-full px-6 py-3 font-semibold"
-      >
-        Create your account to see your refund
-      </Link>
+
+      {state.kind === "sent" ? (
+        <p className="mt-6 text-sm">
+          Sent{state.maskedEmail ? ` to ${state.maskedEmail}` : ""}. Tap the link
+          in that email to see your refund.{" "}
+          {/* Named explicitly because Outlook junks our auth mail at SCL 5 despite
+              SPF/DKIM/DMARC passing — the commonest failure here, and silent without
+              this sentence. */}
+          <strong>Can&apos;t see it? Check your junk folder.</strong>
+        </p>
+      ) : state.kind === "rateLimited" ? (
+        <p className="mt-6 text-sm">
+          We&apos;ve sent a few of these just now — give it a minute and try again.
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={requestLink}
+          disabled={state.kind === "sending"}
+          className="bg-primary text-primary-foreground mt-6 inline-flex rounded-full px-6 py-3 font-semibold"
+        >
+          {state.kind === "sending" ? "Sending…" : "See my refund"}
+        </button>
+      )}
     </div>
   );
 }
@@ -962,7 +1277,9 @@ export function NextStepsPanel() {
 
 - [ ] **Step 4: Render it on success**
 
-In `CisUploadForm.tsx`, replace the current success state with `<NextStepsPanel />`. In `app/upload/[token]/page.tsx`, demote the existing footnote sign-in line so the page does not offer two competing account prompts.
+In `CisUploadForm.tsx`, replace the current success state with `<NextStepsPanel token={token} />`. The component already receives `token` as a prop — pass the same value through; it is what the sign-in-link route uses to identify the lead.
+
+In `app/upload/[token]/page.tsx`, **remove** the existing footnote sign-in line rather than leaving it beside the panel. Two competing prompts is worse than one, and the footnote points at `/signup`, which asks them to type an address we already hold — exactly the friction this task removes.
 
 - [ ] **Step 5: Run tests and check the copy against Terms**
 
@@ -979,7 +1296,7 @@ git commit -m "feat(upload): show the route to payment after a successful upload
 
 ---
 
-### Task 9: n8n workflow and go-live runbook
+### Task 11: n8n workflow and go-live runbook
 
 **Files:**
 - Modify: `docs/n8n-lead-form-runbook.md`
@@ -1022,7 +1339,7 @@ git commit -m "docs(lead-form): add the n8n workflow and go-live runbook"
 
 ---
 
-### Task 10 (DECISION REQUIRED — do not start without Gabriel's answer)
+### Task 12 (DECISION REQUIRED — do not start without Gabriel's answer)
 
 **Un-park "Trigger parse and categorise automatically when a customer submits statements" (`Ms9HbPrPEdxzNvthNek7fi`).**
 
@@ -1045,10 +1362,14 @@ Leaving it parked while describing the journey as automated is not defensible. G
 
 ## Self-Review
 
-**Spec coverage:** endpoint (T6, T7) ✓ · consent provenance (T5) ✓ · tax year (T4) ✓ · TTL + revocation (T2, T3) ✓ · WhatsApp send (T6) ✓ · failure handling (T6) ✓ · n8n sub-processor (T1) ✓ · payment journey (T8) ✓ · operator-click gap (T10, flagged as a decision) ✓.
+**Spec coverage:** endpoint (T6, T7) ✓ · consent provenance (T5) ✓ · tax year (T4) ✓ · TTL + revocation (T2, T3) ✓ · WhatsApp send (T6) ✓ · failure handling (T6) ✓ · n8n sub-processor (T1) ✓ · accounts at intake + erasure declaration (T8) ✓ · one-tap sign-in, masked address, junk-folder copy, rate-limit handling (T9, T10) ✓ · payment journey (T10) ✓ · operator-click gap (T12, flagged as a decision) ✓.
+
+**Not yet covered, deliberately:** the spec's third deliverability mitigation — a WhatsApp nudge when documents land but nobody signs in — has no task. It reuses the template rail from T6 and depends on knowing that a sign-in did not happen, which needs a scheduled check rather than a request handler. Add it as a follow-up once the journey is live and the real drop-off is measurable; guessing the delay now would be inventing a number.
 
 **Type consistency:** `runLeadFormIntake` / `LeadFormIntakeInput` / `LeadFormIntakeResult` are used identically in T6 and T7. `revokeUploadLink(leadId)` returns `{ ok, revoked }` in both T2 and T3. `taxYearSource` is `"stated" | "assumed"` in T4, T6 and the migration's CHECK.
 
 **Fixed during review:** `LeadFormIntakeInput` was missing `whatsappNamedInConsent`, which T6's implementation and T7's route both pass. Added to the interface with the three-state rule documented on it, so an executor reading T6 alone cannot mistake `false` for "declined".
 
-**Placeholder scan:** clean. Every code step carries real code; T10 is intentionally unwritten and labelled a decision rather than a task, because writing steps for it would presume the answer.
+**Placeholder scan:** clean. Every code step carries real code; T12 is intentionally unwritten and labelled a decision rather than a task, because writing steps for it would presume the answer.
+
+**Type consistency, second pass:** `createCustomerAccount(email, name)` is defined in T8 and called in T6 with the same argument order. `POST /api/upload/sign-in-link` returns `{ ok, maskedEmail }` in T9 and is consumed with exactly those fields in T10's component. `NextStepsPanel` takes `{ token }` in T10's tests, its implementation, and the `CisUploadForm` call site.

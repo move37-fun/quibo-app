@@ -250,11 +250,86 @@ between them. That join is what this section adds:
    the three remaining steps (we check your documents → you answer a few questions → you
    approve your figure and we prepare your return) and states the £10 fee and its trigger
    up front. Value before price, and no surprises at the card step.
-2. **Promote the account step from a footnote to the primary action** on that panel —
-   "Create your account to see your refund" — because the dashboard is where questions,
-   the figure and the payment live.
-3. **Follow up on WhatsApp when documents land but no account is created.** The template
-   rail already exists; this is the same mechanism as the day-2/day-3 reminders.
+2. **One tap to sign in — no signup form, no typing an address.** See "Accounts" below.
+3. **Follow up on WhatsApp when documents land but nobody signs in.** The template rail
+   already exists; this is the same mechanism as the day-2/day-3 reminders. This is
+   load-bearing rather than a nicety — see the deliverability warning below.
+
+## Accounts and sign-in — decided 2026-08-28
+
+Gabriel asked whether we can create the account for the subbie so they only have to sign
+in, rather than "recreating" one. Two decisions came out of it.
+
+### Pre-creating an account is NOT what removes the friction
+
+Worth stating plainly, because the intuition is wrong and it would be easy to build the
+wrong thing. `/signup` asks for no password, no name, nothing — `SignupForm` calls
+`signInWithOtp({ shouldCreateUser: true })`. So "creating an account" today is: type your
+email, open your inbox, tap the link. If the account already existed, `/login` would ask
+them to type their email, open their inbox, and tap a link. **The same friction.**
+
+The barrier is the **email round-trip**, not the account. Pre-creating is still worth
+doing — it removes the signup *concept*, guarantees the account email exactly matches the
+Facebook form's (no typo, no mismatch with `findAdoptableCases`), and lets us greet them
+by name — but on its own it saves nobody a step.
+
+### DECISION 1 — accounts are created at lead intake, for every lead
+
+The auth user is created in the same sequence that creates the lead, via the admin API
+(`email_confirm: true`, no email sent at that point).
+
+⚠️ **This creates a new store of personal data, for every lead including the large
+majority who never engage.** Two consequences that are not optional:
+
+- **`lib/privacy/erasure-map.ts` must declare auth users.** It is the tested declaration of
+  every store holding lead data, and it exists precisely because the obvious erasure
+  implementation reports success while leaving data behind. A new store that it does not
+  name is exactly the failure it was written to prevent.
+- The `auth.users` table grows with every lead. Accepted knowingly; the alternative
+  (create on first upload) was considered and not chosen.
+
+### DECISION 2 — the sign-in link is EMAILED, on demand, one tap
+
+The upload page's success panel carries a button, not a link to `/signup`. Pressing it
+posts the upload token; the server resolves the token to the lead, and sends a fresh
+magic link to the address we already hold. The subbie types nothing.
+
+**Minted on demand, never in the first WhatsApp message.** Supabase magic links expire in
+about an hour, and subbies reply in days — a link sent at intake would be dead before it
+was tapped. On-demand minting makes expiry a non-issue.
+
+**Emailed rather than WhatsApped, deliberately.** A session opens the dashboard — UTR, NI
+number, date of birth, address, bank details, prepared returns — and `CUSTOMER_MFA_ENABLED`
+is off by default, so there is no second factor behind it. Gabriel chose to keep a
+session-granting credential out of a forwardable chat thread. The upload token stays the
+only thing sent over WhatsApp, and it deliberately exposes almost no PII.
+
+⚠️ **THE DELIVERABILITY RISK THIS DECISION TAKES ON, and it is the biggest single threat to
+conversion in this design.** Quibo's auth mail goes through SendGrid from
+`hello@quibo.co.uk`. It passes SPF, DKIM and DMARC, and **Outlook still junks it on content
+(SCL 5)**. Rewriting the thin content did not move the score, so the suspect is SendGrid
+click tracking rather than copy, and it is unresolved. Hotmail and Outlook addresses are
+common among tradesmen. So the step this journey now depends on is the step most likely to
+disappear silently.
+
+Three mitigations, all in scope:
+
+1. **Say "check your junk folder" in the confirmation state.** Cheap, honest, and it is
+   the single highest-value sentence on the page given the above.
+2. **Show a masked address** ("we've emailed d••••@hotmail.co.uk") so a subbie who gave a
+   typo'd or stale address can tell immediately, instead of waiting for an email that was
+   never going to arrive. Masked, not full — the token page otherwise exposes no PII.
+3. **WhatsApp nudge if no sign-in follows.** The template rail already exists. This is the
+   fallback that catches everyone the junk folder ate.
+
+**If deliverability still bites**, the escalation is to mint the link with
+`svc.auth.admin.generateLink` and send it through our own transactional mail rather than
+Supabase's template — which sidesteps the auth-email rail entirely. Not built now; recorded
+so the next person does not have to rediscover the option.
+
+Also note the **measured limit of 30 auth emails per hour** for this project. A batch of
+leads all tapping the button inside one hour can reach it. Handle a 429 with an honest
+"try again shortly" rather than a generic failure.
 
 ### ⚠️ An operator click still sits between upload and payment
 
