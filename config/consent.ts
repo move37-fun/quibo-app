@@ -74,6 +74,15 @@ export const CONSENT = {
   COPY: {
     TITLE: "Your privacy",
     BODY: "We use strictly necessary cookies to make Quibo work. With your consent we also use analytics and advertising cookies (Meta Pixel) to measure and improve our marketing. You can change your choice at any time.",
+    /**
+     * One-line version for the slim bar, which has no room for BODY. BODY is
+     * still shown in full inside the "Manage preferences" dialog, so the full
+     * disclosure is one click away rather than gone. Keep this accurate about
+     * BOTH halves — strictly necessary cookies AND the consent-based ones — or
+     * the bar stops being a lawful basis on its own.
+     */
+    BODY_SHORT:
+      "We use cookies to make Quibo work, and — with your consent — to measure our marketing.",
     ACCEPT: "Accept",
     REJECT: "Reject",
     MANAGE: "Manage preferences",

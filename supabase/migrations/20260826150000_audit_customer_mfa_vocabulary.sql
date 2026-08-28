@@ -1,0 +1,33 @@
+-- ---------------------------------------------------------------------------
+-- Audit vocabulary: + customer_mfa_unenrolled
+-- ---------------------------------------------------------------------------
+--
+-- An admin can now clear a CUSTOMER's MFA factor
+-- (POST /api/admin/customers/mfa/unenrol). It exists because Supabase issues no
+-- recovery codes and customer sign-in is magic-link only, so a subbie who loses
+-- their authenticator has no self-service route back into their own claim.
+--
+-- It is an MFA BYPASS — afterwards an emailed magic link alone re-opens the
+-- account — so the route is fail-closed on this row: no audit row, no
+-- unenrolment. Same posture as login_link_generated, and for the same reason.
+--
+-- COMMENT ONLY — no schema change, no runtime effect. Supabase owns the factors
+-- themselves (auth.mfa_factors), so this feature adds no table of its own.
+-- admin_audit_log.action is bare `text` with no CHECK constraint (a vocabulary
+-- drift would take fail-closed file access down — see the original migration's
+-- header), so extending the vocabulary means restating this comment and nothing
+-- else. The comment is the only in-database record of the vocabulary, which is
+-- what makes it load-bearing rather than decoration.
+--
+-- Restated here rather than edited into an earlier migration: those have already
+-- run, so amending their text would leave the deployed comment stale.
+--
+-- `comment on` is last-writer-wins and CANNOT append. This file sorts last, so
+-- it is the one that decides the final comment — the list below must therefore
+-- be the full SUPERSET of every action, not just this branch's addition.
+-- Dropping one would silently erase it from the deployed comment. The 16
+-- inherited here were last restated by
+-- 20260818120000_whatsapp_thread_handled.sql. Adding an action later means a NEW
+-- migration restating the whole list again.
+comment on column public.admin_audit_log.action is
+  'What happened: file_opened | message_sent | admin_invited | admin_role_changed | profile_updated | lead_status_changed | lead_owner_changed | lead_note_added | table_exported | signed_in | signed_out | login_link_generated | upload_link_generated | statements_parsed | categorise_proposed | thread_handled | customer_mfa_unenrolled. No CHECK constraint on purpose — see lib/admin/audit.ts.';

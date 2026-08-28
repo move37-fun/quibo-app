@@ -3,8 +3,11 @@
 **Status: DPA in place by incorporation, and Anthropic is now an `active` sub-processor that
 does process customer documents.** The transport landed on 6 Aug 2026 (PR #215): the
 admin-only route `POST /api/admin/bank-statements/[batchId]/parse` sends stored statements to
-Anthropic behind `AI_PARSE_ENABLED`, which is set on **staging only** (`wrangler.jsonc`
-preview vars) — production remains a separate decision. The Anthropic entry in
+Anthropic behind `AI_PARSE_ENABLED`, which is set in **BOTH staging and production**
+([wrangler.jsonc](../wrangler.jsonc) — production vars since **12 Aug 2026**, preview before
+that). ⚠️ This document said "staging only, production remains a separate decision" until
+27 Aug 2026; that was written at the 10 Aug verification and went stale two days later. The
+Anthropic entry in
 [config/subprocessors.ts](../config/subprocessors.ts) is `status: "active"` accordingly.
 This document is the evidence that the *DPA* half of the
 [document-intake](../.claude/rules/document-intake.md) gate is satisfied. The *naming* half
@@ -113,53 +116,81 @@ recurring re-read, not a closed question: if either date ever differs from the t
 record what was seen instead of the expectation, because a changed DPA can change the
 transfer route this document relies on.
 
-**Still open — the archive.** Archived copies (PDF snapshots of both pages, showing the two
-effective dates above) belong in a durable location outside this repo. CONFIRM: where the
-archived Commercial Terms and DPA PDFs are stored (e.g. a compliance drive or the Anthropic
-Console's own document history) and that both PDFs were actually saved with those dates
-visible on them. Note the distinction that keeps this separate from the dates themselves:
-a date read on a live page is evidence *today*, whereas a dated snapshot is evidence of what
-the terms said *when we accepted them* — only the snapshot survives Anthropic revising the
-page.
+✅ **The archive — DONE, 27 Aug 2026.** PDF snapshots of both pages, each showing its effective
+date, are filed in Move37's Google Drive at **Quibo / Compliance / Sub-processor agreements /
+Anthropic/**, with a `README` carrying their SHA-256 checksums. They live outside this repo on
+purpose — they are a third party's legal documents, not source. Full detail, and the
+never-overwrite rule, in item 6 of [What stays open](#what-stays-open) below. Note the
+distinction that keeps this separate from the dates themselves: a date read on a live page is
+evidence *today*, whereas a dated snapshot is evidence of what the terms said *when we accepted
+them* — only the snapshot survives Anthropic revising the page.
 
 ## The recurring obligation
 
 Anthropic's sub-processor list carries a **general authorisation** model: Anthropic may appoint
 new sub-processors without asking first, and Quibo has a **15-day** written objection window
 from the date a change is published (DPA §C.1/§C.3). An objection right nobody is watching for
-is theoretical, so this has to be a named, recurring task rather than something left to be
-noticed:
+is theoretical, so this is now a **mechanism rather than a reminder** (26 Aug 2026):
 
-- **Where the list now lives:** <https://trust.anthropic.com/subprocessors>. The address this
+- **Where the list lives:** <https://trust.anthropic.com/subprocessors>. The address this
   document originally cited, `anthropic.com/subprocessors`, **307-redirects** there (observed
   10 Aug 2026) — it still resolves, so the old link is not broken, but the list has moved into
   Anthropic's Trust Center and the canonical URL is the one above.
-- **Cadence:** check it for changes at least monthly. The trigger that used to sit alongside
-  that — "before the release that flips the entry from `planned` to `active`" — has **passed**:
-  the transport shipped on 6 Aug 2026 and the entry is `active`, so the monthly check is now
-  the live control rather than a pre-launch one. The next release-shaped trigger is **enabling
-  `AI_PARSE_ENABLED` for production**.
-- **Owner: Gabriel Guérin** (confirmed 10 Aug 2026). Named rather than left to "whoever
-  remembers", which is the whole reason this section exists. He also holds the account email
-  above, so the person doing the checking is the person any Anthropic notice reaches.
-- **The check has no baseline yet.** Nothing here or in the repo records what the list said on
-  the day Anthropic became an active processor, so a first check can only *read* a list — it
-  cannot detect a *change*, which is the thing the objection right actually depends on. Capture
-  a dated snapshot before the first monthly check counts for anything.
-- ⚠️ **Two premises to re-verify in a browser, both consequences of the Trust Center move.**
-  The Trust Center is JavaScript-rendered, so a scripted fetch returns an empty shell — which
-  is why the snapshot above has to be taken by hand, and why neither of these could be settled
-  here:
-  1. **Whether a subscription mechanism now exists.** This document's claim that there is
-     "no email alert, no RSS feed" predates the move, and a trust portal commonly offers
-     subscribe-to-updates. If one exists, it is strictly better than a monthly manual check —
-     it removes the window in which a change can go unseen — and this section should be
-     rewritten around it, with the manual check kept only as a backstop. That claim is also
-     restated as a correction entry in [CLAUDE.md](../CLAUDE.md), so it would need fixing in
-     both places.
-  2. **Whether the 15-day clock still starts where we assume.** The DPA ties the window to the
-     date a change is *published*; confirm the Trust Center still exposes a per-change date to
-     count from, rather than only a current-state list.
+- **The control:** [.github/workflows/subprocessor-check.yml](../.github/workflows/subprocessor-check.yml)
+  runs `npm run check:subprocessors` on the **1st of each month**, renders the list and diffs it
+  against the committed baseline at
+  [docs/evidence/anthropic-subprocessors.json](evidence/anthropic-subprocessors.json). Any
+  difference opens a labelled GitHub issue carrying the diff and the deadline; a check that
+  cannot complete opens one too, because silence and success must not look alike. Run it by
+  hand any time with `npm run check:subprocessors`, and re-baseline an accepted change with
+  `npm run check:subprocessors -- --write`.
+- **The baseline is the part that was missing.** Until 26 Aug 2026 nothing recorded what the
+  list said on the day Anthropic became an active processor, so a check could only *read* a
+  list — it could not detect a *change*, which is the only thing the objection right depends
+  on. The first baseline records **20 sub-processors, captured 26 Aug 2026**. Git history is
+  deliberately the evidence trail: a diff carries both what moved and the date it was noticed,
+  which a PDF snapshot does not.
+- **Owner: Gabriel Guérin** (confirmed 10 Aug 2026). Still named, but the naming is no longer
+  what the control rests on — the cron is. He holds the account email above, so the person
+  reading any Anthropic notice is the person the issue is assigned to.
+- ⚠️ **BOTH release-shaped triggers have now PASSED, and the second one passed UN-EXERCISED.**
+  "Before the release that flips the entry from `planned` to `active`" went on 6 Aug 2026 with
+  the transport. "Before enabling `AI_PARSE_ENABLED` for production" went on **12 Aug 2026** —
+  and no re-check happened, because there was no baseline to re-check against until 26 Aug.
+  Recorded rather than quietly dropped: this is precisely the gap the cron closes, and writing
+  it as a future safeguard would misdescribe a control that was absent when it was needed.
+  What limits the exposure is that quibo-live had run **zero** parses (0 batches, 0 proposals,
+  18 Aug 2026), so no customer document had actually reached Anthropic from production in the
+  interval. **There is no remaining human cadence trigger** — the monthly cron is the control.
+- ✅ **The two premises flagged on 10 Aug 2026 have both been settled, and one was WRONG.**
+  Verified in a real browser on 26 Aug 2026:
+  1. **A subscription mechanism DOES exist** — the Trust Center offers "Subscribe to updates".
+     This document's older claim of "no email alert, no RSS feed" predated the move and is
+     **false**; the same claim in [.claude/rules/privacy.md](../.claude/rules/privacy.md) was
+     corrected in the same change. ⚠️ **But it is NOT "strictly better" than the diff, as this
+     document previously assumed.** The Updates feed publishes compliance and accessibility
+     notices, and **none** of the entries visible on 26 Aug 2026 concerned a sub-processor
+     change — so subscribing may never fire on the one event that matters. Treat it as a
+     complement of unproven coverage. ✅ **DONE — `gabriel@move37.fun` is subscribed**
+     (Gabriel, 27 Aug 2026; Vanta's "Anthropic has shared their Trust Center with you" mail to
+     that address the same morning, which also granted access to Anthropic's private SOC 2
+     Type 2 / CSA STAR L2 and SOC 3 reports). ⚠️ **Being subscribed is not evidence the feed
+     covers sub-processor changes** — that remains untested until a real change occurs, and the
+     first one to arrive should be checked against what the cron reports. If a change is caught
+     by the diff and NOT by an email, this is the record that says so.
+  2. **The 15-day clock is countable.** <https://trust.anthropic.com/updates> stamps every
+     entry `Published <date>`. The check prints a deadline counted from *today*, which can only
+     ever overstate how long is left — so on a real change, read the published date and count
+     from that instead.
+- ⚠️ **"It must be done by hand" was also wrong, and is why this stayed open for a fortnight.**
+  A scripted `curl` genuinely returns a ~6KB shell (the page is JavaScript-rendered, and the
+  GraphQL endpoint behind it is Cloudflare bot-protected and requires a signed request), which
+  made "by hand" look like the only option. A real browser is a different thing: Playwright was
+  already a devDependency for the E2E smoke tests, and renders it in seconds.
+- ⚠️ **The list is PAGINATED, ten per page.** On 26 Aug 2026 it held twenty entries across two
+  pages. A scraper that reads the rendered table once captures ten and looks entirely
+  successful — so the script pages to the end and **refuses** rather than returning a short
+  list. Do not "simplify" that traversal away.
 
 ## Art. 30 record of processing — statement parsing
 
@@ -201,21 +232,30 @@ flip was a deliberate act enforced by a CI gate (`test/subprocessors-gate.test.t
 fails if a transport enters the tree while the entry still says `planned`, so the disclosure
 cannot silently lag the code.
 
-What is **not** authorised here is **production**. `AI_PARSE_ENABLED` is set in the preview
-(staging) vars only; enabling it for production is a separate decision, and `wrangler.jsonc`
-records the two things wanted first — an effort sweep against a real corpus of statements, and
-zero data retention on the Anthropic account (see below). Nothing in this document should be
-read as clearing that step.
+⚠️ **This section used to say production was NOT authorised. That lapsed on 12 Aug 2026** and
+the paragraph was not updated, so for a fortnight this record understated where the transport
+was live. `AI_PARSE_ENABLED` is now `"true"` in the production vars too, so the admin-triggered
+parse route is reachable on quibo-live.
+
+The two conditions `wrangler.jsonc` recorded as wanted first are **not both met**, and that is
+worth reading before anyone runs the first production parse: an effort sweep against a real
+corpus of statements (which could not happen — quibo-live held zero bank-statement batches),
+and **zero data retention on the Anthropic account, still OUTSTANDING**. Under the 30-day
+default retention the posture remains lawful under the DPA's SCCs (see Retention below); ZDR
+would tighten it, and a ZDR organisation must parse with an Opus- or Sonnet-tier model, since
+Fable 5 requires 30-day retention.
 
 ## What stays open
 
-Every `CONFIRM` marker above, collected in one place so nothing gets missed. **Only item 6 is
-still open** — everything else has been resolved, and it cannot invalidate the DPA: it is about
-evidencing the agreement, not about whether it is in place.
+Every `CONFIRM` marker above, collected in one place so nothing gets missed. ✅ **NOTHING IS
+STILL OPEN** as of 27 Aug 2026 — item 6, the last one, closed when the archived PDFs were
+filed. Keep the resolved entries rather than deleting them: each records what was actually
+checked and when, which is what makes a later re-verification possible.
 
-Item 7 is resolved in the sense the list asked for (an owner exists), but the *control* it names
-is not yet functional — no baseline snapshot, and an unverified premise about notifications
-after the list moved to Anthropic's Trust Center. Both are tracked on the Things task, not here.
+Item 7 is now resolved in full, with nothing left for a human: an owner exists, the control
+works (a committed baseline and a monthly scheduled diff, both landed 26 Aug 2026), and
+`gabriel@move37.fun` is subscribed to the Trust Center updates as a complement (27 Aug 2026).
+See "The recurring obligation" above.
 
 1. ~~The Anthropic organisation id.~~ **RESOLVED: `01cd0e9b-52d0-458b-9f39-ee165ec8646c`**,
    read from the Anthropic Console on 10 Aug 2026.
@@ -234,14 +274,32 @@ after the list moved to Anthropic's Trust Center. Both are tracked on the Things
    **24 Feb 2025**, confirmed 10 Aug 2026 and consistent with the date cited in
    `config/subprocessors.ts`. Re-read on any material change: the pages are revised without
    notice.
-6. ⚠️ **STILL OPEN — where the archived PDF copies are stored**, and that each snapshot shows
-   its effective date. Separate from item 5 on purpose: item 5 is what the live pages say
-   today, this is durable evidence of what they said when we accepted them.
+6. ~~Where the archived PDF copies are stored, and that each snapshot shows its effective
+   date.~~ **RESOLVED: 27 Aug 2026.** Both are filed in Move37's Google Drive at
+   **Quibo / Compliance / Sub-processor agreements / Anthropic/**, alongside a `README` that
+   records their SHA-256 checksums so any copy can be re-verified with `shasum -a 256`:
+   - `anthropic-commercial-terms_eff-2025-06-17_captured-2026-08-27.pdf` — 15 pages, effective
+     date visible on every page in the footer.
+   - `anthropic-dpa_eff-2025-02-24_captured-2026-08-27.pdf` — 22 pages, same.
+
+   Captured by rendering the live pages in a real browser; each page carries a header naming
+   the source URL and a footer with the capture timestamp and effective date. Separate from
+   item 5 on purpose: item 5 is what the live pages say today, this is durable evidence of what
+   they said when we accepted them.
+
+   ⚠️ **The rule that keeps this evidence worth holding: when Anthropic revises either
+   document, ADD the new version — never overwrite.** A claim processed in August 2026 was
+   processed under the 24 Feb 2025 DPA whatever supersedes it, so overwriting destroys the only
+   copy of the terms actually accepted. The one exception, recorded in the folder's README, is
+   replacing a defective *capture* of the same document — which happened once on 27 Aug 2026,
+   when a first render printed the site's cookie banner over the clauses.
 7. ~~A named owner for the monthly sub-processor-list check.~~ **RESOLVED: Gabriel Guérin**,
-   10 Aug 2026. Naming the owner is not the same as the control working, though — see the
-   recurring-obligation section for the two things that still stand in the way: there is **no
-   baseline snapshot** to detect a change against, and the list has moved to Anthropic's Trust
-   Center, which may now offer the subscription mechanism this document says does not exist.
+   10 Aug 2026, and **the control itself now works** as of 26 Aug 2026: a committed baseline
+   ([docs/evidence/anthropic-subprocessors.json](evidence/anthropic-subprocessors.json), 20
+   entries) plus a monthly scheduled diff that opens an issue on any change. Both blockers this
+   entry used to name are gone — and both of the premises behind them turned out to be false:
+   the Trust Center **does** offer subscribe-to-updates, and the page **can** be read by a real
+   browser rather than only by hand. See "The recurring obligation".
 8. ~~The Supabase live project's region.~~ **RESOLVED: `eu-west-1` (Ireland)**, read off the
    live project's dashboard. Note it stays a `third-country` entry regardless: Supabase, Inc.
    is US-incorporated, and storage in Ireland does not by itself rule out a transfer, because

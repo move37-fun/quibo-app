@@ -91,3 +91,21 @@ export interface TownLink {
   /** Region display name, e.g. "the North East" — reads inside a sentence. */
   regionDisplayName: string;
 }
+
+/**
+ * A published trade reduced to what cross-trade linking needs.
+ *
+ * Deliberately sourced from Supabase rather than from `config/trades.ts`: the
+ * slug lives in config, but PUBLISH STATE lives only in Supabase and the town
+ * route 404s on it. A config-sourced link would therefore look valid while
+ * pointing at a 404 — across every town page at once. Same reasoning as
+ * lib/content/sitemap.ts, which derives from the same predicate the routes gate on.
+ */
+export interface TradeLink {
+  /** Trade id, e.g. "electrician" — used to exclude the current trade. */
+  id: string;
+  /** Full trade slug, e.g. "electrician-tax-calculator". */
+  slug: string;
+  /** Display plural, e.g. "electricians" — the anchor text's subject. */
+  plural: string;
+}

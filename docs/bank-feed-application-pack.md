@@ -38,7 +38,7 @@ Two things to have to hand, neither of which lives in this document:
 > characters** and returns success — that is how the acceptance criteria were once lost from the task
 > note. The task keeps a short brief and points here; the narrative belongs in this file.
 >
-> **Last updated: 21 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
+> **Last updated: 26 Aug 2026.** Append, do not rewrite — a superseded statement is evidence of what
 > was believed when a decision was taken.
 
 **Contact:** Sara Jusu-Sheriff, New Business Representative, UK & Europe — sjususheriff@plaid.com,
@@ -284,6 +284,41 @@ answer has to come from a compliance team rather than from Sara's own desk, so h
 not the benchmark. **Next chase Monday 24 Aug**, the one-week mark. Related and due sooner: the
 questionnaire that compliance team will read still answers Q5 "No" on MFA, so correcting it is
 ordering-critical now rather than housekeeping.
+
+**26 Aug 2026, 15:15 — chased, two days late.** Nine days since the compliance read was formally
+requested, and no Plaid mail has arrived in that time (thread re-read the same day before sending, so
+this chase does not cross a reply). The Monday-24-Aug mark set above slipped by two days.
+
+**Deliberately short, and deliberately scoped to the determination alone.** Three paragraphs: is it
+still in the compliance team's queue, is anything needed from us, and — repeating the standing request
+from 17 Aug — if it is heading towards Agency, say so early with the reasoning, because that answer
+changes what we build rather than only when we switch it on. It restated that the bank connection
+stays off in every environment until the model is in writing.
+
+- **What it left out, on purpose.** The other three open items from 17 Aug were *not* re-raised: how
+  the limited production environment is enabled and whether accepting the 200 credits starts a billing
+  clock, the Starling/Nationwide absence, and the four commercial questions. Scoping the chase to the
+  determination is the signal about which answer is actually blocking. **They remain unanswered and
+  must be re-raised once it lands** — the "still unanswered" list has now survived two chases, so it
+  will not resurface on its own.
+- ⚠️ **IT WENT FROM `gabriel@quibo.co.uk`, NOT `gabriel@move37.fun`.** Every other message in this
+  thread, including the 15:06 email an hour earlier, used the move37.fun address. The change was not
+  deliberate as far as this record knows, and it is worth verifying rather than assuming benign: a
+  mid-thread From-domain change can affect filtering on the recipient's side, and this is the one
+  thread where a message quietly not arriving would be read as Plaid going silent rather than as our own
+  delivery problem. **If this chase goes unanswered, rule out delivery before concluding anything about
+  Plaid's intent.**
+- **Three emails reached Sara within ninety minutes**, which is context for however she responds. The
+  other two were in the separate attestations thread — zero trust at 13:46 and customer MFA at 15:06 —
+  and both said in terms that they can wait behind the non-agency question, so the priority was stated
+  rather than left to be inferred. The separation of threads held; nothing about the attestations was
+  raised here.
+
+**Next chase: allow a week, so ~Wed 2 Sep.** But note what a third unanswered round would mean rather
+than simply scheduling a fourth: Sara offered the compliance team's view herself on 17 Aug, so if this
+produces nothing, the move is to **ask for a named compliance contact or a call** rather than to nudge
+the same desk again. Chasing a fifth time is not a strategy, and the determination is the one item
+`BANK_FEED_ENABLED` is gated on.
 
 Worth stating plainly, because it bounds how urgent any of this is: **nothing has flowed through the
 pipeline on production.** As at 17 Aug 2026 quibo-live holds 31 leads and **zero** rows in

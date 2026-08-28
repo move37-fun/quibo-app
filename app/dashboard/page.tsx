@@ -9,7 +9,7 @@
  */
 
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
 import { CaseStatementUpload } from "@/components/dashboard/CaseStatementUpload";
@@ -26,7 +26,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -49,8 +49,11 @@ export default async function DashboardPage({
   // now" into a page that would immediately 404 it.
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
+  // Session AND assurance level: signed out → /login, a verified factor not yet
+  // presented → /login/verify, enrolment owed under mandatory MFA →
+  // /dashboard/security. Deliberately AFTER the flag checks above, so a dark
+  // environment 404s rather than redirecting to a sign-in it does not have.
+  const profile = await requireCustomerSession();
 
   // VERIFIED session email ONLY — never a request param. This is the one
   // invariant lib/live-questions/adopt.ts's module doc calls out in caps:

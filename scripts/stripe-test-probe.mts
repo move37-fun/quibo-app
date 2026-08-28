@@ -71,7 +71,7 @@ const PROBE_AMOUNT_PENCE = 100;
  * Next/React context, so a script cannot import it — the same reason
  * scripts/plaid-sandbox-probe.mts duplicates its .dev.vars parser.
  */
-const STRIPE_API_VERSION = "2026-06-24.dahlia" as const;
+const STRIPE_API_VERSION = "2026-07-29.dahlia" as const;
 
 /** Test payment method that saves and charges cleanly. */
 const PM_SUCCESS = "pm_card_visa";
