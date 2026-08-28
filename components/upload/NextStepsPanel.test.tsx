@@ -9,10 +9,13 @@
  * broken on screen: the fee reads from config rather than a hardcoded literal
  * (so it tracks INTRODUCTORY_FEE_AMOUNT rather than drifting from it), the CTA
  * is a button that fires the sign-in-link endpoint rather than a link to
- * /signup (nothing to type — the account and address already exist), and the
+ * /signup (nothing to type — the account and address already exist), the
  * confirmation state names the junk folder — silently dropping that sentence
  * would make the commonest failure mode (Outlook/Hotmail junking our auth
- * mail) invisible to the one person who could act on it.
+ * mail) invisible to the one person who could act on it — and the CTA is
+ * gated on `accountsEnabled` (fix round 1): with the dashboard dark the button
+ * must not render at all, since pressing it would send a genuine email whose
+ * destination 404s.
  */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -37,7 +40,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe("NextStepsPanel", () => {
   it("names the fee from config and its trigger, and offers one-tap sign-in", () => {
-    render(<NextStepsPanel token="tok_1" />);
+    render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
     // The fee comes from config, never a literal: £10 is INTRODUCTORY_FEE_AMOUNT
     // (in pence), and PAID_COHORT_ASSIGNMENT_ENABLED being false makes it the
@@ -53,10 +56,41 @@ describe("NextStepsPanel", () => {
   });
 
   it("does not mention the £49/£99 bands, which no new lead can be assigned", () => {
+    // Default props (accountsEnabled omitted ⇒ false): the steps and fee are
+    // unconditional, so this must hold whether or not the dashboard is lit.
     render(<NextStepsPanel token="tok_1" />);
 
     expect(screen.queryByText(/£49/)).toBeNull();
     expect(screen.queryByText(/£99/)).toBeNull();
+  });
+
+  it("shows the three steps and the fee even when accounts are dark", () => {
+    // Value-before-price framing is true regardless of dashboard state — only
+    // the CTA is gated. See the controller ruling in the fix-round report.
+    render(<NextStepsPanel token="tok_1" accountsEnabled={false} />);
+
+    expect(screen.getByText(/we check your documents/i)).toBeTruthy();
+    const expectedFee = `£${INTRODUCTORY_FEE_AMOUNT / 100}`;
+    expect(screen.getByText(new RegExp(expectedFee))).toBeTruthy();
+  });
+
+  it("hides the button and shows a no-destination fallback when the dashboard is dark", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Omitting accountsEnabled exercises the default (false) — matching
+    // DoneStep's own "absent/false ⇒ no account link at all" convention.
+    render(<NextStepsPanel token="tok_1" />);
+
+    // No button: pressing it would send a genuine email pointing at a
+    // destination (/auth/callback, /dashboard) that 404s in this environment.
+    expect(screen.queryByRole("button", { name: /see my refund/i })).toBeNull();
+    // JSX's `&apos;` decodes to a literal apostrophe in the rendered DOM text,
+    // so the regex matches the real character, not the source-code entity.
+    expect(screen.getByText(/we'll be in touch/i)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
   });
 
   it("names the junk folder and shows the masked address after sending", async () => {
@@ -68,7 +102,7 @@ describe("NextStepsPanel", () => {
           jsonResponse({ ok: true, maskedEmail: "d••••@hotmail.co.uk" }),
         ),
     );
-    render(<NextStepsPanel token="tok_1" />);
+    render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
     fireEvent.click(screen.getByRole("button", { name: /see my refund/i }));
 
@@ -86,7 +120,7 @@ describe("NextStepsPanel", () => {
       .fn()
       .mockResolvedValue(jsonResponse({ ok: true, maskedEmail: "d••@x.com" }));
     vi.stubGlobal("fetch", fetchMock);
-    render(<NextStepsPanel token="tok_abc" />);
+    render(<NextStepsPanel token="tok_abc" accountsEnabled />);
 
     fireEvent.click(screen.getByRole("button", { name: /see my refund/i }));
     await screen.findByText(/junk/i);
@@ -111,7 +145,7 @@ describe("NextStepsPanel", () => {
       "fetch",
       vi.fn().mockResolvedValue(jsonResponse({ ok: true, maskedEmail: null })),
     );
-    render(<NextStepsPanel token="tok_1" />);
+    render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
     fireEvent.click(screen.getByRole("button", { name: /see my refund/i }));
 
@@ -130,7 +164,7 @@ describe("NextStepsPanel", () => {
           jsonResponse({ ok: false, error: "rate_limited" }, 429),
         ),
     );
-    render(<NextStepsPanel token="tok_1" />);
+    render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
     fireEvent.click(screen.getByRole("button", { name: /see my refund/i }));
 

@@ -24,6 +24,18 @@ const h = vi.hoisted(() => ({
   auth: { signInWithOtp: vi.fn() },
 }));
 
+// Toggled per test with a getter (matches app/api/dashboard/authorise/route.test.ts's
+// own CUSTOMER_DASHBOARD_ENABLED mock) rather than through `h.env`, because the real
+// config/customer-dashboard.ts computes its export ONCE at module-import time — a later
+// `h.env` mutation in a test wouldn't be re-read.
+const flags = vi.hoisted(() => ({ dashboardEnabled: true }));
+
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return flags.dashboardEnabled;
+  },
+}));
+
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
 }));
@@ -61,6 +73,7 @@ beforeEach(() => {
   h.env.BASE_URL = "https://quibo.co.uk";
   h.anonConfig = { url: "https://project.supabase.co", anonKey: "anon-key" };
   h.lead.email = "dave@example.com";
+  flags.dashboardEnabled = true;
   // Happy-path default: VALID_TOKEN resolves to a lead whose email comes from
   // `h.lead.email`, and the send succeeds — each test overrides just what it needs.
   h.store.findLeadForUnexpiredToken.mockResolvedValue("lead-1");
@@ -171,6 +184,33 @@ describe("POST /api/upload/sign-in-link", () => {
   it("refuses when Supabase auth isn't configured", async () => {
     h.anonConfig = null;
     const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+  });
+
+  // The gate this route owns as of the fix round: with the customer dashboard
+  // dark, /auth/callback and /dashboard both 404, so sending a genuine magic
+  // link here would be an active promise to a destination that doesn't exist.
+  // NextStepsPanel hides its button on the same flag, but that is a courtesy —
+  // a direct POST must be refused here regardless of what any client rendered.
+  it("refuses with the SAME not_configured shape when the customer dashboard is dark, before touching the store", async () => {
+    flags.dashboardEnabled = false;
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+    // Fires before any per-token lookup, and never reaches Supabase auth.
+    expect(h.store.findLeadForUnexpiredToken).not.toHaveBeenCalled();
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  // No enumeration must survive the new gate: a caller probing with a bogus
+  // token while the dashboard is dark gets the identical refusal a real token
+  // would — proving the flag check really does fire ahead of the store lookup,
+  // not just when a token happens to be valid.
+  it("gives the dark-dashboard refusal identically for an unknown token", async () => {
+    flags.dashboardEnabled = false;
+    h.store.findLeadForUnexpiredToken.mockResolvedValue(null);
+    const res = await POST(jsonRequest({ token: "nonsense" }));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
   });

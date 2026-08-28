@@ -110,7 +110,19 @@ const DECLARATION_SOURCE = "cis-upload";
 // "finalizing" runs the actual document submit once the declaration is on record.
 type Step = "form" | "declaration" | "finalizing";
 
-export function CisUploadForm({ token }: { token: string }) {
+export function CisUploadForm({
+  token,
+  accountsEnabled = false,
+}: {
+  token: string;
+  /**
+   * Whether the customer dashboard exists in this environment. Evaluated
+   * SERVER-side in app/upload/[token]/page.tsx (CUSTOMER_DASHBOARD_ENABLED) and
+   * prop-drilled straight through to NextStepsPanel — never read from client
+   * env. See NextStepsPanel's own doc for why this gates only its CTA.
+   */
+  accountsEnabled?: boolean;
+}) {
   const form = useForm<UploadValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
     // focus to the first invalid field at the same moment and race it.
@@ -209,7 +221,7 @@ export function CisUploadForm({ token }: { token: string }) {
   // opaque value this form already received; sign-in-link uses it to identify
   // the lead, and nothing else about them crosses to the client.
   if (sent) {
-    return <NextStepsPanel token={token} />;
+    return <NextStepsPanel token={token} accountsEnabled={accountsEnabled} />;
   }
 
   // Step 2: the compliance gate. It POSTs /api/return-declaration and only calls

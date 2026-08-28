@@ -41,10 +41,27 @@
  * somehow does not exist, sending nothing is correct: this endpoint is
  * authenticated only by a forwardable upload link, so it must never CREATE an
  * account (unlike /signup, which exists precisely to do that).
+ *
+ * A FOURTH PROPERTY, added when NextStepsPanel started calling this on demand
+ * (components/upload/NextStepsPanel.tsx): GATED ON `CUSTOMER_DASHBOARD_ENABLED`.
+ * `emailRedirectTo` points at `/auth/callback`, which 404s when
+ * `AUTH_SURFACE_ENABLED` is false, and the link ultimately lands on `/dashboard`,
+ * which notFound()s on its own flag. With the dashboard dark this route would
+ * still send a GENUINE email to a real address pointing at a destination that
+ * does not exist — an active, unrecoverable promise, worse than not offering the
+ * button at all. NextStepsPanel already hides its CTA on the same flag, but that
+ * is a courtesy only: this route is reachable by a direct POST regardless of
+ * what any client renders, so the actual control has to be here. The refusal is
+ * folded into the SAME branch and SAME `not_configured` response as the existing
+ * Supabase/BASE_URL config check, fired before the token is resolved to a lead —
+ * so it fires uniformly for every request and cannot be told apart from either a
+ * real config problem or (since it precedes the store lookup) an unknown token,
+ * preserving property 1 above.
  */
 
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { readEnv } from "@/lib/env";
 import { getLeadStore } from "@/lib/leads/store";
@@ -87,10 +104,21 @@ export async function POST(request: Request) {
   // no silent localhost fallback for anything that reaches a customer's inbox,
   // and this failure is uniform across every request (real token or not), so it
   // cannot itself become an enumeration signal.
+  //
+  // CUSTOMER_DASHBOARD_ENABLED is folded into this SAME check, not a separate
+  // branch — see the file header. With the dashboard dark, the magic link this
+  // route sends would point at /auth/callback and /dashboard, both of which
+  // 404, so sending it is an active promise to a destination that does not
+  // exist. Checking it here, before the token is resolved to a lead, means the
+  // refusal is identical for every request (a real token or a bogus one) and
+  // indistinguishable from a genuine Supabase/BASE_URL misconfiguration — the
+  // no-enumeration property this block already gave the config check extends
+  // to this gate for free, rather than needing a second one.
   const anonConfig = getSupabaseAnonConfig();
   const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
-  if (!anonConfig || !base) {
+  if (!CUSTOMER_DASHBOARD_ENABLED || !anonConfig || !base) {
     console.error("[upload] sign-in link not configured", {
+      dashboardEnabled: CUSTOMER_DASHBOARD_ENABLED,
       anonConfigured: Boolean(anonConfig),
       baseUrlConfigured: Boolean(base),
     });

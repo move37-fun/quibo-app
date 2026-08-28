@@ -7,6 +7,7 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { CaseProgress } from "@/components/upload/CaseProgress";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -111,7 +112,13 @@ export default async function UploadPage({
 
         {result.status === "valid" ? (
           // Only the opaque token crosses to the client — never lead_id or any PII.
-          <CisUploadForm token={token} />
+          // accountsEnabled is read here (server) and prop-drilled through, so
+          // NextStepsPanel's "See my refund" button only appears where /dashboard
+          // and /auth/callback actually exist — see its own doc for why.
+          <CisUploadForm
+            token={token}
+            accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+          />
         ) : result.status === "expired" ? (
           <MessagePanel
             title="This link has expired"

@@ -34,6 +34,16 @@
  * common among subbies, so this is the likeliest silent failure in the whole journey; the
  * sent state names the folder explicitly and shows the masked address so someone who gave
  * a wrong or stale one can tell immediately, rather than waiting on mail that never comes.
+ *
+ * THE BUTTON IS GATED ON `accountsEnabled`, THE STEPS AND FEE ARE NOT. When the customer
+ * dashboard is dark, /auth/callback and /dashboard both notFound() — a "See my refund"
+ * button would still send a genuine magic-link email whose destination doesn't exist,
+ * which is a worse dead end than the footnote this panel replaced (an active, sent promise
+ * rather than a page with no next step). So the three steps and the fee stand unconditionally
+ * — they are true regardless of dashboard state — and only the CTA and its sent/rate-limited
+ * states are swapped for an honest "we'll be in touch" line. See app/api/upload/sign-in-link's
+ * OWN gate on the same flag: this is a courtesy against clicking a dead button, not the
+ * control — a direct POST to that route is refused server-side regardless of this prop.
  */
 
 import { useState } from "react";
@@ -52,7 +62,23 @@ type SendState =
   | { kind: "rateLimited" }
   | { kind: "error" };
 
-export function NextStepsPanel({ token }: { token: string }) {
+export function NextStepsPanel({
+  token,
+  accountsEnabled = false,
+}: {
+  token: string;
+  /**
+   * Whether the customer dashboard (and its sign-in surface) exists in this
+   * environment. Evaluated SERVER-side in app/upload/[token]/page.tsx
+   * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled through CisUploadForm, exactly
+   * like DoneStep's and LoginForm's own `accountsEnabled` — never read from
+   * client env.
+   *
+   * Absent/false ⇒ no button at all: pressing "See my refund" would send a real
+   * email pointing at a route that 404s, which is worse than not offering it.
+   */
+  accountsEnabled?: boolean;
+}) {
   const [state, setState] = useState<SendState>({ kind: "idle" });
 
   // The one place this fires — POSTs the opaque token (no PII) and reads back
@@ -122,7 +148,14 @@ export function NextStepsPanel({ token }: { token: string }) {
         to file with HMRC. If we never produce one, you pay nothing.
       </p>
 
-      {state.kind === "sent" ? (
+      {!accountsEnabled ? (
+        // Dashboard dark: no button, no promise of a destination that doesn't
+        // exist. Mirrors DoneStep's own fallback for the same flag.
+        <p className="text-muted-foreground mt-6 text-sm">
+          We&apos;ll be in touch to take you through the rest — keep an eye on
+          your email.
+        </p>
+      ) : state.kind === "sent" ? (
         <p className="mt-6 text-sm" role="status">
           {state.maskedEmail ? `Sent to ${state.maskedEmail}. ` : "Sent. "}
           Tap the link in that email to see your refund.{" "}
