@@ -35,10 +35,22 @@ export async function notifyOpsDocumentsReceived(
 
   const what = kind === "cis" ? "CIS documents" : "bank statements";
   try {
-    await sendSmsMessage(
+    const result = await sendSmsMessage(
       to,
       `Quibo: ${what} received for lead ${leadId}. Run parse + categorise so they can be asked their questions.`,
     );
+    // sendSmsMessage signals a configuration problem or a Twilio 4xx by RETURNING
+    // { ok: false, error } rather than throwing (e.g. TWILIO_SMS_FROM/TWILIO_ACCOUNT_SID
+    // unset, or Twilio rejecting the number) — that would otherwise no-op silently,
+    // the exact class of failure this alert exists to remove, just one level up. Log
+    // the error text only: never the destination number, which stays out of every log.
+    if (!result.ok) {
+      console.error("[ops] documents-received alert not sent", {
+        leadId,
+        kind,
+        error: result.error,
+      });
+    }
   } catch (error) {
     console.error("[ops] documents-received alert failed", {
       leadId,

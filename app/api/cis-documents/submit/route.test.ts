@@ -11,7 +11,9 @@ const submitCisDocuments = vi.fn(
     ok: true,
   }),
 );
-const findLeadForUnexpiredToken = vi.fn(async (_token: string) => "lead-1");
+const findLeadForUnexpiredToken = vi.fn(
+  async (_token: string): Promise<string | null> => "lead-1",
+);
 
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
@@ -75,6 +77,18 @@ describe("POST /api/cis-documents/submit", () => {
       post({ token: "tok-123", consent: "true" }, [pdf()]),
     );
     expect(res.status).toBe(400);
+    expect(notifyOpsDocumentsReceived).not.toHaveBeenCalled();
+  });
+
+  it("still returns 201, and never fires the alert, when the lead lookup comes back null", async () => {
+    // e.g. the token was revoked in the narrow window between the submission
+    // succeeding and this lookup running. The `if (leadId)` guard in the route must
+    // hold even though the submission itself already succeeded.
+    findLeadForUnexpiredToken.mockResolvedValueOnce(null);
+    const res = await POST(
+      post({ token: "tok-123", consent: "true" }, [pdf()]),
+    );
+    expect(res.status).toBe(201);
     expect(notifyOpsDocumentsReceived).not.toHaveBeenCalled();
   });
 });

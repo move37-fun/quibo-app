@@ -16,7 +16,9 @@ vi.mock("@/lib/bank-statements/store", () => ({
 
 // Used to resolve the leadId the ops alert is fired for, since SubmitStatementsResult
 // carries only the batch id.
-const findLeadForUnexpiredToken = vi.fn(async (_token: string) => "lead-1");
+const findLeadForUnexpiredToken = vi.fn(
+  async (_token: string): Promise<string | null> => "lead-1",
+);
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
     findLeadForUnexpiredToken: (token: string) =>
@@ -146,5 +148,17 @@ describe("POST /api/bank-statements/submit-by-token", () => {
       post({ token: "tok-123", consent: "true" }, [pdf()]),
     );
     expect(res.status).toBe(201);
+  });
+
+  it("still returns 201, and never fires the alert, when the lead lookup comes back null", async () => {
+    // e.g. the token was revoked in the narrow window between the submission
+    // succeeding and this lookup running. The `if (leadId)` guard in the route must
+    // hold even though the submission itself already succeeded.
+    findLeadForUnexpiredToken.mockResolvedValueOnce(null);
+    const res = await POST(
+      post({ token: "tok-123", consent: "true" }, [pdf()]),
+    );
+    expect(res.status).toBe(201);
+    expect(notifyOpsDocumentsReceived).not.toHaveBeenCalled();
   });
 });

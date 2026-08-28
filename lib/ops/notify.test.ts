@@ -55,4 +55,24 @@ describe("notifyOpsDocumentsReceived", () => {
     const [to] = h.send.sendSmsMessage.mock.calls[0];
     expect(to).toBe("+447911123456");
   });
+
+  it("logs (without the phone number) when sendSmsMessage reports ok:false rather than throwing", async () => {
+    // sendSmsMessage signals a misconfigured TWILIO_SMS_FROM/TWILIO_ACCOUNT_SID, or a
+    // Twilio 4xx, by RETURNING { ok: false, error } rather than rejecting — a plain
+    // try/catch around the call would miss this entirely, and the alert would stop
+    // working with nobody the wiser. Still resolves to undefined either way.
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.send.sendSmsMessage.mockResolvedValue({
+      ok: false,
+      error: "SMS sending is not configured.",
+    });
+    await expect(
+      notifyOpsDocumentsReceived("lead_3", "cis"),
+    ).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+    const loggedArgs = errorSpy.mock.calls.flat();
+    for (const arg of loggedArgs) {
+      expect(JSON.stringify(arg)).not.toContain("+447911123456");
+    }
+  });
 });
