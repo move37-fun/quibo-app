@@ -1,0 +1,111 @@
+name: Anthropic sub-processor check
+
+# Watches Anthropic's published sub-processor list for changes.
+#
+# WHY THIS IS A CRON AND NOT A REMINDER. Anthropic's DPA (§C.1/§C.3) runs a general
+# authorisation model: they may appoint a new sub-processor without asking, and Quibo
+# has a 15-day written objection window from the date the change is published. That
+# window is short enough that "someone checks monthly when they remember" is not a
+# control — and the task this replaces had been open since 10 Aug 2026 precisely
+# because a named owner is not the same thing as a working mechanism.
+#
+# ⚠️ SCHEDULED WORKFLOWS ONLY RUN ON THE DEFAULT BRANCH, which is `develop` here. This
+# file does nothing until it is merged there. GitHub also disables schedules after 60
+# days with no repository activity; this repo is active, but a long quiet period would
+# silently stop the check, which is worth knowing before trusting its silence.
+on:
+  schedule:
+    # 09:00 UTC on the 1st of each month.
+    - cron: '0 9 1 * *'
+  workflow_dispatch:
+
+# Needed to raise the issue that reports a change. Nothing here writes to the repo.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Diff the published list against the committed baseline
+    runs-on: ubuntu-latest
+    # The check renders a paginated page in a real browser with a couple of settles;
+    # ~5x the observed run. Uncapped it would inherit GitHub's 6-hour default.
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The list is JavaScript-rendered behind Cloudflare bot protection, so a real
+      # browser is the only thing that can read it — see the script's header.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      # `continue-on-error` is deliberate: the exit code IS the result (0 unchanged,
+      # 1 changed, 2 could not check), and all three need reporting rather than an
+      # early job abort that skips the issue-raising steps below.
+      - name: Check the sub-processor list
+        id: check
+        continue-on-error: true
+        run: |
+          set +e
+          npm run check:subprocessors 2>&1 | tee check-output.txt
+          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      # A red cron nobody watches is the same theatre this replaces, so a change opens
+      # an issue rather than only failing the run. If an issue is already open the run
+      # comments on it instead — twelve duplicates a year would train everyone to
+      # ignore the thing.
+      - name: Report a change or a failure
+        if: ${{ steps.check.outputs.exit_code != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXIT_CODE: ${{ steps.check.outputs.exit_code }}
+        run: |
+          set -euo pipefail
+          gh label create subprocessor-watch \
+            --description "Anthropic sub-processor list watch" \
+            --color FBCA04 2>/dev/null || true
+
+          if [ "$EXIT_CODE" = "1" ]; then
+            TITLE="Anthropic sub-processor list changed — 15-day objection window"
+          else
+            TITLE="Anthropic sub-processor check could not run"
+          fi
+
+          {
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            cat check-output.txt
+            echo '```'
+            echo
+            echo "Owner: Gabriel Guérin (docs/anthropic-dpa.md, 'The recurring obligation')."
+            echo "If the change is accepted, re-run \`npm run check:subprocessors -- --write\` and commit the new baseline."
+          } > issue-body.md
+
+          EXISTING=$(gh issue list --label subprocessor-watch --state open \
+            --json number --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body-file issue-body.md
+          else
+            gh issue create --title "$TITLE" --label subprocessor-watch --body-file issue-body.md
+          fi
+
+      # Surface the same result in the Actions UI, so the run is not green while an
+      # issue says otherwise.
+      - name: Fail the run if the check did not pass
+        if: ${{ steps.check.outputs.exit_code != '0' }}
+        run: |
+          echo "check exited ${{ steps.check.outputs.exit_code }} (1 = list changed, 2 = check failed)"
+          exit 1

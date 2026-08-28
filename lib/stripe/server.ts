@@ -22,7 +22,7 @@ import { readEnv } from "@/lib/env";
  * shapes stable when the installed `stripe` package bumps its default. Matches the
  * version the installed SDK targets.
  */
-export const STRIPE_API_VERSION = "2026-06-24.dahlia" as const;
+export const STRIPE_API_VERSION = "2026-07-29.dahlia" as const;
 
 /**
  * Build a Stripe client for the current environment, or return null if the env

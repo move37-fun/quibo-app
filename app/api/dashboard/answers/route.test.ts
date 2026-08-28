@@ -73,9 +73,31 @@ const state = vi.hoisted(() => ({
   vehicles: [] as { id: string; label: string }[],
 }));
 
-const getCurrentProfile = vi.fn(async () => state.profile);
-vi.mock("@/lib/admin/session", () => ({
-  getCurrentProfile: () => getCurrentProfile(),
+/**
+ * The route now gates on session AND assurance level. Whether the MFA half
+ * refuses is a knob rather than derived from fake factors: the decision itself
+ * is covered exhaustively in lib/auth/mfa-gate.test.ts, so all this file needs
+ * to prove is that the route HONOURS a refusal.
+ */
+const mfaGateRefuses = vi.fn(() => false);
+/**
+ * A spy, not a bare stub, because two tests assert the gate is NOT reached —
+ * the flag checks must 404 before any session is read, so the route never
+ * confirms it exists while the flow is dark.
+ */
+const requireCustomerApiSession = vi.fn(async () => {
+  if (!state.profile) return { status: "signed-out" };
+  if (mfaGateRefuses()) {
+    const { NextResponse } = await import("next/server");
+    return {
+      status: "mfa-required",
+      response: NextResponse.json({ error: "mfa_required" }, { status: 403 }),
+    };
+  }
+  return { status: "ok", profile: state.profile };
+});
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: () => requireCustomerApiSession(),
 }));
 
 const findAdoptableCases = vi.fn(async (_email: string) => state.cases);
@@ -157,7 +179,7 @@ beforeEach(() => {
   state.vehicles = [OWNED_VEHICLE];
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
-  getCurrentProfile.mockClear();
+  requireCustomerApiSession.mockClear();
   findAdoptableCases.mockClear();
   saveAnswer.mockClear();
   saveMethodLock.mockClear();
@@ -176,7 +198,7 @@ describe("POST /api/dashboard/answers", () => {
     const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
 
     expect(res.status).toBe(404);
-    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(requireCustomerApiSession).not.toHaveBeenCalled();
     expect(findAdoptableCases).not.toHaveBeenCalled();
     expect(saveAnswer).not.toHaveBeenCalled();
   });
@@ -189,7 +211,7 @@ describe("POST /api/dashboard/answers", () => {
     const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
 
     expect(res.status).toBe(404);
-    expect(getCurrentProfile).not.toHaveBeenCalled();
+    expect(requireCustomerApiSession).not.toHaveBeenCalled();
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
@@ -914,6 +936,17 @@ describe("POST /api/dashboard/answers", () => {
     state.profile = null;
     const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
     expect(res.status).toBe(401);
+    expect(findAdoptableCases).not.toHaveBeenCalled();
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  // 403 rather than 401, and it must derive nothing: the caller is a known
+  // customer who simply has not presented their second factor.
+  it("403s a caller who owes a second factor, and derives nothing", async () => {
+    mfaGateRefuses.mockReturnValueOnce(true);
+    const res = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("mfa_required");
     expect(findAdoptableCases).not.toHaveBeenCalled();
     expect(saveAnswer).not.toHaveBeenCalled();
   });

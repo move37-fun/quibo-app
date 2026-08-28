@@ -58,6 +58,26 @@ export async function getCurrentProfile(): Promise<Profile | null> {
   } = await auth.auth.getUser();
   if (!user) return null;
 
+  return profileForUserId(user);
+}
+
+/**
+ * Resolve the Profile for an ALREADY-AUTHENTICATED auth user.
+ *
+ * Extracted from getCurrentProfile (behaviour-identical) so the customer MFA
+ * gate — lib/auth/customer-session.ts — can reuse the role resolution without a
+ * SECOND getUser() round trip: it has to fetch the user itself anyway, because
+ * the enrolled-factor list lives on `user.factors`.
+ *
+ * Returns null ONLY when the service-role client is unconfigured. A missing
+ * `profiles` row is NOT null — it falls back to the least-privilege `user` role,
+ * exactly as before, so an authenticated-but-profileless user is never treated
+ * as an admin.
+ */
+export async function profileForUserId(user: {
+  id: string;
+  email?: string | null;
+}): Promise<Profile | null> {
   const svc = getServiceSupabase();
   if (!svc) return null;
 

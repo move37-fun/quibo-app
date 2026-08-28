@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
-import { getTownContent, getTradeContent, listPublishedTowns } from "./store";
+import {
+  getTownContent,
+  getTradeContent,
+  listPublishedTowns,
+  listPublishedTrades,
+} from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
 
@@ -219,5 +224,49 @@ describe("listPublishedTowns — internal-link source", () => {
   it("returns an empty list when Supabase is unconfigured", async () => {
     mockGetClient.mockReturnValue(null);
     await expect(listPublishedTowns()).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The cross-trade link source. The point of reading `trades` rather than the
+ * static TRADES config is that publish state lives ONLY in Supabase, and the
+ * town route 404s on it — so a config-sourced link can point at a 404 while
+ * looking perfectly valid. Same discipline as lib/content/sitemap.ts.
+ */
+describe("listPublishedTrades — cross-trade link source", () => {
+  const ROWS = [
+    { id: "plumber", display_plural: "plumbers" },
+    { id: "electrician", display_plural: "electricians" },
+  ];
+
+  it("derives each slug through slugForTradeId rather than trusting the config", async () => {
+    mockGetClient.mockReturnValue(
+      fakeClient({ trades: { data: ROWS, error: null } }),
+    );
+    const trades = await listPublishedTrades();
+    expect(trades).toEqual([
+      {
+        id: "plumber",
+        slug: "plumber-tax-calculator",
+        plural: "plumbers",
+      },
+      {
+        id: "electrician",
+        slug: "electrician-tax-calculator",
+        plural: "electricians",
+      },
+    ]);
+  });
+
+  it("throws on a query error rather than silently dropping every link", async () => {
+    mockGetClient.mockReturnValue(fakeClient({ trades: ERR }));
+    await expect(listPublishedTrades()).rejects.toThrow(
+      /trades list fetch failed/,
+    );
+  });
+
+  it("returns an empty list when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+    await expect(listPublishedTrades()).resolves.toEqual([]);
   });
 });

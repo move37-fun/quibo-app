@@ -25,7 +25,7 @@
 import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
@@ -46,7 +46,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const profile = await getCurrentProfile();
+  // Session AND assurance level. The MFA refusal comes first and is a 403 — the
+  // caller IS authenticated, they just have not presented their second factor.
+  // The 401 below stays exactly as it was, covering both "signed out" and
+  // "signed in with no email", because ownership is derived from that address
+  // and this route's error body is its own published contract.
+  const gate = await requireCustomerApiSession();
+  if (gate.status === "mfa-required") return gate.response;
+  const profile = gate.status === "ok" ? gate.profile : null;
   if (!profile?.email) {
     return NextResponse.json(
       { ok: false, error: "Please sign in and try again." },
