@@ -1,0 +1,127 @@
+{
+  "source": "https://trust.anthropic.com/subprocessors",
+  "capturedAt": "2026-08-26T17:07:10.509Z",
+  "pageVersion": "99d0d39bb4af803452373227c024e486137353b7",
+  "entries": [
+    {
+      "name": "Amazon Web Services",
+      "purpose": "Cloud Infrastructure",
+      "location": "Worldwide",
+      "products": "All Products"
+    },
+    {
+      "name": "Arkose Labs",
+      "purpose": "Fraud and abuse detection",
+      "location": "United States",
+      "products": "All products except Claude for Government"
+    },
+    {
+      "name": "Boldr",
+      "purpose": "User support",
+      "location": "Canada",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "Brave Search",
+      "purpose": "Web Search",
+      "location": "United States",
+      "products": "All products"
+    },
+    {
+      "name": "Cloudflare",
+      "purpose": "Traffic Routing (CDN)",
+      "location": "Worldwide (Local to Customer)",
+      "products": "All Products"
+    },
+    {
+      "name": "ElevenLabs",
+      "purpose": "Text to speech",
+      "location": "United States",
+      "products": ""
+    },
+    {
+      "name": "Functional Software, dba Sentry",
+      "purpose": "Error Handling, User Support",
+      "location": "United States",
+      "products": "All products except Claude for Government"
+    },
+    {
+      "name": "Google Cloud Platform",
+      "purpose": "Cloud infrastructure",
+      "location": "Worldwide",
+      "products": "All Products"
+    },
+    {
+      "name": "Intercom",
+      "purpose": "User support",
+      "location": "United States",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "Iterable",
+      "purpose": "Email communications",
+      "location": "United States",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "Microsoft Azure",
+      "purpose": "Cloud Infrastructure",
+      "location": "Worldwide",
+      "products": "All Products"
+    },
+    {
+      "name": "Nutun",
+      "purpose": "User support",
+      "location": "South Africa",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "Palantir Federal Cloud Service (PFCS)",
+      "purpose": "FedRAMP Cloud",
+      "location": "United States",
+      "products": ""
+    },
+    {
+      "name": "Persona",
+      "purpose": "Fraud and abuse detection, identity verification",
+      "location": "United States",
+      "products": "Claude Free/Pro/Max"
+    },
+    {
+      "name": "Sift",
+      "purpose": "Fraud and abuse detection",
+      "location": "United States",
+      "products": "All products except Claude for Government"
+    },
+    {
+      "name": "Stripe",
+      "purpose": "Billing",
+      "location": "United States",
+      "products": "Claude Pro/Max, Claude Developer Platform, Claude for Work"
+    },
+    {
+      "name": "TurboPuffer",
+      "purpose": "Web Search",
+      "location": "United States",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "Twilio",
+      "purpose": "Analytics, email/SMS communications",
+      "location": "United States",
+      "products": "All Products except Claude for Government"
+    },
+    {
+      "name": "WorkOS",
+      "purpose": "Security, Single Sign-On",
+      "location": "United States",
+      "products": "Claude for Work, Claude Developer Platform"
+    },
+    {
+      "name": "Yoti",
+      "purpose": "Fraud and abuse detection, identity verification",
+      "location": "United Kingdom",
+      "products": "Claude Free/Pro/Max"
+    }
+  ]
+}

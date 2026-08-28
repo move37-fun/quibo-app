@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * First tests for the Twilio send path — it had none, and this change gave it a second
+ * kind of message to build, which is exactly where an untested payload builder goes
+ * wrong silently: Twilio IGNORES `Body` when `ContentSid` is present, so a call that
+ * wrongly sent both would deliver the template while the code (and the stored row) said
+ * it sent the text.
+ *
+ * `readEnv` is mocked so the sender numbers can be set per case; fetch is stubbed to
+ * capture the encoded form Twilio would receive.
+ */
+const state = vi.hoisted(() => ({
+  env: {} as Record<string, string | undefined>,
+}));
+
+vi.mock("@/lib/env", () => ({
+  readEnv: (key: string) => state.env[key],
+}));
+
+import {
+  sendSmsMessage,
+  sendWhatsAppMessage,
+  sendWhatsAppTemplate,
+} from "@/lib/whatsapp/send";
+
+/** The form Twilio was POSTed, decoded back into a plain object. */
+function capturedForm(fetchMock: ReturnType<typeof vi.fn>) {
+  const init = fetchMock.mock.calls[0]?.[1] as { body: URLSearchParams };
+  return Object.fromEntries(init.body.entries());
+}
+
+function stubTwilio(json: Record<string, unknown> = {}) {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 201,
+    json: async () => ({ sid: "MM1", status: "queued", ...json }),
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  state.env = {
+    TWILIO_ACCOUNT_SID: "AC1",
+    TWILIO_AUTH_TOKEN: "tok",
+    TWILIO_WHATSAPP_FROM: "whatsapp:+447728327316",
+    TWILIO_SMS_FROM: "+447728327316",
+    BASE_URL: "https://quibo.co.uk",
+  };
+});
+
+describe("sendWhatsAppTemplate", () => {
+  it("sends ContentSid and ContentVariables, and NO Body", () => {
+    const fetchMock = stubTwilio();
+    return sendWhatsAppTemplate("+33695409569", "HXabc", { "1": "Dave" }).then(
+      () => {
+        const form = capturedForm(fetchMock);
+        expect(form.ContentSid).toBe("HXabc");
+        expect(form.ContentVariables).toBe(JSON.stringify({ "1": "Dave" }));
+        // The load-bearing assertion — see the file header.
+        expect(form.Body).toBeUndefined();
+        expect(form.From).toBe("whatsapp:+447728327316");
+        expect(form.To).toBe("whatsapp:+33695409569");
+      },
+    );
+  });
+
+  it("always sends ContentVariables, even with no variables", async () => {
+    // Keeps the call's shape invariant rather than conditionally omitting a param.
+    const fetchMock = stubTwilio();
+    await sendWhatsAppTemplate("+33695409569", "HXabc", {});
+    expect(capturedForm(fetchMock).ContentVariables).toBe("{}");
+  });
+
+  it("returns the body Twilio RENDERED, which is what gets stored", async () => {
+    // This is why the template path needed no migration and no second copy of the
+    // wording: Twilio hands back the final text.
+    stubTwilio({ body: "Hi Dave, it's Gabriel at Quibo." });
+    const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {
+      "1": "Dave",
+    });
+    expect(result.ok).toBe(true);
+    expect(result.body).toBe("Hi Dave, it's Gabriel at Quibo.");
+  });
+
+  it("still sets the per-message StatusCallback", async () => {
+    // Delivery status is the only way a failure shows up in the inbox rather than being
+    // silently swallowed, so a template send must not lose it.
+    const fetchMock = stubTwilio();
+    await sendWhatsAppTemplate("+33695409569", "HXabc", {});
+    expect(capturedForm(fetchMock).StatusCallback).toContain(
+      "/api/twilio/status",
+    );
+  });
+
+  it("refuses when no WhatsApp sender is configured", async () => {
+    state.env.TWILIO_WHATSAPP_FROM = undefined;
+    const fetchMock = stubTwilio();
+    const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {});
+    expect(result.ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("free-form sends still build the old payload", () => {
+  it("sends Body and no ContentSid over WhatsApp", async () => {
+    const fetchMock = stubTwilio();
+    await sendWhatsAppMessage("+33695409569", "hello");
+    const form = capturedForm(fetchMock);
+    expect(form.Body).toBe("hello");
+    expect(form.ContentSid).toBeUndefined();
+    expect(form.ContentVariables).toBeUndefined();
+  });
+
+  it("sends Body over SMS with a bare E.164 on both ends", async () => {
+    const fetchMock = stubTwilio();
+    await sendSmsMessage("whatsapp:+33695409569", "hello");
+    const form = capturedForm(fetchMock);
+    expect(form.Body).toBe("hello");
+    expect(form.From).toBe("+447728327316");
+    expect(form.To).toBe("+33695409569");
+  });
+});

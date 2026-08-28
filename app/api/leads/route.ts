@@ -101,6 +101,12 @@ export async function POST(request: Request) {
     // renders that wording, but it doesn't get to say which version it rendered.
     consentMethod: "web_form",
     consentStatementVersion: WEB_CONSENT_STATEMENT.version,
+    // TRUE because the statement they just agreed to NAMES WhatsApp as one of the
+    // channels we may use — see WEB_CONSENT_STATEMENT. Server-determined, like
+    // consentMethod and consentStatementVersion: the client renders that wording but
+    // does not get to say what it conveyed. `consent` is already required true above,
+    // so reaching this line means they agreed.
+    whatsappOptIn: true,
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
     // Best-effort: links this lead to its anonymous calc_done events. Optional.
     sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,

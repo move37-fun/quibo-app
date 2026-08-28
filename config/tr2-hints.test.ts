@@ -1,9 +1,12 @@
 /**
  * The TR2 hints and their sign-off gate.
  *
- * The load-bearing test is the first one: while `TR2_HINTS_SIGNED_OFF` is false
- * NOTHING renders, so unreviewed wording cannot reach a subbie who is about to
- * sign a return. Everything else here guards the drafting rules stated in
+ * The first test pinned the gate SHUT until 2026-08-21 — nothing rendered, so
+ * unreviewed wording could not reach a subbie about to sign a return. Aaron has
+ * now reviewed it and the gate is open, so that test pins the opposite: the hints
+ * are live and `tr2HintFor` is still the only way they get there. That makes
+ * every other assertion here MORE load-bearing than it was, not less, since the
+ * strings they guard are now on the form. They guard the drafting rules stated in
  * config/tr2-hints.ts, because a hint that quietly loses its correction is
  * indistinguishable from one that never had it — and the whole reason these
  * exist is that a misread question produces a wrong answer that looks perfect.
@@ -18,13 +21,16 @@ import {
 } from "@/config/tr2-hints";
 
 describe("TR2 hints — the sign-off gate", () => {
-  it("shows NOTHING until Aaron has reviewed the wording", () => {
-    // Default-closed, like every other unsigned regulated string in config/. If
-    // this ever fails, either the gate was opened (record his words in the file's
-    // header) or someone bypassed `tr2HintFor` and read the map directly.
-    expect(TR2_HINTS_SIGNED_OFF).toBe(false);
+  it("shows Aaron's reviewed wording, now that the gate is open", () => {
+    // Inverted on 2026-08-21 when the gate opened (his review of 2026-08-18 was
+    // the sign-off condition). Pinning it open is not ceremony: it fails if the
+    // gate is closed again without this test being revisited, and it fails if
+    // `tr2HintFor` stops returning the reviewed string for a question — which is
+    // how a hint would go missing from the form by an edit to the accessor
+    // rather than to the strings below.
+    expect(TR2_HINTS_SIGNED_OFF).toBe(true);
     for (const { key } of SA100_TR2_QUESTIONS) {
-      expect(tr2HintFor(key)).toBeNull();
+      expect(tr2HintFor(key)).toBe(SA100_TR2_HINTS[key]);
     }
   });
 

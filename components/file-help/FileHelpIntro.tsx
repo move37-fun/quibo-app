@@ -19,6 +19,7 @@
  * (tb-mark chip + heading + muted copy) so it stays in the existing design language.
  */
 
+import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function FileHelpIntro({
@@ -27,13 +28,19 @@ export function FileHelpIntro({
   onPrepareReturn,
 }: {
   /**
-   * The lead this filing step belongs to, and the anonymous browser session. Both are
-   * threaded in ready for the future collection step to bind to; the informational shell
-   * doesn't read them yet, so they're intentionally left out of the destructure to avoid
-   * an unused-variable lint error.
+   * The lead this filing step belongs to, threaded in ready for the future
+   * collection step to bind to; the informational shell doesn't read it yet, so
+   * it's intentionally left out of the destructure to avoid an unused-variable
+   * lint error.
+   *
+   * A `sessionId` used to be threaded alongside it and was never read either.
+   * It is gone because its source is: the calculator no longer holds a
+   * mount-time session id to pass down. If the collection step needs the
+   * functional binding, it should call `getOrCreateFunctionalSessionId()` at
+   * the point of use rather than have one threaded through screens that don't
+   * use it.
    */
   leadId: string;
-  sessionId: string;
   /** Return to the DoneView. */
   onDone: () => void;
   /**
@@ -51,8 +58,10 @@ export function FileHelpIntro({
 }) {
   return (
     <div className="text-center">
-      <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl font-bold">
-        🧾
+      {/* Decorative brandmark, so the icon is aria-hidden: the heading below already
+          names the screen, and the emoji this replaced was announced as "receipt". */}
+      <span className="tb-mark mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+        <ReceiptText aria-hidden className="size-7" />
       </span>
       <h2 className="mt-4 text-2xl font-bold">We&apos;ll help you file it</h2>
       <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">

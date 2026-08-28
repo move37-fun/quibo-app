@@ -11,13 +11,17 @@ jobs:
   verify:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
+    # ~3x the observed run (3-5 min), so a cold npm cache or a slow runner never
+    # trips it. Uncapped, these jobs inherit GitHub's 6-hour default: a hung
+    # install or build reports nothing back to the PR for the rest of the day.
+    timeout-minutes: 15
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -40,13 +44,18 @@ jobs:
     # Separate job so the fast unit/typecheck/build gate isn't held up by the
     # browser run. Playwright boots its own `next dev` (no Supabase env → in-memory
     # stubs + config trades), so no secrets are needed.
+    #
+    # ~4x the observed run (under 2.5 min). This is the likeliest job to hang
+    # rather than fail: a browser that never launches, or a `next dev` the tests
+    # wait on that never serves, both block forever with no error.
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'

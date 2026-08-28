@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 
 /**
@@ -15,12 +16,12 @@ import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
  * `LeadStore` interface, so capturing `save` is both simpler and more precise.
  */
 const saved = vi.hoisted(() => ({
-  leads: [] as { taxYear?: unknown }[],
+  leads: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({
-    save: async (lead: { taxYear?: unknown }) => {
+    save: async (lead: Record<string, unknown>) => {
       saved.leads.push(lead);
       return { ok: true, id: "lead_1" };
     },
@@ -114,5 +115,45 @@ describe("POST /api/leads — the tax year is mandatory", () => {
     const res = await POST(post(body({ taxYear: ` ${TAX_YEAR} ` })));
     expect(res.status).toBe(400);
     expect(saved.leads).toHaveLength(0);
+  });
+});
+
+/**
+ * The WhatsApp opt-in is no longer a separate answer: WEB_CONSENT_STATEMENT now names
+ * WhatsApp as one of the channels for the service, so a successful capture (which already
+ * requires `consent: true`) agrees to it as part of that one statement. The route sets
+ * `whatsappOptIn: true` unconditionally, server-side — there is no client-supplied value
+ * to trust or distrust.
+ */
+describe("POST /api/leads — the WhatsApp permission rides the main consent", () => {
+  it("records whatsappOptIn: true on every successful capture", async () => {
+    const res = await POST(post(body()));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({ whatsappOptIn: true });
+  });
+
+  it("ignores a client-supplied whatsappOptIn: false — it cannot suppress the permission", async () => {
+    // The field is server-determined now, exactly like consentMethod: a caller must not
+    // be able to talk its way out of a permission the statement it just agreed to grants.
+    const res = await POST(post(body({ whatsappOptIn: false })));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({ whatsappOptIn: true });
+  });
+
+  it("writes no whatsappOptInStatementVersion — that field no longer exists", async () => {
+    await POST(post(body()));
+    expect(saved.leads[0]).not.toHaveProperty("whatsappOptInStatementVersion");
+  });
+});
+
+/**
+ * TRIPWIRE, not a feature test: /api/leads records a WhatsApp permission purely on the
+ * strength of WEB_CONSENT_STATEMENT.text naming the channel. If a future rewording drops
+ * "WhatsApp" from that sentence, `whatsappOptIn: true` above becomes an unfounded record —
+ * this test fails first and says why, rather than the drift going unnoticed.
+ */
+describe("WEB_CONSENT_STATEMENT — must name WhatsApp", () => {
+  it("mentions WhatsApp in the text a lead agrees to", () => {
+    expect(WEB_CONSENT_STATEMENT.text).toMatch(/WhatsApp/);
   });
 });

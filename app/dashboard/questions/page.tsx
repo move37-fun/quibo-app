@@ -21,7 +21,7 @@ import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -29,6 +29,7 @@ import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
 import { recomputeInputFromAnswers } from "@/lib/recompute/from-answers";
 import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
@@ -50,8 +51,9 @@ export default async function QuestionsPage({
   // POST /api/dashboard/answers, which is the surface that actually writes.
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
 
-  const profile = await getCurrentProfile();
-  if (!profile) redirect("/login");
+  // Session AND assurance level — see app/dashboard/page.tsx for why this sits
+  // after the flag checks rather than before them.
+  const profile = await requireCustomerSession();
 
   // VERIFIED session email ONLY — never a request param, exactly as
   // app/dashboard/page.tsx does it (see lib/live-questions/adopt.ts's module
@@ -150,6 +152,15 @@ export default async function QuestionsPage({
         (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
           null;
 
+      // Has this lead already authorised? The "done" state lived only in
+      // AuthorisationFlow's client state, so a reload used to bring the
+      // authorise button back with no sign the customer had already authorised
+      // and been charged — and pressing it again took a second £10. Read here,
+      // server-side, and passed in: the component never queries anything.
+      const alreadyAuthorised =
+        (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+        null;
+
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -164,6 +175,7 @@ export default async function QuestionsPage({
             // the authorise button, and answering it is what lets the charge fire.
             flags={runSecondCheck(outcome.result, applied.confirmed)}
             needsCard={needsCard}
+            alreadyAuthorised={alreadyAuthorised}
             // The onward step, offered only once the paper-post flow is live —
             // the flag is read HERE, server-side, because the component never
             // reads one. Null keeps the post-authorise screen exactly as it was.

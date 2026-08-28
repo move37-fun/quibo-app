@@ -1,20 +1,37 @@
 "use client";
 
 /**
- * Cookie-consent banner.
+ * Cookie-consent banner — the `mini` variant.
  *
- * Visual shell adapted from r2hu1/shadcn-cookie-consent (bottom-corner Card,
- * Cookie-icon header, slide-up + fade entry animation). The consent LOGIC is
- * ours and deliberately diverges from the reference to stay PECR/GDPR-compliant:
+ * Visual shell adapted from r2hu1/shadcn-cookie-consent, specifically its
+ * `mini` variant (slim full-width bar, `sm:max-w-3xl`, no header/title/icon,
+ * description and actions on one row). It replaced that reference's `default`
+ * bottom-corner Card on 2026-08-28, because the Card covered ~52% of a 390x812
+ * viewport and so sat on top of the calculator ad traffic lands on. The
+ * evidence: of 1,220 ad-sourced sessions over 24-27 Aug 2026, only 2.4%
+ * answered the banner at all, while 55% of those who DID answer granted
+ * consent — an occlusion problem, not a rejection problem.
+ *
+ * The consent LOGIC is ours and deliberately diverges from the reference to
+ * stay PECR/GDPR-compliant:
  *
  *   - drives useConsent() → the versioned, 6-month, per-category `quibo_consent`
  *     cookie, NOT the reference's forever `cookieConsent=true` boolean;
- *   - adds the per-category "Manage preferences" Switch the reference lacks
- *     (necessary = locked; analytics_ads = opt-in, off by default, no pre-tick);
- *   - gives Accept and Reject equal prominence (same variant/size) — the
- *     reference makes Accept the loud primary and Decline a quieter secondary.
+ *   - adds the per-category preferences the reference lacks (necessary = locked;
+ *     analytics_ads = opt-in, off by default, no pre-tick). A slim bar cannot
+ *     hold two Switch rows without growing back into a card, so these moved out
+ *     of an inline expansion and into a Dialog;
+ *   - gives Reject and Accept EQUAL prominence — identical variant AND size.
+ *     The reference makes Accept the loud primary and Decline a quieter
+ *     secondary, and so did we until 2026-08-28; this closes the "flagged for
+ *     legal review" note that sat on those buttons, since PECR wants refusing
+ *     to be as easy as accepting. It costs a little accept rate on purpose:
+ *     biasing the banner toward Accept to repair a tracking number is exactly
+ *     the nudging the ICO warns against. Do not restore the asymmetry.
  *
- * All copy lives in config/consent.ts. The Meta Pixel is gated separately in
+ * All copy lives in config/consent.ts — the bar shows COPY.BODY_SHORT and the
+ * dialog carries the full COPY.BODY, so the complete disclosure is one click
+ * away rather than dropped. The Meta Pixel is gated separately in
  * components/consent/MetaPixel.tsx off the same consent state.
  *
  * The banner is route-scoped: it renders nothing on internal staff routes
@@ -22,18 +39,19 @@
  * being asked to consent to marketing analytics.
  */
 
-import { Cookie, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription } from "@/components/ui/card";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CONSENT } from "@/config/consent";
@@ -72,119 +90,143 @@ export function CookieConsent() {
   // branch, since the provider forces bannerOpen false when suppressed.
   if (suppressed) return null;
 
-  // Kept mounted (rather than unmounted) so reopening from the footer re-runs the
-  // slide-up animation. When closed it's parked off-screen and non-interactive.
+  // Re-seed the toggle from the live consent state every time the dialog opens,
+  // so an abandoned edit never carries a stale value into the next one.
+  const openManage = () => {
+    setAnalyticsPref(analyticsGranted);
+    setManageOpen(true);
+  };
+
   return (
-    <div
-      className={cn(
-        "fixed bottom-0 left-0 right-0 z-50 transition-all duration-700 sm:bottom-4 sm:left-4 sm:right-auto",
-        isOpen
-          ? "translate-y-0 opacity-100"
-          : "pointer-events-none translate-y-full opacity-0",
-      )}
-      role="dialog"
-      aria-modal="false"
-      aria-label={CONSENT.COPY.TITLE}
-      aria-hidden={!isOpen}
-    >
-      <Card className="m-3 w-full gap-4 shadow-lg sm:max-w-md">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-0">
-          <CardTitle className="text-lg">{CONSENT.COPY.TITLE}</CardTitle>
-          <Cookie className="text-primary size-5" aria-hidden />
-        </CardHeader>
-
-        <CardContent className="space-y-3">
-          <CardDescription className="text-sm leading-relaxed">
-            {CONSENT.COPY.BODY}
-          </CardDescription>
-
-          {manageOpen && (
-            <div className="animate-in fade-in slide-in-from-top-1 flex flex-col gap-4 pt-1 duration-300">
-              {/* Strictly necessary — locked, always on */}
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label className="font-medium">
-                    {CONSENT.COPY.NECESSARY_LABEL}
-                  </Label>
-                  <p className="text-muted-foreground text-xs leading-relaxed">
-                    {CONSENT.COPY.NECESSARY_DESC}
-                  </p>
-                </div>
-                <span className="text-muted-foreground flex shrink-0 items-center gap-1 pt-0.5 text-xs font-medium">
-                  <Lock className="size-3.5" aria-hidden />
-                  {CONSENT.COPY.NECESSARY_LOCKED}
-                </span>
-              </div>
-
-              {/* Analytics & advertising — opt-in, gates the Meta Pixel */}
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-0.5">
-                  <Label
-                    htmlFor="consent-analytics-ads"
-                    className="font-medium"
-                  >
-                    {CONSENT.COPY.ANALYTICS_ADS_LABEL}
-                  </Label>
-                  <p className="text-muted-foreground text-xs leading-relaxed">
-                    {CONSENT.COPY.ANALYTICS_ADS_DESC}
-                  </p>
-                </div>
-                <Switch
-                  id="consent-analytics-ads"
-                  checked={analyticsPref}
-                  onCheckedChange={setAnalyticsPref}
-                  aria-label={CONSENT.COPY.ANALYTICS_ADS_LABEL}
-                  className="mt-0.5"
-                />
+    <>
+      {/* Kept mounted (rather than unmounted) so reopening from the footer re-runs
+          the slide-up animation. When closed it's parked off-screen and
+          non-interactive. Geometry is the reference's `mini` variant — a slim bar
+          rather than a corner card, so it no longer covers the calculator. */}
+      <div
+        className={cn(
+          "fixed bottom-4 left-0 right-0 z-50 w-full transition-all duration-700 sm:left-4 sm:max-w-3xl",
+          isOpen
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-full opacity-0",
+        )}
+        role="dialog"
+        aria-modal="false"
+        aria-label={CONSENT.COPY.TITLE}
+        aria-hidden={!isOpen}
+      >
+        <Card className="mx-3 gap-0 p-0 py-3 shadow-lg">
+          <CardContent className="grid gap-3 p-0 px-3.5 sm:flex sm:items-center sm:gap-4">
+            <div className="flex-1 space-y-1">
+              <CardDescription className="text-xs sm:text-sm">
+                {CONSENT.COPY.BODY_SHORT}
+              </CardDescription>
+              <div className="flex items-center gap-3">
+                {/* `subtle-link` paints nothing, which is what makes the zero
+                    horizontal padding safe here — see the Button size trap in
+                    .claude/rules/design-system.md. */}
+                <Button
+                  variant="subtle-link"
+                  size="sm"
+                  className="px-0 text-xs"
+                  onClick={openManage}
+                  aria-haspopup="dialog"
+                >
+                  {CONSENT.COPY.MANAGE}
+                </Button>
+                <Link
+                  href="/cookie-policy"
+                  className="text-primary text-xs underline underline-offset-4 hover:no-underline"
+                >
+                  Learn more
+                </Link>
               </div>
             </div>
-          )}
 
-          <Link
-            href="/cookie-policy"
-            className="text-primary inline-block text-xs underline underline-offset-4 hover:no-underline"
-          >
-            Learn more
-          </Link>
-        </CardContent>
-
-        {/* Keep CardFooter's default `p-(--card-spacing)`: it is a bordered,
-            muted panel, so dropping its top padding glued the buttons to the
-            border above them. */}
-        <CardFooter className="flex flex-col gap-2">
-          {/* Reject is a quieter `secondary` than Accept (per product choice).
-              It stays a filled, equal-width, one-click button — not a faint link
-              — but note this is less prominent than Accept (PECR: reject should
-              be as easy as accept; flagged for legal review). */}
-          <div className="flex w-full gap-2">
-            <Button variant="secondary" className="flex-1" onClick={rejectAll}>
-              {CONSENT.COPY.REJECT}
-            </Button>
-            {manageOpen ? (
+            {/* Reject and Accept are deliberately IDENTICAL in variant and size.
+                See the file docstring: do not make Accept the primary again. */}
+            <div className="flex items-center justify-end gap-2 sm:gap-3">
               <Button
-                className="flex-1"
-                onClick={() => savePreferences(analyticsPref)}
+                size="sm"
+                className="flex-1 sm:flex-none"
+                onClick={rejectAll}
               >
-                {CONSENT.COPY.SAVE}
+                {CONSENT.COPY.REJECT}
               </Button>
-            ) : (
-              <Button className="flex-1" onClick={acceptAll}>
+              <Button
+                size="sm"
+                className="flex-1 sm:flex-none"
+                onClick={acceptAll}
+              >
                 {CONSENT.COPY.ACCEPT}
               </Button>
-            )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Per-category preferences. In a dialog because the slim bar has no room
+          for two Switch rows, and it carries the full COPY.BODY so the whole
+          disclosure stays one click from the bar. */}
+      <Dialog open={manageOpen} onOpenChange={setManageOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{CONSENT.COPY.MANAGE}</DialogTitle>
+            <DialogDescription className="text-left leading-relaxed">
+              {CONSENT.COPY.BODY}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4">
+            {/* Strictly necessary — locked, always on */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label className="font-medium">
+                  {CONSENT.COPY.NECESSARY_LABEL}
+                </Label>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {CONSENT.COPY.NECESSARY_DESC}
+                </p>
+              </div>
+              <span className="text-muted-foreground flex shrink-0 items-center gap-1 pt-0.5 text-xs font-medium">
+                <Lock className="size-3.5" aria-hidden />
+                {CONSENT.COPY.NECESSARY_LOCKED}
+              </span>
+            </div>
+
+            {/* Analytics & advertising — opt-in, gates the Meta Pixel */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="consent-analytics-ads" className="font-medium">
+                  {CONSENT.COPY.ANALYTICS_ADS_LABEL}
+                </Label>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {CONSENT.COPY.ANALYTICS_ADS_DESC}
+                </p>
+              </div>
+              <Switch
+                id="consent-analytics-ads"
+                checked={analyticsPref}
+                onCheckedChange={setAnalyticsPref}
+                aria-label={CONSENT.COPY.ANALYTICS_ADS_LABEL}
+                className="mt-0.5"
+              />
+            </div>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground w-full"
-            onClick={() => setManageOpen((v) => !v)}
-            aria-expanded={manageOpen}
-          >
-            {CONSENT.COPY.MANAGE}
-          </Button>
-        </CardFooter>
-      </Card>
-    </div>
+
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                savePreferences(analyticsPref);
+                setManageOpen(false);
+              }}
+            >
+              {CONSENT.COPY.SAVE}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

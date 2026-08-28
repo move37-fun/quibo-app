@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -68,10 +68,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const profile = await getCurrentProfile();
-  if (!profile) {
+  // Session AND assurance level. The 401 body is this route's own published
+  // contract, so the gate reports signed-out without dictating one; the MFA
+  // refusal is a 403, because the caller IS authenticated and only owes a
+  // factor. Both must land before any authorisation or charge happens.
+  const gate = await requireCustomerApiSession();
+  if (gate.status === "signed-out") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (gate.status === "mfa-required") return gate.response;
+  const { profile } = gate;
 
   let body: { leadId?: unknown; acknowledgedFlagCodes?: unknown };
   try {
@@ -97,6 +103,29 @@ export async function POST(request: Request) {
       { error: "lead_missing_tax_year" },
       { status: 400 },
     );
+  }
+
+  // ── ONE authorisation per lead ─────────────────────────────────────────────
+  // Enforced HERE, not only on the screen, because the screen's "done" state is
+  // client-side only: a customer who reloads /dashboard/questions gets a fresh
+  // idle render with the authorise button back and nothing saying they already
+  // authorised. Before this guard, clicking it again minted a SECOND
+  // append-only `return_authorisations` row and took a SECOND fee — the charge
+  // below reads the stored mandate and, on its own, will happily create another
+  // PaymentIntent.
+  //
+  // Checked BEFORE recompute so a repeat cannot reach the card at all, and
+  // returned as 409 like every other legitimate-state refusal on this route.
+  //
+  // ⚠️ `latestForLead` returns null both for "no authorisation" and for a READ
+  // FAILURE, so this guard alone fails OPEN during a Supabase outage. That is
+  // why `chargeFilingFee` carries its own independent already-charged guard:
+  // the money must not depend on this read succeeding.
+  const existing = await getAuthorisationStore().latestForLead(
+    selectedCase.leadId,
+  );
+  if (existing) {
+    return NextResponse.json({ error: "already_authorised" }, { status: 409 });
   }
 
   // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle

@@ -386,6 +386,9 @@ function VehicleRosterQuestion({
         <CardDescription>
           List each one separately. You can claim mileage on one vehicle and
           actual costs on another — HMRC treats each vehicle on its own.
+          {question.allowNone
+            ? " If you didn't use a vehicle for work this year, say so below."
+            : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -481,7 +484,29 @@ function VehicleRosterQuestion({
           </SegmentedRadio>
         </div>
       </CardContent>
-      <CardFooter className="justify-end">
+      <CardFooter className="justify-end gap-2">
+        {/* The way out of a question everyone is now asked. Rendered only when
+            `allowNone` says nothing in this case's spend points at a vehicle:
+            offering it to a subbie with fuel receipts would strand that spend
+            unattributable. Without it, a subbie with no vehicle would sit on a
+            screen whose only button is disabled — which is precisely why the
+            roster used to be gated on motor spend. An empty roster is a real
+            answer ("no vehicle"), so it settles the question rather than
+            leaving it outstanding. */}
+        {question.allowNone && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              onAnswer({
+                questionId: question.id,
+                kind: "vehicle_roster",
+                vehicles: [],
+              })
+            }
+          >
+            I didn&apos;t use a vehicle
+          </Button>
+        )}
         <Button
           disabled={entries.length === 0}
           onClick={() =>

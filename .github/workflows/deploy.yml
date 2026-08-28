@@ -10,6 +10,9 @@ on:
 
 # One in-flight deploy per branch. Never cancel a running deploy mid-migration;
 # queue the next merge instead (cancelling a `db push` could leave partial state).
+# The deploy job's own `timeout-minutes` is the single, deliberate exception --
+# see the note there for why a timed-out push is recoverable, and why leaving it
+# uncapped is the worse risk given `cancel-in-progress: false` below.
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
@@ -21,12 +24,14 @@ jobs:
   verify:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
+    # Same steps, same observed 3-5 min, same cap as ci.yml's verify job.
+    timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -47,6 +52,18 @@ jobs:
     name: Migrate + deploy (${{ github.ref_name }})
     needs: verify
     runs-on: ubuntu-latest
+    # ~6x the observed run (just over 2 min). This is the one cap that can
+    # interrupt a `db push`, which the concurrency note above warns against --
+    # deliberately, because a timed-out push is recoverable and an uncapped one
+    # is not: `db push` is forward-only and a no-op for migrations already
+    # applied, so the re-run after a fix re-attempts only what didn't land.
+    # Uncapped, a push blocked on a lock holds the non-cancelling concurrency
+    # group for 6 hours and stalls every merge queued behind it.
+    #
+    # This does NOT cap the wait for a `production` reviewer: execution time and
+    # environment approval are separate limits (6 hours vs 30 days), so adding a
+    # required reviewer later cannot make this cap cancel a pending deploy.
+    timeout-minutes: 15
     # Branch → GitHub Environment. The `production` Environment carries the
     # required-reviewer approval gate; `staging` runs unattended. The environment
     # also scopes which SUPABASE_DB_PASSWORD / CLOUDFLARE_API_TOKEN are injected,
@@ -54,10 +71,10 @@ jobs:
     environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -80,7 +97,7 @@ jobs:
       - name: Setup Supabase CLI
         # Pin to an exact version once the flow is validated (avoids a CLI release
         # silently changing `db push` prompt/flag behaviour).
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v3
         with:
           version: latest
 

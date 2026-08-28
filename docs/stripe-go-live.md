@@ -198,7 +198,7 @@ exactly three resources, leaving every other permission at *None*:
 
 | Resource | Permission | Why it is needed |
 | --- | --- | --- |
-| Customers | Write | `createCustomerAndSetupIntent` creates the Customer |
+| Customers | Write | `createCustomer` creates the Customer |
 | SetupIntents | Write | creates it, and reads the saved method back off it |
 | PaymentIntents | Write | the off-session charge itself |
 
@@ -560,10 +560,84 @@ update public.leads
 returning id, email, cohort;
 ```
 
-⚠️ **This is now a no-op too** — no row carries `first-20` any more, so it matches nothing. Kept as
-the record of what was run. The `0 first-20` reading holds only **until the first new lead arrives**:
-new leads are assigned `first-20` and are chargeable at £10, which is the intended behaviour, not
-drift. Re-count with the queries below before drawing any conclusion from a census in prose.
+⚠️ **This is now a no-op too** — no row carries `first-20` *and* that import campaign, so it
+matches nothing. Kept as the record of what was run. ⚠️ Note the narrower reason: the flat "no row
+carries `first-20` any more" this line used to give **stopped being true on 21 Aug 2026**, when the
+production rehearsal created one (see the next subsection). The `0 first-20` reading held only
+**until the first new lead arrives** — and a rehearsal arrived first. New leads are assigned
+`first-20` and are chargeable at £10, which is the intended behaviour, not drift. Re-count with the
+queries below before drawing any conclusion from a census in prose.
+
+### The 2 rehearsal leads of 21 Aug — labelled `internal` on 25 Aug 2026
+
+✅ **APPLIED 25 Aug 2026**, and verified afterwards: both ids carry `internal`, and the census
+re-read over the read-only `supabase-live` server — deliberately a different path from the one
+that made the write — is **28 `first-20-free` + 5 `internal`, 0 `first-20`, 0 NULL** (33 leads),
+with `payments` still **1** and the served counter still **1**, both untouched.
+
+⚠️ **NOTE THE MECHANISM, because it is a third one and it is not the SQL editor.** `supabase-live`
+refused the UPDATE outright (`ERROR: 25006: cannot execute UPDATE in a read-only transaction`) —
+the guard working as designed. Rather than a hand-run, this was applied on Gabriel's **explicit
+instruction** through the **claude.ai Supabase connector**, which is not pinned read-only. Recorded
+plainly because it matters for what the `--read-only` flag does and does not buy: it stops the
+`supabase-live` server writing, it does **not** make production unwritable, and a second connector
+reaching the same project is a live write path. Same boundary as `BILLING_ENABLED` in the section
+below — the decision was the human's, and this is not a path to take on your own initiative.
+
+**The two rows**, both Gabriel's own (`ga…@gmail.com`), from the 21 Aug 2026 production
+rehearsal recorded in [docs/production-rehearsal.md](production-rehearsal.md):
+
+| id | cohort **before** | created | why it wanted labelling |
+| --- | --- | --- | --- |
+| `171c7b92-5bd8-4250-b3c0-4fcda52f59c2` | **NULL** | 2026-08-21 20:03:37Z | NULL is **not a resting state** — the same trap as the 3 rows above. `resolveCohortForLead` returns early only `if (stored)`, so this row would be *assigned* `first-20` on first use, and after #336 that is the £10 chargeable cohort. This is the substantive fix. |
+| `91abf475-b98b-4dde-9d66-da2d7242e6df` | `first-20` | 2026-08-21 20:16:01Z | Not an exposure — it already has a cohort, so it is never re-priced. Hygiene: it is a rehearsal row sitting in the £10 **customer** cohort, and it carries the only **succeeded** payment on quibo-live (20:18:37Z), so "revenue by cohort" reads it as a launch-cohort sale. |
+
+**The second reason for the `first-20` row, and it is the one that would have bitten soonest.**
+`EXCLUDED_COHORTS` in [scripts/read-signup-batch.mts](../scripts/read-signup-batch.mts) is only
+`[first-20-free, internal]`. Before this change neither row was excluded: both sit *before* the
+signup-batch window so they were harmless at the default, but `--since 2026-08-21` would have
+pulled both into the denominator as if they were real batch leads, understating capture→account on
+a batch of ten by up to 2. ✅ **Now closed** — `internal` is in that list, so the reader drops them
+at any `--since`, which is better than remembering not to widen the window.
+
+**What this does NOT do**, so nobody looks for an effect that is not there:
+
+- **It does not touch the succeeded payment.** That row is immutable history and must survive
+  regardless — [lib/privacy/erasure-map.ts](../lib/privacy/erasure-map.ts) pins `payments` as
+  retained under Art. 17(3)(b)/(e). A £10 rehearsal charge recorded against an `internal` cohort
+  is *more* truthful than one recorded against the customer cohort, not less.
+- **It does not free a launch place.** `servedClientCount()` counts distinct `lead_id` in
+  `return_authorisations` and is **not keyed on cohort**, so the rehearsal's authorisation row
+  still consumes one of the 20 whatever the cohort says. That overcount is real, pre-existing and
+  **out of scope here** — it is the same class of miscount §8 already flags on the counter, and it
+  wants its own look rather than being fixed in passing.
+- **It does not validate the 19 Aug census recorded above.** That reading (28 `first-20-free` + 3
+  `internal`, 0 `first-20`, 0 NULL) was true on 19 Aug and went stale on 21 Aug, when the rehearsal
+  added these two rows and live became 28 + 3 + 1 `first-20` + 1 NULL. This change moves those two
+  into `internal`, so the count now reads 28 + 5 — which is **not** the 19 Aug figure restored, and
+  the earlier line is kept rather than rewritten per this section's convention. Re-count with the
+  query below.
+
+```sql
+-- Scoped by explicit id, because there are exactly two known rows and no predicate
+-- (date, campaign, email) distinguishes a rehearsal from a real lead as reliably.
+-- The cohort guard makes it idempotent and makes it refuse to touch anything that has
+-- since been re-labelled by another hand.
+-- Verify as a SELECT first: expect exactly 2 rows, cohorts NULL and 'first-20'.
+update public.leads
+   set cohort = 'internal'
+ where id in ('171c7b92-5bd8-4250-b3c0-4fcda52f59c2',
+              '91abf475-b98b-4dde-9d66-da2d7242e6df')
+   and (cohort is null or cohort = 'first-20')
+returning id, cohort;
+```
+
+⚠️ **This is now a no-op** — both ids carry `internal`, so the cohort guard matches nothing. Kept as
+the record of what was run. The `0 first-20` reading holds only until the first genuinely new lead
+arrives, which is assigned it and **is** chargeable at £10 — and note that a *rehearsal* got there
+first once already, which is what this subsection is about. Re-count with the query below rather
+than trusting any census in prose.
+
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:

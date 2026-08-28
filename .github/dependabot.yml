@@ -1,0 +1,69 @@
+# Dependabot version updates.
+#
+# This file configures VERSION updates only. Dependabot SECURITY alerts and
+# security updates are repository settings, not config — enabling one does not
+# enable the other. Both are on for this repo; see the PR that added this file.
+# That distinction matters because Plaid's remediation list treats scanning and
+# patching as separate attestations.
+#
+# PRs target `develop`, never `main`. The repo's default branch is already
+# `develop`, so this is belt-and-braces: if the default ever changes, Dependabot
+# must not start opening PRs straight into the production branch.
+version: 2
+
+updates:
+  # The Next.js app. Grouped so a quiet week is one PR rather than nine — with
+  # six people and a squash-merge-only policy, PR volume is the thing that makes
+  # dependency updates get ignored, which is the failure mode this exists to avoid.
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      # Minor and patch bumps ride together: individually they are noise, and
+      # reviewing them as one diff is how they actually get read.
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    # Majors stay ungrouped and arrive one at a time — React, Next and Tailwind
+    # majors have each needed real migration work in this repo.
+
+  # The standalone HMRC MTD sandbox probe. Not wired into the app and it ships
+  # nothing to customers, but it is code in this repo with its own lockfile, so
+  # it is in scope for "vulnerability scanning" all the same.
+  - package-ecosystem: "npm"
+    directory: "/hmrc-sandbox-test"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # GitHub Actions themselves. ci.yml and deploy.yml pin action majors
+  # (checkout@v6, setup-node@v6), so without this they silently rot until a
+  # deprecation breaks a deploy.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore"
+      include: "scope"

@@ -242,7 +242,12 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner
         questions={[
-          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [],
+            allowNone: false,
+          },
         ]}
         onAnswer={onAnswer}
       />,
@@ -270,7 +275,12 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner
         questions={[
-          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [],
+            allowNone: false,
+          },
         ]}
         onAnswer={async () => true}
       />,
@@ -292,7 +302,12 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner
         questions={[
-          { id: "vehicle_roster", kind: "vehicle_roster", known: [VAN] },
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [VAN],
+            allowNone: false,
+          },
         ]}
         onAnswer={onAnswer}
       />,
@@ -309,6 +324,63 @@ describe("QuestionRunner", () => {
     });
   });
 
+  // The way out of a question everyone is now asked (decided 2026-08-25).
+  // Continue is disabled until a vehicle is listed, so without this button a
+  // subbie with no vehicle sits on a dead-end screen — which is exactly why the
+  // roster used to be gated on categorised motor spend.
+  it("lets a subbie with no vehicle say so when allowNone is set", () => {
+    const onAnswer = vi.fn(async () => true);
+    render(
+      <QuestionRunner
+        questions={[
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [],
+            allowNone: true,
+          },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    );
+
+    // By ROLE, not by text: the card's description mentions the same words, so
+    // a text query matches two nodes.
+    fireEvent.click(
+      screen.getByRole("button", { name: /didn't use a vehicle/i }),
+    );
+
+    // An EMPTY roster is the answer — a settled "no", not a skipped question.
+    expect(onAnswer).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    });
+  });
+
+  // The mirror: with motor spend on the case that spend has to belong to a
+  // vehicle, so the way out is not offered. Rendering it anyway would let a
+  // subbie strand their own fuel unattributable.
+  it("hides the no-vehicle way out when allowNone is false", () => {
+    render(
+      <QuestionRunner
+        questions={[
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [],
+            allowNone: false,
+          },
+        ]}
+        onAnswer={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /didn't use a vehicle/i }),
+    ).toBeNull();
+  });
+
   // The question that stops a rider being paid at the car rate. Without it the
   // roster would record a motorcycle as a van and recompute would price its
   // miles at 45p against HMRC's 24p.
@@ -317,7 +389,12 @@ describe("QuestionRunner", () => {
     render(
       <QuestionRunner
         questions={[
-          { id: "vehicle_roster", kind: "vehicle_roster", known: [] },
+          {
+            id: "vehicle_roster",
+            kind: "vehicle_roster",
+            known: [],
+            allowNone: false,
+          },
         ]}
         onAnswer={onAnswer}
       />,

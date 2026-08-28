@@ -123,6 +123,47 @@ async function authorise() {
   );
 }
 
+describe("AuthorisationFlow — a lead that has already authorised", () => {
+  // The reload half of the production double-charge, 21 Aug 2026. The "done"
+  // state lived only in this component's `useState`, so re-rendering the page
+  // brought the authorise button back with nothing on screen saying the customer
+  // had already authorised and been charged £10.
+  beforeEach(() => {
+    stubAuthorise({ ok: true, charge: "none", feePence: null });
+  });
+
+  it("offers NO authorise button", () => {
+    renderFlow({ alreadyAuthorised: true });
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
+  it("says the figure is already recorded", () => {
+    renderFlow({ alreadyAuthorised: true });
+    expect(screen.getByText(/we've recorded that you're happy/i)).toBeTruthy();
+  });
+
+  it("claims NOTHING about a card", () => {
+    // This render knows nothing about how the earlier charge went, so inventing a
+    // receipt would be a statement about someone's money that we cannot support.
+    const { container } = renderFlow({ alreadyAuthorised: true });
+    expect(container.querySelector('[data-slot="charge-receipt"]')).toBeNull();
+    expect(container.querySelector('[data-slot="charge-failed"]')).toBeNull();
+  });
+
+  it("never asks for a card, even when one would otherwise be due", () => {
+    // needsCard and alreadyAuthorised can both be true if the mandate read fails.
+    // Asking a customer who has already paid to save a card would be the worst
+    // possible reading of that state.
+    renderFlow({ alreadyAuthorised: true, needsCard: true });
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
+  it("still offers the authorise button when it has NOT been authorised", () => {
+    renderFlow({ alreadyAuthorised: false });
+    expect(screen.getByRole("button", { name: /authorise/i })).toBeTruthy();
+  });
+});
+
 describe("AuthorisationFlow", () => {
   beforeEach(() => {
     stubAuthorise({ ok: true, charge: "none", feePence: null });

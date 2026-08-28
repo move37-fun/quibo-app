@@ -1,5 +1,6 @@
 "use client";
 
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/config/trades";
@@ -18,11 +19,18 @@ import type { Trade } from "@/config/trades";
 function DoneStep({
   trade,
   onFileHelp,
+  onAccountPrompt,
   accountsEnabled = false,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
   onFileHelp: () => void;
+  /**
+   * The subbie took the account link. Reported to the container, which owns every
+   * `track()` call — this file may not make one (see the module doc above), and the
+   * payload needs the trade/town this component never receives.
+   */
+  onAccountPrompt?: () => void;
   /**
    * Whether self-serve accounts exist yet. Evaluated SERVER-side in page.tsx
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly like
@@ -35,8 +43,9 @@ function DoneStep({
 }) {
   return (
     <div className="text-center">
-      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full text-2xl">
-        ✓
+      {/* Decorative — aria-hidden, since the heading below carries the message. */}
+      <div className="bg-primary text-primary-foreground mx-auto flex h-14 w-14 items-center justify-center rounded-full">
+        <Check aria-hidden className="size-7" strokeWidth={3} />
       </div>
       {/* "You're on the list" is mailing-list language and promises nothing, at
           the single most fragile point in the journey — the last campaign lost 29
@@ -72,6 +81,10 @@ function DoneStep({
           variant="subtle-link"
           size="block"
           className="mt-3"
+          // Reported on the CLICK, before /signup loads, so this measures intent to
+          // register rather than a completed signup. The event survives the
+          // navigation because the tracker POSTs with `keepalive`.
+          onClick={onAccountPrompt}
           render={<Link href="/signup" />}
         >
           Create an account to send your statements →

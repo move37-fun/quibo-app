@@ -2,6 +2,7 @@
  *  The trade's allowable-expense bullets, ordered (from trade_expenses). Renders
  *  nothing if the trade has no bullets (e.g. the config fallback in local dev). */
 
+import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { TradeExpense } from "@/lib/content/types";
 
@@ -30,11 +31,12 @@ export function WhatYouCanClaim({
             key={item.label}
             className="border-border bg-card flex items-start gap-3 rounded-2xl border p-4"
           >
+            {/* strokeWidth 4 so the tick still reads as solid at size-3 — see TrustStrip. */}
             <Badge
               aria-hidden
-              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full p-0 text-[10px] font-bold"
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full p-0"
             >
-              ✓
+              <Check className="size-3" strokeWidth={4} />
             </Badge>
             <div>
               <p className="font-semibold">{item.label}</p>

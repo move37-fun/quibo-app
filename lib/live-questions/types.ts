@@ -196,8 +196,22 @@ export type Question =
    * other motor question is per vehicle and has nothing to hang on until this
    * is answered. `known` is the vehicles this person already declared in an
    * earlier year, so "same van as last year?" is a tick rather than a retype.
+   *
+   * Asked of EVERYONE, not only of a case with categorised motor spend — see
+   * the reasoning at the gate in `buildQuestions`. `allowNone` carries whether
+   * this customer may answer "no vehicle": true when nothing in their statements
+   * points at a vehicle (so the question is a genuine ask and needs a way out),
+   * false when there IS motor spend and that spend must belong to something. The
+   * screen must honour it — offering "no vehicle" to a subbie with fuel receipts
+   * would strand that spend unattributable, and withholding it from everyone
+   * else is the dead end that kept this question gated in the first place.
    */
-  | { id: string; kind: "vehicle_roster"; known: readonly Vehicle[] }
+  | {
+      id: string;
+      kind: "vehicle_roster";
+      known: readonly Vehicle[];
+      allowNone: boolean;
+    }
   /**
    * How this vehicle is claimed, and how many business miles it did.
    *

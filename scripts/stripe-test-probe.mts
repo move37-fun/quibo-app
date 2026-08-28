@@ -53,8 +53,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import Stripe from "stripe";
 import {
-  createCustomerAndSetupIntent,
+  createCustomer,
   createOffSessionPaymentIntent,
+  createSetupIntentForCustomer,
   resolveSetupIntentPaymentMethod,
 } from "@/lib/billing/stripe-transport";
 
@@ -70,7 +71,7 @@ const PROBE_AMOUNT_PENCE = 100;
  * Next/React context, so a script cannot import it — the same reason
  * scripts/plaid-sandbox-probe.mts duplicates its .dev.vars parser.
  */
-const STRIPE_API_VERSION = "2026-06-24.dahlia" as const;
+const STRIPE_API_VERSION = "2026-07-29.dahlia" as const;
 
 /** Test payment method that saves and charges cleanly. */
 const PM_SUCCESS = "pm_card_visa";
@@ -143,12 +144,25 @@ async function main(): Promise<void> {
   });
 
   // ── 1. Mandate: Customer + off-session SetupIntent ────────────────────────
-  step(1, "createCustomerAndSetupIntent (the mandate the subbie agrees to)");
-  const mandate = await createCustomerAndSetupIntent(stripe, {
+  // Two calls now, not one — createCustomerAndSetupIntent was split so
+  // createMandate can skip the Customer half when reusing one. The probe
+  // exercises both, in the order the real caller does.
+  step(
+    1,
+    "createCustomer + createSetupIntentForCustomer (the mandate the subbie agrees to)",
+  );
+  const probeCustomerId = await createCustomer(stripe, {
     email: "probe@quibo.co.uk",
     leadId: "probe-lead",
     cohort: "test-2",
   });
+  const mandate = {
+    customerId: probeCustomerId,
+    ...(await createSetupIntentForCustomer(stripe, {
+      customerId: probeCustomerId,
+      leadId: "probe-lead",
+    })),
+  };
   if (!mandate.clientSecret) {
     fail(
       "SetupIntent came back with no client_secret — the browser could not confirm it.",
@@ -237,10 +251,16 @@ async function main(): Promise<void> {
 
   // ── 7. A decline must raise the type charge.ts knows how to map ───────────
   step(7, `prove a declined card raises StripeCardError (${PM_DECLINE})`);
-  const declineMandate = await createCustomerAndSetupIntent(stripe, {
+  const declineCustomerId = await createCustomer(stripe, {
     email: "probe-decline@quibo.co.uk",
     cohort: "test-2",
   });
+  const declineMandate = {
+    customerId: declineCustomerId,
+    ...(await createSetupIntentForCustomer(stripe, {
+      customerId: declineCustomerId,
+    })),
+  };
   await stripe.setupIntents.confirm(declineMandate.setupIntentId, {
     payment_method: PM_DECLINE,
   });

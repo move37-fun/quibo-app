@@ -1,7 +1,8 @@
 /**
  * POST /api/dashboard/answers — persist one live-question answer.
  *
- * Session-gated customer endpoint (Supabase auth cookie via getCurrentProfile,
+ * Session-gated customer endpoint (Supabase auth cookie via
+ * requireCustomerApiSession, which also enforces the MFA assurance level,
  * not the admin gate — this is /dashboard, not /admin). Called once per Answer
  * produced by components/dashboard/QuestionRunner.tsx: a single individual
  * question, or one call per merchant group out of the batch sweep — this route
@@ -30,7 +31,7 @@ import {
   type ExpenseCategoryId,
   expenseCategoryById,
 } from "@/config/expense-categories";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import {
   isVehicleKind,
@@ -299,10 +300,19 @@ function isValidRosterInput(value: unknown): value is RosterInput {
     return false;
   }
   if (!Array.isArray(v.vehicles)) return false;
-  // At least one vehicle: the roster question is only ever asked when there IS
-  // motor spend, so an empty roster would leave that spend permanently
-  // unattributable and every motor question unaskable.
-  if (v.vehicles.length === 0 || v.vehicles.length > MAX_VEHICLES) return false;
+  // EMPTY IS A VALID ANSWER — "I didn't use a vehicle". The roster is now asked
+  // of everyone rather than only of a case with categorised motor spend (see
+  // buildQuestions), so a subbie with no vehicle needs a way to settle the
+  // question; refusing empty here is what would leave them on a dead-end screen.
+  //
+  // It cannot strand motor spend, and that is enforced upstream rather than
+  // here: `buildQuestions` offers the "no vehicle" answer only when there is no
+  // motor spend, and re-asks the roster whenever motor spend exists with an
+  // empty roster. So an empty roster posted against a case with fuel lines —
+  // by a stale client or a hand-rolled POST — is self-healing: the customer is
+  // simply asked again. Re-adding a length check here would instead 400 a
+  // legitimate "no vehicle" answer.
+  if (v.vehicles.length > MAX_VEHICLES) return false;
   return v.vehicles.every((entry: unknown) => {
     if (typeof entry !== "object" || entry === null) return false;
     const e = entry as Record<string, unknown>;
@@ -345,10 +355,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const profile = await getCurrentProfile();
-  if (!profile) {
+  // Session AND assurance level. The 401 body is this route's own published
+  // contract, so the gate reports signed-out without dictating one; a caller
+  // who owes a second factor gets 403, because they ARE authenticated.
+  const gate = await requireCustomerApiSession();
+  if (gate.status === "signed-out") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (gate.status === "mfa-required") return gate.response;
+  const { profile } = gate;
 
   let body: { leadId?: unknown; answer?: unknown };
   try {

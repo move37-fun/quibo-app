@@ -671,9 +671,8 @@ describe("buildQuestions", () => {
     expect(missing[0]).toMatchObject({ vehicle: CAR });
   });
 
-  it("gates missing_vehicle_costs on actuals AND motor spend", () => {
-    // On mileage there are no motor costs to be missing; with no vehicle at
-    // all we must not ask a subbie without one about their MOT.
+  it("gates missing_vehicle_costs on actuals AND a ROSTERED VEHICLE, not on motor spend", () => {
+    // On mileage there are no motor costs to be missing, so it is not asked.
     expect(
       ask([motor], [], "actuals").some(
         (q) => q.kind === "missing_vehicle_costs",
@@ -684,8 +683,33 @@ describe("buildQuestions", () => {
         (q) => q.kind === "missing_vehicle_costs",
       ),
     ).toBe(false);
+
+    // THE DECISION OF 2026-08-25, and the case this assertion used to get
+    // backwards: a van on actuals with NO motor proposals at all is still asked
+    // about its tax/MOT/insurance. This test previously asserted the opposite
+    // and read as "with no vehicle at all we must not ask a subbie without one
+    // about their MOT" — but the fixture has a vehicle (`ask` supplies a roster
+    // answer); what it was really asserting was the `motorSpend` gate. A subbie
+    // whose statements show no motor spend is the one MOST likely to have
+    // unrecorded vehicle costs, so gating on that was backwards.
     expect(
       ask([], [], "actuals").some((q) => q.kind === "missing_vehicle_costs"),
+    ).toBe(true);
+
+    // With no vehicle at all — an explicit empty roster, the "I didn't use a
+    // vehicle" answer — nothing motor-related is asked. This is what the old
+    // assertion claimed to be testing and never was.
+    expect(
+      buildQuestions(
+        [],
+        [
+          {
+            questionId: questionId("vehicle_roster"),
+            kind: "vehicle_roster",
+            vehicles: [],
+          },
+        ],
+      ).some((q) => q.kind === "missing_vehicle_costs"),
     ).toBe(false);
   });
 });
@@ -950,5 +974,104 @@ describe("personal spend questions", () => {
         (q) => q.id === questionId("apportionment", "bt broadband"),
       ),
     ).toBe(true);
+  });
+});
+
+/**
+ * The vehicle roster is asked of EVERYONE (decided 2026-08-25).
+ *
+ * It used to be gated on `hasMotorSpend` — the categoriser having produced a
+ * `motor_and_fuel` group — which answered "does this subbie drive?" with
+ * evidence that cannot contain the answer. These tests pin the DECISION rather
+ * than the mechanism: a subbie with no parsed statements is still offered
+ * mileage and a capital allowance, and one with no vehicle can say so and move
+ * on.
+ */
+describe("the vehicle roster is unconditional", () => {
+  const car: Vehicle = { id: "v-car", label: "Astra", kind: "car" };
+
+  const noVehicles: Answer = {
+    questionId: questionId("vehicle_roster"),
+    kind: "vehicle_roster",
+    vehicles: [],
+  };
+
+  it("asks which vehicles even with NO proposals at all — the cash-fuel subbie", () => {
+    // This case has no bank evidence whatsoever, which is the state every live
+    // lead has been in (0 parsed statements on quibo-live, 2026-08-25).
+    const roster = buildQuestions([], []).find(
+      (q) => q.kind === "vehicle_roster",
+    );
+    expect(roster).toBeDefined();
+    // ...and it has to be answerable by someone with no vehicle.
+    expect(roster).toMatchObject({ allowNone: true });
+  });
+
+  it("asks it ALONGSIDE the case-level questions, not instead of them", () => {
+    // A lone vehicle screen in front of the flow everyone already had would be
+    // friction charged to every subbie. Nothing below the roster can be
+    // withdrawn by its answer, so nothing waits for it.
+    const kinds = buildQuestions([], []).map((q) => q.kind);
+    expect(kinds).toContain("vehicle_roster");
+    expect(kinds).toContain("use_of_home_hours");
+    expect(kinds).toContain("turnover_declared");
+    expect(kinds).toContain("cis_materials_declared");
+  });
+
+  it("treats an empty roster as a settled NO, not an outstanding question", () => {
+    // Without this the "I didn't use a vehicle" answer would be re-asked
+    // forever, which is why the gate could not simply be deleted.
+    const questions = buildQuestions([], [noVehicles]);
+    expect(questions.some((q) => q.kind === "vehicle_roster")).toBe(false);
+    expect(questions.some((q) => q.kind === "motor_method")).toBe(false);
+    expect(questions.some((q) => q.kind === "missing_vehicle_costs")).toBe(
+      false,
+    );
+  });
+
+  it("still refuses the no-vehicle answer when there IS motor spend", () => {
+    // That spend has to belong to something, so the way out is not offered...
+    const roster = buildQuestions([motor], []).find(
+      (q) => q.kind === "vehicle_roster",
+    );
+    expect(roster).toMatchObject({ allowNone: false });
+
+    // ...and an empty roster posted anyway is self-healing: asked again rather
+    // than accepted, so the fuel can never be stranded unattributable. This is
+    // what lets the API accept an empty roster without itself checking for
+    // motor spend.
+    expect(
+      buildQuestions([motor], [noVehicles]).some(
+        (q) => q.kind === "vehicle_roster",
+      ),
+    ).toBe(true);
+  });
+
+  it("carries a car to its capital-allowance questions on ZERO bank lines", () => {
+    // The end-to-end point of the decision. Every input here is an ANSWER; no
+    // proposal exists, so under the old gate none of this was reachable.
+    const rostered: Answer = {
+      questionId: questionId("vehicle_roster"),
+      kind: "vehicle_roster",
+      vehicles: [car],
+    };
+    const method: Answer = {
+      questionId: questionId("motor_method", car.id),
+      kind: "motor_method",
+      vehicleId: car.id,
+      method: "actuals",
+      businessMiles: null,
+    };
+
+    // First the method, because HMRC's rule is per vehicle.
+    expect(
+      buildQuestions([], [rostered]).some((q) => q.kind === "motor_method"),
+    ).toBe(true);
+
+    // Then the questions that decide the allowance.
+    const kinds = buildQuestions([], [rostered, method]).map((q) => q.kind);
+    expect(kinds).toContain("vehicle_private_use");
+    expect(kinds).toContain("vehicle_acquisition");
+    expect(kinds).toContain("missing_vehicle_costs");
   });
 });

@@ -1,3 +1,4 @@
+import { Check, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Footer } from "@/components/site/Footer";
@@ -44,8 +45,16 @@ export default async function ConnectResultPage({
 
       <section className="mx-auto w-full max-w-xl px-5 py-16 sm:py-24">
         <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-          <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
-            {connected ? "✓" : "!"}
+          {/* Decorative brandmark — aria-hidden, since the heading below says which
+              outcome this is. The failure state keeps its own icon rather than a tick:
+              a "!" glyph read as punctuation at this size, and the two outcomes must
+              not look alike on the screen that says whether anything was shared. */}
+          <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
+            {connected ? (
+              <Check aria-hidden className="size-5" strokeWidth={3} />
+            ) : (
+              <TriangleAlert aria-hidden className="size-5" />
+            )}
           </span>
           <h1 className="mt-4 text-2xl font-bold">
             {connected

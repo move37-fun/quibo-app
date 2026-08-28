@@ -16,6 +16,7 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -140,8 +141,9 @@ export function DeclarationGate({
             : "p-1",
         )}
       >
-        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full text-lg font-bold">
-          ✓
+        {/* Decorative brandmark — aria-hidden, since "Declaration recorded" follows. */}
+        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
+          <Check aria-hidden className="size-5" strokeWidth={3} />
         </span>
         <h2 className="mt-4 text-xl font-bold">Declaration recorded</h2>
         <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">

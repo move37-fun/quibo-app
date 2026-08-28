@@ -194,9 +194,15 @@ unconditional set fires, in this order:
 3. **CIS materials declared.** Deliberately collected and then visibly set aside: a
    voucher's materials figure is not proof a cost was incurred (Aaron, 13 Aug 2026).
 4. **Disposal proceeds.** £0 unless you want to exercise box 10.
+5. **Which vehicles did you use for work?** Unconditional since 2026-08-25 — it used to
+   hang on motor spend, which only proposals can reveal, so a subbie who runs a vehicle in
+   cash was never asked and silently lost both the mileage claim and any capital
+   allowance. Answer **"I didn't use a vehicle"** to keep the rehearsal short; that empty
+   roster is a real answer and settles the question.
 
-**Expect no vehicle questions.** The roster and every motor question hang on motor spend,
-which only proposals can reveal. Their absence here is correct, not a bug.
+**Expect vehicle questions only if you list a vehicle.** Naming one opens the method
+choice (mileage or actual costs) and, for a car on actuals, the private-use, acquisition
+and CO2 questions behind it — worth walking once, but it lengthens the run.
 
 ### Step 11 — see the recomputed figure
 With nothing outstanding the page recomputes server-side. This is where recompute would

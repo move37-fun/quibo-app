@@ -155,6 +155,43 @@ export function AuthorisationSummary({
    */
   onAuthorise?: () => void;
 }) {
+  /**
+   * The parts of box 20 that are NOT merchant claims.
+   *
+   * `lib/recompute/expenses.ts` builds the total as
+   * `confirmedClaims + missingVehicle + mileage + useOfHome`, but the
+   * itemisation below listed only the claims — so the lines on screen summed to
+   * LESS than the figure above them, with nothing naming the difference. In the
+   * worst case (a subbie with no statements and a use-of-home answer) the whole
+   * total was one of these and the itemisation was empty.
+   *
+   * Aaron, 10 Aug 2026, made this itemisation a CORRECTNESS requirement — "for
+   * them to reliably authorise them" — so anything that reaches the total has to
+   * be nameable here. These three have no merchant lines behind them, hence a
+   * flat label-and-amount row rather than a `GroupLines` disclosure.
+   *
+   * Zero is filtered out rather than shown: a £0 row reads as a decided nil
+   * claim, which is the same reason `useOfHomeMonthlyRate` returns null rather
+   * than 0 below the hours floor.
+   */
+  const allowances = [
+    {
+      key: "use-of-home",
+      label: "Working from home allowance",
+      pence: result.expenses.useOfHomePence ?? 0,
+    },
+    {
+      key: "mileage",
+      label: "Mileage allowance",
+      pence: result.expenses.mileagePence ?? 0,
+    },
+    {
+      key: "vehicle-running-costs",
+      label: "Vehicle running costs",
+      pence: result.expenses.missingVehiclePence,
+    },
+  ].filter((a) => a.pence > 0);
+
   return (
     <Card data-slot="authorisation-summary">
       <CardHeader>
@@ -261,43 +298,67 @@ export function AuthorisationSummary({
           </ul>
         )}
 
-        <div className="flex flex-col gap-4">
-          <h3 className="font-medium">What makes up this figure</h3>
-          {applied.confirmed.map((c) => {
-            const note = basisNote(c);
-            return (
-              <div
-                key={c.proposal.group.merchantKey}
-                data-slot="claim"
-                className="min-w-0"
-              >
-                <div className="flex justify-between gap-4 text-sm">
-                  <span className="min-w-0 flex-1 break-words">
-                    {c.proposal.group.exampleDescription}
-                  </span>
-                  <span className="tabular-nums">
-                    {formatPence(c.claimablePence)}
-                  </span>
-                </div>
-                {/* Rendered ABOVE the disclosure, not inside it: the header is
+        {/* Gated, so the heading never stands alone. A customer with no claims
+            and no allowances previously got "What makes up this figure" over
+            nothing at all — which reads as a broken control rather than an
+            empty list. */}
+        {(applied.confirmed.length > 0 || allowances.length > 0) && (
+          <div className="flex flex-col gap-4">
+            <h3 className="font-medium">What makes up this figure</h3>
+            {applied.confirmed.map((c) => {
+              const note = basisNote(c);
+              return (
+                <div
+                  key={c.proposal.group.merchantKey}
+                  data-slot="claim"
+                  className="min-w-0"
+                >
+                  <div className="flex justify-between gap-4 text-sm">
+                    <span className="min-w-0 flex-1 break-words">
+                      {c.proposal.group.exampleDescription}
+                    </span>
+                    <span className="tabular-nums">
+                      {formatPence(c.claimablePence)}
+                    </span>
+                  </div>
+                  {/* Rendered ABOVE the disclosure, not inside it: the header is
                     where the mismatch is visible, so a customer must not have to
                     expand the lines to find out why the two disagree. */}
-                {note !== null && (
-                  <p
-                    data-slot="claim-basis"
-                    className="text-sm text-muted-foreground"
-                  >
-                    {note}
-                  </p>
-                )}
-                {/* The category comes from the CLAIM, never from the proposal: the
+                  {note !== null && (
+                    <p
+                      data-slot="claim-basis"
+                      className="text-sm text-muted-foreground"
+                    >
+                      {note}
+                    </p>
+                  )}
+                  {/* The category comes from the CLAIM, never from the proposal: the
                     customer may have overridden it, and one field — not two —
                     decides what a claim is filed under. */}
-                <GroupLines group={c.proposal.group} category={c.category} />
-              </div>
-            );
-          })}
-        </div>
+                  <GroupLines group={c.proposal.group} category={c.category} />
+                </div>
+              );
+            })}
+            {/* Flat rows, no disclosure: these have no payment lines to expand.
+                Listed AFTER the merchant claims so the order reads the way the
+                total is built. */}
+            {allowances.length > 0 && (
+              <ul
+                data-slot="allowances"
+                className="flex flex-col gap-1 text-sm"
+              >
+                {allowances.map((a) => (
+                  <li key={a.key} className="flex justify-between gap-4">
+                    <span className="min-w-0 flex-1 break-words">
+                      {a.label}
+                    </span>
+                    <span className="tabular-nums">{formatPence(a.pence)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {applied.excluded.length > 0 && (
           <div className="flex flex-col gap-2">

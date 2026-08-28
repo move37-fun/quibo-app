@@ -8,9 +8,11 @@ plus how the batch is measured.
 This narrative lived in the note of the Things task "Restart the Facebook campaign in
 controlled batches of ten signups" (`UnqvrYCqjHQAJsSjacxXQD`). That note **exceeded the
 Things write cap and was silently truncated**: it ended mid-word, at `IF THE FIXES S`, in
-the middle of the 17 Aug deliverability entry. Writes through the Things URL scheme are cut
-at roughly 10,000 URL-encoded bytes and still report success, so nothing warned anyone and
-the task looked complete in the app.
+the middle of the 17 Aug deliverability entry. Writes are cut at roughly 10,000 **characters**
+and still report success, so nothing warned anyone and the task looked complete in the app.
+(This line used to say "10,000 URL-encoded bytes"; the 24 Aug 2026 sweep measured every note
+in the database and falsified that — see
+[magic-link-signup-probe.md](magic-link-signup-probe.md#the-measurement-rule-corrected).)
 
 **Some content is unrecoverable.** The tail past `IF THE FIXES S` is gone — there is no
 version history to recover it from, and it is not reconstructed here, because inventing a
@@ -51,14 +53,33 @@ our own records instead — cost per signup and cost per authorised return again
 spend — and use Meta only for what it counts regardless of consent: spend, impressions,
 clicks.
 
-Three limits on that, all verified in code on 19 Aug 2026:
+Three limits on that, all verified in code on 19 Aug 2026. **Two of the three have since
+been fixed in code** — struck through below, with what replaces them:
 
-- **The Pixel's undercount cannot be quantified.** Nothing records the consent choice: there
-  is no consent event in the `TrackEvent` union and `quibo_consent` is a client-only cookie.
-  So "the Pixel sees 20-40%" is unfounded in either direction.
-- **We hold no first-party landing-page-visit count.** `page_view` is declared in the
-  `TrackEvent` union but has no call site anywhere, so cost per visit can only ever be
-  Meta's click number.
+- ~~**The Pixel's undercount cannot be quantified.**~~ **FIXED in code on 24 Aug 2026.**
+  `quibo_consent` is still a client-only cookie that never reaches us, but two events now
+  record what it holds: `consent_choice` (the banner answer, including the **rejection** —
+  only visible because `/api/events` is not itself consent-gated) and, the one to actually
+  quote, **`lead_captured.consentAnalytics`**. Coverage per signup is the share of real
+  captures carrying `true`; the banner-answer counts are a different population and cannot
+  see the visitor who never answers. Either way, "the Pixel sees 20-40%" was unfounded and
+  is now simply measurable — **do not restate the 20-40% from this doc's history.**
+- ~~**We hold no first-party landing-page-visit count.**~~ **FIXED in code on 24 Aug 2026.**
+  `page_view` now has a call site — [components/analytics/PageView.tsx](../components/analytics/PageView.tsx),
+  mounted in `TradeCalculatorPage` and **nowhere else**, so it counts arrivals on exactly the
+  trade and town pages the ads point at. Cost per visit is computable against Meta spend
+  without depending on Meta's click number.
+  - ⚠️ **Count these rows; join them only where `sessionKnown` is true.** Without analytics
+    consent `track()` mints an id for that single row and stores it nowhere, so on a cold
+    landing page most rows are unjoinable by design and "distinct visitors" read off these
+    ids would over-count badly.
+- ⚠️ **Both fixes are on `develop` only and neither has produced a production row yet.**
+  Checked on quibo-live 25 Aug 2026: `events` holds `calc_done`, `lead_captured`,
+  `file_help_opened`, `prepared_return_opened` and `hmrc_box_guide_opened` — **zero**
+  `page_view` and **zero** `consent_choice`. Neither event is backfillable, so the batch can
+  only be judged on these numbers from the release forward. **If the campaign is switched on
+  before `develop` is promoted to `main`, the arrivals it buys are uncounted** — that is the
+  one readiness item on this page with a deadline attached to someone else's action.
 - **Attribution needs the ad URLs tagged.** `/api/leads` deliberately refuses a `campaign`
   from the request body (it would let a caller fabricate attribution), so `?ref=`, read off
   `window.location` on Calculator mount, is the only on-site tie back to the ad. The 28 live
@@ -135,7 +156,8 @@ figure approved — since those are what distinguish a bad ad from a stalled han
    17 Aug answer named Gabriel too, but rested on a 31 Aug start that no longer exists; this
    one is taken **with** the five-hour offset rather than around it. Gabriel, 20 Aug 2026:
    *"It will still be me, with the help of Aaron. It doesn't matter that I'm in Martinique."*
-   See the log for what that accepts and what it does not authorise.
+   **How Aaron helps changed on 21 Aug — he reviews cases in the admin dashboard, and ABLM
+   is now a published recipient on /privacy.** See the log.
 4. **The £10 is wired to the right cohort.** **Now done (#336, 19 Aug 2026)**: the launch
    cohort pays £10 and is chargeable, and `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) makes
    crossing twenty a deliberate flip rather than a row count. Cohort assignment is
@@ -252,7 +274,9 @@ real form, and the trade pages carry the account hand-off — verified on produc
 
   *(The remainder of this entry was lost to the Things note cap — see "Why this file
   exists". Per commit 3e60ef0, turning off SendGrid click tracking resolved the junking, so
-  the branded-link fix is no longer the load-bearing one.)*
+  the branded-link fix is no longer the load-bearing one. The DMARC `rua` named here as
+  pending was added on 18 Aug 2026 and reports are arriving; what is still missing is
+  anything that reads them — see `docs/magic-link-signup-probe.md` §3 item 4.)*
 
 - **2026-08-19 — item 1 is ANSWERED: Gabriel answers WhatsApp.** The largest single risk on
   this list, and it closes as a naming decision rather than a build. He covers the first reply
@@ -283,6 +307,9 @@ real form, and the trade pages carry the account hand-off — verified on produc
   naming the window. From 27 Aug the offset is moot.
 
   **What it does NOT authorise, because this is where the decision could quietly drift.**
+  ⚠️ **SUPERSEDED THE NEXT DAY — see the 21 Aug entry: Aaron DOES get admin, and the
+  disclosure was published before the invite.** The paragraph is kept because its reasoning
+  is what forced the disclosure, but do not read it as the current arrangement.
   Aaron helping is not Aaron getting admin on quibo-live. The 17 Aug rejection of a second
   admin gave two reasons and only one of them is answered here: Aaron plainly *can* judge a
   categoriser — that is his trade, and it is why his help is worth having — but admin still
@@ -295,3 +322,47 @@ real form, and the trade pages carry the account hand-off — verified on produc
   page currently rules out by its own wording. That is filed as its own task rather than
   settled here, and it is not hypothetical — Andrew Bain's prepared return was already sent
   to Aaron on 14 Aug.
+
+- **2026-08-21 — Aaron reviews cases through the ADMIN DASHBOARD, and ABLM Associates Ltd is
+  published as a recipient on /privacy.** Gabriel, 21 Aug 2026: *"Aaron will have access to
+  the admin dashboard! Aaron will take a look at everything via the admin dashboard too."*
+  This settles the task that the 20 Aug entry filed separately, and it settles it the larger
+  way round: not "advice on rules and patterns", but a named recipient with a disclosure.
+
+  **It is a deliberate reversal of the 17 Aug rejection, recorded as one.** That rejection
+  gave two reasons. Aaron being the expert answers the second ("asks a non-expert to judge
+  that categoriser") completely. It does **not** answer the first: admin reaches every live
+  lead's PII through `requireAdminApi`, not only the cases he is asked about, so the scope is
+  the whole database rather than one customer's proposals. That cost is accepted, not
+  dissolved.
+
+  **The disclosure ships BEFORE the invite, not before the batch.** `/privacy` §5 says "these
+  are the ones handling your data today" and prints the active list; the moment Aaron holds
+  the credential that sentence is false. `config/subprocessors.ts` already set this precedent
+  with Stripe — flip to `active` when the path opens, because once the credential exists
+  there is no later deploy to hang the disclosure on. So the ordering is: this PR merges and
+  deploys, **then** `inviteAdmin` runs. Not the other way round.
+
+  **The recipient is the FIRM.** ABLM Associates Ltd, Companies House 15126877 — verified by
+  two converging facts, because a name-only match would have named the wrong company: the
+  registered office matches the ablm.co.uk footer, and Aaron Burton is a serving director.
+  The near-identical ABLM ASSOCIATES UK LTD (08210463) shares a director but has neither the
+  address nor an Aaron.
+
+  **"Dashboard-only, no downloads" is a POLICY, not a mechanism — and this is the soft spot.**
+  Gabriel, 21 Aug 2026, confirmed the arrangement is dashboard-only. It is what makes the
+  erasure story hold: data reviewed in place never leaves the system boundary, so it stays
+  inside whatever deletion mechanism eventually lands (still unbuilt). But `file-url` mints a
+  download credential for any admin, so nothing enforces it. The /privacy copy therefore
+  describes the arrangement ("they review your case inside our own system") and stops short
+  of promising we keep no copies — a reassuring-direction claim we could not stand behind.
+
+  **Follow-up, named and deliberately NOT built today.** `AppRole` is `admin | user`, and its
+  own comment invites richer roles on the `app_role` enum. A read-only reviewer role is the
+  fix-at-cause answer to "he does not need every lead's PII" — a new role, new middleware
+  paths and new tests, which is not a Friday-before-a-Monday-batch change.
+
+  **One past disclosure predates all of this and is not retrospectively covered.** Andrew
+  Bain's prepared return was emailed to Aaron on 14 Aug 2026, when ABLM was on no list and
+  the arrangement was neither dashboard-only nor published. Recording it rather than letting
+  the new entry imply it was always fine; whether Andrew is told is a decision, still open.
