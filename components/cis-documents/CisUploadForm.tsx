@@ -23,7 +23,6 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -42,6 +41,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
@@ -203,20 +203,13 @@ export function CisUploadForm({ token }: { token: string }) {
     setSent(true);
   }
 
+  // Success state: the route to payment, not the old dead-end "thank you" card.
+  // The upload page was a cul-de-sac with only a footnote onward — see
+  // NextStepsPanel's file header for why this join exists. `token` is the same
+  // opaque value this form already received; sign-in-link uses it to identify
+  // the lead, and nothing else about them crosses to the client.
   if (sent) {
-    return (
-      <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-        {/* Decorative brandmark — aria-hidden, since "Got it — thank you" follows. */}
-        <span className="tb-mark mx-auto flex h-11 w-11 items-center justify-center rounded-full">
-          <Check aria-hidden className="size-5" strokeWidth={3} />
-        </span>
-        <h2 className="mt-4 text-xl font-bold">Got it — thank you</h2>
-        <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-          Your documents are with us securely. We&apos;ll check your CIS refund
-          and a real person will be in touch.
-        </p>
-      </div>
-    );
+    return <NextStepsPanel token={token} />;
   }
 
   // Step 2: the compliance gate. It POSTs /api/return-declaration and only calls

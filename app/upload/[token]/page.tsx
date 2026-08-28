@@ -1,6 +1,5 @@
 import { Check } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CisUploadForm } from "@/components/cis-documents/CisUploadForm";
@@ -8,7 +7,6 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Badge } from "@/components/ui/badge";
 import { CaseProgress } from "@/components/upload/CaseProgress";
-import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { caseStageFrom } from "@/lib/case-status/progress";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -148,32 +146,13 @@ export default async function UploadPage({
         )}
 
         {/*
-          The way OUT of this page. It was a cul-de-sac: a subbie who uploaded
-          through a staff-minted link had no route into an account, so the only
-          place they could ever check their case was by keeping this URL.
-
-          Shown only when accounts are lit, and only for a lead we resolved —
-          a link to sign in is useless on an expired token where we cannot even
-          say whose case it is.
-
-          POINTS AT /signup, and used to point at /login on the reasoning that
-          "this subbie already exists as a lead". That conflated two different
-          records: a `leads` row is not an `auth.users` account, and this page's
-          audience is precisely the imported cohort that has never had one (28 of
-          31 live leads arrived from Meta or a CSV, so no account exists to sign
-          in to). /login therefore answered them with 422 otp_disabled. /signup
-          creates the account, and emails a plain sign-in link to anyone who
-          turns out to have one already, so it is correct for both.
+          REMOVED (28 Aug 2026): the footnote sign-in line that used to sit here.
+          It offered to "follow your claim without this link" via a /signup link
+          — friction (typing an address we already hold) and, once a successful
+          CIS upload renders NextStepsPanel above with its own one-tap sign-in
+          button, a second, competing prompt on the same page. Two routes onward
+          is worse than one; NextStepsPanel is now the only door.
         */}
-        {CUSTOMER_DASHBOARD_ENABLED && progressLeadId && (
-          <p className="text-muted-foreground mt-8 text-center text-sm">
-            Want to follow your claim without this link?{" "}
-            <Link href="/signup" className="text-foreground underline">
-              Sign in
-            </Link>{" "}
-            with the email address you gave us.
-          </p>
-        )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
           Your details are encrypted and only used to check your CIS refund.
