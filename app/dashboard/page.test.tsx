@@ -268,6 +268,28 @@ describe("/dashboard", () => {
     expect(screen.queryByText(/answer them now/i)).toBeNull();
   });
 
+  it("offers the unconditional questions while statements are still being processed — and the runner honours it", async () => {
+    // The state EVERY new Facebook lead occupies: a batch is uploaded but not
+    // yet parsed/categorised, so loadCaseProposals says `awaiting_processing`.
+    //
+    // This page deliberately does NOT special-case that — `proposals` falls
+    // through to [] and buildQuestions asks the five unconditional questions,
+    // none of which derives from a proposal. The invariant documented on this
+    // page (the count and the runner it links to must never disagree) is held
+    // on the OTHER side: app/dashboard/questions/page.tsx renders the runner in
+    // this state too, withholding only the authorisation control. Its own test
+    // ("STILL ASKS the unconditional questions…") is the matching half of this
+    // one; changing either without the other reopens the dead-end link.
+    loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
+    const link = screen.getByRole("button", { name: /answer them now/i });
+    expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
+  });
+
   it("THE FIX: links to the question runner, with a matching count, when real proposals exist", async () => {
     // The exact bug: before this fix the overview never reached this branch
     // regardless of what loadCaseProposals returned, so a customer had no
