@@ -43,6 +43,9 @@
 | `components/upload/NextStepsPanel.tsx` | CREATE — post-upload steps, £10, one-tap sign-in |
 | `components/cis-documents/CisUploadForm.tsx` | MODIFY — render the panel on success |
 | `lib/ops/notify.ts` | CREATE — fail-soft staff alert when documents arrive |
+| `lib/live-questions/case-proposals.ts` | MODIFY — split `none` into `none` / `awaiting_processing` |
+| `app/api/dashboard/authorise/route.ts` | MODIFY — refuse while statements are unprocessed |
+| `app/dashboard/questions/page.tsx` | MODIFY — show `checking` instead of an incomplete figure |
 | `app/api/cis-documents/submit/route.ts` | MODIFY — fire the alert on success |
 | `app/api/bank-statements/submit-by-token/route.ts` | MODIFY — fire the alert on success |
 | `docs/n8n-lead-form-runbook.md` | CREATE — the workflow, secrets, and the go-live order |
@@ -1466,6 +1469,144 @@ git commit -m "feat(ops): alert staff when a subbie's documents arrive"
 
 ---
 
+### Task 13: Never let a subbie authorise a figure that silently omits their statements
+
+**THE RISK THIS CLOSES.** With no categorise pass, `loadCaseProposals` returns nothing, the questions page falls back to `proposals = []`, and the unconditional questions still render (`ask([], [], null)` returns `turnover_declared` and `use_of_home_hours` — there is a test asserting it). So a subbie can upload at 9pm, sign in, answer, authorise and be charged £10 for a return with **no expenses in it** — which means a higher taxable profit and a **lower refund than they are owed**.
+
+This is worse than a block because it is invisible and it costs them money. The second-check materials rule catches only some of it: it fires `if (declaredMaterials > 0)`, so a labour-only subbie who declares no materials has, in that file's own words, "nothing to fall short OF" — and even when it fires it **asks rather than blocks**, so it can be acknowledged and passed.
+
+**⚠️ THE TRAP IN THE OBVIOUS IMPLEMENTATION.** `CaseProposals` returns `{ kind: "none" }` for two situations that must be treated differently:
+
+- **Nothing was ever uploaded.** Legitimate. A labour-only subbie with no bank statements is entitled to a return with no bank-derived expenses, and blocking them would strand them permanently.
+- **Statements were uploaded but never turned into claims** — unprocessed, unreconciled, or incomplete. Dangerous, and the case this task exists for.
+
+Guarding on `kind === "none"` therefore blocks the wrong person. Split the union first.
+
+**Files:**
+- Modify: `lib/live-questions/case-proposals.ts`
+- Modify: `lib/live-questions/case-proposals.test.ts`
+- Modify: `app/dashboard/questions/page.tsx`
+- Modify: `app/api/dashboard/authorise/route.ts`
+- Modify: `app/api/dashboard/authorise/route.test.ts`
+
+**Interfaces:**
+- Produces: `CaseProposals` gains `{ kind: "awaiting_processing" }`. Consumed by the questions page and the authorise route.
+
+- [ ] **Step 1: Write the failing union test**
+
+```ts
+it("distinguishes 'nothing uploaded' from 'uploaded but not processed'", async () => {
+  h.store.listBatchIdsForLead.mockResolvedValue([]);
+  // Nobody uploaded anything. This subbie may be labour-only and is entitled to
+  // authorise a return with no bank-derived expenses.
+  expect(await loadCaseProposals("lead-1")).toEqual({ kind: "none" });
+
+  h.store.listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+  h.proposals.getProposalsForBatch.mockResolvedValue([]);
+  // They uploaded and nobody has run categorise. Their expenses exist and are
+  // missing from the figure — they must not authorise this silently.
+  expect(await loadCaseProposals("lead-1")).toEqual({ kind: "awaiting_processing" });
+});
+```
+
+- [ ] **Step 2: Run it and confirm it fails**
+
+Run: `rtk proxy npx vitest run lib/live-questions/case-proposals.test.ts -t "distinguishes"`
+Expected: FAIL — the second case returns `{ kind: "none" }`.
+
+- [ ] **Step 3: Widen the union**
+
+```ts
+export type CaseProposals =
+  | { kind: "ready"; proposals: readonly Proposal[]; missingMerchantKeys: readonly string[] }
+  /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no statements. */
+  | { kind: "none" }
+  /**
+   * Statements WERE uploaded but have not become claims: not categorised yet,
+   * unreconciled, or an incomplete batch.
+   *
+   * Split out from `none` deliberately. The two used to share a value, and a guard
+   * written against `none` would block the labour-only subbie (who is entitled to
+   * proceed) while doing nothing for the person whose expenses are sitting
+   * unprocessed — exactly backwards.
+   */
+  | { kind: "awaiting_processing" }
+  | { kind: "unavailable" };
+```
+
+Return `awaiting_processing` at every early return **after** a batch id has been found — the unreconciled, incomplete and not-yet-categorised paths. Keep `none` only for `batchIds.length === 0`.
+
+Leave the no-money-out-lines path as `none`: a batch that parsed cleanly and genuinely contains no outgoings is a processed batch with an empty result, not an unprocessed one.
+
+- [ ] **Step 4: Write the failing authorise-route test**
+
+```ts
+it("refuses to authorise while uploaded statements are still unprocessed", async () => {
+  h.proposals.loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
+  const res = await POST(jsonRequest({ leadId: LEAD }));
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ error: "statements_awaiting_processing" });
+});
+
+it("still authorises a subbie who never uploaded statements", async () => {
+  h.proposals.loadCaseProposals.mockResolvedValue({ kind: "none" });
+  const res = await POST(jsonRequest({ leadId: LEAD }));
+  // Labour-only: no statements, no bank-derived expenses, and nothing wrong
+  // with that. Blocking here would strand them with no route forward.
+  expect(res.status).toBe(201);
+});
+
+it("refuses when the proposal read failed, rather than guessing", async () => {
+  h.proposals.loadCaseProposals.mockResolvedValue({ kind: "unavailable" });
+  // Fail-closed: we cannot tell whether expenses are missing, and the cost of
+  // being wrong is a customer paying for an understated return.
+  expect((await POST(jsonRequest({ leadId: LEAD }))).status).toBe(409);
+});
+```
+
+- [ ] **Step 5: Run and confirm they fail**
+
+Run: `rtk proxy npx vitest run app/api/dashboard/authorise/route.test.ts -t "unprocessed"`
+Expected: FAIL — returns 201.
+
+- [ ] **Step 6: Add the server-side guard**
+
+In `POST /api/dashboard/authorise`, before recomputing:
+
+```ts
+  // A figure computed with no proposals omits every bank-derived expense, which
+  // RAISES taxable profit and LOWERS the refund. The customer cannot see that
+  // anything is missing, and the charge fires on this request — so refuse rather
+  // than let them pay for an understated return.
+  //
+  // 409, matching the second-check flag refusal: this is a "not yet", not a
+  // permanent rejection. It clears on its own once the categorise pass runs.
+  // Deliberately NOT acknowledgeable — unlike a second-check flag, there is no
+  // judgement for the customer to exercise here. They cannot know what is missing.
+  const caseProposals = await loadCaseProposals(leadId);
+  if (caseProposals.kind === "awaiting_processing" || caseProposals.kind === "unavailable") {
+    return NextResponse.json(
+      { error: "statements_awaiting_processing" },
+      { status: 409 },
+    );
+  }
+```
+
+- [ ] **Step 7: Show the honest state on the questions page**
+
+In `app/dashboard/questions/page.tsx`, when the load is `awaiting_processing`, render the existing `checking` stage copy instead of a final figure and hide the authorise control. The wording already exists and is already right — `CASE_STAGE_COPY.checking` says "We're going through your statements". Do not write new copy.
+
+- [ ] **Step 8: Run everything and commit**
+
+```bash
+rtk proxy npx vitest run lib/live-questions app/api/dashboard/authorise app/dashboard
+rtk proxy npm run typecheck && rtk proxy npm run lint
+git add lib/live-questions/case-proposals.ts lib/live-questions/case-proposals.test.ts app/dashboard/questions/page.tsx app/api/dashboard/authorise
+git commit -m "fix(dashboard): refuse authorisation while statements are unprocessed"
+```
+
+---
+
 ## Self-Review
 
 **Spec coverage:** endpoint (T6, T7) ✓ · consent provenance (T5) ✓ · tax year (T4) ✓ · TTL + revocation (T2, T3) ✓ · WhatsApp send (T6) ✓ · failure handling (T6) ✓ · n8n sub-processor (T1) ✓ · accounts at intake + erasure declaration (T8) ✓ · one-tap sign-in, masked address, junk-folder copy, rate-limit handling (T9, T10) ✓ · payment journey (T10) ✓ · operator-click gap (T12, flagged as a decision) ✓.
@@ -1477,5 +1618,9 @@ git commit -m "feat(ops): alert staff when a subbie's documents arrive"
 **Fixed during review:** `LeadFormIntakeInput` was missing `whatsappNamedInConsent`, which T6's implementation and T7's route both pass. Added to the interface with the three-state rule documented on it, so an executor reading T6 alone cannot mistake `false` for "declined".
 
 **Placeholder scan:** clean. Every task now carries real code, T12 included — Gabriel decided on 2026-08-28 to keep the auto-categorise trigger parked, so T12 became the other half of that decision (alert staff when documents land) rather than an open question.
+
+**Added after review (T13):** the parked click does NOT block a subbie from anything — `ask([], [], null)` still returns the unconditional questions, so they can authorise and be charged for a figure containing none of their expenses. That is a lower refund than they are owed, and invisible. T13 refuses authorisation while uploaded statements are unprocessed, and splits `CaseProposals.none` first so the guard cannot misfire on a labour-only subbie who legitimately uploaded nothing.
+
+**Ordering note:** T13 does not depend on T12 and is the more important of the two. T12 makes the wait short; T13 makes paying-for-an-understated-return impossible. If only one ships, ship T13.
 
 **Type consistency, second pass:** `createCustomerAccount(email, name)` is defined in T8 and called in T6 with the same argument order. `POST /api/upload/sign-in-link` returns `{ ok, maskedEmail }` in T9 and is consumed with exactly those fields in T10's component. `NextStepsPanel` takes `{ token }` in T10's tests, its implementation, and the `CisUploadForm` call site.
