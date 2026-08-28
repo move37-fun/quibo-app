@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-08-28-facebook-lead-form-automation-design.md`
 
+> **AMENDED 2026-08-28, after the whole-branch review — do not execute the original code blocks.** The review found that the spec's positive WhatsApp consent gate ("`whatsapp_opt_in` is true ONLY if the Facebook form's consent wording names WhatsApp… if the wording omits WhatsApp, step 4 must not run at all") was **specified but never built**: this plan's Task 6 stored the state correctly and then sent anyway, because `whatsAppSendAllowed` deliberately allows `null` ("never asked"), so the app's only unattended sender failed OPEN over a whole batch. Task 7's `/whatsapp/i` substring test was the second half of the same hole — it scores true on "we will **not** contact you on WhatsApp", which is harmless while it only colours a column and is a message to a real person once it becomes the send decision. The gate is now built (positive check alongside the untouched decline lookup, both required) and the matcher extracted to `lib/lead-form/consent-wording.ts`; Task 13's step 7 was also narrowed, since its early return blocked questions that were answerable all along. **The code blocks below have been corrected to match what shipped**, so nobody has to diff this plan against the branch to find out it was amended. The spec was right throughout and is unchanged; this plan was what under-specified it.
+
 ## Global Constraints
 
 - **Spelling: British English** in all prose, comments, commit messages, PR titles and our own identifiers (`organise`, `categorise`, `behaviour`, `licence` noun / `license` verb). Never respell external identifiers (`authorization` header, `normalizeE164`).
@@ -36,6 +38,7 @@
 | `app/api/leads/route.ts` | MODIFY — web capture writes `taxYearSource: "stated"` |
 | `scripts/import-lead-cohort.mjs` | MODIFY — `--create-batch` mode (no CSV) |
 | `lib/lead-form/intake.ts` | CREATE — the sequence: account → lead → link → audit → send |
+| `lib/lead-form/consent-wording.ts` | CREATE — `consentNamesWhatsApp`, the pure affirmative-mention matcher |
 | `app/api/leads/from-lead-form/route.ts` | CREATE — auth, parse, delegate to `intake.ts` |
 | `app/api/admin/cis-documents/revoke/route.ts` | CREATE — admin revoke, fail-closed on audit |
 | `lib/privacy/erasure-map.ts` | MODIFY — declare `auth.users` as a store holding lead data |
@@ -589,9 +592,13 @@ export interface LeadFormIntakeInput {
   /**
    * Whether the FACEBOOK FORM's own consent wording named WhatsApp as a channel.
    * Derived by the route from the batch's snapshotted statement — never sent by the
-   * caller, and never hardcoded. False must leave `whatsappOptIn` UNDEFINED (never
-   * asked), not false (withdrawn); those two states mean different things and only
-   * one of them blocks a send.
+   * caller, and never hardcoded.
+   *
+   * It does TWO things, and the second is the one that matters. False leaves
+   * `whatsappOptIn` UNDEFINED (never asked), not false (withdrawn) — those two states
+   * mean different things and only one is a withdrawal. And false BLOCKS THE SEND
+   * outright: `null` is ALLOWED by the decline rule by design, so without this gate the
+   * whole batch would be messaged on a consent that never named the channel.
    */
   whatsappNamedInConsent: boolean;
 }
@@ -725,9 +732,13 @@ export async function runLeadFormIntake(
     // about the subbie's claim, so it must not look like an answer.
     taxYear: TAX_YEAR,
     taxYearSource: "assumed",
-    // Set by the ROUTE from the batch's recorded wording, never hardcoded here —
-    // see the route. If the Facebook form's consent text does not name WhatsApp,
-    // this must stay undefined (never asked), not true.
+    // THREE-STATE: true = agreed, undefined = never asked, false = withdrawn. Set by
+    // the ROUTE from the batch's recorded wording, never hardcoded here. If the
+    // Facebook form's consent text does not name WhatsApp this stays undefined (never
+    // asked), not false — writing false would record a withdrawal nobody ever made.
+    //
+    // ⚠️ STORING THIS DOES NOT GATE ANYTHING. `null`/undefined is deliberately ALLOWED
+    // by whatsAppSendAllowed, so the send must be gated separately — see below.
     whatsappOptIn: input.whatsappNamedInConsent ? true : undefined,
   });
 
@@ -755,6 +766,54 @@ export async function runLeadFormIntake(
     metadata: { ttlHours: UPLOAD_TOKEN_TTL_HOURS, via: "lead_form_automation" },
   });
   if (!recorded) return { status: "refused", reason: "audit_unavailable" };
+
+  // TWO CONSENT GATES, BOTH REQUIRED. They answer different questions, and a sender
+  // holding only one of them fails open:
+  //
+  //   "Did the wording they agreed to name WhatsApp at all?" -> whatsappNamedInConsent
+  //   "Has this person since withdrawn?"                     -> whatsAppSendAllowed
+  //
+  // The positive gate first, because it is cheaper and because `null` (never asked) is
+  // DELIBERATELY allowed by the decline rule — right for the imported cohorts, wrong
+  // for a Facebook form whose wording never mentioned the channel. Logged distinctly
+  // from a decline: a batch-wide wording problem is an operator fix, a decline is one
+  // person exercising a right and must never be "fixed".
+  if (!input.whatsappNamedInConsent) {
+    console.error("[lead-form] send withheld — form consent never named WhatsApp", {
+      lead: saved.id,
+      batch: input.batchId,
+    });
+    // Same shape as a failed send: the lead and the link survive, and a human follows
+    // up on a channel the wording DID cover.
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: minted.link,
+      messageSent: false,
+    };
+  }
+
+  // NEVER SEND TO SOMEONE WHO HAS DECLINED. Through the SHARED lookup
+  // (lib/whatsapp/opt-in-lookup.ts) so this and the admin composer cannot drift on a
+  // compliance rule: every row matching the lead id OR the normalised number, a decline
+  // on ANY of them winning. A missing environment or a failed query fails OPEN — we
+  // cannot refuse on the strength of a record we failed to read.
+  const svc = getServiceSupabase();
+  const optIn = svc
+    ? await whatsAppOptInFor(svc, saved.id, input.mobile)
+    : { state: undefined, matchedLeadId: null, lookupFailed: true };
+  if (!whatsAppSendAllowed(optIn.state).allowed) {
+    console.error("[lead-form] send withheld — WhatsApp opt-in declined", {
+      lead: saved.id,
+      declinedOn: optIn.matchedLeadId,
+    });
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: minted.link,
+      messageSent: false,
+    };
+  }
 
   const sent = await sendWhatsAppTemplate(input.mobile, INTAKE_TEMPLATE_SID, {
     "1": input.name.split(" ")[0] ?? input.name,
@@ -796,9 +855,11 @@ git commit -m "feat(lead-form): add the Facebook lead intake sequence"
 **Files:**
 - Create: `app/api/leads/from-lead-form/route.ts`
 - Create: `app/api/leads/from-lead-form/route.test.ts`
+- Create: `lib/lead-form/consent-wording.ts` — `consentNamesWhatsApp`, the pure matcher
+- Create: `lib/lead-form/consent-wording.test.ts`
 
 **Interfaces:**
-- Consumes: `runLeadFormIntake` (Task 6).
+- Consumes: `runLeadFormIntake` (Task 6); `consentNamesWhatsApp` (below).
 - Produces: `POST /api/leads/from-lead-form`, `Authorization: Bearer $LEAD_FORM_TOKEN`.
 
 - [ ] **Step 1: Write the failing auth tests**
@@ -856,7 +917,12 @@ export async function POST(request: Request) {
   if (!batch) {
     return NextResponse.json({ ok: false, error: "Unknown batch." }, { status: 400 });
   }
-  const whatsappNamedInConsent = /whatsapp/i.test(batch.consentStatement ?? "");
+  // NOT a bare `/whatsapp/i.test(...)`: a negated mention scores true, so
+  // "We will not contact you on WhatsApp" would read as permission — and since the
+  // intake now SENDS on this value, that is a message to someone explicitly told we
+  // would not send one. consentNamesWhatsApp requires an affirmative clause and lets a
+  // negated mention veto the statement; it errs towards NOT sending.
+  const whatsappNamedInConsent = consentNamesWhatsApp(batch.consentStatement);
 
   const result = await runLeadFormIntake({
     leadgenId: String(body.leadgenId).trim(),
@@ -889,7 +955,22 @@ it("leaves whatsapp_opt_in unset when the form's consent never named WhatsApp", 
     expect.objectContaining({ whatsappNamedInConsent: false }),
   );
 });
+
+// The case a bare substring test gets WRONG, and the reason the matcher exists.
+it("refuses a NEGATED mention rather than reading it as permission", async () => {
+  h.batch.consentStatement =
+    "We may contact you by phone or email. We will not contact you on WhatsApp.";
+  await POST(authed(SECRET, validBody));
+  expect(h.intake.runLeadFormIntake).toHaveBeenCalledWith(
+    expect.objectContaining({ whatsappNamedInConsent: false }),
+  );
+});
 ```
+
+The matcher itself (`lib/lead-form/consent-wording.ts`) is pure and gets its own
+`consent-wording.test.ts` — affirmative wording, contracted and contrastive negations,
+`other than`, an incidental brand mention, spelling variants, and a null
+(`not_captured`) statement.
 
 - [ ] **Step 5: Run everything**
 
@@ -1594,7 +1675,9 @@ In `POST /api/dashboard/authorise`, before recomputing:
 
 - [ ] **Step 7: Show the honest state on the questions page**
 
-In `app/dashboard/questions/page.tsx`, when the load is `awaiting_processing`, render the existing `checking` stage copy instead of a final figure and hide the authorise control. The wording already exists and is already right — `CASE_STAGE_COPY.checking` says "We're going through your statements". Do not write new copy.
+In `app/dashboard/questions/page.tsx`, when the load is `awaiting_processing`, withhold the **figure** — not the page. Render `CASE_STAGE_COPY.checking` in place of `AuthorisationFlow`, and keep the question runner rendering as normal. The wording already exists and is already right — it says "We're going through your statements". Do not write new copy.
+
+⚠️ **NOT an early return.** The first implementation returned the `checking` card and rendered nothing else, which is wrong in the state every new Facebook lead occupies: `buildQuestions` asks `turnover_declared`, `use_of_home_hours`, `cis_materials_declared`, `disposal_proceeds` and `vehicle_roster` UNCONDITIONALLY — none derives from a proposal — so blocking the runner stranded the subbie on questions they could have answered, and put this page in direct contradiction with `app/dashboard/page.tsx`, which counts those same questions and offers "Answer them now". Suppress `AuthorisationFlow` alone (it lives on the `questions.length === 0` branch); the server-side 409 in `POST /api/dashboard/authorise` is the backstop, not the only guard. Test the `awaiting_processing` case on **both** pages — the overview keeps offering the questions, the runner keeps asking them, and neither shows an authorise control.
 
 - [ ] **Step 8: Run everything and commit**
 
@@ -1616,6 +1699,8 @@ git commit -m "fix(dashboard): refuse authorisation while statements are unproce
 **Type consistency:** `runLeadFormIntake` / `LeadFormIntakeInput` / `LeadFormIntakeResult` are used identically in T6 and T7. `revokeUploadLink(leadId)` returns `{ ok, revoked }` in both T2 and T3. `taxYearSource` is `"stated" | "assumed"` in T4, T6 and the migration's CHECK.
 
 **Fixed during review:** `LeadFormIntakeInput` was missing `whatsappNamedInConsent`, which T6's implementation and T7's route both pass. Added to the interface with the three-state rule documented on it, so an executor reading T6 alone cannot mistake `false` for "declined".
+
+⚠️ **That fix was not enough, and this self-review's "WhatsApp send (T6) ✓" was wrong when written.** Documenting the three-state rule on the input left the *storage* correct and the *send* ungated — `null` is allowed by `whatsAppSendAllowed` by design, so the whole batch was messaged regardless. Adding a field to an interface is not the same as gating on it. See the amendment note at the top of this plan; the code blocks in T6, T7 and T13 have been corrected to what shipped.
 
 **Placeholder scan:** clean. Every task now carries real code, T12 included — Gabriel decided on 2026-08-28 to keep the auto-categorise trigger parked, so T12 became the other half of that decision (alert staff when documents land) rather than an open question.
 
