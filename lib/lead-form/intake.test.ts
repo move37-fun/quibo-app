@@ -1,0 +1,267 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TAX_YEAR } from "@/config/tax-rates";
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+
+/**
+ * Every collaborator is mocked: this sequence talks to Supabase, Twilio and the audit
+ * trail, and the properties worth testing are all about ORDER and BRANCHING, none of
+ * which need a network.
+ *
+ * The load-bearing cases are the four invariants:
+ *   1. a repeat leadgen id is recognised and NOT messaged again,
+ *   2. an unwritable audit row withholds the link,
+ *   3. a failed send still keeps the lead and the link, and
+ *   4. an unmentioned WhatsApp channel leaves whatsappOptIn UNDEFINED, never false.
+ */
+const h = vi.hoisted(() => ({
+  account: { ok: true, userId: "user-1" } as {
+    ok: boolean;
+    userId?: string;
+    reason?: "exists" | "not_configured" | "failed";
+  },
+  save: vi.fn(),
+  createUploadLink: vi.fn(),
+  logAdminAction: vi.fn(),
+  sendWhatsAppTemplate: vi.fn(),
+  templateSid: "HX_intake" as string | undefined,
+}));
+
+vi.mock("@/lib/auth/customer-account", () => ({
+  createCustomerAccount: async () => h.account,
+}));
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ save: h.save }),
+}));
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => ({ createUploadLink: h.createUploadLink }),
+}));
+vi.mock("@/lib/admin/audit", () => ({
+  logAdminAction: (entry: unknown) => h.logAdminAction(entry),
+}));
+vi.mock("@/lib/whatsapp/send", () => ({
+  sendWhatsAppTemplate: (...args: unknown[]) => h.sendWhatsAppTemplate(...args),
+}));
+vi.mock("@/config/lead-form", () => ({
+  intakeTemplateSid: () => h.templateSid,
+}));
+
+import { type LeadFormIntakeInput, runLeadFormIntake } from "./intake";
+
+const LEAD_ID = "3f2a9c10-5b7e-4d21-8a6f-1c9b0e4d7a52";
+const LINK = "https://quibo.co.uk/upload/tok-1";
+
+const input: LeadFormIntakeInput = {
+  leadgenId: "l:1234567890",
+  name: "Dave Plumber",
+  mobile: "+447700900123",
+  email: "dave@example.com",
+  batchId: "batch-1",
+  campaign: "Quibo_UK_Leads",
+  ref: "fb",
+  whatsappNamedInConsent: true,
+};
+
+beforeEach(() => {
+  h.account = { ok: true, userId: "user-1" };
+  h.templateSid = "HX_intake";
+  h.save.mockReset().mockResolvedValue({ ok: true, id: LEAD_ID });
+  h.createUploadLink.mockReset().mockResolvedValue({ ok: true, link: LINK });
+  h.logAdminAction.mockReset().mockResolvedValue(true);
+  h.sendWhatsAppTemplate
+    .mockReset()
+    .mockResolvedValue({ ok: true, sid: "SM1" });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("runLeadFormIntake", () => {
+  it("captures the lead, mints a link, audits it, then sends", async () => {
+    const result = await runLeadFormIntake(input);
+
+    expect(result).toEqual({
+      status: "created",
+      leadId: LEAD_ID,
+      link: LINK,
+      messageSent: true,
+    });
+
+    // Server-determined provenance — never taken from the caller, for the same reason
+    // /api/leads hardcodes them: a caller able to name its own consent method could
+    // claim its consent came from somewhere it didn't.
+    expect(h.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "meta_lead_ads",
+        consentMethod: "meta_lead_form",
+        consentEvidenceRef: "l:1234567890",
+        importBatchId: "batch-1",
+        campaign: "Quibo_UK_Leads",
+        ref: "fb",
+        consent: true,
+        taxYear: TAX_YEAR,
+        taxYearSource: "assumed",
+      }),
+    );
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447700900123",
+      "HX_intake",
+      { "1": "Dave", "2": LINK },
+    );
+  });
+
+  // THE test of this task. The partial unique index leads_consent_evidence_ref_key
+  // rejects the second insert; that rejection is the SIGNAL, not an error to paper over.
+  it("does not message the same leadgen id twice", async () => {
+    h.save.mockResolvedValueOnce({ ok: true, id: LEAD_ID });
+    const first = await runLeadFormIntake(input);
+    expect(first).toMatchObject({ status: "created", messageSent: true });
+
+    h.save.mockResolvedValueOnce({
+      ok: false,
+      duplicateEvidenceRef: true,
+      id: LEAD_ID,
+    });
+    const second = await runLeadFormIntake(input);
+
+    expect(second).toEqual({ status: "duplicate", leadId: LEAD_ID });
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledTimes(1);
+    // Nor a second link: a duplicate must not leave a live credential behind either.
+    expect(h.createUploadLink).toHaveBeenCalledTimes(1);
+  });
+
+  // A duplicate whose existing row could not be re-read still must not send. It is
+  // reported as a refusal rather than a duplicate so `leadId` is never a lie.
+  it("refuses rather than inventing a lead id for an unreadable duplicate", async () => {
+    h.save.mockResolvedValue({ ok: false, duplicateEvidenceRef: true });
+
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "refused",
+      reason: "failed",
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the lead cannot be saved", async () => {
+    h.save.mockResolvedValue({ ok: false, error: "nope" });
+
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "refused",
+      reason: "failed",
+    });
+    expect(h.createUploadLink).not.toHaveBeenCalled();
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("reports an unconfigured link mint distinctly from a failed one", async () => {
+    h.createUploadLink.mockResolvedValue({
+      ok: false,
+      reason: "not_configured",
+    });
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "refused",
+      reason: "not_configured",
+    });
+
+    h.createUploadLink.mockResolvedValue({ ok: false, reason: "not_found" });
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "refused",
+      reason: "failed",
+    });
+
+    expect(h.logAdminAction).not.toHaveBeenCalled();
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  // Fail-closed, matching the three routes that hand out a credential (file-url,
+  // login-link, cis-documents/link): no trail, no disclosure.
+  it("withholds the link when the audit row cannot be written", async () => {
+    h.logAdminAction.mockResolvedValue(false);
+
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "refused",
+      reason: "audit_unavailable",
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("audits the mint against no human actor, with no credential in the metadata", async () => {
+    await runLeadFormIntake(input);
+
+    expect(h.logAdminAction).toHaveBeenCalledWith({
+      action: "upload_link_generated",
+      actor: null,
+      subjectType: "lead",
+      subjectId: LEAD_ID,
+      leadId: LEAD_ID,
+      metadata: {
+        ttlHours: UPLOAD_TOKEN_TTL_HOURS,
+        via: "lead_form_automation",
+      },
+    });
+    expect(JSON.stringify(h.logAdminAction.mock.calls[0])).not.toContain(LINK);
+  });
+
+  // A send failure must never destroy a captured lead or a minted link.
+  it("keeps the lead and the link when the send fails", async () => {
+    h.sendWhatsAppTemplate.mockResolvedValue({
+      ok: false,
+      error: "Twilio 400",
+    });
+
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "created",
+      leadId: LEAD_ID,
+      link: LINK,
+      messageSent: false,
+    });
+  });
+
+  it("keeps the lead when no template is configured, and does not send", async () => {
+    h.templateSid = undefined;
+
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "created",
+      leadId: LEAD_ID,
+      link: LINK,
+      messageSent: false,
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  // THREE-STATE, and the absent case is the point: false means WITHDRAWN and is the
+  // only state that blocks a send, so a form that simply never mentioned WhatsApp must
+  // leave this undefined (never asked), not false.
+  it("leaves whatsappOptIn undefined when the form's consent never named WhatsApp", async () => {
+    await runLeadFormIntake({ ...input, whatsappNamedInConsent: false });
+
+    const saved = h.save.mock.calls[0][0] as Record<string, unknown>;
+    expect(saved.whatsappOptIn).toBeUndefined();
+    expect(saved).not.toHaveProperty("whatsappOptIn", false);
+  });
+
+  it("records the opt-in when the form's consent did name WhatsApp", async () => {
+    await runLeadFormIntake(input);
+
+    expect(h.save.mock.calls[0][0]).toMatchObject({ whatsappOptIn: true });
+  });
+
+  // A missing account is a lost convenience, not a lost lead: the subbie can still
+  // upload through the token and sign in later.
+  it("continues the intake when the auth account cannot be created", async () => {
+    h.account = { ok: false, reason: "failed" };
+
+    expect(await runLeadFormIntake(input)).toMatchObject({
+      status: "created",
+      messageSent: true,
+    });
+  });
+
+  it("greets by first name, falling back to the whole name", async () => {
+    await runLeadFormIntake({ ...input, name: "Dave" });
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447700900123",
+      "HX_intake",
+      { "1": "Dave", "2": LINK },
+    );
+  });
+});

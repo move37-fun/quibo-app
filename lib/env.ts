@@ -148,6 +148,15 @@ export interface AppEnv {
    */
   TWILIO_SMS_FROM?: string;
   /**
+   * Twilio Content SID (HX…) of the APPROVED WhatsApp template the Facebook
+   * lead-form automation sends: "{{1}}, here's your Quibo upload link: {{2}}".
+   * NON-secret, but per environment — a Content SID is approved against one
+   * WhatsApp Business account, so staging and production do not share one.
+   * Absent ⇒ the intake still captures the lead and mints the link, and only
+   * the send fails (see config/lead-form.ts).
+   */
+  LEAD_FORM_TEMPLATE_SID?: string;
+  /**
    * Plaid application client id — the PRIMARY bank-feed provider. NON-secret, but
    * still set per environment (sandbox and production credentials differ). Absent ⇒
    * the bank feed is unconfigured and the provider factory returns null (mirrors

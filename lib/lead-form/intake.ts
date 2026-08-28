@@ -1,0 +1,224 @@
+/**
+ * Facebook lead form → account → lead → upload link → WhatsApp, as ONE sequence.
+ *
+ * Lives here rather than in the route because the ORDER carries the safety
+ * properties, and those deserve unit tests that do not need HTTP:
+ *
+ *   0. Create the auth account. NOT fatal if it fails — see below.
+ *   1. INSERT the lead (never upsert). A unique violation on
+ *      leads_consent_evidence_ref_key means this leadgen id was already handled, so
+ *      we stop WITHOUT sending. An upsert would swallow that signal and re-message a
+ *      real person on every n8n retry.
+ *   2. Mint the link.
+ *   3. Audit, THEN disclose — fail-closed, matching the three routes that hand out a
+ *      credential (file-url, login-link, admin cis-documents/link).
+ *   4. Send. A send failure never destroys the lead or the link.
+ *
+ * Called by an unattended n8n webhook, so nothing here throws: every outcome is a
+ * value the caller can report back into the sheet.
+ */
+
+import "server-only";
+import { intakeTemplateSid } from "@/config/lead-form";
+import { TAX_YEAR } from "@/config/tax-rates";
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { logAdminAction } from "@/lib/admin/audit";
+import { createCustomerAccount } from "@/lib/auth/customer-account";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
+import { getLeadStore } from "@/lib/leads/store";
+import { sendWhatsAppTemplate } from "@/lib/whatsapp/send";
+
+export interface LeadFormIntakeInput {
+  /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
+  leadgenId: string;
+  name: string;
+  mobile: string;
+  email: string;
+  /** The `lead_import_batches` row holding this form's cohort-level provenance. */
+  batchId: string;
+  /** Attribution, not a legal claim — so unlike `source` these DO come from the caller. */
+  campaign?: string;
+  ref?: string;
+  /**
+   * Whether the FACEBOOK FORM's own consent wording named WhatsApp as a channel.
+   * Derived by the route from the batch's snapshotted statement — never sent by the
+   * caller, and never hardcoded. False must leave `whatsappOptIn` UNDEFINED (never
+   * asked), not false (withdrawn); those two states mean different things and only
+   * one of them blocks a send.
+   */
+  whatsappNamedInConsent: boolean;
+}
+
+export type LeadFormIntakeResult =
+  /** The lead is captured and the link minted, whether or not the message went. */
+  | { status: "created"; leadId: string; link: string; messageSent: boolean }
+  /** This leadgen id has been handled before. Nothing was written, nothing was sent. */
+  | { status: "duplicate"; leadId: string }
+  /** Nothing usable happened; the caller should surface it for a human. */
+  | {
+      status: "refused";
+      reason: "not_configured" | "audit_unavailable" | "failed";
+    };
+
+export async function runLeadFormIntake(
+  input: LeadFormIntakeInput,
+): Promise<LeadFormIntakeResult> {
+  // Create the customer's auth account UP FRONT, so they never meet a signup form.
+  //
+  // ⚠️ THIS IS NOT WHAT REMOVES THE FRICTION, and it must not be mistaken for it.
+  // /signup asks for no password and no name — it is signInWithOtp with
+  // shouldCreateUser: true — so an existing account saves the subbie nothing on its
+  // own. What it buys is: no signup CONCEPT, an account email guaranteed to match the
+  // Facebook form's exactly (no typo, no mismatch against findAdoptableCases), and the
+  // ability to greet them by name. The step it removes is delivered by the one-tap
+  // sign-in link, not by this.
+  //
+  // NOT fatal if it fails. A lead with no account can still upload through the token
+  // and sign in later via shouldCreateUser: true, so refusing the whole intake here
+  // would throw away a real lead to protect a convenience.
+  const account = await createCustomerAccount(input.email, input.name);
+  if (!account.ok) {
+    console.error("[lead-form] account pre-creation failed; continuing", {
+      reason: account.reason,
+    });
+  }
+
+  const saved = await getLeadStore().save({
+    // These rows never chose a trade and never saw a calculator, so they carry the
+    // same product/source the imported Meta cohort already carries in production —
+    // reused from the importer rather than re-spelt, so the two can never drift.
+    product: IMPORTED_PRODUCT,
+    source: IMPORTED_SOURCE,
+    // Attribution comes from the caller; the consent provenance below never does.
+    campaign: input.campaign,
+    ref: input.ref,
+    name: input.name,
+    mobile: input.mobile,
+    email: input.email,
+    consent: true,
+    consentAt: new Date().toISOString(),
+    // SERVER-DETERMINED, never read from the caller — the same rule /api/leads
+    // follows. A caller able to name its own consent method could claim its consent
+    // came from somewhere it never did, which is the one field that has to be
+    // defensible under UK GDPR Art. 7(1).
+    consentMethod: "meta_lead_form",
+    // The idempotency key. Stored VERBATIM (Meta's `l:` tag included) because the
+    // export is the evidence and stripping it is a lossy reinterpretation — matching
+    // what the cohort importer already wrote for the July rows.
+    consentEvidenceRef: input.leadgenId,
+    // The verbatim wording shown on the form is snapshotted on the BATCH, not per
+    // row, which is why consentStatementVersion (our own copy's version key) stays
+    // absent here.
+    importBatchId: input.batchId,
+    // ASSUMED, and recorded as such. The Facebook form collects name, phone and
+    // email only. 2025/26 is the only year with signed-off figures, so this is the
+    // only year lib/recompute could process regardless — but it is a guess about the
+    // subbie's claim, so it must not look like an answer.
+    taxYear: TAX_YEAR,
+    taxYearSource: "assumed",
+    // THREE-STATE (see the Lead type): true = agreed, absent = never asked, false =
+    // withdrawn. Only `false` blocks a WhatsApp send, so a form whose consent wording
+    // simply never mentioned WhatsApp must leave this UNDEFINED — writing false would
+    // record a withdrawal nobody ever made.
+    whatsappOptIn: input.whatsappNamedInConsent ? true : undefined,
+  });
+
+  // The duplicate check comes BEFORE the generic failure check, because a duplicate
+  // arrives as ok:false and is not a failure — it is this sequence recognising its own
+  // earlier run. Returning here is what stops a retried n8n delivery messaging a real
+  // person a second time.
+  if (saved.duplicateEvidenceRef) {
+    if (!saved.id) {
+      // The row exists but could not be re-read, so we have no honest id to return.
+      // Refuse rather than report a `duplicate` with a fabricated lead id — either
+      // way nothing is sent, and a retry lands on this same branch harmlessly.
+      console.error("[lead-form] duplicate lead could not be re-read", {
+        leadgenId: input.leadgenId,
+      });
+      return { status: "refused", reason: "failed" };
+    }
+    return { status: "duplicate", leadId: saved.id };
+  }
+  if (!saved.ok || !saved.id) return { status: "refused", reason: "failed" };
+
+  const minted = await getCisDocumentStore().createUploadLink(saved.id);
+  if (!minted.ok || !minted.link) {
+    // Branch on `reason`, never the human copy in `error` — an unset BASE_URL is an
+    // operator problem worth naming, everything else is just a failure.
+    return {
+      status: "refused",
+      reason: minted.reason === "not_configured" ? "not_configured" : "failed",
+    };
+  }
+
+  // AUDIT, THEN DISCLOSE. The link is a credential: it authorises uploading this
+  // subbie's UTR, NI number and identity documents for the whole TTL. metadata carries
+  // the lifetime and the origin and nothing else — never the link or the token, or the
+  // trail becomes a way in rather than a record of one.
+  //
+  // `saved.id` is the id Postgres just returned, so it is a uuid wherever the audit
+  // insert can actually run (both go through the same service-role client).
+  const recorded = await logAdminAction({
+    action: "upload_link_generated",
+    // No human actor: this is the automation. `via` names it so the trail never
+    // implies a member of staff minted the link.
+    actor: null,
+    subjectType: "lead",
+    subjectId: saved.id,
+    leadId: saved.id,
+    metadata: { ttlHours: UPLOAD_TOKEN_TTL_HOURS, via: "lead_form_automation" },
+  });
+  if (!recorded) {
+    // Withhold the link — but say so loudly, as the admin mint route does. Refusing
+    // the disclosure AND keeping no trace of the attempt would destroy the very record
+    // this policy exists to guarantee, and the Worker log is the only place left.
+    //
+    // NB the lead is already saved, so a retry returns `duplicate` and this subbie
+    // will never be messaged automatically. That is the intended trade: a human sends
+    // by hand from the admin dashboard, where the mint IS audited.
+    console.error(
+      "[lead-form] upload link withheld — audit row could not be written",
+      { lead: saved.id },
+    );
+    return { status: "refused", reason: "audit_unavailable" };
+  }
+
+  // A missing template is not a reason to lose a captured lead either: report it the
+  // same way a failed send is reported, and let a human send by hand.
+  const contentSid = intakeTemplateSid();
+  if (!contentSid) {
+    console.error("[lead-form] LEAD_FORM_TEMPLATE_SID is not configured", {
+      lead: saved.id,
+    });
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: minted.link,
+      messageSent: false,
+    };
+  }
+
+  // `|| input.name` rather than `??`: a one-word name splits to itself, but a leading
+  // space would otherwise greet the subbie with an empty string.
+  const firstName = input.name.trim().split(/\s+/)[0] || input.name;
+  const sent = await sendWhatsAppTemplate(input.mobile, contentSid, {
+    "1": firstName,
+    "2": minted.link,
+  });
+  if (!sent.ok) {
+    console.error("[lead-form] template send failed", {
+      lead: saved.id,
+      error: sent.error,
+    });
+  }
+
+  // A failed send must NEVER roll back a captured lead or a minted link. The caller
+  // reports it, n8n writes it to the sheet, and a human sends by hand.
+  return {
+    status: "created",
+    leadId: saved.id,
+    link: minted.link,
+    messageSent: sent.ok,
+  };
+}
