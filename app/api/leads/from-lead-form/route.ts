@@ -22,6 +22,7 @@ import { normalizeE164 } from "@/lib/admin/phone";
 import { readEnv } from "@/lib/env";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
+import { looksLikeEmail } from "@/lib/leads/email";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -95,6 +96,18 @@ export async function POST(request: Request) {
     }
   }
 
+  // Meta validates upstream, but there is a Sheet and an n8n hop in between, and a
+  // malformed address wouldn't be caught anywhere downstream: account pre-creation is
+  // deliberately non-fatal on failure, and a later task emails a sign-in link to this
+  // address — a bad address here would silently break sign-in, not block capture.
+  // Same guard /api/leads uses, extracted so the two don't drift apart.
+  if (!looksLikeEmail(String(body.email).trim())) {
+    return NextResponse.json(
+      { ok: false, error: "email is invalid." },
+      { status: 400 },
+    );
+  }
+
   // sendWhatsAppTemplate takes an already-normalised E.164 `to`, so a sheet value that
   // doesn't parse must be refused here rather than handed through as junk that would
   // fail silently at the Twilio call, deep inside the intake sequence.
@@ -110,8 +123,22 @@ export async function POST(request: Request) {
   // snapshotted on the batch row — never by the request body, and never hardcoded.
   // Same rule as consentMethod on /api/leads: a caller must not be able to assert a
   // permission it did not obtain.
-  const batch = await loadImportBatch(String(body.batchId).trim());
+  const { batch, lookupFailed } = await loadImportBatch(
+    String(body.batchId).trim(),
+  );
+  if (lookupFailed) {
+    // "We don't know", not "no such batch" — a transient Supabase blip, reported as
+    // retryable. This runs BEFORE any insert, so retrying carries no double-send risk
+    // (unlike the refused/retryable split below, which is about a row that may already
+    // exist).
+    return NextResponse.json(
+      { ok: false, error: "batch_lookup_failed" },
+      { status: 503 },
+    );
+  }
   if (!batch) {
+    // A genuinely unknown id — permanent, the sheet's batchId is wrong. Retrying
+    // changes nothing.
     return NextResponse.json(
       { ok: false, error: "Unknown batch." },
       { status: 400 },
@@ -137,13 +164,27 @@ export async function POST(request: Request) {
   });
 
   if (result.status === "refused") {
-    // TERMINAL, not self-healing, and must be LOUD. By this point the lead is already
-    // inserted — only the link mint, the audit row, or the send failed — so an n8n
-    // retry re-POSTs the same leadgenId and gets back `duplicate`, which never sends.
-    // A generic error here would let the sheet row look "handled" while nobody was
-    // ever messaged; a human has to act on this reason, not the automation.
-    const status = result.reason === "audit_unavailable" ? 503 : 500;
-    return NextResponse.json({ ok: false, error: result.reason }, { status });
+    if (result.retryable) {
+      // Set by runLeadFormIntake ONLY for the pre-insert save failure — no row exists
+      // yet, so a normal 5xx (n8n retries the same POST) is safe and correct.
+      return NextResponse.json(
+        { ok: false, error: result.reason },
+        { status: 500 },
+      );
+    }
+    // retryable: false — a lead row ALREADY EXISTS (the insert succeeded; only the
+    // mint, the audit row, or a duplicate re-read failed). A 5xx here would make n8n
+    // retry, re-POST the same leadgenId, hit the duplicate branch, get back
+    // `{status:"duplicate"}` → 200, and record the run as SUCCEEDED — while nobody was
+    // ever messaged and nothing in the sheet says so. That silent-success path is
+    // exactly what this 200 exists to prevent: it is NOT pretending the request
+    // worked, it is telling n8n "do not retry this, it cannot self-heal." The body
+    // still carries `ok: false` and the reason so the sheet can be marked "needs
+    // manual send." DO NOT "fix" this to a 5xx — that silently reintroduces the bug.
+    return NextResponse.json(
+      { ok: false, error: result.reason },
+      { status: 200 },
+    );
   }
   // 200 for duplicate as well as created: a retry is a normal outcome, not an error,
   // and n8n must not treat it as a failure and retry again.

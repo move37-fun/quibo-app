@@ -76,6 +76,21 @@ export type LeadFormIntakeResult =
   | {
       status: "refused";
       reason: "not_configured" | "audit_unavailable" | "failed";
+      /**
+       * Whether re-POSTing the same input (n8n's only retry strategy) can heal this.
+       *
+       * TRUE only for the one refusal that happens BEFORE any row exists — the
+       * generic save failure below. A retry there is a normal fresh insert attempt.
+       *
+       * FALSE for every refusal that happens AFTER the lead row exists (the mint
+       * failure, the audit failure, and a duplicate whose existing row could not be
+       * re-read): a retry of any of those re-POSTs the same leadgenId, lands on the
+       * duplicate branch, and returns `{status:"duplicate"}` — which sends nothing.
+       * The route must not infer this from `reason` (both `true` and `false` cases
+       * can carry reason "failed") — it is set here, at the return site that
+       * actually knows whether the insert happened.
+       */
+      retryable: boolean;
     };
 
 export async function runLeadFormIntake(
@@ -155,19 +170,27 @@ export async function runLeadFormIntake(
       console.error("[lead-form] duplicate lead could not be re-read", {
         leadgenId: input.leadgenId,
       });
-      return { status: "refused", reason: "failed" };
+      // The row exists (this IS a duplicate), so a retry re-hits this same branch and
+      // never sends. NOT retryable.
+      return { status: "refused", reason: "failed", retryable: false };
     }
     return { status: "duplicate", leadId: saved.id };
   }
-  if (!saved.ok || !saved.id) return { status: "refused", reason: "failed" };
+  // No row was inserted — this is the ONLY refusal that happens before any side
+  // effect, so it is the ONLY one where a retry is a normal, safe fresh attempt.
+  if (!saved.ok || !saved.id)
+    return { status: "refused", reason: "failed", retryable: true };
 
   const minted = await getCisDocumentStore().createUploadLink(saved.id);
   if (!minted.ok || !minted.link) {
     // Branch on `reason`, never the human copy in `error` — an unset BASE_URL is an
-    // operator problem worth naming, everything else is just a failure.
+    // operator problem worth naming, everything else is just a failure. The lead row
+    // already exists at this point (only the mint failed), so a retry would re-hit
+    // the duplicate branch and never send — NOT retryable.
     return {
       status: "refused",
       reason: minted.reason === "not_configured" ? "not_configured" : "failed",
+      retryable: false,
     };
   }
 
@@ -200,7 +223,9 @@ export async function runLeadFormIntake(
       "[lead-form] upload link withheld — audit row could not be written",
       { lead: saved.id },
     );
-    return { status: "refused", reason: "audit_unavailable" };
+    // The lead row already exists, so a retry would re-hit the duplicate branch and
+    // never send — NOT retryable.
+    return { status: "refused", reason: "audit_unavailable", retryable: false };
   }
 
   // A missing template is not a reason to lose a captured lead either: report it the

@@ -152,38 +152,49 @@ describe("runLeadFormIntake", () => {
   it("refuses rather than inventing a lead id for an unreadable duplicate", async () => {
     h.save.mockResolvedValue({ ok: false, duplicateEvidenceRef: true });
 
+    // The row exists (this IS a duplicate) — a retry re-hits this same branch and
+    // never sends, so it must NOT be marked retryable.
     expect(await runLeadFormIntake(input)).toEqual({
       status: "refused",
       reason: "failed",
+      retryable: false,
     });
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
   });
 
-  it("refuses when the lead cannot be saved", async () => {
+  // THE retryable=true case, and the ONLY one: no row was inserted, so a retry is a
+  // normal, safe fresh attempt. Every other `refused` return happens after a row
+  // exists and must be retryable: false — see the other cases in this block.
+  it("marks a pre-insert save failure retryable — the one case where a retry can heal it", async () => {
     h.save.mockResolvedValue({ ok: false, error: "nope" });
 
     expect(await runLeadFormIntake(input)).toEqual({
       status: "refused",
       reason: "failed",
+      retryable: true,
     });
     expect(h.createUploadLink).not.toHaveBeenCalled();
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
   });
 
-  it("reports an unconfigured link mint distinctly from a failed one", async () => {
+  it("reports an unconfigured link mint distinctly from a failed one, neither retryable", async () => {
     h.createUploadLink.mockResolvedValue({
       ok: false,
       reason: "not_configured",
     });
+    // Both happen AFTER the insert (only the mint failed), so both are retryable:
+    // false — a retry would re-hit the duplicate branch and never send.
     expect(await runLeadFormIntake(input)).toEqual({
       status: "refused",
       reason: "not_configured",
+      retryable: false,
     });
 
     h.createUploadLink.mockResolvedValue({ ok: false, reason: "not_found" });
     expect(await runLeadFormIntake(input)).toEqual({
       status: "refused",
       reason: "failed",
+      retryable: false,
     });
 
     expect(h.logAdminAction).not.toHaveBeenCalled();
@@ -192,12 +203,15 @@ describe("runLeadFormIntake", () => {
 
   // Fail-closed, matching the three routes that hand out a credential (file-url,
   // login-link, cis-documents/link): no trail, no disclosure.
-  it("withholds the link when the audit row cannot be written", async () => {
+  it("withholds the link when the audit row cannot be written, not retryable", async () => {
     h.logAdminAction.mockResolvedValue(false);
 
+    // The lead row already exists, so a retry re-hits the duplicate branch and never
+    // sends — retryable: false.
     expect(await runLeadFormIntake(input)).toEqual({
       status: "refused",
       reason: "audit_unavailable",
+      retryable: false,
     });
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
   });

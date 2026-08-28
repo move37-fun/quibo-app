@@ -7,21 +7,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * — so what's under test here is the route's OWN contract:
  *
  *   1. unset/wrong secret locks the door (unset means locked, not open);
- *   2. required fields are validated, INCLUDING an all-whitespace name;
+ *   2. required fields are validated, INCLUDING an all-whitespace name and a malformed
+ *      email;
  *   3. an unparseable mobile is refused rather than handed to Twilio as junk;
  *   4. `leadgenId` reaches the intake sequence VERBATIM (no `l:` stripping);
  *   5. `whatsappNamedInConsent` comes from the BATCH's snapshotted wording, never the
- *      body, and an unknown batch is a 400;
+ *      body; an unknown batch is a 400 (permanent), a FAILED lookup is a 503
+ *      (retryable) — the two must not collapse into one response;
  *   6. `consentAt` is passed through only when it parses, normalised to UTC;
- *   7. `refused` is mapped to a distinct, loud status; `duplicate` is a 200, not an
- *      error.
+ *   7. `refused` is mapped from `result.retryable` (set by the intake sequence, NEVER
+ *      inferred here from `reason`): retryable → 5xx, not retryable → 200 with
+ *      `ok: false` — a retry-unsafe refusal must NEVER become a 5xx that makes n8n
+ *      retry into a silent `duplicate` "success". `duplicate` itself is always 200.
  */
 const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
-  batch: { id: "batch-1", consentStatement: "WhatsApp" } as {
-    id: string;
-    consentStatement: string | null;
-  } | null,
+  batchLookup: {
+    batch: { id: "batch-1", consentStatement: "WhatsApp" } as {
+      id: string;
+      consentStatement: string | null;
+    } | null,
+    lookupFailed: false,
+  },
   runLeadFormIntake: vi.fn(),
 }));
 
@@ -30,7 +37,7 @@ vi.mock("@/lib/env", () => ({
 }));
 
 vi.mock("@/lib/lead-form/import-batch", () => ({
-  loadImportBatch: async (_batchId: string) => h.batch,
+  loadImportBatch: async (_batchId: string) => h.batchLookup,
 }));
 
 vi.mock("@/lib/lead-form/intake", () => ({
@@ -73,9 +80,12 @@ function authed(
 
 beforeEach(() => {
   h.env = { LEAD_FORM_TOKEN: SECRET };
-  h.batch = {
-    id: "batch-1",
-    consentStatement: "…phone, text, email or WhatsApp.",
+  h.batchLookup = {
+    batch: {
+      id: "batch-1",
+      consentStatement: "…phone, text, email or WhatsApp.",
+    },
+    lookupFailed: false,
   };
   h.runLeadFormIntake.mockReset().mockResolvedValue({
     status: "created",
@@ -143,6 +153,14 @@ describe("POST /api/leads/from-lead-form — parsing", () => {
     expect(h.runLeadFormIntake).not.toHaveBeenCalled();
   });
 
+  it("400s on a malformed email — a bad address would silently break sign-in later", async () => {
+    const res = await POST(
+      authed(SECRET, validBody({ email: "not-an-email" })),
+    );
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
   it("400s on a mobile that doesn't parse (Ofcom's reserved drama range)", async () => {
     const res = await POST(
       authed(SECRET, validBody({ mobile: "07700 900123" })),
@@ -169,15 +187,25 @@ describe("POST /api/leads/from-lead-form — leadgenId is the idempotency key", 
 });
 
 describe("POST /api/leads/from-lead-form — consent comes from the batch, not the body", () => {
-  it("400s on an unknown batch, without calling the intake sequence", async () => {
-    h.batch = null;
+  it("400s on a genuinely unknown batch — permanent, not retryable", async () => {
+    h.batchLookup = { batch: null, lookupFailed: false };
     const res = await POST(authed(SECRET));
     expect(res.status).toBe(400);
     expect(h.runLeadFormIntake).not.toHaveBeenCalled();
   });
 
+  it("503s when the batch lookup itself fails — retryable, NOT the same as unknown", async () => {
+    h.batchLookup = { batch: null, lookupFailed: true };
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(503);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
   it("derives whatsappNamedInConsent: true when the batch's wording names WhatsApp", async () => {
-    h.batch = { id: "batch-1", consentStatement: "…contact you by WhatsApp." };
+    h.batchLookup = {
+      batch: { id: "batch-1", consentStatement: "…contact you by WhatsApp." },
+      lookupFailed: false,
+    };
     await POST(authed(SECRET));
     expect(h.runLeadFormIntake).toHaveBeenCalledWith(
       expect.objectContaining({ whatsappNamedInConsent: true }),
@@ -185,9 +213,12 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
   });
 
   it("leaves whatsapp_opt_in unset when the form's consent never named WhatsApp", async () => {
-    h.batch = {
-      id: "batch-1",
-      consentStatement: "I agree Quibo can contact me by email.",
+    h.batchLookup = {
+      batch: {
+        id: "batch-1",
+        consentStatement: "I agree Quibo can contact me by email.",
+      },
+      lookupFailed: false,
     };
     await POST(authed(SECRET));
     expect(h.runLeadFormIntake).toHaveBeenCalledWith(
@@ -196,7 +227,10 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
   });
 
   it("treats a null (not_captured) statement as not naming WhatsApp", async () => {
-    h.batch = { id: "batch-1", consentStatement: null };
+    h.batchLookup = {
+      batch: { id: "batch-1", consentStatement: null },
+      lookupFailed: false,
+    };
     await POST(authed(SECRET));
     expect(h.runLeadFormIntake).toHaveBeenCalledWith(
       expect.objectContaining({ whatsappNamedInConsent: false }),
@@ -204,7 +238,10 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
   });
 
   it("ignores any whatsappNamedInConsent the caller tries to assert in the body", async () => {
-    h.batch = { id: "batch-1", consentStatement: "email only" };
+    h.batchLookup = {
+      batch: { id: "batch-1", consentStatement: "email only" },
+      lookupFailed: false,
+    };
     // Deliberately probing that a caller-supplied value is ignored — validBody's
     // overrides are untyped (Record<string, unknown>), so this is not a type error.
     await POST(authed(SECRET, validBody({ whatsappNamedInConsent: true })));
@@ -265,33 +302,56 @@ describe("POST /api/leads/from-lead-form — response mapping", () => {
     });
   });
 
-  it("503s audit_unavailable — loud, and terminal (the lead is already inserted)", async () => {
-    h.runLeadFormIntake.mockResolvedValue({
-      status: "refused",
-      reason: "audit_unavailable",
-    });
-    const res = await POST(authed(SECRET));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ ok: false, error: "audit_unavailable" });
-  });
-
-  it("500s not_configured — loud, not silently swallowed", async () => {
-    h.runLeadFormIntake.mockResolvedValue({
-      status: "refused",
-      reason: "not_configured",
-    });
-    const res = await POST(authed(SECRET));
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
-  });
-
-  it("500s a generic failure", async () => {
+  // retryable comes from runLeadFormIntake, NEVER inferred here from `reason` — these
+  // four cases hold the reason constant across both retryable values (well, as far as
+  // `failed` is concerned) so a route that started reading `reason` instead of
+  // `retryable` would still pass the naive cases and only fail here.
+  it("500s a retryable refusal (n8n retrying is safe — no row was inserted yet)", async () => {
     h.runLeadFormIntake.mockResolvedValue({
       status: "refused",
       reason: "failed",
+      retryable: true,
     });
     const res = await POST(authed(SECRET));
     expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: "failed" });
+  });
+
+  it("200s audit_unavailable when NOT retryable — the lead row already exists", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "audit_unavailable",
+      retryable: false,
+    });
+    const res = await POST(authed(SECRET));
+    // NOT a 5xx: that would make n8n retry, hit the duplicate branch, and record a
+    // silent "success" while nobody was ever messaged — see the route's comment.
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: "audit_unavailable",
+    });
+  });
+
+  it("200s not_configured when NOT retryable — same reasoning, different reason string", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "not_configured",
+      retryable: false,
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+  });
+
+  it("200s a non-retryable generic failure (the unreadable-duplicate case)", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "failed",
+      retryable: false,
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: false, error: "failed" });
   });
 });

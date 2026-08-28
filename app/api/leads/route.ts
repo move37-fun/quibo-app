@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
+import { looksLikeEmail } from "@/lib/leads/email";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -22,9 +23,6 @@ const isNonEmpty = (v: unknown): v is string =>
 // missing) becomes undefined. Used for the capture-only capital-item fields.
 const asOptionalNumber = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
-
-const looksLikeEmail = (v: string): boolean =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
