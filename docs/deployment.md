@@ -335,6 +335,23 @@ the upload link is minted and audited, and only the WhatsApp send is skipped —
 result comes back `messageSent: false` for a human to send by hand. The template must
 declare two variables: `{{1}}` the subbie's first name, `{{2}}` the upload link.
 
+**`LEAD_FORM_TOKEN` — a real secret, per environment, and unset means LOCKED.** The
+shared bearer token gating `POST /api/leads/from-lead-form`, the unattended n8n webhook
+that turns a Facebook lead-ads sheet row into a captured lead. Set it with
+`wrangler secret put LEAD_FORM_TOKEN --env preview|production`, **in a real terminal** —
+run non-interactively it reads stdin, uploads an empty string and still prints success
+(see the corrections list in CLAUDE.md). Give each environment its **own** value: a
+staging token that also opens production turns a test run into real leads and real
+WhatsApp messages.
+
+It is **deliberately separate from `CIS_OPS_TOKEN`** — revoking one door must never
+close the other — and unset ⇒ the route **refuses everything** rather than opening
+(`isAuthorised` in the route). That direction is the point: without the gate the
+endpoint is an open lead-insertion *and WhatsApp-send* oracle, so a missing secret has
+to fail closed. The same value goes in the n8n HTTP Request node's `Authorization`
+header; rotating it means updating both sides, and the route rejects the old value the
+moment the new secret propagates (~60–90s).
+
 ### Pointing the webhook (console or CLI)
 
 Instead of the console you can set the inbound webhook with the

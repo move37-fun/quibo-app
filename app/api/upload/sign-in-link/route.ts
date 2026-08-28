@@ -75,11 +75,15 @@ function isNonEmptyString(v: unknown): v is string {
 }
 
 /**
- * "dave.smith@hotmail.co.uk" -> "d••••••••••@hotmail.co.uk". Keeps the domain,
- * which is what lets a subbie spot they gave the wrong address, and masks the
- * local part with a run of bullets one longer than it (rather than mirroring its
- * exact length) so the mask does not itself disclose how many characters the real
- * address had.
+ * "dave.smith@hotmail.co.uk" -> "d••••••••••@hotmail.co.uk". Keeps the first
+ * character and the whole domain — which is what lets a subbie spot they gave the
+ * wrong address — and replaces the rest of the local part with bullets.
+ *
+ * The bullet run is `local.length` long, so the mask DOES disclose the local
+ * part's length (one bullet per character, plus the surviving initial). That is
+ * fine here and deliberate: this string is only ever shown back to the person who
+ * just typed the address, on a page reached with their own upload token, and the
+ * domain is printed in full beside it anyway.
  */
 export function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
