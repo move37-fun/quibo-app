@@ -53,7 +53,21 @@ export async function createCustomerAccount(
   if (error) {
     // Supabase reports a duplicate address as an error; for us it is the happy
     // path, so it must not read as a reason to abandon the lead.
-    if (/already (been )?registered|exists/i.test(error.message)) {
+    //
+    // PRIMARY signal: `error.code`, GoTrue's typed, documented error code for
+    // admin.createUser on a duplicate address (@supabase/auth-js's ErrorCode
+    // union — verified in node_modules — includes both `email_exists` and
+    // `user_already_exists`; check both since the union doesn't say which one
+    // this endpoint specifically returns). FALLBACK: the message regex below,
+    // kept — not replaced — because it is the only signal older SDK versions
+    // without a `code` field can give us, and prose is inherently less stable
+    // than a documented enum member.
+    const duplicateCode =
+      error.code === "email_exists" || error.code === "user_already_exists";
+    const duplicateMessage = /already (been )?registered|exists/i.test(
+      error.message,
+    );
+    if (duplicateCode || duplicateMessage) {
       return { ok: true, reason: "exists" };
     }
     return { ok: false, reason: "failed" };

@@ -87,7 +87,7 @@ describe("the erasure map", () => {
     ).toEqual(["admin_audit_log", "payments"]);
   });
 
-  // The three verified gaps: these survive `delete from leads` untouched, and
+  // The four verified gaps: these survive `delete from leads` untouched, and
   // are the reason "just delete the row" reports success while leaving data.
   it.each([
     "parsed_statements",

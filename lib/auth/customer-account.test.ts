@@ -66,6 +66,37 @@ describe("createCustomerAccount", () => {
     ).resolves.toMatchObject({ ok: true, reason: "exists" });
   });
 
+  // PRIMARY signal: GoTrue's typed `error.code`, not the message. A message
+  // deliberately chosen NOT to match the fallback regex, so this only passes
+  // if the code check is actually doing the work.
+  it("treats error.code 'email_exists' as a duplicate, independent of the message", async () => {
+    h.svc.auth.admin.createUser.mockResolvedValue({
+      data: { user: null },
+      error: {
+        code: "email_exists",
+        message: "Unable to validate email address",
+      },
+    });
+
+    await expect(
+      createCustomerAccount("a@b.com", "Dave"),
+    ).resolves.toMatchObject({ ok: true, reason: "exists" });
+  });
+
+  it("treats error.code 'user_already_exists' as a duplicate too", async () => {
+    h.svc.auth.admin.createUser.mockResolvedValue({
+      data: { user: null },
+      error: {
+        code: "user_already_exists",
+        message: "Unable to validate email address",
+      },
+    });
+
+    await expect(
+      createCustomerAccount("a@b.com", "Dave"),
+    ).resolves.toMatchObject({ ok: true, reason: "exists" });
+  });
+
   it("also recognises the shorter 'already exists' wording as a duplicate", async () => {
     h.svc.auth.admin.createUser.mockResolvedValue({
       data: { user: null },
