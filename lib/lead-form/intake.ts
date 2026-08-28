@@ -60,8 +60,19 @@ export interface LeadFormIntakeInput {
   ref?: string;
   /**
    * Whether the FACEBOOK FORM's own consent wording named WhatsApp as a channel.
-   * Derived by the route from the batch's snapshotted statement — never sent by the
-   * caller, and never hardcoded.
+   *
+   * DECLARED, NOT DERIVED — and the distinction is the whole point. The route READS a
+   * boolean the operator recorded on the batch when they minted it
+   * (`lead_import_batches.whatsapp_named_in_consent`), having read the form's wording
+   * themselves. Nothing parses the snapshotted statement: two generations of matcher
+   * tried, and each failed in BOTH directions — one read "we will not contact you on
+   * WhatsApp" as permission, the next read "you can message us on WhatsApp" as
+   * permission while refusing Quibo's own live consent wording. Do not reintroduce an
+   * inference here, not even as a fallback or a hint.
+   *
+   * The column is three-state and NULL means NEVER DECLARED (a batch predating it, or
+   * a CSV import, which is not asked). The route collapses NULL to `false` here: never
+   * asked is no permission. Still never sent by the caller, and never hardcoded.
    *
    * It does TWO things, and the second is the one that matters. False leaves
    * `whatsappOptIn` UNDEFINED (never asked), not false (withdrawn) — those two states
