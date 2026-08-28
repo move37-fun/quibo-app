@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * `findLeadForUnexpiredToken` and `emailFor` are mocked, not exercised — their own
+ * properties (revocation, no-distinguishing-null) are tested where they live
+ * (lib/cis-documents/store.test.ts, lib/leads/store.ts). What this file owns is the
+ * ROUTE's own contract: no enumeration, a masked-only address, and the rate limit
+ * surfaced as its own signal rather than a generic failure — plus `maskEmail` as a
+ * pure function.
+ */
+const h = vi.hoisted(() => ({
+  env: { BASE_URL: "https://quibo.co.uk" } as Record<
+    string,
+    string | undefined
+  >,
+  anonConfig: { url: "https://project.supabase.co", anonKey: "anon-key" } as {
+    url: string;
+    anonKey: string;
+  } | null,
+  // The lead `findLeadForUnexpiredToken` resolves VALID_TOKEN to.
+  lead: { email: "dave@example.com" as string | null },
+  store: { findLeadForUnexpiredToken: vi.fn() },
+  leadStore: { emailFor: vi.fn() },
+  auth: { signInWithOtp: vi.fn() },
+}));
+
+vi.mock("@/lib/env", () => ({
+  readEnv: (key: string) => h.env[key],
+}));
+
+vi.mock("@/lib/supabase/auth-server", () => ({
+  getSupabaseAnonConfig: () => h.anonConfig,
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({ auth: h.auth }),
+}));
+
+vi.mock("@/lib/cis-documents/store", () => ({
+  getCisDocumentStore: () => h.store,
+}));
+
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => h.leadStore,
+}));
+
+import { maskEmail, POST } from "./route";
+
+const VALID_TOKEN = "a-real-upload-token";
+
+function jsonRequest(body: unknown): Request {
+  return new Request("http://localhost/api/upload/sign-in-link", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.env.BASE_URL = "https://quibo.co.uk";
+  h.anonConfig = { url: "https://project.supabase.co", anonKey: "anon-key" };
+  h.lead.email = "dave@example.com";
+  // Happy-path default: VALID_TOKEN resolves to a lead whose email comes from
+  // `h.lead.email`, and the send succeeds — each test overrides just what it needs.
+  h.store.findLeadForUnexpiredToken.mockResolvedValue("lead-1");
+  h.leadStore.emailFor.mockImplementation(async () => h.lead.email);
+  h.auth.signInWithOtp.mockResolvedValue({ error: null });
+});
+
+describe("POST /api/upload/sign-in-link", () => {
+  it("returns only a MASKED address, never the full one", async () => {
+    h.lead.email = "dave.smith@hotmail.co.uk";
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    const body = await res.json();
+    // The upload page exposes no PII by design. A mask is enough for the subbie to
+    // spot a typo'd or stale address, without turning a forwardable link into an
+    // address-disclosure oracle.
+    expect(body.maskedEmail).toBe("d••••••••••@hotmail.co.uk");
+    expect(JSON.stringify(body)).not.toContain("dave.smith@");
+  });
+
+  it("gives the same answer for an unknown token as for a known one", async () => {
+    h.store.findLeadForUnexpiredToken.mockResolvedValue(null);
+    const res = await POST(jsonRequest({ token: "nonsense" }));
+    // No enumeration: a bogus token must not be distinguishable from a real one.
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, maskedEmail: null });
+    // And it never reaches Supabase auth at all — nothing to send for a token this
+    // route can't resolve to anyone.
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("gives the same answer for a resolved lead with no email on file", async () => {
+    // A lead can exist without an email column set. That must read exactly like an
+    // unknown token — never a distinct "found the lead, nothing to send" signal.
+    h.leadStore.emailFor.mockResolvedValue(null);
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, maskedEmail: null });
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("reports the rate limit honestly rather than as a generic failure", async () => {
+    h.auth.signInWithOtp.mockResolvedValue({ error: { status: 429 } });
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      error: "rate_limited",
+    });
+  });
+
+  it("also recognises GoTrue's named rate-limit code, not just the 429 status", async () => {
+    h.auth.signInWithOtp.mockResolvedValue({
+      error: { status: 400, code: "over_email_send_rate_limit" },
+    });
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      error: "rate_limited",
+    });
+  });
+
+  it("reports a non-rate-limit send failure generically", async () => {
+    h.auth.signInWithOtp.mockResolvedValue({
+      error: { status: 500, message: "boom" },
+    });
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  it("never creates an account and redirects to /auth/callback on BASE_URL", async () => {
+    await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(h.auth.signInWithOtp).toHaveBeenCalledWith({
+      email: "dave@example.com",
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: "https://quibo.co.uk/auth/callback",
+      },
+    });
+  });
+
+  it("rejects a missing or blank token as bad_request, before touching the store", async () => {
+    const res = await POST(jsonRequest({ token: "   " }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
+    expect(h.store.findLeadForUnexpiredToken).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unparseable body as bad_request", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/upload/sign-in-link", {
+        method: "POST",
+        body: "not json",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("refuses loudly, not with a localhost fallback, when BASE_URL is unset", async () => {
+    h.env.BASE_URL = undefined;
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+    expect(h.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("refuses when Supabase auth isn't configured", async () => {
+    h.anonConfig = null;
+    const res = await POST(jsonRequest({ token: VALID_TOKEN }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+  });
+});
+
+describe("maskEmail", () => {
+  it("keeps the first character and the whole domain", () => {
+    expect(maskEmail("dave.smith@hotmail.co.uk")).toBe(
+      "d••••••••••@hotmail.co.uk",
+    );
+  });
+
+  it("masks a single-character local part with one bullet", () => {
+    expect(maskEmail("a@example.com")).toBe("a•@example.com");
+  });
+
+  it("falls back to a fixed mask for an address with no @", () => {
+    expect(maskEmail("not-an-email")).toBe("•••");
+  });
+
+  it("falls back to a fixed mask for an empty local part", () => {
+    expect(maskEmail("@example.com")).toBe("•••");
+  });
+});

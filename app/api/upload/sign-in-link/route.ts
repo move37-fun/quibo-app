@@ -1,0 +1,158 @@
+/**
+ * POST /api/upload/sign-in-link — email a fresh magic link to the holder of an
+ * upload token.
+ *
+ * WHY THIS EXISTS. `/upload/[token]` was a cul-de-sac: its only way onward asked
+ * the subbie to type their email into /signup and wait for mail. This removes the
+ * typing — the token already identifies the lead, so we send to the address we
+ * already hold. See lib/auth/customer-account.ts, which pre-creates the account at
+ * Facebook lead-form intake for exactly this route to use later.
+ *
+ * ON DEMAND, NEVER AT INTAKE. Supabase magic links expire in about an hour and
+ * subbies reply in days, so a link minted when the Facebook form was submitted
+ * would be dead before it was tapped.
+ *
+ * EMAIL, NOT WHATSAPP — Gabriel's decision, 2026-08-28. A session opens the
+ * dashboard (UTR, NI number, date of birth, address, bank details, prepared
+ * returns) and CUSTOMER_MFA_ENABLED is off by default, so there is no second
+ * factor behind it. The upload token stays the only thing that travels over
+ * WhatsApp, and it deliberately exposes almost no PII.
+ *
+ * THREE PROPERTIES THAT MATTER MORE THAN THE HAPPY PATH:
+ *
+ *   1. NO ENUMERATION. A bogus, expired, revoked or unknown token gets the SAME
+ *      response as a good one — `findLeadForUnexpiredToken` already collapses
+ *      unknown/expired/revoked into one `null`, and a lead with no email on file
+ *      is folded into that same branch here, so nothing about a specific token's
+ *      validity is observable from the response shape or status. (Timing is not
+ *      equalised — an unknown token returns before touching Supabase auth at
+ *      all — but that is the same trade-off `findLeadForUnexpiredToken` already
+ *      accepts for `resolveToken`.)
+ *   2. MASKED ADDRESS ONLY. `maskEmail` keeps the domain (so a subbie can spot a
+ *      typo'd or stale address) but never returns the local part unredacted.
+ *   3. THE RATE LIMIT IS SURFACED HONESTLY. GoTrue caps auth email at a measured
+ *      30/hour project-wide (see lib/auth/otp-error.ts) — a batch of leads all
+ *      pressing this inside one hour can reach it, and "something went wrong"
+ *      would send someone to support for a problem that fixes itself. A 429 gets
+ *      its own `rate_limited` error string rather than folding into the generic
+ *      failure.
+ *
+ * `shouldCreateUser: false` — the account was created at lead intake. If it
+ * somehow does not exist, sending nothing is correct: this endpoint is
+ * authenticated only by a forwardable upload link, so it must never CREATE an
+ * account (unlike /signup, which exists precisely to do that).
+ */
+
+import { createClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { readEnv } from "@/lib/env";
+import { getLeadStore } from "@/lib/leads/store";
+import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
+
+// Sends mail — never prerender / cache.
+export const dynamic = "force-dynamic";
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === "string" && v.trim().length > 0;
+}
+
+/**
+ * "dave.smith@hotmail.co.uk" -> "d••••••••••@hotmail.co.uk". Keeps the domain,
+ * which is what lets a subbie spot they gave the wrong address, and masks the
+ * local part with a run of bullets one longer than it (rather than mirroring its
+ * exact length) so the mask does not itself disclose how many characters the real
+ * address had.
+ */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!domain || !local) return "•••";
+  return `${local[0]}${"•".repeat(local.length)}@${domain}`;
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as {
+    token?: unknown;
+  } | null;
+  const token = body?.token;
+  if (!isNonEmptyString(token)) {
+    return NextResponse.json(
+      { ok: false, error: "bad_request" },
+      { status: 400 },
+    );
+  }
+
+  // Config needed to build an absolute, emailable redirect URL. Checked BEFORE
+  // touching the store, mirroring lib/cis-documents/store.ts's createUploadLink:
+  // no silent localhost fallback for anything that reaches a customer's inbox,
+  // and this failure is uniform across every request (real token or not), so it
+  // cannot itself become an enumeration signal.
+  const anonConfig = getSupabaseAnonConfig();
+  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  if (!anonConfig || !base) {
+    console.error("[upload] sign-in link not configured", {
+      anonConfigured: Boolean(anonConfig),
+      baseUrlConfigured: Boolean(base),
+    });
+    return NextResponse.json(
+      { ok: false, error: "not_configured" },
+      { status: 503 },
+    );
+  }
+
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(
+    token.trim(),
+  );
+  // A bogus, expired or revoked token gets the SAME response as a good one —
+  // findLeadForUnexpiredToken already refuses to say which of the three it was.
+  // Anything else here would turn this route into an oracle for probing which
+  // upload tokens are still live.
+  if (!leadId) {
+    return NextResponse.json({ ok: true, maskedEmail: null }, { status: 200 });
+  }
+
+  const email = await getLeadStore().emailFor(leadId);
+  // Same non-distinguishing response for a resolved lead with no email on file —
+  // this must read exactly like an unknown token to anyone holding the token.
+  if (!email) {
+    return NextResponse.json({ ok: true, maskedEmail: null }, { status: 200 });
+  }
+
+  // A plain, cookie-free anon client: this call only sends mail, it never
+  // establishes or reads a session bound to THIS request, so there is nothing
+  // for lib/supabase/auth-server.ts's cookie-bound client to do here.
+  const supabase = createClient(anonConfig.url, anonConfig.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      // Never creates an account — see the file header. The account already
+      // exists (lib/auth/customer-account.ts, at Facebook lead-form intake); if
+      // it somehow doesn't, sending nothing is the correct outcome for a route
+      // authenticated only by a forwardable link.
+      shouldCreateUser: false,
+      emailRedirectTo: `${base}/auth/callback`,
+    },
+  });
+
+  // Any 429 counts as rate limiting, matching lib/auth/otp-error.ts: GoTrue has
+  // more than one code for it and may add more, so the status is trusted rather
+  // than an allow-list of codes going stale.
+  if (error?.status === 429 || error?.code === "over_email_send_rate_limit") {
+    return NextResponse.json(
+      { ok: false, error: "rate_limited" },
+      { status: 429 },
+    );
+  }
+  if (error) {
+    console.error("[upload] sign-in link send failed", error.message);
+    return NextResponse.json({ ok: false, error: "failed" }, { status: 502 });
+  }
+
+  return NextResponse.json(
+    { ok: true, maskedEmail: maskEmail(email) },
+    { status: 200 },
+  );
+}
