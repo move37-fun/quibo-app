@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UploadFile } from "@/lib/uploads/files";
-import { memoryCisDocumentStore } from "./store";
+import { MemoryCisDocumentStore, memoryCisDocumentStore } from "./store";
 
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
 const pdf = (): UploadFile => ({
@@ -100,5 +100,57 @@ describe("MemoryCisDocumentStore.submitCisDocuments (identity fields)", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("MemoryCisDocumentStore.revokeUploadLink", () => {
+  it("treats a revoked token as expired, not as valid", async () => {
+    // A fresh instance, not the shared singleton, so this test's token can't
+    // collide with tokens minted by other tests in this file.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_1");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    expect((await store.resolveToken(token)).status).toBe("valid");
+
+    await store.revokeUploadLink("lead_1");
+
+    // "expired" rather than a new status: the customer-facing copy must not
+    // distinguish a revoked link from a lapsed one, and MessagePanel already
+    // renders the friendly explanation for expired.
+    expect((await store.resolveToken(token)).status).toBe("expired");
+  });
+
+  it("is idempotent and reports the count of rows it newly revoked", async () => {
+    const store = new MemoryCisDocumentStore();
+    await store.createUploadLink("lead_2");
+    await store.createUploadLink("lead_2");
+    await store.createUploadLink("other-lead");
+
+    const first = await store.revokeUploadLink("lead_2");
+    expect(first).toEqual({ ok: true, revoked: 2 });
+
+    // Revoking again finds nothing left to revoke — already-revoked rows don't
+    // get re-counted, and the other lead's link is untouched.
+    const second = await store.revokeUploadLink("lead_2");
+    expect(second).toEqual({ ok: true, revoked: 0 });
+  });
+
+  it("also closes the bank-statement door for a revoked token", async () => {
+    // findLeadForUnexpiredToken deliberately ignores submitted_at (bank statements
+    // are repeatable through the same link), but revocation is an off-switch for
+    // the WHOLE link, not just the single-use CIS submission, so it must gate this
+    // path too.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_3");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    expect(await store.findLeadForUnexpiredToken(token)).toBe("lead_3");
+
+    await store.revokeUploadLink("lead_3");
+
+    expect(await store.findLeadForUnexpiredToken(token)).toBeNull();
   });
 });

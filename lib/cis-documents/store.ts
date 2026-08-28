@@ -119,10 +119,27 @@ export interface CisDocumentStore {
    * could come back through. Expiry is what bounds this one; see the scope note on
    * `upload_link_generated` in lib/admin/audit.ts, which a leaked link now widens.
    *
-   * Returns null for unknown, expired, or unreadable — the caller cannot tell these
-   * apart on purpose, because the customer-facing message must not either.
+   * DOES honour revocation, unlike `submitted_at` above — the two are ignored for
+   * opposite reasons. Revocation is staff withdrawing the link altogether (the
+   * off-switch the 90-day TTL depends on), so it must close every door the token
+   * opens, this one included, or "revoke" would only stop the CIS submission and
+   * leave the bank-statement door open on the same token.
+   *
+   * Returns null for unknown, expired, revoked, or unreadable — the caller cannot
+   * tell these apart on purpose, because the customer-facing message must not
+   * either.
    */
   findLeadForUnexpiredToken(token: string): Promise<string | null>;
+
+  /**
+   * Revoke every live upload link for a lead. Idempotent: revoking twice is not an
+   * error, and already-revoked rows keep their original `revoked_at`.
+   *
+   * Scoped to the LEAD, not to one token, because nothing dedupes unspent tokens —
+   * a lead can hold several live links, and revoking one while leaving the rest
+   * open would give false assurance.
+   */
+  revokeUploadLink(leadId: string): Promise<{ ok: boolean; revoked: number }>;
 }
 
 /** Friendly, non-revealing message for any invalid/expired/used token on submit. */
@@ -152,17 +169,20 @@ function validateSubmission(input: SubmitInput): string | null {
  * local dev and wiring up the UI; encryption and storage are unavailable here, so it
  * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
  */
-class MemoryCisDocumentStore implements CisDocumentStore {
-  // token -> { used, leadId } so resolveToken/submit behave during a dev session.
+export class MemoryCisDocumentStore implements CisDocumentStore {
+  // token -> { used, revoked, leadId } so resolveToken/submit behave during a dev session.
   // leadId is held so findLeadForUnexpiredToken can answer without a database.
-  private tokens = new Map<string, { used: boolean; leadId: string }>();
+  private tokens = new Map<
+    string,
+    { used: boolean; revoked: boolean; leadId: string }
+  >();
 
   async createUploadLink(leadId: string): Promise<CreateLinkResult> {
     if (!leadId || leadId.trim().length === 0) {
       return { ok: false, error: "A lead id is required.", reason: "invalid" };
     }
     const token = crypto.randomUUID();
-    this.tokens.set(token, { used: false, leadId });
+    this.tokens.set(token, { used: false, revoked: false, leadId });
     const base = (readEnv("BASE_URL") ?? "http://localhost:3000").replace(
       /\/+$/,
       "",
@@ -179,12 +199,39 @@ class MemoryCisDocumentStore implements CisDocumentStore {
   async resolveToken(token: string): Promise<ResolveTokenResult> {
     const entry = this.tokens.get(token);
     if (!entry) return { status: "not_found" };
+    // A revoked token reports as expired, never as a distinct status: the
+    // customer-facing copy must not let a subbie tell a revocation apart from a
+    // lapsed link.
+    if (entry.revoked) return { status: "expired" };
     return entry.used ? { status: "used" } : { status: "valid" };
   }
 
-  /** Stub tokens never expire, so a known token always resolves — used or not. */
+  /**
+   * Stub tokens never expire, so a known token always resolves — used or not — UNLESS
+   * revoked. Revocation DOES gate this path, unlike `submitted_at`: the two ignore
+   * different things for different reasons. `submitted_at` is skipped because the CIS
+   * submission being single-use must not close the door on the (separate, repeatable)
+   * bank-statement upload. Revocation is the opposite case — staff withdrawing the link
+   * entirely — so it must close every door the token opens, this one included, or
+   * "revoke" would only half work.
+   */
   async findLeadForUnexpiredToken(token: string): Promise<string | null> {
-    return this.tokens.get(token)?.leadId ?? null;
+    const entry = this.tokens.get(token);
+    if (!entry || entry.revoked) return null;
+    return entry.leadId;
+  }
+
+  async revokeUploadLink(
+    leadId: string,
+  ): Promise<{ ok: boolean; revoked: number }> {
+    let revoked = 0;
+    for (const entry of this.tokens.values()) {
+      if (entry.leadId === leadId && !entry.revoked) {
+        entry.revoked = true;
+        revoked += 1;
+      }
+    }
+    return { ok: true, revoked };
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
@@ -285,7 +332,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // Explicit non-PII columns only — the utr_encrypted / ni_encrypted bytea is never read.
     const { data, error } = await this.client
       .from("cis_documents")
-      .select("token_expires_at, submitted_at")
+      .select("token_expires_at, submitted_at, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
 
@@ -294,6 +341,9 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return { status: "not_found" };
     }
     if (!data) return { status: "not_found" };
+    // A revoked token is reported exactly like an elapsed expiry — no new status —
+    // so the customer sees the same friendly "expired" panel either way.
+    if (data.revoked_at) return { status: "expired" };
     if (data.submitted_at) return { status: "used" };
     if (new Date(data.token_expires_at).getTime() <= Date.now())
       return { status: "expired" };
@@ -303,11 +353,12 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
   async findLeadForUnexpiredToken(token: string): Promise<string | null> {
     if (!token) return null;
 
-    // lead_id + expiry ONLY. The bytea PII columns are never selected here, same as
-    // resolveToken — the caller needs a lead to file a batch against, nothing more.
+    // lead_id + expiry + revocation. The bytea PII columns are never selected here,
+    // same as resolveToken — the caller needs a lead to file a batch against, nothing
+    // more.
     const { data, error } = await this.client
       .from("cis_documents")
-      .select("lead_id, token_expires_at")
+      .select("lead_id, token_expires_at, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
 
@@ -320,8 +371,30 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
     if (!data?.lead_id) return null;
     // NB: `submitted_at` is deliberately not consulted — see the interface docblock.
+    // `revoked_at` IS consulted, unlike `submitted_at`: revocation must close the
+    // bank-statement door too, or it would only half withdraw the link.
+    if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
     return String(data.lead_id);
+  }
+
+  async revokeUploadLink(
+    leadId: string,
+  ): Promise<{ ok: boolean; revoked: number }> {
+    // Only stamp rows that aren't already revoked — an already-revoked row keeps
+    // its original revoked_at, and this makes the count meaningful (it reports
+    // rows newly revoked by THIS call, not every revoked row for the lead).
+    const { data, error } = await this.client
+      .from("cis_documents")
+      .update({ revoked_at: new Date().toISOString() })
+      .eq("lead_id", leadId)
+      .is("revoked_at", null)
+      .select("id");
+    if (error) {
+      console.error("[cis] revoke upload link failed", error.message);
+      return { ok: false, revoked: 0 };
+    }
+    return { ok: true, revoked: data?.length ?? 0 };
   }
 
   async submitCisDocuments(input: SubmitInput): Promise<SubmitResult> {
