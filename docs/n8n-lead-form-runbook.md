@@ -63,3 +63,20 @@ n8n before switching the n8n workflow on, not just before merging the PR.
 
 _The rest of this runbook — wiring the n8n workflow itself, the Google Sheet trigger,
 `LEAD_FORM_TOKEN`, and the go-live checklist — lands in Task 11._
+
+## Secrets
+
+- **`OPS_ALERT_NUMBER`** — the on-duty staff mobile (bare `+E164`, e.g.
+  `+447911123456`) that receives an SMS the moment a subbie's CIS documents or bank
+  statements land (`lib/ops/notify.ts`). It exists because `AI_PARSE_ENABLED` and
+  `EXPENSE_CATEGORISE_ENABLED` are both admin-triggered by choice — nothing else tells
+  anyone the wait for that click has started, and with ads running and leads arriving
+  outside UK hours that is where the journey can stall silently, after the subbie has
+  done everything asked of them. Unset ⇒ alerts are OFF, not an error — local dev and
+  preview have no number, and an upload behaves identically either way. Set it per
+  environment with `wrangler secret put OPS_ALERT_NUMBER`, **in a real terminal**: run
+  non-interactively (a coding agent's bash tool, a `!`-prefixed command, CI without a
+  pipe) it reads the value from **stdin**, happily uploads an **empty string**, and
+  still prints `✨ Success! Uploaded secret` — so `wrangler secret list` shows the name
+  is set while the value is `""`, and only `readEnv`'s `length > 0` check notices
+  (alerts silently stay off rather than erroring).

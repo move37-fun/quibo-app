@@ -28,6 +28,8 @@
 import { NextResponse } from "next/server";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
@@ -98,6 +100,24 @@ export async function POST(request: Request) {
     consentAt: new Date().toISOString(),
     files,
   });
+
+  // Tell staff a submission arrived, AFTER persistence has succeeded — never before,
+  // or a failed submission would announce itself. Parse and categorise are
+  // admin-triggered by choice, so this is what stops the wait depending on someone
+  // happening to open the admin dashboard. SubmitStatementsResult carries only the
+  // batch id, not the leadId the token resolved to internally, so re-resolve it via
+  // the same lookup the store's own token door uses to write the batch.
+  if (result.ok) {
+    const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+    if (leadId) {
+      // Awaited so the Worker isn't torn down mid-request, but the result is
+      // deliberately ignored: notifyOpsDocumentsReceived never rejects by contract,
+      // and the .catch() is belt-and-braces so a violation of that contract can
+      // never turn this already-successful upload into a failed response (mirrors
+      // the fire-and-forget pattern in lib/analytics/track.ts).
+      await notifyOpsDocumentsReceived(leadId, "bank").catch(() => {});
+    }
+  }
 
   // Most non-ok results are client-correctable (bad files, dead link), so 400 — same
   // contract as the session route, which the shared client component reads.

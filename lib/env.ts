@@ -236,6 +236,15 @@ export interface AppEnv {
    * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
    */
   LEAD_FORM_TOKEN?: string;
+  /**
+   * The on-duty staff mobile (bare +E164) that receives an SMS the moment a subbie's
+   * CIS documents or bank statements land (lib/ops/notify.ts) — parse and categorise
+   * are admin-triggered by choice, so nothing else tells anyone the wait has started.
+   * NON-secret in the sense that it's just a phone number, but set per environment via
+   * `wrangler secret put` all the same. Unset ⇒ alerts are OFF, not an error: local dev
+   * and preview have no number, and an upload must behave identically there.
+   */
+  OPS_ALERT_NUMBER?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
