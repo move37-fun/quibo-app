@@ -312,6 +312,40 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     verifiedAgainst:
       "Stripe privacy policy, International Data Transfers and US Consumer Privacy Notice sections: UK IDTA relied on for UK transfers. Entity confirmed as Companies House 08480771.",
   },
+  {
+    name: "n8n GmbH",
+    // Watches the Google Sheet that Meta's Instant Form / Google Sheets
+    // integration writes to, and calls POST /api/leads/from-lead-form. Every
+    // Facebook lead's name, phone number and email address therefore transits
+    // n8n's infrastructure before it reaches Quibo.
+    //
+    // n8n CLOUD, not self-hosted — confirmed by Gabriel, 28 Aug 2026.
+    // Self-hosted would not make n8n a sub-processor at all (the workflow
+    // would run on our own infrastructure); do not soften or remove this
+    // entry if the deployment model is ever assumed rather than checked
+    // against the live n8n workspace.
+    purpose:
+      "Lead-capture automation via n8n Cloud, forwarding your name, mobile number and email address from a Facebook lead form to Quibo",
+    location: "European Union (Microsoft Azure)",
+    jurisdiction: "adequate",
+    // Null because the recipient sits in an EEA jurisdiction the UK has
+    // recognised — see the Jurisdiction comment above. Both facts point the
+    // same way here: the contracting entity is German, and n8n's own Security
+    // page states the data itself is hosted in the EU — unlike Supabase,
+    // where EU storage still sits behind a US-incorporated parent with
+    // support access, which is why that entry stays `third-country`.
+    transferMechanism: null,
+    status: "active",
+    registrationNumber: "HRB 212509 B",
+    confirmed: true,
+    verifiedAgainst:
+      "n8n's Privacy Policy (n8n.io/legal/privacy/) and Imprint (n8n.io/imprint/): " +
+      '"n8n GmbH (registered with number HRB 212509 B)", registered office Novalisstr. 10, ' +
+      "10115 Berlin, Germany, District Court Charlottenburg. n8n's Security page " +
+      '(n8n.io/legal/security/): "The physical hardware powering n8n, and the data stored ' +
+      'by the platform, is currently hosted in the European Union" — consistent with n8n ' +
+      "CLOUD (not self-hosted), the deployment model confirmed by Gabriel on 28 Aug 2026.",
+  },
 ];
 
 /** Entries with the given status, in declaration order. */
