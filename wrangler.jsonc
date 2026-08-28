@@ -139,6 +139,13 @@
         // on the Twilio account (ops, outside the repo) — until then the toggle appears and
         // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447728327316",
+        // Twilio Content SID of the APPROVED WhatsApp template the Facebook lead-form
+        // automation sends (non-secret). NOT SET YET — a Content SID is approved against
+        // one WhatsApp Business account, so production and staging need their own, and a
+        // staging SID here would send unapproved wording to real subbies. Until it is
+        // set, the intake still captures the lead, mints the upload link and audits it;
+        // only the message is skipped (messageSent: false) for a human to send by hand.
+        // "LEAD_FORM_TEMPLATE_SID": "HX…",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -247,6 +254,12 @@
         // (+447414145403); its SMS inbound webhook already points at the staging URL. NB:
         // UK SMS delivery also needs UK geo-permission on the Twilio account (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447414145403",
+        // Twilio Content SID of the approved WhatsApp template for the Facebook
+        // lead-form automation (non-secret). NOT SET YET, and STAGING'S OWN — a Content
+        // SID belongs to one WhatsApp Business account, so this must never be copied
+        // from the production block. Unset ⇒ the intake still captures the lead and
+        // mints the link, and only the send is skipped. See config/lead-form.ts.
+        // "LEAD_FORM_TEMPLATE_SID": "HX…",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a

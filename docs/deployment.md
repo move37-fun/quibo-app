@@ -321,6 +321,20 @@ Because it's one account, `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` (Worker sec
    ONLINE**, so only flip that env's `TWILIO_WHATSAPP_FROM` in `wrangler.jsonc` afterwards.
 3. **UK SMS geo-permission** on the account for SMS to actually deliver (see PHASE2.md).
 
+**`LEAD_FORM_TEMPLATE_SID` — per environment, and NOT SET in either yet.** The Facebook
+lead-form automation (`lib/lead-form/intake.ts`) sends its first message outside the
+24-hour customer-service window, so it must be an **approved template**, identified by
+its Twilio **Content SID** (`HX…`). A template is approved against **one WhatsApp
+Business account**, so production and staging each need their own — never copy one
+between the `wrangler.jsonc` env blocks, or staging sends production's approved wording
+to real subbies. It is a non-secret var (a commented placeholder sits next to
+`TWILIO_SMS_FROM` in both blocks), not a `wrangler secret`.
+
+Until it is set, the automation is **not broken, just quieter**: the lead is captured,
+the upload link is minted and audited, and only the WhatsApp send is skipped — the
+result comes back `messageSent: false` for a human to send by hand. The template must
+declare two variables: `{{1}}` the subbie's first name, `{{2}}` the upload link.
+
 ### Pointing the webhook (console or CLI)
 
 Instead of the console you can set the inbound webhook with the

@@ -12,7 +12,8 @@
  *   2. Mint the link.
  *   3. Audit, THEN disclose — fail-closed, matching the three routes that hand out a
  *      credential (file-url, login-link, admin cis-documents/link).
- *   4. Send. A send failure never destroys the lead or the link.
+ *   4. Send, unless the WhatsApp opt-in rule refuses. Neither a refusal nor a send
+ *      failure destroys the lead or the link.
  *
  * Called by an unattended n8n webhook, so nothing here throws: every outcome is a
  * value the caller can report back into the sheet.
@@ -27,6 +28,9 @@ import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
 import { getLeadStore } from "@/lib/leads/store";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { whatsAppSendAllowed } from "@/lib/whatsapp/opt-in";
+import { whatsAppOptInFor } from "@/lib/whatsapp/opt-in-lookup";
 import { sendWhatsAppTemplate } from "@/lib/whatsapp/send";
 
 export interface LeadFormIntakeInput {
@@ -37,6 +41,19 @@ export interface LeadFormIntakeInput {
   email: string;
   /** The `lead_import_batches` row holding this form's cohort-level provenance. */
   batchId: string;
+  /**
+   * When the subbie actually submitted the form (ISO-8601), from Meta's own
+   * `created_time`. OPTIONAL, falling back to now.
+   *
+   * It matters because `leads.consent_at` is documented as the FORM-SUBMISSION moment
+   * — lib/leads/cohort-import.ts normalises Meta's value to UTC for exactly that
+   * reason — so the imported July rows hold real submission times. A sheet-watching
+   * n8n run can fire hours later, and a processing time written into that column would
+   * be INDISTINGUISHABLE from a submission time, quietly degrading the one field that
+   * has to be defensible under UK GDPR Art. 7(1). The fallback exists so a caller with
+   * nothing to offer still gets a value, never so a caller can skip one it has.
+   */
+  consentAt?: string;
   /** Attribution, not a legal claim — so unlike `source` these DO come from the caller. */
   campaign?: string;
   ref?: string;
@@ -97,7 +114,9 @@ export async function runLeadFormIntake(
     mobile: input.mobile,
     email: input.email,
     consent: true,
-    consentAt: new Date().toISOString(),
+    // The form-submission moment where the caller knows it; otherwise now — see the
+    // input type for why that distinction is not cosmetic.
+    consentAt: input.consentAt ?? new Date().toISOString(),
     // SERVER-DETERMINED, never read from the caller — the same rule /api/leads
     // follows. A caller able to name its own consent method could claim its consent
     // came from somewhere it never did, which is the one field that has to be
@@ -190,6 +209,42 @@ export async function runLeadFormIntake(
   if (!contentSid) {
     console.error("[lead-form] LEAD_FORM_TEMPLATE_SID is not configured", {
       lead: saved.id,
+    });
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: minted.link,
+      messageSent: false,
+    };
+  }
+
+  // NEVER SEND TO SOMEONE WHO HAS DECLINED. Every other outbound WhatsApp path goes
+  // through this rule (app/api/admin/whatsapp/send), and this is the only UNATTENDED
+  // sender in the app, so it is the one that most needs it: nobody is watching a screen
+  // when it fires. The check lives HERE, attached to the sender, rather than in the
+  // calling route — "never to someone who declined" is an invariant of SENDING, so the
+  // next caller of this function must inherit it rather than remember it.
+  //
+  // Latent today (nothing writes `false` until STOP handling ships) and deliberately
+  // built anyway: the asymmetry is that wrongly refusing costs a visible unsent message
+  // a human can chase, while wrongly messaging someone who declined is unrecoverable.
+  //
+  // Same shape as the admin composer — every row matching the lead id OR the normalised
+  // number, a decline on ANY of them winning — through the SHARED lookup, so the two
+  // senders cannot drift apart on a compliance rule. A missing environment or a failed
+  // query FAILS OPEN (state `undefined`), which is the rule's own documented behaviour:
+  // we cannot refuse on the strength of a record we failed to read.
+  const svc = getServiceSupabase();
+  const optIn = svc
+    ? await whatsAppOptInFor(svc, saved.id, input.mobile)
+    : { state: undefined, matchedLeadId: null, lookupFailed: true };
+  if (!whatsAppSendAllowed(optIn.state).allowed) {
+    // Reported exactly like a Twilio failure: the lead and the link must still survive.
+    // A WhatsApp decline is not a refusal of the service — it withdraws ONE channel,
+    // and staff can still reach this subbie by SMS, phone or email.
+    console.error("[lead-form] send withheld — WhatsApp opt-in declined", {
+      lead: saved.id,
+      declinedOn: optIn.matchedLeadId,
     });
     return {
       status: "created",

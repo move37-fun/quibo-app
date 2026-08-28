@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { IMPORTED_PRODUCT } from "@/lib/leads/cohort-import";
 
 /**
  * Every collaborator is mocked: this sequence talks to Supabase, Twilio and the audit
@@ -24,6 +25,12 @@ const h = vi.hoisted(() => ({
   logAdminAction: vi.fn(),
   sendWhatsAppTemplate: vi.fn(),
   templateSid: "HX_intake" as string | undefined,
+  /** Rows the shared opt-in lookup sees — the real filter and merge run over them. */
+  leadRows: [] as {
+    id: string;
+    mobile: string | null;
+    whatsapp_opt_in: boolean | null;
+  }[],
 }));
 
 vi.mock("@/lib/auth/customer-account", () => ({
@@ -44,6 +51,13 @@ vi.mock("@/lib/whatsapp/send", () => ({
 vi.mock("@/config/lead-form", () => ({
   intakeTemplateSid: () => h.templateSid,
 }));
+// Only the CLIENT is faked: whatsAppOptInFor and whatsAppSendAllowed run for real, so
+// the decline-wins merge is actually exercised rather than assumed.
+vi.mock("@/lib/supabase/server", () => ({
+  getServiceSupabase: () => ({
+    from: () => ({ select: async () => ({ data: h.leadRows, error: null }) }),
+  }),
+}));
 
 import { type LeadFormIntakeInput, runLeadFormIntake } from "./intake";
 
@@ -53,7 +67,7 @@ const LINK = "https://quibo.co.uk/upload/tok-1";
 const input: LeadFormIntakeInput = {
   leadgenId: "l:1234567890",
   name: "Dave Plumber",
-  mobile: "+447700900123",
+  mobile: "+447911123456",
   email: "dave@example.com",
   batchId: "batch-1",
   campaign: "Quibo_UK_Leads",
@@ -70,6 +84,8 @@ beforeEach(() => {
   h.sendWhatsAppTemplate
     .mockReset()
     .mockResolvedValue({ ok: true, sid: "SM1" });
+  // No row on file for this lead: "never asked", which allows.
+  h.leadRows = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -89,6 +105,9 @@ describe("runLeadFormIntake", () => {
     // claim its consent came from somewhere it didn't.
     expect(h.save).toHaveBeenCalledWith(
       expect.objectContaining({
+        // "other", the value the imported Meta rows already carry: these subbies never
+        // chose a trade. Asserted because it is the one value that departs from the plan.
+        product: IMPORTED_PRODUCT,
         source: "meta_lead_ads",
         consentMethod: "meta_lead_form",
         consentEvidenceRef: "l:1234567890",
@@ -102,7 +121,7 @@ describe("runLeadFormIntake", () => {
     );
 
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
-      "+447700900123",
+      "+447911123456",
       "HX_intake",
       { "1": "Dave", "2": LINK },
     );
@@ -255,11 +274,75 @@ describe("runLeadFormIntake", () => {
     });
   });
 
+  // The only UNATTENDED sender in the app, so the one that most needs the rule: a
+  // recorded decline on ANY row matching the lead id or the normalised number wins.
+  it("does not message a phone number that is on file as declined", async () => {
+    h.leadRows = [
+      { id: "some-other-lead", mobile: "07911 123456", whatsapp_opt_in: false },
+    ];
+
+    // Not a refusal of the service: a decline withdraws ONE channel, so the lead and
+    // the link must survive exactly as they do after a Twilio failure.
+    expect(await runLeadFormIntake(input)).toEqual({
+      status: "created",
+      leadId: LEAD_ID,
+      link: LINK,
+      messageSent: false,
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("does not message a lead id that is on file as declined", async () => {
+    h.leadRows = [{ id: LEAD_ID, mobile: null, whatsapp_opt_in: false }];
+
+    expect(await runLeadFormIntake(input)).toMatchObject({
+      status: "created",
+      messageSent: false,
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  // "Never asked" and "opted in" both allow — only an explicit false refuses, or every
+  // legacy lead would silently stop being reachable.
+  it("still messages when the record says opted in, or says nothing", async () => {
+    h.leadRows = [
+      { id: LEAD_ID, mobile: "07911 123456", whatsapp_opt_in: true },
+    ];
+    expect(await runLeadFormIntake(input)).toMatchObject({ messageSent: true });
+
+    h.leadRows = [
+      { id: LEAD_ID, mobile: "07911 123456", whatsapp_opt_in: null },
+    ];
+    expect(await runLeadFormIntake(input)).toMatchObject({ messageSent: true });
+  });
+
+  // consent_at is documented as the FORM-SUBMISSION moment, and the imported Meta rows
+  // hold real ones — so a processing time here would be indistinguishable from a
+  // submission time in the same column.
+  it("records the form's own submission time when the caller supplies it", async () => {
+    await runLeadFormIntake({
+      ...input,
+      consentAt: "2026-08-28T09:15:00.000Z",
+    });
+
+    expect(h.save.mock.calls[0][0]).toMatchObject({
+      consentAt: "2026-08-28T09:15:00.000Z",
+    });
+  });
+
+  it("falls back to now when the caller has no submission time", async () => {
+    const before = Date.now();
+    await runLeadFormIntake(input);
+
+    const { consentAt } = h.save.mock.calls[0][0] as { consentAt: string };
+    expect(Date.parse(consentAt)).toBeGreaterThanOrEqual(before);
+  });
+
   it("greets by first name, falling back to the whole name", async () => {
     await runLeadFormIntake({ ...input, name: "Dave" });
 
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
-      "+447700900123",
+      "+447911123456",
       "HX_intake",
       { "1": "Dave", "2": LINK },
     );
