@@ -153,4 +153,31 @@ describe("MemoryCisDocumentStore.revokeUploadLink", () => {
 
     expect(await store.findLeadForUnexpiredToken(token)).toBeNull();
   });
+
+  it("refuses submitCisDocuments on a revoked token — the door revocation exists for", async () => {
+    // The gap this test exists to close: resolveToken honoured revocation, but
+    // submitCisDocuments (which POST /api/cis-documents/submit calls with NO
+    // resolveToken pre-check) did not, so a revoked link could still accept UTR, NI,
+    // date of birth, address, phone and files. This asserts the actual PII-accepting
+    // write refuses a revoked token, not just the classification the upload page reads.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_4");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    await store.revokeUploadLink("lead_4");
+
+    const result = await store.submitCisDocuments({
+      token,
+      ...identity,
+      files: [pdf()],
+    });
+
+    expect(result.ok).toBe(false);
+    // Same non-revealing message as expired/used — the caller must not be able to tell
+    // a revoked link apart from any other kind of invalid one.
+    expect(result.error).toBe(
+      "This link has already been used or has expired. Ask Quibo for a fresh one.",
+    );
+  });
 });

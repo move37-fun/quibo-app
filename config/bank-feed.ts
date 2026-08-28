@@ -88,8 +88,9 @@ export const TRANSACTION_LOOKBACK_MONTHS = 24;
 /**
  * How long a minted connect link stays usable, in hours.
  *
- * 168 (7 days) — deliberately SHORTER than the CIS upload link's 336
- * (UPLOAD_TOKEN_TTL_HOURS in config/uploads.ts), because this link grants access
+ * 168 (7 days) — deliberately SHORTER than the CIS upload link's
+ * UPLOAD_TOKEN_TTL_HOURS (config/uploads.ts; 2160h / 90 days since the
+ * 2026-08-28 Facebook lead-form widening), because this link grants access
  * to a bank account rather than to an upload form. Still long enough to survive
  * a slow WhatsApp reply cycle, which is why it is days and not hours.
  */

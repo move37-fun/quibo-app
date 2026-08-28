@@ -15,7 +15,8 @@ comment on column public.cis_documents.revoked_at is
   'reports a revoked token as expired, so the customer sees the same friendly '
   'panel and cannot distinguish revocation from lapse.';
 
--- Partial: only revoked rows are ever filtered on, and they are the rare case.
-create index if not exists cis_documents_revoked_at_idx
-  on public.cis_documents (revoked_at)
-  where revoked_at is not null;
+-- No index on revoked_at: every real query filters the OPPOSITE condition
+-- (revoked_at IS NULL, in revokeUploadLink's WHERE and save_cis_documents_pii's
+-- guard) or reads a single row by upload_token, which the existing unique index
+-- on that column already serves. A `where revoked_at is not null` partial index
+-- would match no query this codebase issues.

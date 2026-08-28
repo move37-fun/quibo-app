@@ -240,6 +240,12 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
 
     const entry = this.tokens.get(input.token);
     if (!entry) return { ok: false, error: INVALID_TOKEN_MESSAGE };
+    // Refuse a revoked token BEFORE accepting anything — this is the door revocation
+    // exists to close (UTR, NI, DOB, address, phone, files), unlike
+    // findLeadForUnexpiredToken's bank-statement door, which shares the same reasoning.
+    // Same non-revealing message as "used"/expired: the caller must not be able to tell
+    // which of the three it was.
+    if (entry.revoked) return { ok: false, error: INVALID_TOKEN_MESSAGE };
     if (entry.used) return { ok: false, error: INVALID_TOKEN_MESSAGE };
 
     entry.used = true;
@@ -412,11 +418,13 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       };
     }
 
-    // Pre-check the token: fail fast and get lead_id for the storage prefix. The RPC's
-    // WHERE clause is still the authoritative single-use + expiry guard (step 4).
+    // Pre-check the token: fail fast and get lead_id for the storage prefix, and avoid
+    // uploading files against a token the RPC would reject anyway. The RPC's WHERE
+    // clause (revoked_at is null and submitted_at is null and token_expires_at > now())
+    // is still the AUTHORITATIVE guard — this is a fast path, not the only check.
     const { data: row, error: lookupError } = await this.client
       .from("cis_documents")
-      .select("lead_id, token_expires_at, submitted_at")
+      .select("lead_id, token_expires_at, submitted_at, revoked_at")
       .eq("upload_token", input.token)
       .maybeSingle();
     if (lookupError) {
@@ -428,6 +436,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
     if (
       !row?.lead_id ||
+      row.revoked_at ||
       row.submitted_at ||
       new Date(row.token_expires_at).getTime() <= Date.now()
     ) {
