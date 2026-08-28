@@ -44,7 +44,12 @@ describe("resolveCohortForLead", () => {
     expect(h.leadStore.assignCohortIfUnset).not.toHaveBeenCalled();
   });
 
+  // Guarded because the allowance is 0 since 28 Aug 2026: the only count below it is
+  // negative, which this function refuses outright (see the fail-closed test at the
+  // foot of this file), so there is no reachable "fewer than the allowance" state to
+  // assert. Kept rather than deleted so reopening £10 places restores the coverage.
   it("assigns the launch cohort while fewer than the allowance have been served", async () => {
+    if (LAUNCH_COHORT_ALLOWANCE <= 0) return;
     h.authStore.servedClientCount.mockResolvedValue(
       LAUNCH_COHORT_ALLOWANCE - 1,
     );
@@ -83,9 +88,19 @@ describe("resolveCohortForLead", () => {
     }
   });
 
-  it("assigns the launch cohort on an empty ledger — nobody served means nobody pays the bands", async () => {
+  // ⚠️ INVERTED ON 28 AUG 2026. It used to read "assigns the launch cohort on an
+  // empty ledger — nobody served means nobody pays the bands", which was the correct
+  // behaviour while £10 places existed. With the allowance retired to 0 an empty
+  // ledger is a BANDS lead, and that is the change: campaign-3 leads are charged
+  // £49/£99 rather than £10. Restoring the old expectation would silently re-price
+  // every new customer, so change `LAUNCH_COHORT_ALLOWANCE` instead of this test.
+  it("assigns the paid cohort on an empty ledger, because no launch places remain", async () => {
     h.authStore.servedClientCount.mockResolvedValue(0);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(PAID_COHORT);
+    expect(h.leadStore.assignCohortIfUnset).toHaveBeenCalledWith(
+      "lead_1",
+      PAID_COHORT,
+    );
   });
 
   // A concurrent request may have assigned first. The store's write is

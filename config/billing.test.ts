@@ -144,9 +144,15 @@ describe("cohortForServedCount", () => {
   });
 
   it("promotes at the allowance, inclusively, once the paid cohort is open", () => {
-    expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE - 1, true)).toBe(
-      LAUNCH_COHORT,
-    );
+    // Guarded because the allowance is 0 since 28 Aug 2026, and the only count
+    // below 0 is negative — which `resolveCohortForLead` refuses outright, so
+    // asserting a cohort for it would be asserting an unreachable state. The
+    // arithmetic below still pins the boundary itself in both configurations.
+    if (LAUNCH_COHORT_ALLOWANCE > 0) {
+      expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE - 1, true)).toBe(
+        LAUNCH_COHORT,
+      );
+    }
     expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE, true)).toBe(
       PAID_COHORT,
     );
@@ -155,30 +161,56 @@ describe("cohortForServedCount", () => {
     );
   });
 
-  it("puts an empty ledger on the launch price, not the bands", () => {
-    expect(cohortForServedCount(0, true)).toBe(LAUNCH_COHORT);
+  // ⚠️ INVERTED ON 28 AUG 2026, and it used to assert the opposite ("puts an empty
+  // ledger on the launch price, not the bands"). With the allowance retired to 0
+  // there are no £10 places left to fall into, so an empty ledger is a BANDS lead —
+  // which is the whole point of the change and the thing most likely to be "fixed"
+  // back by someone reading the old intent. Strict `<` is what makes 0 mean none.
+  it("puts an empty ledger on the bands, because no launch places remain", () => {
+    expect(cohortForServedCount(0, true)).toBe(PAID_COHORT);
   });
 
   // Pinned so a "tidy-up" cannot quietly change how many clients get the launch
-  // price, and so the gate's default is asserted rather than assumed above.
-  it("keeps the allowance at 20 and the promotion gate shut", () => {
-    expect(LAUNCH_COHORT_ALLOWANCE).toBe(20);
-    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(false);
+  // price, and so the gate's real value is asserted rather than assumed above.
+  it("keeps the allowance retired and the promotion gate open", () => {
+    expect(LAUNCH_COHORT_ALLOWANCE).toBe(0);
+    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(true);
   });
 
-  // ⚠️ THE NET EFFECT OF THE TWO CHANGES THAT LANDED ON 19 AUG 2026, which point in
-  // opposite directions and are easy to reason about separately and get wrong
-  // together: pricing the launch cohort at £10 made money movable, while gating the
-  // promotion stopped the bands being handed out. Asserted end to end here because
-  // no single constant states it — the only price currently reachable is £10.
-  it("makes £10 the ONLY price a real lead can be charged today", () => {
-    const assigned = cohortForServedCount(
-      9_999,
-      PAID_COHORT_ASSIGNMENT_ENABLED,
+  // ⚠️ REPLACES "makes £10 the ONLY price a real lead can be charged today", which
+  // was true from 19 Aug 2026 until this change and is now exactly wrong. The two
+  // constants still point in opposite directions and still have to be read together —
+  // the gate is PERMISSION for the bands, the allowance is what makes them APPLY —
+  // but both now favour the bands, so a new lead is charged £49/£99. Asserted end to
+  // end because no single constant states it, and because flipping either one back
+  // alone silently returns new leads to £10.
+  it("makes the published bands the price a NEW lead is charged", () => {
+    for (const served of [0, 1, 9_999]) {
+      const assigned = cohortForServedCount(
+        served,
+        PAID_COHORT_ASSIGNMENT_ENABLED,
+      );
+      expect(assigned).toBe(PAID_COHORT);
+      expect(isBillingEligible(assigned)).toBe(true);
+      expect(feeToChargePence(assigned, 250_000)).toBe(QUIBO_FEE_AMOUNT);
+      expect(feeToChargePence(assigned, 50_000)).toBe(
+        QUIBO_FEE_LOWER_BAND_AMOUNT,
+      );
+      expect(feeToChargePence(assigned, 250_000)).not.toBe(
+        INTRODUCTORY_FEE_AMOUNT,
+      );
+    }
+  });
+
+  // The £10 price is retired for NEW leads but must stay chargeable for the rows
+  // that already carry the launch cohort — one mandate was saved at £10 on the
+  // morning of 28 Aug 2026, and cohorts are write-once. So this asserts the half of
+  // the old behaviour that deliberately survives.
+  it("still prices an already-assigned launch-cohort lead at £10", () => {
+    expect(isBillingEligible(LAUNCH_COHORT)).toBe(true);
+    expect(feeToChargePence(LAUNCH_COHORT, 250_000)).toBe(
+      INTRODUCTORY_FEE_AMOUNT,
     );
-    expect(assigned).toBe(LAUNCH_COHORT);
-    expect(isBillingEligible(assigned)).toBe(true);
-    expect(feeToChargePence(assigned, 250_000)).toBe(INTRODUCTORY_FEE_AMOUNT);
   });
 });
 

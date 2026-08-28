@@ -395,9 +395,36 @@ export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
  *
  * ⚠️ Known undercount: `return_authorisations` did not exist when the first
  * Facebook client (Andrew Bain) was served, so he is not in the ledger and does not
- * count toward the 20. The effect is one extra discounted client.
+ * count toward the allowance. The effect is one extra discounted client. Inert while
+ * the allowance is 0 — it matters again only if places are ever reopened.
+ *
+ * ⚠️ **RETIRED TO 0 ON 28 AUG 2026 — THERE ARE NO £10 PLACES LEFT.** Rich put the
+ * £10-versus-£50 question back to Gabriel that afternoon ("I want u decide if £10 or
+ * £50 … I just trying think how testing with £10 helps now its built we need get them
+ * on paying somehow or it dont work"), and the decision was to retire the £10 and
+ * charge the bands already published on `/` and `/terms`, ahead of the third Facebook
+ * campaign. Rich also floated "£99 half price for next 20 customers £49" — that was
+ * NOT taken: it is a launch discount, whereas `bandedFeePence` splits on CLAIM SIZE,
+ * and adding a second, time-limited structure over the top is a discount we would
+ * have to withdraw. Do not implement it without a fresh decision.
+ *
+ * ⚠️ **0 IS LOAD-BEARING, AND IT IS HALF OF A PAIR.** Flipping
+ * `PAID_COHORT_ASSIGNMENT_ENABLED` alone would NOT have charged anyone the bands:
+ * `cohortForServedCount` promotes only once `clientsServed >= LAUNCH_COHORT_ALLOWANCE`,
+ * and the live ledger held ONE authorised return, so the next 19 leads would have been
+ * assigned £10 — and kept it for good, since assignment is write-once. Both lines had
+ * to move together, and reverting either one alone puts new leads back on £10.
+ *
+ * TO REOPEN £10 PLACES: set this back to 20 (or any positive number). Because
+ * `cohortForServedCount` uses a strict `<`, the value is the count of places, so 0
+ * means none and the bands apply from the first new lead.
+ *
+ * EXISTING ROWS ARE UNTOUCHED, by design — cohorts are write-once, so the 28
+ * `first-20-free`, the 5 `internal` and the one `first-20` mandate saved on the
+ * morning of 28 Aug 2026 all keep the cohort and the price they already carry. This
+ * change reaches NEW leads only, which is why it needed no data migration.
  */
-export const LAUNCH_COHORT_ALLOWANCE = 20;
+export const LAUNCH_COHORT_ALLOWANCE = 0;
 
 /**
  * Whether the paid cohort may be handed out at all. While `false`, crossing
@@ -450,8 +477,26 @@ export const LAUNCH_COHORT_ALLOWANCE = 20;
  * TO OPEN IT: confirm the served count against quibo-live by hand rather than
  * trusting this comment (docs/stripe-go-live.md §8), then flip this line in a PR —
  * so the day Quibo started charging is a reviewable commit and not a row count.
+ *
+ * ✅ **OPENED ON 28 AUG 2026, and the served count WAS confirmed by hand first** —
+ * one distinct `lead_id` in `return_authorisations` on quibo-live (the 21 Aug
+ * rehearsal), read over the read-only `supabase-live` connection. So the paragraph
+ * above was followed, not skipped: this is the reviewable commit it asks for.
+ *
+ * ⚠️ **THIS LINE ALONE CHANGED NOTHING, AND THAT IS THE TRAP THIS NOTE EXISTS FOR.**
+ * With the allowance still at 20 and one client served, `cohortForServedCount` would
+ * have kept returning `LAUNCH_COHORT` for the next 19 leads — so opening the gate
+ * would have looked like switching to £49/£99 while every campaign-3 lead was quietly
+ * assigned £10 and, assignment being write-once, kept it permanently. The gate is
+ * PERMISSION for the bands; `LAUNCH_COHORT_ALLOWANCE` (now 0) is what makes them
+ * apply. Read the two together, and never flip one expecting a price change.
+ *
+ * WHAT NOW STOPS A CHARGE, since this flag is spent as a brake: `BILLING_ENABLED`,
+ * `isBillingEligible` refusing unpriced cohorts (NULL, `internal` and
+ * `first-20-free` included), and the absence of a saved mandate. The one-line
+ * rollback to £10 for new leads is `LAUNCH_COHORT_ALLOWANCE`, not this.
  */
-export const PAID_COHORT_ASSIGNMENT_ENABLED = false;
+export const PAID_COHORT_ASSIGNMENT_ENABLED = true;
 
 /**
  * The cohort a NEW lead should get, given how many clients we have already served

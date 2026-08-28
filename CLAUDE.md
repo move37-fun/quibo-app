@@ -317,35 +317,49 @@ as they do us video review"), so there are now **two prices and both cohorts are
 
 | Cohort | Price | Where it comes from |
 | --- | --- | --- |
-| `first-20` (`LAUNCH_COHORT`) | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
-| `test-2` (`PAID_COHORT`) | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
+| `first-20` (`LAUNCH_COHORT`) — **existing rows only since 28 Aug 2026** | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
+| `test-2` (`PAID_COHORT`) — **assigned to every NEW lead since 28 Aug 2026** | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
 
 **Those two were INVERTED in code until this fix**, and both halves read as deliberate: `feeToChargePence`
 returned £10 for *every* cohort and discarded the band it had just computed, while `isBillingEligible` admitted
 `PAID_COHORT` **alone**. So the group Rich agreed should pay £10 could not be charged at all, and the group
-whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
-0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
+whose £49/£99 is published would have been charged £10. Nobody had been charged either figure at that point
+(`payments` was 0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
 
-**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
-the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
-on a row count. Hold both, because each alone reads misleadingly:
+⚠️ **`payments` IS NO LONGER 0 ROWS — it holds 2 (read 28 Aug 2026), and one is a REAL SUCCEEDED CHARGE.** A £10
+`first-20` payment reads `succeeded` at 21 Aug 20:18 UTC (the rehearsal, alongside the single
+`return_authorisations` row), and a second £10 `first-20` mandate sits at `mandate_pending` from 28 Aug 09:29
+UTC. So the charge rail is **proven on the live account**, not merely wired — and a bare `count(*)` over-reports
+the customer batch, because the first row is our own rehearsal.
 
-- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
-  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
-  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
-- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
-  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
-  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
-  absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
-  19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
-  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 5 `internal`
-  (33 rows — two more rehearsal leads were relabelled `internal` by PR #397, up from the 3 below), both refused.
-  The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
-  is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
-- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
+⛔ **"£10 IS THE ONLY PRICE CURRENTLY REACHABLE" WAS TRUE FROM 19 AUG 2026 AND IS NOW WRONG — a NEW lead is
+charged the published £49/£99 bands.** Rich put the £10-versus-£50 question back to Gabriel on 28 Aug 2026
+("I want u decide if £10 or £50 … I just trying think how testing with £10 helps now its built"), and the £10
+was retired ahead of the third Facebook campaign. Two lines moved **together**, and this is the thing to
+understand before touching either:
+
+- `PAID_COHORT_ASSIGNMENT_ENABLED` is now **`true`** — the bands are permitted.
+- `LAUNCH_COHORT_ALLOWANCE` is now **`0`** — the bands actually **apply**, from the first new lead.
+
+⚠️ **NEITHER LINE DOES ANYTHING ALONE, and that asymmetry is the trap.** `cohortForServedCount` promotes only when
+`clientsServed >= LAUNCH_COHORT_ALLOWANCE`, and the live ledger holds **one** authorised return (the 21 Aug
+rehearsal). So opening the gate while the allowance stayed at 20 would have read exactly like switching to
+£49/£99 while assigning £10 to the next 19 leads — permanently, since cohorts are **write-once**. Equally,
+reverting *either* line alone puts new leads back on £10. The gate is **permission**; the allowance is
+**application**. Rich's floated "£99 half price for next 20 customers £49" was **not** taken — that is a launch
+discount, whereas `bandedFeePence` splits on **claim size**; do not implement it without a fresh decision.
+
+- **What stops a charge now, with that flag spent as a brake:** `BILLING_ENABLED`, `isBillingEligible` refusing
+  unpriced cohorts (NULL, `INTERNAL_COHORT` and `LEGACY_FREE_COHORT` included), and the absence of a saved
+  mandate. The one-line rollback to £10 for new leads is **`LAUNCH_COHORT_ALLOWANCE`**, not the gate;
+  `INTRODUCTORY_PRICING_ACTIVE` is a rollback to a *free* first-20 and has never meant £49/£99.
+- **Existing rows keep their price — no migration, by design.** Write-once means the 28 `first-20-free`, the
+  5 `internal` and the one `first-20` mandate saved at 09:29 UTC on 28 Aug 2026 all keep what they carry, and
+  that last one stays chargeable at £10 (a test pins it). The change reaches **new leads only**.
+- Why the promotion was a flag and not a counter, all documented on the flag: the served count is an
   **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
-  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
-  shut keeps it for good, since the cohort is write-once.
+  wording is still **not built**. Retiring the allowance rather than raising the count means none of those
+  now decide anyone's price — but the money-back gap is unchanged and still open.
 
 Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
 `CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
@@ -369,23 +383,30 @@ save a card and charged £10. Run by hand in the Supabase SQL editor, not as a m
 is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
 is the only record. **Re-count rather than trusting this paragraph** — same §8.
 
-⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
-`resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly
+⚠️ **FOUR COHORT STRINGS EXIST, AND `test-2` IS THE ONE NEW LEADS NOW GET.** #336 priced `first-20` at £10 while
+`resolveCohortForLead` handed that same cohort to **every new lead** (served count 0), so one string briefly
 meant both "acquired in July under a launch offer we cannot reconstruct" and "new lead who pays £10". The 28
-July Meta leads are therefore split out into **`LEGACY_FREE_COHORT` (`"first-20-free"`)**, never chargeable,
+July Meta leads were therefore split out into **`LEGACY_FREE_COHORT` (`"first-20-free"`)**, never chargeable,
 leaving `first-20` as the £10 cohort for new leads. Charging a new lead £10 is uncontroversial — nobody promised
 them a free check; charging the July 28 might be charging on a promise we made and **cannot produce**
 (`lead_import_batches.consent_statement` is NULL, source `not_captured`, and its note says the wording shown to
 them is not recoverable). The split makes that unanswerable question moot rather than betting a charge on it.
 Gabriel, 19 Aug 2026: those 28 are a month old with 0 authorisations and will "probably never reply" — the leads
 that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, which counts authorised returns,
-not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026 and
-verified: **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**. That last reading holds only
-until the first new lead arrives, which will be assigned `first-20` and IS chargeable at £10 — intended, not
-drift. The `internal` count has since moved too, but for a different reason than drift: PR #397 relabelled
-two more rehearsal leads `internal`, so the census is now **28 `first-20-free` + 5 `internal` = 33**. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
-paragraph — same §8.
+not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026. Like the
+`internal` backfill it was a hand-run statement rather than a migration, so
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record.
+
+⚠️ **`first-20` IS NO LONGER THE NEW-LEAD COHORT — since 28 Aug 2026 a new lead is assigned `test-2` and pays
+£49/£99** (see the allowance/gate pair above). `first-20` remains **chargeable at £10** for rows that already
+carry it, which is deliberate: one mandate was saved at that price on the morning of 28 Aug and write-once
+cohorts must not be re-priced under a customer. **Live census, read 28 Aug 2026: 28 `first-20-free` + 5
+`internal` + 1 `first-20` + 2 NULL = 36 rows.** Two things in that reading are worth flagging rather than
+smoothing over: the 3 newest rows are same-morning web captures (09:25–09:35 UTC, plumber/plumber/roofer)
+during a call, so they are probably walk-throughs rather than customers; and **NULL is back**, which every
+older note in this file denies. NULL is fail-closed — `isBillingEligible` refuses it, so those two cannot be
+charged — but `resolveCohortForLead` returning NULL means the served count could not be read, which is a real
+signal and not a resting state. **Re-count rather than trusting this paragraph** — same §8.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 
