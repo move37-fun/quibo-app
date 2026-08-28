@@ -12,8 +12,9 @@
  *   2. Mint the link.
  *   3. Audit, THEN disclose — fail-closed, matching the three routes that hand out a
  *      credential (file-url, login-link, admin cis-documents/link).
- *   4. Send, unless the WhatsApp opt-in rule refuses. Neither a refusal nor a send
- *      failure destroys the lead or the link.
+ *   4. Send, unless EITHER consent rule refuses — the form's wording must have named
+ *      WhatsApp as a channel, AND nobody matching this lead may be on file as declined.
+ *      Neither a refusal nor a send failure destroys the lead or the link.
  *
  * Called by an unattended n8n webhook, so nothing here throws: every outcome is a
  * value the caller can report back into the sheet.
@@ -60,9 +61,13 @@ export interface LeadFormIntakeInput {
   /**
    * Whether the FACEBOOK FORM's own consent wording named WhatsApp as a channel.
    * Derived by the route from the batch's snapshotted statement — never sent by the
-   * caller, and never hardcoded. False must leave `whatsappOptIn` UNDEFINED (never
-   * asked), not false (withdrawn); those two states mean different things and only
-   * one of them blocks a send.
+   * caller, and never hardcoded.
+   *
+   * It does TWO things, and the second is the one that matters. False leaves
+   * `whatsappOptIn` UNDEFINED (never asked), not false (withdrawn) — those two states
+   * mean different things and only one of them is a withdrawal. And false BLOCKS THE
+   * SEND outright: `null` is allowed by the decline rule by design, so without this the
+   * whole batch would be messaged on a consent that never named the channel.
    */
   whatsappNamedInConsent: boolean;
 }
@@ -235,6 +240,46 @@ export async function runLeadFormIntake(
     console.error("[lead-form] LEAD_FORM_TEMPLATE_SID is not configured", {
       lead: saved.id,
     });
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: minted.link,
+      messageSent: false,
+    };
+  }
+
+  // NEVER SEND ON A CONSENT THAT NEVER NAMED THE CHANNEL. This is the POSITIVE half of
+  // the rule, and it is a different question from the decline lookup below:
+  //
+  //   "Did the wording they agreed to name WhatsApp at all?"  -> this check
+  //   "Has this person since withdrawn?"                      -> whatsAppSendAllowed
+  //
+  // Both must pass. `whatsappOptIn` is deliberately three-state, and `null` (never
+  // asked) is deliberately ALLOWED by whatsAppSendAllowed — that is right for the
+  // imported cohorts and every pre-opt-in lead, who arrived through a different door.
+  // It is wrong here: a Facebook form whose consent wording never mentioned WhatsApp
+  // gives us no permission to open that channel at all, so a gate resting on the
+  // decline lookup alone would message every lead in such a batch. The column records
+  // the state correctly and this is what acts on it.
+  //
+  // It lives HERE, attached to the sender, for the same reason the decline check does:
+  // the invariant travels with the send, so the next caller of this function inherits
+  // it rather than having to remember it. It is also cheap — refusing before the
+  // lookup saves a Supabase read that could not change the outcome.
+  if (!input.whatsappNamedInConsent) {
+    // Logged DISTINCTLY from a decline (different message, different key) so the two
+    // are tellable apart in the Worker log: a batch-wide "wording never named the
+    // channel" is an operator problem to fix in the next form, while a decline is one
+    // person exercising a right and must never be "fixed".
+    console.error(
+      "[lead-form] send withheld — form consent never named WhatsApp",
+      {
+        lead: saved.id,
+        batch: input.batchId,
+      },
+    );
+    // Exactly the decline path's shape: the lead and the link survive, and a human can
+    // follow up on a channel the wording DID cover.
     return {
       status: "created",
       leadId: saved.id,

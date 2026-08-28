@@ -20,6 +20,7 @@
 import { NextResponse } from "next/server";
 import { normalizeE164 } from "@/lib/admin/phone";
 import { readEnv } from "@/lib/env";
+import { consentNamesWhatsApp } from "@/lib/lead-form/consent-wording";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
@@ -144,7 +145,12 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const whatsappNamedInConsent = /whatsapp/i.test(batch.consentStatement ?? "");
+  // NOT `/whatsapp/i.test(...)`, which scored true on "we will not contact you on
+  // WhatsApp". That was survivable while this value only coloured a column; it is the
+  // SEND DECISION now (lib/lead-form/intake.ts refuses outright when it is false), so
+  // the match has to require an affirmative mention and veto a negated one. The rule,
+  // and why it errs towards not sending, live with the matcher.
+  const whatsappNamedInConsent = consentNamesWhatsApp(batch.consentStatement);
 
   const result = await runLeadFormIntake({
     // Stored VERBATIM, `l:` tag included — it is the idempotency key, and stripping it

@@ -12,7 +12,9 @@ import { IMPORTED_PRODUCT } from "@/lib/leads/cohort-import";
  *   1. a repeat leadgen id is recognised and NOT messaged again,
  *   2. an unwritable audit row withholds the link,
  *   3. a failed send still keeps the lead and the link, and
- *   4. an unmentioned WhatsApp channel leaves whatsappOptIn UNDEFINED, never false.
+ *   4. an unmentioned WhatsApp channel leaves whatsappOptIn UNDEFINED (never false)
+ *      AND sends nothing — `null` is allowed by the decline rule, so the stored
+ *      column on its own would let the whole batch be messaged.
  */
 const h = vi.hoisted(() => ({
   account: { ok: true, userId: "user-1" } as {
@@ -260,15 +262,36 @@ describe("runLeadFormIntake", () => {
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
   });
 
-  // THREE-STATE, and the absent case is the point: false means WITHDRAWN and is the
-  // only state that blocks a send, so a form that simply never mentioned WhatsApp must
-  // leave this undefined (never asked), not false.
-  it("leaves whatsappOptIn undefined when the form's consent never named WhatsApp", async () => {
-    await runLeadFormIntake({ ...input, whatsappNamedInConsent: false });
+  // THREE-STATE, and the absent case is the point: false means WITHDRAWN, so a form
+  // that simply never mentioned WhatsApp must leave this undefined (never asked), not
+  // false.
+  //
+  // ⚠️ THE STORED COLUMN IS ONLY HALF OF IT. This test used to assert the column and
+  // nothing else, which is how the suite stayed green over a sender that messaged the
+  // whole batch anyway: `null` is DELIBERATELY allowed by whatsAppSendAllowed (it is
+  // the right answer for the imported cohorts), so recording "never asked" correctly
+  // and then sending is exactly what the code did. The send assertion below is the
+  // half that has to hold.
+  it("leaves whatsappOptIn undefined, AND sends nothing, when the form's consent never named WhatsApp", async () => {
+    const result = await runLeadFormIntake({
+      ...input,
+      whatsappNamedInConsent: false,
+    });
 
     const saved = h.save.mock.calls[0][0] as Record<string, unknown>;
     expect(saved.whatsappOptIn).toBeUndefined();
     expect(saved).not.toHaveProperty("whatsappOptIn", false);
+
+    // No permission to open the channel at all — so the send must not have been
+    // attempted, while the lead and the link survive for a human to follow up on a
+    // channel the wording DID cover.
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      status: "created",
+      leadId: LEAD_ID,
+      link: LINK,
+      messageSent: false,
+    });
   });
 
   it("records the opt-in when the form's consent did name WhatsApp", async () => {

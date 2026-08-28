@@ -29,6 +29,16 @@ npm run import:lead-cohort -- --create-batch \
   from downstream (Task 7's route reads it off the batch, never off the request), so an
   inaccurate snapshot silently mis-decides whether WhatsApp may be used for every lead
   this batch ever accounts for.
+- **Eyeball the derived value on the FIRST lead of a new batch, before letting the rest
+  of the batch flow.** `consentNamesWhatsApp` (`lib/lead-form/consent-wording.ts`) reads
+  the snapshotted wording and decides whether the unattended sender may open WhatsApp at
+  all; it errs towards **not** sending, so an oddly-phrased but perfectly valid statement
+  can come back `false` and the whole batch will be captured silently with
+  `messageSent: false` and no WhatsApp. Check the first row's `messageSent` in the sheet
+  (and `whatsapp_opt_in` on the lead: `true` = the wording named the channel, `NULL` =
+  it did not) against what the form actually says. If it reads `false` on a wording you
+  believe does permit WhatsApp, that is a matcher problem to fix in code — **never** a
+  reason to reword the snapshot, which must stay verbatim.
 - `--consent-statement-source` is `meta_form_definition` if the wording was read
   straight from the form (preferred) or `operator_attestation` if a human is attesting
   to it (`not_captured` is not offered — a batch minted today has no excuse for not
@@ -61,8 +71,12 @@ data subject once the branch carrying it has shipped to `quibo.co.uk` — a disc
 sitting on an unmerged branch satisfies nobody. Confirm `/privacy` on production names
 n8n before switching the n8n workflow on, not just before merging the PR.
 
-_The rest of this runbook — wiring the n8n workflow itself, the Google Sheet trigger,
-`LEAD_FORM_TOKEN`, and the go-live checklist — lands in Task 11._
+_**Still outstanding, and it is human ops rather than code:** wiring the n8n workflow
+itself, the Google Sheet trigger, and walking the go-live checklist. Nothing in this
+branch builds them and no task will — they are console work in n8n and Google, done by
+whoever switches the pipeline on. The Quibo side they talk to is finished: the endpoint,
+its `LEAD_FORM_TOKEN` gate (documented in [deployment.md](deployment.md)) and the
+`LEAD_FORM_TEMPLATE_SID` template are all in place._
 
 ## Secrets
 

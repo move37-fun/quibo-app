@@ -226,6 +226,25 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
     );
   });
 
+  it("refuses a NEGATED mention rather than reading it as permission", async () => {
+    // The bug a bare /whatsapp/i had: this wording scored true, and since the intake
+    // now SENDS on this value that would have messaged someone explicitly told we
+    // would not. The matcher's own cases live in lib/lead-form/consent-wording.test.ts;
+    // this pins that the route actually goes through it.
+    h.batchLookup = {
+      batch: {
+        id: "batch-1",
+        consentStatement:
+          "We may contact you by phone or email. We will not contact you on WhatsApp.",
+      },
+      lookupFailed: false,
+    };
+    await POST(authed(SECRET));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ whatsappNamedInConsent: false }),
+    );
+  });
+
   it("treats a null (not_captured) statement as not naming WhatsApp", async () => {
     h.batchLookup = {
       batch: { id: "batch-1", consentStatement: null },
