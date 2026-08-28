@@ -129,16 +129,15 @@ export async function loadCaseProposals(
   // CHAIN, not merely to have every file reconcile individually. Both live in
   // `assessBatchForGrouping`, shared with the admin categorise route and
   // `categoriseDisabledReason`. A batch with a hole (or the same month twice)
-  // is `none`: showing a customer merchant totals derived from it would ask
-  // them to confirm spend that is understated or double-counted, and nothing
-  // on the screen would look wrong.
+  // returns `awaiting_processing`, never a partial set of proposals: showing
+  // a customer merchant totals derived from it would ask them to confirm
+  // spend that is understated or double-counted, with nothing on the screen
+  // to say so — and unlike "nothing was ever uploaded", this batch DOES
+  // exist, so it must not be silently authorised over rather than surfaced
+  // as not-yet-ready.
   const filePaths = batch.files.map((file) => file.path ?? null);
   const statuses = summariseParsedFiles(filePaths, parsedRows);
   const verdict = assessBatchForGrouping(statuses);
-  // A batch that exists but is not fully reconciled/chained has expenses that
-  // are neither confirmed absent nor safe to group — `awaiting_processing`,
-  // not `none`, so a caller like the authorise route refuses rather than
-  // authorising a figure silently missing this spend.
   if (verdict.kind !== "ready") return { kind: "awaiting_processing" };
 
   const groups = groupMoneyOut(verdict.statements);
