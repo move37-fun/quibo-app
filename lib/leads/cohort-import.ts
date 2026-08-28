@@ -100,6 +100,21 @@ export const IMPORTED_SOURCE = "meta_lead_ads";
 /** Raised for any malformed export. The script turns this into a non-zero exit. */
 export class CohortImportError extends Error {}
 
+/**
+ * Wording sources accepted for a consent record written NOW — a CSV import or a
+ * `--create-batch` mint. 'not_captured' is a valid value in the database (the
+ * historical First-20 batch needs it) but is deliberately NOT offered here: a batch
+ * written today has no excuse for not knowing what the form said. Exported so both of
+ * the script's provenance-writing modes validate against the same list rather than two
+ * that could drift apart.
+ */
+export const STATEMENT_SOURCES = [
+  "meta_form_definition",
+  "operator_attestation",
+] as const;
+
+export type StatementSource = (typeof STATEMENT_SOURCES)[number];
+
 /** Trim, and turn an empty string into null (the connector leaves blanks, not nulls). */
 function orNull(value: string | undefined): string | null {
   const trimmed = (value ?? "").trim();
@@ -285,4 +300,90 @@ export function assertAdoptOnly(plans: readonly Plan[]): void {
       `The batch is append-only, so its row_count cannot be updated to include them. ` +
       `Run a normal import (without --batch-id) to record them under their own batch.`,
   );
+}
+
+/** Validated arguments for the script's `--create-batch` mode. */
+export interface CreateBatchArgs {
+  cohort: string;
+  platform: string;
+  importedBy: string;
+  consentStatementFile: string;
+  consentStatementSource: StatementSource;
+}
+
+/** Raw CLI values as `parseArgs` in the script produces them: a string, `true` for a
+ * bare flag with no value, or `undefined` when the flag was not passed at all. */
+type RawArg = string | true | undefined;
+
+/**
+ * Validate the arguments for `--create-batch` — the mode that mints a
+ * `lead_import_batches` row with no CSV, for the Facebook lead-form channel (leads
+ * arrive one at a time over HTTP via n8n, never as an export).
+ *
+ * Deliberately pure and Supabase-free: "mint the row up front or nobody's consent
+ * wording is ever recorded" is the safety property the whole n8n integration rests on,
+ * so it must be provable without a live database connection. Throws CohortImportError
+ * naming everything that is missing or wrong in one message, rather than exiting the
+ * process on the first problem found — so this is exercisable in a unit test, and an
+ * operator sees every gap at once instead of fixing one flag per re-run.
+ */
+export function validateCreateBatchArgs(args: {
+  csv: RawArg;
+  cohort: RawArg;
+  platform: RawArg;
+  importedBy: RawArg;
+  consentStatementFile: RawArg;
+  consentStatementSource: RawArg;
+}): CreateBatchArgs {
+  // This mode mints a provenance row only; it imports nobody, so a --csv makes no
+  // sense here and combining the two would let an operator believe they had done both.
+  if (args.csv !== undefined) {
+    throw new CohortImportError(
+      "--create-batch mints a provenance row only; it imports nobody. Drop --csv.",
+    );
+  }
+
+  const nonEmpty = (value: RawArg): string | null =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+
+  const cohort = nonEmpty(args.cohort);
+  const platform = nonEmpty(args.platform);
+  const importedBy = nonEmpty(args.importedBy);
+  const consentStatementFile = nonEmpty(args.consentStatementFile);
+  const consentStatementSource = nonEmpty(args.consentStatementSource);
+
+  const missing: string[] = [];
+  if (!cohort) missing.push("--cohort");
+  if (!platform) missing.push("--platform");
+  if (!importedBy) missing.push("--imported-by");
+  if (!consentStatementFile) missing.push("--consent-statement-file");
+  if (!consentStatementSource) missing.push("--consent-statement-source");
+
+  if (missing.length > 0) {
+    throw new CohortImportError(
+      `--create-batch requires ${missing.join(", ")}. Minting a batch with no ` +
+        "recorded provenance would defeat the reason it exists — no batch, no " +
+        "recorded wording, no leads flow.",
+    );
+  }
+
+  if (
+    !(STATEMENT_SOURCES as readonly string[]).includes(
+      consentStatementSource as string,
+    )
+  ) {
+    throw new CohortImportError(
+      `--consent-statement-source must be one of: ${STATEMENT_SOURCES.join(", ")} ` +
+        `(got "${consentStatementSource}"). An attestation must not be recorded as ` +
+        "authoritative.",
+    );
+  }
+
+  return {
+    cohort: cohort as string,
+    platform: platform as string,
+    importedBy: importedBy as string,
+    consentStatementFile: consentStatementFile as string,
+    consentStatementSource: consentStatementSource as StatementSource,
+  };
 }
