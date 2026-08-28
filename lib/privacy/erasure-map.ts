@@ -122,6 +122,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
 
   // ---- No foreign key: nothing touches these -----------------------------
   {
+    name: "auth.users",
+    kind: "table",
+    linkedBy: "email (no FK — matched, not referenced)",
+    disposition: "explicit",
+    why: "The Facebook lead-form automation pre-creates this account at intake, before the subbie ever meets a signup form, so it exists for every such lead — including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session.",
+  },
+  {
     name: "parsed_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",

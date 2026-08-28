@@ -30,6 +30,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "bank_feed_connections",
   "whatsapp_messages",
   "events",
+  "auth.users",
   "parsed_statements",
   "categorise_proposals",
   "live_question_answers",
@@ -65,6 +66,16 @@ describe("the erasure map", () => {
     }
   });
 
+  // Pre-created accounts mean an auth user exists for every Facebook lead. If
+  // the map does not name it, an erasure run reports success and leaves the
+  // account behind — the exact class of failure this map was written to make
+  // impossible.
+  it("declares auth users as a store holding lead data, requiring explicit deletion", () => {
+    const store = ERASURE_TARGETS.find((t) => t.name === "auth.users");
+    expect(store).toBeDefined();
+    expect(store?.disposition).toBe("explicit");
+  });
+
   // THE TWO ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If
   // either flips to a deleting disposition, this fails — deleting them destroys
   // evidence rather than honouring a right.
@@ -78,13 +89,15 @@ describe("the erasure map", () => {
 
   // The three verified gaps: these survive `delete from leads` untouched, and
   // are the reason "just delete the row" reports success while leaving data.
-  it.each(["parsed_statements", "whatsapp_messages", "cis-statements"])(
-    "requires explicit action for %s, which no cascade removes",
-    (name) => {
-      const names = targetsNeedingExplicitDeletion().map((t) => t.name);
-      expect(names).toContain(name);
-    },
-  );
+  it.each([
+    "parsed_statements",
+    "whatsapp_messages",
+    "cis-statements",
+    "auth.users",
+  ])("requires explicit action for %s, which no cascade removes", (name) => {
+    const names = targetsNeedingExplicitDeletion().map((t) => t.name);
+    expect(names).toContain(name);
+  });
 
   it("never marks a Storage bucket as cascading", () => {
     // Objects are referenced by path. No row delete has ever removed a file,
