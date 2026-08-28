@@ -16,14 +16,14 @@
  * only a completed submission does), but it is the customer's page, and an admin landing on
  * a form asking for someone else's UTR is not a thing to invite.
  *
- * `liveLinks` is the honest bit. Nothing dedupes or revokes unspent tokens, so every mint
- * leaves another live 14-day capability to upload this subbie's tax identity. Under curl
- * that was hard to do by accident; behind a button it is one click, so the count of links
- * already outstanding is shown next to the button. Revocation is NOT built — see the route's
- * header — and a visible count is the cheap mitigation, not a fix.
+ * `liveLinks` is the honest bit. Nothing dedupes unspent tokens, so every mint leaves
+ * another live capability to upload this subbie's tax identity — for 90 days as of the TTL
+ * widening (config/uploads.ts), which is what makes the "Revoke live links" control below a
+ * safety requirement rather than a nicety. The count of links already outstanding is shown
+ * next to it either way.
  */
 
-import { Check, Link2 } from "lucide-react";
+import { Check, Link2, Link2Off } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -64,6 +64,8 @@ export function UploadLinkButton({
   const [state, setState] = React.useState<State>({ kind: "idle" });
   const [link, setLink] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [revoking, setRevoking] = React.useState(false);
+  const [revokeError, setRevokeError] = React.useState<string | null>(null);
 
   async function generate() {
     setState({ kind: "pending" });
@@ -111,6 +113,42 @@ export function UploadLinkButton({
     setCopied(false);
   }
 
+  /**
+   * Break every live link for this lead. Confirm first — this can invalidate a link a
+   * customer already has open in their browser, which is a real interruption to them, not
+   * just an admin-side cleanup.
+   */
+  async function revoke() {
+    if (
+      !window.confirm(
+        "This breaks every live upload link for this lead. If a customer already has one open, it stops working immediately.",
+      )
+    ) {
+      return;
+    }
+    setRevoking(true);
+    setRevokeError(null);
+    try {
+      const res = await fetch("/api/admin/cis-documents/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId }),
+      });
+      if (!res.ok) {
+        setRevokeError("Could not revoke the links.");
+        return;
+      }
+      // A link this session just minted (and is still showing) is now dead too — drop back
+      // to the count view rather than leave a revoked link on screen looking usable.
+      hide();
+      router.refresh();
+    } catch {
+      setRevokeError("Could not revoke the links.");
+    } finally {
+      setRevoking(false);
+    }
+  }
+
   if (link) {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -147,10 +185,28 @@ export function UploadLinkButton({
         <span className="text-xs text-destructive" role="alert">
           {state.message}
         </span>
-      ) : liveLinks > 0 ? (
-        <span className="text-xs text-muted-foreground" role="status">
-          {liveLinks === 1 ? "1 live link" : `${liveLinks} live links`}
+      ) : null}
+      {revokeError ? (
+        <span className="text-xs text-destructive" role="alert">
+          {revokeError}
         </span>
+      ) : null}
+      {liveLinks > 0 ? (
+        <>
+          <span className="text-xs text-muted-foreground" role="status">
+            {liveLinks === 1 ? "1 live link" : `${liveLinks} live links`}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={revoking}
+            onClick={revoke}
+          >
+            <Link2Off />
+            {revoking ? "Revoking…" : "Revoke live links"}
+          </Button>
+        </>
       ) : null}
       <Button
         type="button"

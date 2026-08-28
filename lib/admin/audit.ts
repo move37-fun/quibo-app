@@ -93,7 +93,16 @@ export type AuditAction =
    * step; this row records which admin vouched for it, which is what makes that
    * judgement auditable rather than invisible.
    */
-  | "customer_mfa_unenrolled";
+  | "customer_mfa_unenrolled"
+  /**
+   * An admin revoked every live upload link for a lead (POST
+   * /api/admin/cis-documents/revoke). The counterpart to `upload_link_generated`:
+   * it withdraws the same capability that action created. Unlike every other
+   * fail-closed disclosure here, THIS route is deliberately NOT fail-closed on
+   * this row — see the route header for why withholding a revocation would be
+   * the harm, not the safeguard.
+   */
+  | "upload_link_revoked";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

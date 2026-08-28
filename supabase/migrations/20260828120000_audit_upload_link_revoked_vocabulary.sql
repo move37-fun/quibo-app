@@ -1,0 +1,32 @@
+-- ---------------------------------------------------------------------------
+-- Audit vocabulary: + upload_link_revoked
+-- ---------------------------------------------------------------------------
+--
+-- An admin can now revoke every live upload link for a lead (POST
+-- /api/admin/cis-documents/revoke), the counterpart to upload_link_generated —
+-- it withdraws the same capability that action created. It ships alongside the
+-- 14→90 day TTL widening: without an off-switch, extending the TTL would have
+-- left a leaked link live for six times as long.
+--
+-- Deliberately NOT fail-closed on this row, unlike every other credential
+-- action in this vocabulary: the route withdraws a credential rather than
+-- minting one, so withholding the revocation on an audit outage would leave a
+-- live link open — exactly the harm the endpoint exists to prevent. See
+-- app/api/admin/cis-documents/revoke/route.ts for the full reasoning.
+--
+-- COMMENT ONLY — no schema change, no runtime effect. admin_audit_log.action is
+-- bare `text` with no CHECK constraint (a vocabulary drift would take
+-- fail-closed file access down — see the original migration's header), so
+-- extending the vocabulary means restating this comment and nothing else.
+--
+-- Restated here rather than edited into an earlier migration: those have
+-- already run, so amending their text would leave the deployed comment stale.
+--
+-- `comment on` is last-writer-wins and CANNOT append. This file sorts last, so
+-- it is the one that decides the final comment — the list below must therefore
+-- be the full SUPERSET of every action, not just this branch's addition. The
+-- 17 inherited here were last restated by
+-- 20260826150000_audit_customer_mfa_vocabulary.sql. Adding an action later
+-- means a NEW migration restating the whole list again.
+comment on column public.admin_audit_log.action is
+  'What happened: file_opened | message_sent | admin_invited | admin_role_changed | profile_updated | lead_status_changed | lead_owner_changed | lead_note_added | table_exported | signed_in | signed_out | login_link_generated | upload_link_generated | statements_parsed | categorise_proposed | thread_handled | customer_mfa_unenrolled | upload_link_revoked. No CHECK constraint on purpose — see lib/admin/audit.ts.';
