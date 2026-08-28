@@ -131,6 +131,21 @@ export interface Lead {
    */
   taxYear: string;
   /**
+   * Whether `taxYear` was ANSWERED by the subbie or ASSUMED by us.
+   *
+   * 'stated'  — the subbie chose it on the calculator's selector.
+   * 'assumed' — we defaulted it, because the capture surface could not ask. The
+   *             Facebook lead form collects name, phone and email only.
+   * absent    — the row predates this field.
+   *
+   * `taxYear` stays REQUIRED and this stays optional: the point is not to make a
+   * missing year legal, it is to keep a supplied-but-guessed year findable. An
+   * assumed year is not wrong yet — 2025/26 is the only year with signed-off
+   * figures, so it is the only year lib/recompute can process anyway — but it is
+   * unconfirmed, and confirming it is a real follow-up.
+   */
+  taxYearSource?: "stated" | "assumed";
+  /**
    * Income tax regime the estimate was computed against ("rest_of_uk" |
    * "scotland"), chosen on the calculator.
    *
@@ -273,6 +288,10 @@ export class SupabaseLeadStore implements LeadStore {
         // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
         // there is no lead without a year to fall back for.
         tax_year: lead.taxYear,
+        // Stated-vs-assumed provenance for tax_year (see Lead). `?? null` because this
+        // insert names its columns — an omitted key is silently dropped, and NULL means
+        // "predates this column", distinct from an explicit 'assumed'.
+        tax_year_source: lead.taxYearSource ?? null,
         tax_region: lead.taxRegion ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.

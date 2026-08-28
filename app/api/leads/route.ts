@@ -119,6 +119,9 @@ export async function POST(request: Request) {
     // reaches here. Still never affects the estimate, which is always computed on the
     // signed-off 2025/26 rates.
     taxYear: body.taxYear,
+    // STATED, not assumed: this endpoint is the calculator's capture step, and the
+    // year came off a selector the subbie used. The lead-form path writes "assumed".
+    taxYearSource: "stated",
     // Which income tax regime the estimate used. Validated against the offered
     // regions rather than trimmed-and-trusted like taxYear: an unrecognised value
     // here would be a claim about which band table produced the figure, so anything
