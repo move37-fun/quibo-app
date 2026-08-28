@@ -14,6 +14,11 @@
  * Output: 12 monthly PDFs covering tax year 2025/26 (6 Apr 2025 → 5 Apr 2026),
  * plus expected.json (what a correct parse should return) for verification.
  *
+ * ⚠️ IF YOU CHANGE THE MONEY STORY BELOW, copy the emitted expected.json over
+ * test/fixtures/specimen-bank-statements.expected.json — that fixture is what
+ * gen-statements.verify.test.ts checks by default, and the two silently drift
+ * otherwise. The script prints the reminder when it finishes.
+ *
  * The bank and the account holder are FICTIONAL and every page is watermarked as
  * specimen test data — these must never be passable as a genuine bank document.
  * Merchant narratives are real trade suppliers on purpose: the categorise step is
@@ -341,5 +346,8 @@ const totalIn = statements.reduce((s, x) => s + x.totalInPence, 0);
 console.log(
   `\n12 files → ${OUT_DIR}\n` +
     `money in  £${fmt(totalIn)}   money out £${fmt(totalOut)}\n` +
-    `opening   £${fmt(OPENING_BALANCE_PENCE)}   closing   £${fmt(statements.at(-1).closingBalancePence)}`,
+    `opening   £${fmt(OPENING_BALANCE_PENCE)}   closing   £${fmt(statements.at(-1).closingBalancePence)}\n\n` +
+    "If you changed the money story, copy expected.json over\n" +
+    "test/fixtures/specimen-bank-statements.expected.json — the verify test reads\n" +
+    "that fixture by default, and the two drift silently otherwise.",
 );

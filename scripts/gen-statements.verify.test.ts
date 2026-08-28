@@ -8,12 +8,12 @@
  * generator misread — the 0-or-1-day gap allowance, say — fails here rather than
  * silently on production as an `unreconciled` batch with no visible error.
  *
- * Reads expected.json from the generator's output directory, so it verifies the
- * files that actually exist rather than a copy of the data.
+ * Reads the IN-REPO fixture by default so it is hermetic on a fresh checkout; point
+ * STATEMENTS_DIR at a generator output directory to verify a freshly generated set
+ * instead. See EXPECTED_FILE below.
  */
 
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
@@ -23,9 +23,28 @@ import {
 } from "@/lib/statement-parse/bank-statement";
 import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 
-const OUT_DIR =
-  process.env.STATEMENTS_DIR ??
-  join(homedir(), "Downloads", "quibo-rehearsal-statements");
+/**
+ * Where the expected parse comes from.
+ *
+ * DEFAULT is the IN-REPO fixture, so this suite is hermetic and passes on a fresh
+ * CI checkout. It previously defaulted to the generator's output directory under
+ * ~/Downloads, which meant `readFileSync` threw at module load anywhere the
+ * generator had not been run — the whole file erroring with "no tests" rather
+ * than failing an assertion.
+ *
+ * Set STATEMENTS_DIR to a generator output directory to verify a FRESHLY
+ * generated set instead. If you change the money story in gen-statements.mjs,
+ * re-run it and copy its expected.json over the fixture, or the two drift.
+ */
+const EXPECTED_FILE = process.env.STATEMENTS_DIR
+  ? join(process.env.STATEMENTS_DIR, "expected.json")
+  : join(
+      import.meta.dirname,
+      "..",
+      "test",
+      "fixtures",
+      "specimen-bank-statements.expected.json",
+    );
 
 type ExpectedStatement = Pick<
   ParsedBankStatement,
@@ -38,7 +57,7 @@ type ExpectedStatement = Pick<
 >;
 
 const expected: ExpectedStatement[] = JSON.parse(
-  readFileSync(join(OUT_DIR, "expected.json"), "utf8"),
+  readFileSync(EXPECTED_FILE, "utf8"),
 );
 
 /** The two fields the generator omits because no reconcile rule reads them. */
