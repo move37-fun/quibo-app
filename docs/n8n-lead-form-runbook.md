@@ -20,40 +20,48 @@ npm run import:lead-cohort -- --create-batch \
   --imported-by you@example.com \
   --consent-statement-file ./fb-form-consent.txt \
   --consent-statement-source meta_form_definition \
+  --whatsapp-named-in-consent true \
   --yes
 ```
 
 - `--consent-statement-file` must hold the **verbatim** wording shown on the live
   Facebook form at the time it was checked — not a paraphrase, and not the wording of an
-  earlier or draft version of the form. This is what `whatsappNamedInConsent` is derived
-  from downstream (Task 7's route reads it off the batch, never off the request), so an
-  inaccurate snapshot silently mis-decides whether WhatsApp may be used for every lead
-  this batch ever accounts for.
-- **Eyeball the derived value on the FIRST lead of a new batch, before letting the rest
-  of the batch flow — and check it in BOTH directions.** `consentNamesWhatsApp`
-  (`lib/lead-form/consent-wording.ts`) reads the snapshotted wording and decides whether
-  the unattended sender may open WhatsApp at all. Read the first row's `messageSent` in
-  the sheet, and `whatsapp_opt_in` on the lead (`true` = the wording named the channel,
-  `NULL` = it did not), against what the form actually says. The two directions are not
-  the same job and only one of them is recoverable:
+  earlier or draft version of the form. It is the **evidence** behind the consent these
+  leads gave, and behind the `--whatsapp-named-in-consent` declaration below — nothing
+  parses it, but a wrong snapshot means the declaration was made against wording the
+  leads never saw, and a third-party form cannot be re-read historically.
+- **`--whatsapp-named-in-consent` is REQUIRED, and it is a legal judgement you are
+  making — not a box to tick past.** Read the Facebook form's wording yourself and answer
+  one question: **does it name WhatsApp as a channel WE may use to contact THEM,
+  unconditionally?** Pass `true` or `false` (exactly those words — `yes`, `1` and a bare
+  flag are all refused, because a value we had to interpret is not a declaration). It is
+  stored on the batch and read directly by the sender; **nothing parses the wording**.
+  Two generations of pattern-matching were tried here and each shipped a defect in the
+  unrecoverable direction, which is why this is now a human's call, recorded once per
+  campaign alongside the wording that evidences it.
 
-  - **A `true` is the one that can hurt someone.** Do not accept it because it looks
-    right — read the snapshotted wording and satisfy yourself it names WhatsApp as a
-    channel **we** may use to contact **them**, **unconditionally**. A wrong `true`
-    means we message people on a channel their consent never covered: not a nuisance,
-    an unlawful send under UK GDPR Art. 6/7 and a WhatsApp Business Policy breach, and
-    it cannot be taken back once the message lands. The wordings that look like consent
-    and are not: an inbound offer ("you can message **us** on WhatsApp"), a separate
-    field's label ("would you like us to message you on WhatsApp?"), a channel offered
-    only to people who **separately opt in**, and a **third party** named as the sender.
-    If the wording is any of those, stop the batch — do not let the rest flow.
-  - **A `false` costs a message, not a person.** The matcher errs towards not sending,
-    so an oddly-phrased but perfectly valid statement can come back `false` and the
-    whole batch is captured silently with `messageSent: false` and no WhatsApp. Known
-    cases: a "reply STOP to stop WhatsApp messages" line, and a statement that both
-    grants the channel and separately offers it as an inbound one. That is a matcher
-    problem to fix in code — **never** a reason to reword the snapshot, which must stay
-    verbatim.
+  These all look like consent and are **`false`**:
+
+  | Wording | Why it is not permission |
+  | --- | --- |
+  | "You can message **us** on WhatsApp if you have questions." | an inbound channel we offer, not permission to initiate |
+  | "Would you like us to message you on WhatsApp?" | a separate optional field's label |
+  | "…only to customers who **separately opt in**." | conditional on a second act this lead has not performed |
+  | "**Third parties** will contact you on WhatsApp." | says nothing about what Quibo may do |
+  | "We will **not** contact you on WhatsApp." | the opposite of permission |
+
+  **Both directions cost something, and only one is recoverable.** A wrong **`true`**
+  means we message people on a channel their consent never covered — an unlawful send
+  under UK GDPR Art. 6/7 and a WhatsApp Business Policy breach, and it cannot be taken
+  back once the message lands. A wrong **`false`** means the batch is captured with
+  `messageSent: false` and nobody gets a WhatsApp; the leads and their upload links still
+  exist, and a human can send by hand. **When you are unsure, pass `false`** and ask.
+
+  It is nullable in the database and NULL means *never declared* — every batch minted
+  before the column existed, and every CSV import, which is not asked. **The sender
+  treats NULL as `false`**, so an undeclared batch is never messaged. That is the safe
+  default, not a bug to work around: declare the batch properly rather than backfilling
+  the column.
 - `--consent-statement-source` is `meta_form_definition` if the wording was read
   straight from the form (preferred) or `operator_attestation` if a human is attesting
   to it (`not_captured` is not offered — a batch minted today has no excuse for not

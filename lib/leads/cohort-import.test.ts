@@ -276,6 +276,7 @@ describe("validateCreateBatchArgs", () => {
     importedBy: "gabriel@move37.fun",
     consentStatementFile: "./fb-form-consent.txt",
     consentStatementSource: "meta_form_definition",
+    whatsappNamedInConsent: "true",
   } as const;
 
   // This is the safety property the whole n8n integration rests on: minting a batch
@@ -290,7 +291,42 @@ describe("validateCreateBatchArgs", () => {
       importedBy: "gabriel@move37.fun",
       consentStatementFile: "./fb-form-consent.txt",
       consentStatementSource: "meta_form_definition",
+      whatsappNamedInConsent: true,
     });
+  });
+
+  // THE REFUSAL IS THE FEATURE: no declaration, no batch, no leads. It replaced two
+  // generations of regex that tried to read this off the wording and failed in both
+  // directions — a false positive there is an unlawful send, a false negative a silently
+  // unmessaged campaign. A human reads the form and says so, once per campaign.
+  it("REFUSES to mint a batch without --whatsapp-named-in-consent", () => {
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: undefined }),
+    ).toThrow(/--whatsapp-named-in-consent/);
+  });
+
+  it("REFUSES a bare --whatsapp-named-in-consent flag with no value", () => {
+    // parseArgs gives `true` for a valueless flag. Reading that as "yes" would let a
+    // typo grant a channel, so it counts as not provided.
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: true }),
+    ).toThrow(/--whatsapp-named-in-consent/);
+  });
+
+  it("REFUSES anything but exactly true or false — no truthiness", () => {
+    for (const value of ["yes", "y", "1", "TRUE", "no", "0"]) {
+      expect(() =>
+        validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: value }),
+      ).toThrow(/must be exactly "true" or "false"/);
+    }
+  });
+
+  it("records an explicit false as false, not as absent", () => {
+    // Three-state discipline: the operator read the wording and it does not name
+    // WhatsApp. That is a decision, and it must not look like "never asked".
+    expect(
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: "false" }),
+    ).toMatchObject({ whatsappNamedInConsent: false });
   });
 
   it("rejects --csv, naming why", () => {
@@ -308,6 +344,7 @@ describe("validateCreateBatchArgs", () => {
         importedBy: undefined,
         consentStatementFile: undefined,
         consentStatementSource: undefined,
+        whatsappNamedInConsent: undefined,
       }),
     ).toThrow(CohortImportError);
     expect(() =>
@@ -318,9 +355,10 @@ describe("validateCreateBatchArgs", () => {
         importedBy: undefined,
         consentStatementFile: undefined,
         consentStatementSource: undefined,
+        whatsappNamedInConsent: undefined,
       }),
     ).toThrow(
-      /--platform.*--imported-by.*--consent-statement-file.*--consent-statement-source/s,
+      /--platform.*--imported-by.*--consent-statement-file.*--consent-statement-source.*--whatsapp-named-in-consent/s,
     );
   });
 

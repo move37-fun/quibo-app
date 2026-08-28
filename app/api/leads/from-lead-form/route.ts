@@ -20,7 +20,6 @@
 import { NextResponse } from "next/server";
 import { normalizeE164 } from "@/lib/admin/phone";
 import { readEnv } from "@/lib/env";
-import { consentNamesWhatsApp } from "@/lib/lead-form/consent-wording";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
@@ -145,12 +144,20 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  // NOT `/whatsapp/i.test(...)`, which scored true on "we will not contact you on
-  // WhatsApp". That was survivable while this value only coloured a column; it is the
-  // SEND DECISION now (lib/lead-form/intake.ts refuses outright when it is false), so
-  // the match has to require an affirmative mention and veto a negated one. The rule,
-  // and why it errs towards not sending, live with the matcher.
-  const whatsappNamedInConsent = consentNamesWhatsApp(batch.consentStatement);
+  // READ, never derived. Two generations of regex tried to infer this from the
+  // snapshotted wording and both shipped defects in the unrecoverable direction — a
+  // substring test read "we will NOT contact you on WhatsApp" as permission, and the
+  // matcher that replaced it read "you can message US on WhatsApp" (an inbound channel)
+  // as permission while refusing Quibo's own live web consent wording. This is the send
+  // decision, so it is a human's declaration, made once per campaign when the batch was
+  // minted alongside the wording that evidences it.
+  //
+  // `=== true` rather than a truthy check, because the column is THREE-STATE and NULL
+  // is the common case: a batch minted before the column existed, or a CSV import,
+  // which is never asked. NULL means NEVER DECLARED, and never asked means DO NOT SEND
+  // — the lead and its upload link are still created, only the WhatsApp message is
+  // withheld, and a human can send by hand once they have read the form.
+  const whatsappNamedInConsent = batch.whatsappNamedInConsent === true;
 
   const result = await runLeadFormIntake({
     // Stored VERBATIM, `l:` tag included — it is the idempotency key, and stripping it

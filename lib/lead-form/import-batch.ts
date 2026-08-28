@@ -1,11 +1,17 @@
 /**
  * Load the `lead_import_batches` row a Facebook lead-form submission points at.
  *
- * Exists so POST /api/leads/from-lead-form can derive `whatsappNamedInConsent` from
- * what the FORM's own consent wording actually said — snapshotted on the batch at
- * import/mint time — rather than from the request body or a hardcoded assumption. Same
+ * Exists so POST /api/leads/from-lead-form can read `whatsappNamedInConsent` from what
+ * the OPERATOR declared about the form's own consent wording — recorded on the batch at
+ * mint time — rather than from the request body or a hardcoded assumption. Same
  * reasoning as `consentMethod` on /api/leads: a caller must not be able to assert a
  * permission it did not obtain.
+ *
+ * The declaration is READ, never re-derived. Two generations of regex tried to infer it
+ * from `consent_statement` and both shipped defects in the unrecoverable direction; see
+ * the column comment in 20260828140000_lead_import_batches_whatsapp_named.sql. The
+ * statement is still snapshotted here, because it remains the evidence behind the
+ * declaration — it is simply not parsed.
  *
  * Uses the nullable `getServiceSupabase()`, never the throwing `getAdminSupabase()`:
  * this is reached by an unattended n8n webhook, which must never have a missing
@@ -29,8 +35,20 @@ export interface ImportBatch {
   /**
    * The verbatim wording snapshotted for this batch, or null when the batch's
    * `consent_statement_source` is 'not_captured' (e.g. the historical First-20 batch).
+   *
+   * EVIDENCE, not an input to any decision. Nothing parses it.
    */
   consentStatement: string | null;
+  /**
+   * The operator's declaration that the wording above names WhatsApp as a channel we
+   * may use to contact these leads, unconditionally.
+   *
+   * THREE-STATE, and `null` is carried through rather than flattened here: it means
+   * "never declared" (a batch minted before the column existed, or a CSV import, which
+   * does not ask), which is a different fact from an explicit `false` ("read it, it
+   * does not"). The route is where it collapses to a send decision — see there.
+   */
+  whatsappNamedInConsent: boolean | null;
 }
 
 export interface ImportBatchLookup {
@@ -52,7 +70,7 @@ export async function loadImportBatch(
   if (!client) return { batch: null, lookupFailed: true };
   const { data, error } = await client
     .from("lead_import_batches")
-    .select("id, consent_statement")
+    .select("id, consent_statement, whatsapp_named_in_consent")
     .eq("id", batchId)
     .maybeSingle();
   if (error) {
@@ -64,6 +82,8 @@ export async function loadImportBatch(
     batch: {
       id: data.id as string,
       consentStatement: (data.consent_statement as string | null) ?? null,
+      whatsappNamedInConsent:
+        (data.whatsapp_named_in_consent as boolean | null) ?? null,
     },
     lookupFailed: false,
   };

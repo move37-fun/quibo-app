@@ -309,6 +309,16 @@ export interface CreateBatchArgs {
   importedBy: string;
   consentStatementFile: string;
   consentStatementSource: StatementSource;
+  /**
+   * The operator's DECLARATION that the wording in --consent-statement-file names
+   * WhatsApp as a channel we may use to contact these leads, unconditionally.
+   *
+   * A judgement, not a derivation — see the column comment in
+   * 20260828140000_lead_import_batches_whatsapp_named.sql for the two regex matchers
+   * that were tried and failed in both directions. Required, and non-boolean input is
+   * refused rather than coerced.
+   */
+  whatsappNamedInConsent: boolean;
 }
 
 /** Raw CLI values as `parseArgs` in the script produces them: a string, `true` for a
@@ -334,6 +344,7 @@ export function validateCreateBatchArgs(args: {
   importedBy: RawArg;
   consentStatementFile: RawArg;
   consentStatementSource: RawArg;
+  whatsappNamedInConsent: RawArg;
 }): CreateBatchArgs {
   // This mode mints a provenance row only; it imports nobody, so a --csv makes no
   // sense here and combining the two would let an operator believe they had done both.
@@ -351,6 +362,9 @@ export function validateCreateBatchArgs(args: {
   const importedBy = nonEmpty(args.importedBy);
   const consentStatementFile = nonEmpty(args.consentStatementFile);
   const consentStatementSource = nonEmpty(args.consentStatementSource);
+  // A bare flag (`true`) is deliberately NOT accepted as "yes": this decides whether an
+  // unattended sender opens a channel, so it has to be typed out either way.
+  const whatsappNamed = nonEmpty(args.whatsappNamedInConsent);
 
   const missing: string[] = [];
   if (!cohort) missing.push("--cohort");
@@ -358,6 +372,7 @@ export function validateCreateBatchArgs(args: {
   if (!importedBy) missing.push("--imported-by");
   if (!consentStatementFile) missing.push("--consent-statement-file");
   if (!consentStatementSource) missing.push("--consent-statement-source");
+  if (!whatsappNamed) missing.push("--whatsapp-named-in-consent");
 
   if (missing.length > 0) {
     throw new CohortImportError(
@@ -379,11 +394,26 @@ export function validateCreateBatchArgs(args: {
     );
   }
 
+  // Exactly "true" or "false", nothing else. No truthiness, no "yes"/"y"/"1": an
+  // operator who typed something we had to interpret has not made a declaration, and a
+  // wrong interpretation here is an unlawful send.
+  if (whatsappNamed !== "true" && whatsappNamed !== "false") {
+    throw new CohortImportError(
+      `--whatsapp-named-in-consent must be exactly "true" or "false" (got ` +
+        `"${whatsappNamed}"). It records YOUR reading of the wording in ` +
+        "--consent-statement-file: does it name WhatsApp as a channel we may use to " +
+        "contact these leads, unconditionally? An inbound offer (message US on " +
+        "WhatsApp), a separate optional field, a channel behind a further opt-in, and " +
+        "a third party as the sender are all false.",
+    );
+  }
+
   return {
     cohort: cohort as string,
     platform: platform as string,
     importedBy: importedBy as string,
     consentStatementFile: consentStatementFile as string,
     consentStatementSource: consentStatementSource as StatementSource,
+    whatsappNamedInConsent: whatsappNamed === "true",
   };
 }

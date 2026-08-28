@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-08-28-facebook-lead-form-automation-design.md`
 
-> **AMENDED 2026-08-28, after the whole-branch review — do not execute the original code blocks.** The review found that the spec's positive WhatsApp consent gate ("`whatsapp_opt_in` is true ONLY if the Facebook form's consent wording names WhatsApp… if the wording omits WhatsApp, step 4 must not run at all") was **specified but never built**: this plan's Task 6 stored the state correctly and then sent anyway, because `whatsAppSendAllowed` deliberately allows `null` ("never asked"), so the app's only unattended sender failed OPEN over a whole batch. Task 7's `/whatsapp/i` substring test was the second half of the same hole — it scores true on "we will **not** contact you on WhatsApp", which is harmless while it only colours a column and is a message to a real person once it becomes the send decision. The gate is now built (positive check alongside the untouched decline lookup, both required) and the matcher extracted to `lib/lead-form/consent-wording.ts`; Task 13's step 7 was also narrowed, since its early return blocked questions that were answerable all along. **The code blocks below have been corrected to match what shipped**, so nobody has to diff this plan against the branch to find out it was amended. The spec was right throughout and is unchanged; this plan was what under-specified it.
+> **AMENDED 2026-08-28, after the whole-branch review — do not execute the original code blocks.** The review found that the spec's positive WhatsApp consent gate ("`whatsapp_opt_in` is true ONLY if the Facebook form's consent wording names WhatsApp… if the wording omits WhatsApp, step 4 must not run at all") was **specified but never built**: this plan's Task 6 stored the state correctly and then sent anyway, because `whatsAppSendAllowed` deliberately allows `null` ("never asked"), so the app's only unattended sender failed OPEN over a whole batch. Task 7's `/whatsapp/i` substring test was the second half of the same hole — it scores true on "we will **not** contact you on WhatsApp", which is harmless while it only colours a column and is a message to a real person once it becomes the send decision. The gate is now built — a positive check alongside the untouched decline lookup, both required. **A second amendment on the same day replaced the derivation entirely:** two generations of regex matcher were tried (`lib/lead-form/consent-wording.ts`) and each shipped a defect in the unrecoverable direction, the second one refusing Quibo's own live web consent wording while accepting "you can message **us** on WhatsApp". That file is **deleted**. The value is now an explicit operator DECLARATION — `lead_import_batches.whatsapp_named_in_consent`, required by `--create-batch` and read as a stored boolean by the route, with NULL treated as false. Do not reintroduce a matcher, as a fallback or a hint: a second, unreliable opinion beside a declared fact is how the unreliable one comes back. Task 13's step 7 was also narrowed, since its early return blocked questions that were answerable all along. **The code blocks below have been corrected to match what shipped**, so nobody has to diff this plan against the branch to find out it was amended. The spec was right throughout and is unchanged; this plan was what under-specified it.
 
 ## Global Constraints
 
@@ -38,7 +38,7 @@
 | `app/api/leads/route.ts` | MODIFY — web capture writes `taxYearSource: "stated"` |
 | `scripts/import-lead-cohort.mjs` | MODIFY — `--create-batch` mode (no CSV) |
 | `lib/lead-form/intake.ts` | CREATE — the sequence: account → lead → link → audit → send |
-| `lib/lead-form/consent-wording.ts` | CREATE — `consentNamesWhatsApp`, the pure affirmative-mention matcher |
+| `supabase/migrations/20260828140000_lead_import_batches_whatsapp_named.sql` | CREATE — `whatsapp_named_in_consent`, declared not derived |
 | `app/api/leads/from-lead-form/route.ts` | CREATE — auth, parse, delegate to `intake.ts` |
 | `app/api/admin/cis-documents/revoke/route.ts` | CREATE — admin revoke, fail-closed on audit |
 | `lib/privacy/erasure-map.ts` | MODIFY — declare `auth.users` as a store holding lead data |
@@ -855,11 +855,10 @@ git commit -m "feat(lead-form): add the Facebook lead intake sequence"
 **Files:**
 - Create: `app/api/leads/from-lead-form/route.ts`
 - Create: `app/api/leads/from-lead-form/route.test.ts`
-- Create: `lib/lead-form/consent-wording.ts` — `consentNamesWhatsApp`, the pure matcher
-- Create: `lib/lead-form/consent-wording.test.ts`
+- Create: `supabase/migrations/20260828140000_lead_import_batches_whatsapp_named.sql`
 
 **Interfaces:**
-- Consumes: `runLeadFormIntake` (Task 6); `consentNamesWhatsApp` (below).
+- Consumes: `runLeadFormIntake` (Task 6); `lead_import_batches.whatsapp_named_in_consent`.
 - Produces: `POST /api/leads/from-lead-form`, `Authorization: Bearer $LEAD_FORM_TOKEN`.
 
 - [ ] **Step 1: Write the failing auth tests**
@@ -917,12 +916,16 @@ export async function POST(request: Request) {
   if (!batch) {
     return NextResponse.json({ ok: false, error: "Unknown batch." }, { status: 400 });
   }
-  // NOT a bare `/whatsapp/i.test(...)`: a negated mention scores true, so
-  // "We will not contact you on WhatsApp" would read as permission — and since the
-  // intake now SENDS on this value, that is a message to someone explicitly told we
-  // would not send one. consentNamesWhatsApp requires an affirmative clause and lets a
-  // negated mention veto the statement; it errs towards NOT sending.
-  const whatsappNamedInConsent = consentNamesWhatsApp(batch.consentStatement);
+  // READ, never derived. Two regex matchers were tried and each shipped a defect in the
+  // unrecoverable direction — a substring test read "we will NOT contact you on
+  // WhatsApp" as permission; its replacement read "you can message US on WhatsApp" as
+  // permission while REFUSING Quibo's own live consent wording. The operator declares
+  // this once per campaign when minting the batch.
+  //
+  // `=== true` because the column is THREE-STATE: NULL means never declared (a batch
+  // predating the column, or a CSV import, which is not asked), and never asked means
+  // DO NOT SEND.
+  const whatsappNamedInConsent = batch.whatsappNamedInConsent === true;
 
   const result = await runLeadFormIntake({
     leadgenId: String(body.leadgenId).trim(),
@@ -948,18 +951,28 @@ export async function POST(request: Request) {
 - [ ] **Step 4: Add the idempotency and consent tests**
 
 ```ts
-it("leaves whatsapp_opt_in unset when the form's consent never named WhatsApp", async () => {
-  h.batch.consentStatement = "I agree Quibo can contact me by email.";
+it("passes the operator's TRUE declaration through, so the send can happen", async () => {
+  h.batch.whatsappNamedInConsent = true;
+  await POST(authed(SECRET, validBody));
+  expect(h.intake.runLeadFormIntake).toHaveBeenCalledWith(
+    expect.objectContaining({ whatsappNamedInConsent: true }),
+  );
+});
+
+// The whole rule, now that nothing parses the wording: true sends, false does
+// not, NULL does not. Note the statement below CONTAINS the word "WhatsApp" and
+// reads as an inbound offer — the shape both regex matchers got wrong.
+it("does NOT send when the operator declared false", async () => {
+  h.batch.whatsappNamedInConsent = false;
+  h.batch.consentStatement = "You can message us on WhatsApp if you have questions.";
   await POST(authed(SECRET, validBody));
   expect(h.intake.runLeadFormIntake).toHaveBeenCalledWith(
     expect.objectContaining({ whatsappNamedInConsent: false }),
   );
 });
 
-// The case a bare substring test gets WRONG, and the reason the matcher exists.
-it("refuses a NEGATED mention rather than reading it as permission", async () => {
-  h.batch.consentStatement =
-    "We may contact you by phone or email. We will not contact you on WhatsApp.";
+it("does NOT send when the declaration is NULL — never asked means do not send", async () => {
+  h.batch.whatsappNamedInConsent = null;
   await POST(authed(SECRET, validBody));
   expect(h.intake.runLeadFormIntake).toHaveBeenCalledWith(
     expect.objectContaining({ whatsappNamedInConsent: false }),
@@ -967,10 +980,10 @@ it("refuses a NEGATED mention rather than reading it as permission", async () =>
 });
 ```
 
-The matcher itself (`lib/lead-form/consent-wording.ts`) is pure and gets its own
-`consent-wording.test.ts` — affirmative wording, contracted and contrastive negations,
-`other than`, an incidental brand mention, spelling variants, and a null
-(`not_captured`) statement.
+The declaration itself is refused at mint time, not here: `validateCreateBatchArgs`
+(pure, no I/O) rejects a `--create-batch` run with no `--whatsapp-named-in-consent`, a
+bare flag, or anything but exactly `true`/`false`. No declaration, no batch, no leads —
+tested in `lib/leads/cohort-import.test.ts`.
 
 - [ ] **Step 5: Run everything**
 

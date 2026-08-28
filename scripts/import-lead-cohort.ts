@@ -57,7 +57,17 @@
  *     --imported-by you@example.com \
  *     --consent-statement-file ./fb-form-consent.txt \
  *     --consent-statement-source meta_form_definition \
+ *     --whatsapp-named-in-consent true|false \
  *     [--yes]
+ *
+ * --whatsapp-named-in-consent is REQUIRED here and is YOUR reading of the wording in
+ * --consent-statement-file: does it name WhatsApp as a channel WE may use to contact
+ * THEM, unconditionally? It is a declaration, not a derivation — two regex matchers
+ * were tried and each shipped a defect in the unrecoverable direction (see the column
+ * comment in 20260828140000_lead_import_batches_whatsapp_named.sql). It decides whether
+ * the unattended n8n sender opens WhatsApp for every lead this batch accounts for, so:
+ * an inbound offer ("message US on WhatsApp"), a separate optional field, a channel
+ * behind a further opt-in, and a third party named as the sender are all `false`.
  */
 
 import { createHash } from "node:crypto";
@@ -138,6 +148,11 @@ interface BatchRow {
   campaign_name: string;
   consent_statement: string;
   consent_statement_source: string;
+  // NO whatsapp_named_in_consent here, deliberately: only --create-batch asks for the
+  // declaration, because only that channel (the n8n lead-form webhook) has an unattended
+  // sender behind it. A CSV import leaves the column NULL — never declared — and the
+  // sender treats NULL as false, so a CSV cohort is never messaged on the strength of a
+  // declaration nobody made.
   privacy_notice_url: string | null;
   export_filename: string;
   export_sha256: string;
@@ -172,6 +187,7 @@ async function runCreateBatch(
       importedBy: args["imported-by"],
       consentStatementFile: args["consent-statement-file"],
       consentStatementSource: args["consent-statement-source"],
+      whatsappNamedInConsent: args["whatsapp-named-in-consent"],
     });
   } catch (error) {
     if (error instanceof CohortImportError) fail(error.message);
@@ -202,6 +218,12 @@ async function runCreateBatch(
     `  consent wording   ${statement.length} chars (${validated.consentStatementSource})`,
   );
   console.info(`  imported by       ${validated.importedBy}`);
+  // Printed as loudly as the target host, because it is the operator's own declaration
+  // and this is their last chance to catch a mistyped one before it becomes the standing
+  // permission for every lead this batch ever accounts for.
+  console.info(
+    `  WhatsApp named    ${validated.whatsappNamedInConsent ? "YES — the unattended sender MAY message these leads" : "no — these leads are never messaged on WhatsApp"}`,
+  );
   // Printed loudly for the same reason as the CSV path: TARGET is one env var away from
   // being the wrong project, and this writes a row a real customer journey depends on.
   console.info(`  TARGET            ${new URL(url).host}`);
@@ -223,6 +245,9 @@ async function runCreateBatch(
     campaign_name: null,
     consent_statement: statement,
     consent_statement_source: validated.consentStatementSource,
+    // DECLARED, never derived from the statement above — see the column comment in
+    // 20260828140000_lead_import_batches_whatsapp_named.sql.
+    whatsapp_named_in_consent: validated.whatsappNamedInConsent,
     privacy_notice_url: null,
     export_filename: null,
     export_sha256: null,

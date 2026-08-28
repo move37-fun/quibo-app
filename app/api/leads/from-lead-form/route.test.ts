@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *      email;
  *   3. an unparseable mobile is refused rather than handed to Twilio as junk;
  *   4. `leadgenId` reaches the intake sequence VERBATIM (no `l:` stripping);
- *   5. `whatsappNamedInConsent` comes from the BATCH's snapshotted wording, never the
+ *   5. `whatsappNamedInConsent` comes from the BATCH's stored declaration, never the
  *      body; an unknown batch is a 400 (permanent), a FAILED lookup is a 503
  *      (retryable) — the two must not collapse into one response;
  *   6. `consentAt` is passed through only when it parses, normalised to UTC;
@@ -23,9 +23,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   batchLookup: {
-    batch: { id: "batch-1", consentStatement: "WhatsApp" } as {
+    batch: {
+      id: "batch-1",
+      consentStatement: "WhatsApp",
+      whatsappNamedInConsent: true as boolean | null,
+    } as {
       id: string;
       consentStatement: string | null;
+      whatsappNamedInConsent: boolean | null;
     } | null,
     lookupFailed: false,
   },
@@ -84,6 +89,7 @@ beforeEach(() => {
     batch: {
       id: "batch-1",
       consentStatement: "…phone, text, email or WhatsApp.",
+      whatsappNamedInConsent: true,
     },
     lookupFailed: false,
   };
@@ -201,9 +207,20 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
     expect(h.runLeadFormIntake).not.toHaveBeenCalled();
   });
 
-  it("derives whatsappNamedInConsent: true when the batch's wording names WhatsApp", async () => {
+  // ---- The WhatsApp send decision -----------------------------------------
+  //
+  // READ from the batch, never re-derived from the wording. Two generations of regex
+  // tried to infer it and both shipped defects in the unrecoverable direction, so the
+  // operator declares it once per campaign when they mint the batch. These three tests
+  // are the whole rule: true sends, false does not, NULL does not.
+
+  it("passes the operator's TRUE declaration through, so the send can happen", async () => {
     h.batchLookup = {
-      batch: { id: "batch-1", consentStatement: "…contact you by WhatsApp." },
+      batch: {
+        id: "batch-1",
+        consentStatement: "…contact you by WhatsApp.",
+        whatsappNamedInConsent: true,
+      },
       lookupFailed: false,
     };
     await POST(authed(SECRET));
@@ -212,30 +229,16 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
     );
   });
 
-  it("leaves whatsapp_opt_in unset when the form's consent never named WhatsApp", async () => {
-    h.batchLookup = {
-      batch: {
-        id: "batch-1",
-        consentStatement: "I agree Quibo can contact me by email.",
-      },
-      lookupFailed: false,
-    };
-    await POST(authed(SECRET));
-    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
-      expect.objectContaining({ whatsappNamedInConsent: false }),
-    );
-  });
-
-  it("refuses a NEGATED mention rather than reading it as permission", async () => {
-    // The bug a bare /whatsapp/i had: this wording scored true, and since the intake
-    // now SENDS on this value that would have messaged someone explicitly told we
-    // would not. The matcher's own cases live in lib/lead-form/consent-wording.test.ts;
-    // this pins that the route actually goes through it.
+  it("does NOT send when the operator declared false", async () => {
+    // They read the form and it does not name WhatsApp. Note the statement below DOES
+    // contain the word, and reads as an inbound offer — which is exactly the shape both
+    // regex matchers got wrong, and exactly why nothing parses it any more.
     h.batchLookup = {
       batch: {
         id: "batch-1",
         consentStatement:
-          "We may contact you by phone or email. We will not contact you on WhatsApp.",
+          "You can message us on WhatsApp if you have any questions.",
+        whatsappNamedInConsent: false,
       },
       lookupFailed: false,
     };
@@ -245,9 +248,17 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
     );
   });
 
-  it("treats a null (not_captured) statement as not naming WhatsApp", async () => {
+  it("does NOT send when the declaration is NULL — never asked means do not send", async () => {
+    // The common case, and the one that must fail safe: a batch minted before the
+    // column existed, or a CSV import, which is never asked. NULL is a different fact
+    // from an explicit false, which is why the column stays three-state — but both
+    // collapse to "no send" here.
     h.batchLookup = {
-      batch: { id: "batch-1", consentStatement: null },
+      batch: {
+        id: "batch-1",
+        consentStatement: "…phone, text, email or WhatsApp.",
+        whatsappNamedInConsent: null,
+      },
       lookupFailed: false,
     };
     await POST(authed(SECRET));
@@ -258,7 +269,11 @@ describe("POST /api/leads/from-lead-form — consent comes from the batch, not t
 
   it("ignores any whatsappNamedInConsent the caller tries to assert in the body", async () => {
     h.batchLookup = {
-      batch: { id: "batch-1", consentStatement: "email only" },
+      batch: {
+        id: "batch-1",
+        consentStatement: "email only",
+        whatsappNamedInConsent: false,
+      },
       lookupFailed: false,
     };
     // Deliberately probing that a caller-supplied value is ignored — validBody's
