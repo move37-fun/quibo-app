@@ -222,6 +222,28 @@ describe("/dashboard/questions", () => {
     expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
   });
 
+  it("shows the existing 'checking' progress copy, and no authorise control, while uploaded statements are unprocessed", async () => {
+    // Task 13: a figure computed here would omit every bank-derived expense —
+    // a lower refund than the subbie is owed, invisibly. So this state must
+    // read as "still in progress", never as "nothing outstanding" or a final
+    // figure, and it must not offer the authorise button at all (the
+    // server-side refusal in POST /api/dashboard/authorise is the backstop,
+    // not the only guard).
+    loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
+    expect(
+      screen.getByText(/we.re going through your statements/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
+    expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
+    expect(screen.queryByTestId("questions")).toBeNull();
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
   it("asks a real per-merchant question when proposals are ready", async () => {
     loadCaseProposals.mockResolvedValue({
       kind: "ready",

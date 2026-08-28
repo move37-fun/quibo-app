@@ -24,6 +24,10 @@ import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
+// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
+// upload link ("We're going through your statements") — reused here rather
+// than writing new copy, per Task 13.
+import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -98,6 +102,30 @@ export default async function QuestionsPage({
               Something went wrong on our side. Please refresh in a minute —
               nothing you&apos;ve already answered has been lost.
             </p>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  // Statements were uploaded but have not become claims yet (unreconciled,
+  // incomplete, or not yet categorised — see case-proposals.ts). Rendering a
+  // final figure here would omit that spend and understate the refund
+  // without the customer ever seeing anything was missing, so this shows the
+  // same "checking" progress copy the pre-account upload link already uses
+  // and, critically, offers no authorise control — the server-side guard in
+  // POST /api/dashboard/authorise refuses this state too, but the screen
+  // must not even present the option.
+  if (loaded.kind === "awaiting_processing") {
+    const { title, body } = CASE_STAGE_COPY.checking;
+    return (
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>{title}</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>{body}</p>
           </CardContent>
         </Card>
       </main>
