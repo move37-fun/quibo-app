@@ -349,8 +349,33 @@ submits statements" (`Ms9HbPrPEdxzNvthNek7fi`) — was parked to Someday in the 
 reprioritisation that raised payment to a priority. Those two decisions contradict each
 other.
 
-Recommendation: **un-park it and treat it as part of this work.** The alternative is
-accepting a human step in the middle of the paid journey and making it fast and visible
-rather than invisible. Either is defensible; leaving it parked while calling the journey
-automated is not. Flagged for Gabriel's decision — the plan carries it as a distinct,
-skippable task so the choice stays reversible.
+### ✅ DECIDED 2026-08-28 — the auto-trigger stays PARKED, and the click is made visible
+
+Gabriel's call: leave `Ms9HbPrPEdxzNvthNek7fi` in Someday. The operator click stays in the
+middle of the paid journey, deliberately.
+
+That is defensible, but only with the second half done — a hidden human step in a journey
+we describe as automated is what is not defensible. Investigating what "make it visible"
+actually costs found it is **much smaller than expected**, because most of it already
+exists:
+
+- **The customer-facing copy is already honest.** `lib/case-status/progress.ts` carries
+  three evidenced stages (`awaiting_documents` → `documents_received` → `checking`), and
+  the `checking` copy already says "We're going through your statements". No customer is
+  told anything untrue by the click existing.
+- **`CASE_RESPONSE_TIME` is deliberately `null`**, with `nextStepLine` degrading to
+  grammatical copy rather than "we'll be back to you in ." So we promise no turnaround we
+  cannot keep. Setting it is Aaron's call and is NOT part of this work — but note that
+  while the click is manual, any figure agreed there is a promise about **staff
+  responsiveness**, not about software.
+
+**The one real gap: nothing tells staff a document arrived.** Neither
+`app/api/cis-documents/submit` nor `app/api/bank-statements/submit-by-token` notifies
+anyone. So the click that gates a subbie's ability to pay depends on somebody happening to
+open the admin dashboard. With ads running and leads arriving outside UK hours, that is
+the step most likely to stall silently — and it stalls *after* the subbie has done
+everything asked of them, which is the worst possible place to lose someone.
+
+Resolution: an internal alert on successful upload (plan Task 12). Small, reuses the
+proven Twilio sender, and fail-soft — an alert that fails must never break a customer's
+upload.

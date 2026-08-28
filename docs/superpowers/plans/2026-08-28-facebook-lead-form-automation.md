@@ -42,6 +42,9 @@
 | `app/api/upload/sign-in-link/route.ts` | CREATE — token → fresh magic link, emailed |
 | `components/upload/NextStepsPanel.tsx` | CREATE — post-upload steps, £10, one-tap sign-in |
 | `components/cis-documents/CisUploadForm.tsx` | MODIFY — render the panel on success |
+| `lib/ops/notify.ts` | CREATE — fail-soft staff alert when documents arrive |
+| `app/api/cis-documents/submit/route.ts` | MODIFY — fire the alert on success |
+| `app/api/bank-statements/submit-by-token/route.ts` | MODIFY — fire the alert on success |
 | `docs/n8n-lead-form-runbook.md` | CREATE — the workflow, secrets, and the go-live order |
 
 ---
@@ -1339,24 +1342,127 @@ git commit -m "docs(lead-form): add the n8n workflow and go-live runbook"
 
 ---
 
-### Task 12 (DECISION REQUIRED — do not start without Gabriel's answer)
+### Task 12: Alert staff when documents land
 
-**Un-park "Trigger parse and categorise automatically when a customer submits statements" (`Ms9HbPrPEdxzNvthNek7fi`).**
+**DECIDED 2026-08-28 (Gabriel): the auto-categorise trigger stays PARKED.** `Ms9HbPrPEdxzNvthNek7fi` remains in Someday, so the operator click stays in the middle of the paid journey by choice.
 
-This task is listed but deliberately unwritten, because it needs a decision rather than an implementer.
+This task is the other half of that decision, and it is small. `AI_PARSE_ENABLED` and `EXPENSE_CATEGORISE_ENABLED` are both admin-triggered, so the click that lets a subbie reach questions → authorise → charge depends on somebody opening the admin dashboard. **Nothing currently tells anyone a document arrived.** With ads running and leads arriving outside UK hours, that step stalls silently — and it stalls *after* the subbie has done everything asked of them, which is the worst place in the funnel to lose someone.
 
-`AI_PARSE_ENABLED` and `EXPENSE_CATEGORISE_ENABLED` are set in production, but both are **admin-triggered** — nothing fires on upload. The live-questions step is fed by the proposals that pass produces, and `lib/recompute` turns confirmed claims plus answers into the figure the subbie authorises, which is the moment the card is charged.
+Not in scope, because it is already correct: the customer-facing copy. `lib/case-status/progress.ts` already carries three evidenced stages and already says "We're going through your statements", and `CASE_RESPONSE_TIME` is deliberately `null` so we promise no turnaround we cannot keep. Do not touch either.
 
-So an operator click sits between "documents uploaded" and "customer can pay". A subbie whose statements were never categorised can still reach the questions page — the unconditional questions are asked regardless — but would authorise a figure with turnover and essentially no expenses. That is a materially worse refund, and the second-check materials rule (zero tolerance, fires on any shortfall) would flag it.
+**Files:**
+- Create: `lib/ops/notify.ts`
+- Create: `lib/ops/notify.test.ts`
+- Modify: `app/api/cis-documents/submit/route.ts`
+- Modify: `app/api/bank-statements/submit-by-token/route.ts`
 
-**The contradiction:** that task was parked to Someday in the same reprioritisation that raised payment to a priority.
+**Interfaces:**
+- Consumes: `sendSmsMessage` from `lib/whatsapp/send.ts` (existing).
+- Produces: `notifyOpsDocumentsReceived(leadId: string, kind: "cis" | "bank"): Promise<void>` — never throws, never returns a failure the caller must handle.
 
-Two defensible resolutions:
+- [ ] **Step 1: Write the failing test**
 
-1. **Un-park it and build it here.** The journey becomes genuinely unattended.
-2. **Accept the human step and make it visible.** Keep it manual, but surface "waiting for us" honestly in `CaseProgress` and alert staff when statements land.
+```ts
+it("never throws when the alert fails, so an upload cannot be broken by it", async () => {
+  h.send.sendSmsMessage.mockRejectedValue(new Error("twilio down"));
+  // The customer has already handed over their documents successfully. An ops
+  // alert is OUR convenience; letting it surface as an upload failure would tell
+  // a subbie their statements did not arrive when they did.
+  await expect(notifyOpsDocumentsReceived("lead_1", "cis")).resolves.toBeUndefined();
+});
 
-Leaving it parked while describing the journey as automated is not defensible. Gabriel decides; whichever way, record the decision in the spec.
+it("sends no PII — a lead id only, never a name or a number", async () => {
+  await notifyOpsDocumentsReceived("lead_1", "bank");
+  const [, body] = h.send.sendSmsMessage.mock.calls[0];
+  expect(body).toContain("lead_1");
+  expect(body).toMatch(/bank/i);
+});
+
+it("does nothing when no ops number is configured", async () => {
+  h.env.OPS_ALERT_NUMBER = undefined;
+  await notifyOpsDocumentsReceived("lead_1", "cis");
+  expect(h.send.sendSmsMessage).not.toHaveBeenCalled();
+});
+```
+
+- [ ] **Step 2: Run and confirm they fail**
+
+Run: `rtk proxy npx vitest run lib/ops/notify.test.ts`
+Expected: FAIL — module not found.
+
+- [ ] **Step 3: Implement it**
+
+```ts
+/**
+ * Tell whoever is on duty that a subbie's documents have arrived.
+ *
+ * WHY THIS EXISTS. Parse and categorise are admin-triggered by choice (the
+ * auto-trigger, Ms9HbPrPEdxzNvthNek7fi, is parked). That click is what lets a
+ * customer reach their questions, their figure, and the card step — so until
+ * someone presses it, a subbie who has done everything we asked can go no further.
+ * Before this, nothing announced that the wait had started.
+ *
+ * SMS rather than WhatsApp: this goes to a member of staff outside any 24-hour
+ * window, and SMS has no window at all, so it needs no approved template.
+ *
+ * NO PII, deliberately. The alert carries a lead id and which kind of document
+ * arrived — enough to act on from the admin dashboard, and nothing that turns a
+ * staff member's phone into a place customer data is retained.
+ *
+ * FAIL-SOFT, ALWAYS. It swallows every error and returns void: the caller is a
+ * customer-facing upload route that has already succeeded, and an alert failure
+ * must never be reported to a subbie as a failed upload.
+ */
+import { readEnv } from "@/lib/env";
+import { sendSmsMessage } from "@/lib/whatsapp/send";
+
+export async function notifyOpsDocumentsReceived(
+  leadId: string,
+  kind: "cis" | "bank",
+): Promise<void> {
+  const to = readEnv("OPS_ALERT_NUMBER");
+  // Unset means "alerts are off", not an error — local dev and preview have no
+  // number, and an upload must behave identically there.
+  if (!to) return;
+
+  const what = kind === "cis" ? "CIS documents" : "bank statements";
+  try {
+    await sendSmsMessage(
+      to,
+      `Quibo: ${what} received for lead ${leadId}. Run parse + categorise so they can be asked their questions.`,
+    );
+  } catch (error) {
+    console.error("[ops] documents-received alert failed", { leadId, kind, error });
+  }
+}
+```
+
+- [ ] **Step 4: Fire it from both submit routes**
+
+At the end of each route, AFTER the submission has been persisted and the success response is determined — never before, or a failed submission would announce itself:
+
+```ts
+  // Fire-and-forget: awaited so the Worker is not torn down mid-request, but its
+  // result is deliberately ignored (the function never rejects).
+  await notifyOpsDocumentsReceived(leadId, "cis"); // "bank" in the statements route
+```
+
+- [ ] **Step 5: Confirm an alert failure cannot change the customer's response**
+
+Add a route-level test asserting the route still returns its success status when `notifyOpsDocumentsReceived` is made to reject. This is the property that matters; the unit test above proves the helper, this proves the wiring.
+
+- [ ] **Step 6: Document the secret**
+
+Add `OPS_ALERT_NUMBER` to `docs/n8n-lead-form-runbook.md` alongside the others, with the reminder that `wrangler secret put` needs a real terminal or it uploads an empty string and still prints success.
+
+- [ ] **Step 7: Run everything and commit**
+
+```bash
+rtk proxy npx vitest run lib/ops app/api/cis-documents app/api/bank-statements
+rtk proxy npm run typecheck && rtk proxy npm run lint
+git add lib/ops app/api/cis-documents/submit/route.ts app/api/bank-statements/submit-by-token/route.ts docs/n8n-lead-form-runbook.md
+git commit -m "feat(ops): alert staff when a subbie's documents arrive"
+```
 
 ---
 
@@ -1370,6 +1476,6 @@ Leaving it parked while describing the journey as automated is not defensible. G
 
 **Fixed during review:** `LeadFormIntakeInput` was missing `whatsappNamedInConsent`, which T6's implementation and T7's route both pass. Added to the interface with the three-state rule documented on it, so an executor reading T6 alone cannot mistake `false` for "declined".
 
-**Placeholder scan:** clean. Every code step carries real code; T12 is intentionally unwritten and labelled a decision rather than a task, because writing steps for it would presume the answer.
+**Placeholder scan:** clean. Every task now carries real code, T12 included — Gabriel decided on 2026-08-28 to keep the auto-categorise trigger parked, so T12 became the other half of that decision (alert staff when documents land) rather than an open question.
 
 **Type consistency, second pass:** `createCustomerAccount(email, name)` is defined in T8 and called in T6 with the same argument order. `POST /api/upload/sign-in-link` returns `{ ok, maskedEmail }` in T9 and is consumed with exactly those fields in T10's component. `NextStepsPanel` takes `{ token }` in T10's tests, its implementation, and the `CisUploadForm` call site.
