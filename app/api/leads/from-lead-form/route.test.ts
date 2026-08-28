@@ -1,0 +1,297 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * This route is thin by design: auth, parsing, the batch-level consent lookup, and
+ * response mapping. Everything it hands off to is mocked — `runLeadFormIntake`
+ * (Task 6, tested on its own in lib/lead-form/intake.test.ts) and `loadImportBatch`
+ * — so what's under test here is the route's OWN contract:
+ *
+ *   1. unset/wrong secret locks the door (unset means locked, not open);
+ *   2. required fields are validated, INCLUDING an all-whitespace name;
+ *   3. an unparseable mobile is refused rather than handed to Twilio as junk;
+ *   4. `leadgenId` reaches the intake sequence VERBATIM (no `l:` stripping);
+ *   5. `whatsappNamedInConsent` comes from the BATCH's snapshotted wording, never the
+ *      body, and an unknown batch is a 400;
+ *   6. `consentAt` is passed through only when it parses, normalised to UTC;
+ *   7. `refused` is mapped to a distinct, loud status; `duplicate` is a 200, not an
+ *      error.
+ */
+const h = vi.hoisted(() => ({
+  env: {} as Record<string, string | undefined>,
+  batch: { id: "batch-1", consentStatement: "WhatsApp" } as {
+    id: string;
+    consentStatement: string | null;
+  } | null,
+  runLeadFormIntake: vi.fn(),
+}));
+
+vi.mock("@/lib/env", () => ({
+  readEnv: (key: string) => h.env[key],
+}));
+
+vi.mock("@/lib/lead-form/import-batch", () => ({
+  loadImportBatch: async (_batchId: string) => h.batch,
+}));
+
+vi.mock("@/lib/lead-form/intake", () => ({
+  runLeadFormIntake: (input: unknown) => h.runLeadFormIntake(input),
+}));
+
+import { POST } from "./route";
+
+const SECRET = "s3cret";
+const URL = "http://localhost/api/leads/from-lead-form";
+
+/** A complete, valid submission; each test overrides just the field under test. */
+function validBody(overrides: Record<string, unknown> = {}) {
+  return {
+    leadgenId: "l:1234567890",
+    name: "Dave Plumber",
+    // A genuinely valid UK mobile — NOT Ofcom's reserved 07700 900xxx "drama" range,
+    // which normalizeE164 correctly rejects and would make this fixture pass vacuously.
+    mobile: "+447911123456",
+    email: "dave@example.com",
+    batchId: "batch-1",
+    ...overrides,
+  };
+}
+
+function authed(
+  token: string | undefined,
+  body: Record<string, unknown> = validBody(),
+): Request {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token !== undefined) headers.authorization = `Bearer ${token}`;
+  return new Request(URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+beforeEach(() => {
+  h.env = { LEAD_FORM_TOKEN: SECRET };
+  h.batch = {
+    id: "batch-1",
+    consentStatement: "…phone, text, email or WhatsApp.",
+  };
+  h.runLeadFormIntake.mockReset().mockResolvedValue({
+    status: "created",
+    leadId: "lead-1",
+    link: "https://quibo.co.uk/upload/tok-1",
+    messageSent: true,
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("POST /api/leads/from-lead-form — auth", () => {
+  it("refuses when the secret is unset (unset means locked, not open)", async () => {
+    h.env.LEAD_FORM_TOKEN = undefined;
+    const res = await POST(authed("anything"));
+    expect(res.status).toBe(401);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("refuses a wrong secret", async () => {
+    const res = await POST(authed("wrong"));
+    expect(res.status).toBe(401);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request with no Authorization header at all", async () => {
+    const res = await POST(authed(undefined));
+    expect(res.status).toBe(401);
+  });
+
+  it("accepts the right secret", async () => {
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /api/leads/from-lead-form — parsing", () => {
+  it("400s on invalid JSON", async () => {
+    const res = await POST(
+      new Request(URL, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${SECRET}`,
+          "Content-Type": "application/json",
+        },
+        body: "{not json",
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it.each(["leadgenId", "name", "mobile", "email", "batchId"])(
+    "400s when %s is missing",
+    async (field) => {
+      const body: Record<string, unknown> = validBody();
+      delete body[field];
+      const res = await POST(authed(SECRET, body));
+      expect(res.status).toBe(400);
+      expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+    },
+  );
+
+  it("400s when name is whitespace-only (would greet the subbie with nothing)", async () => {
+    const res = await POST(authed(SECRET, validBody({ name: "   " })));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("400s on a mobile that doesn't parse (Ofcom's reserved drama range)", async () => {
+    const res = await POST(
+      authed(SECRET, validBody({ mobile: "07700 900123" })),
+    );
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("normalises a valid mobile to E.164 before handing it to the intake sequence", async () => {
+    await POST(authed(SECRET, validBody({ mobile: "07911 123456" })));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ mobile: "+447911123456" }),
+    );
+  });
+});
+
+describe("POST /api/leads/from-lead-form — leadgenId is the idempotency key", () => {
+  it("passes leadgenId through VERBATIM, l: tag included", async () => {
+    await POST(authed(SECRET, validBody({ leadgenId: "l:998877665544" })));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ leadgenId: "l:998877665544" }),
+    );
+  });
+});
+
+describe("POST /api/leads/from-lead-form — consent comes from the batch, not the body", () => {
+  it("400s on an unknown batch, without calling the intake sequence", async () => {
+    h.batch = null;
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("derives whatsappNamedInConsent: true when the batch's wording names WhatsApp", async () => {
+    h.batch = { id: "batch-1", consentStatement: "…contact you by WhatsApp." };
+    await POST(authed(SECRET));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ whatsappNamedInConsent: true }),
+    );
+  });
+
+  it("leaves whatsapp_opt_in unset when the form's consent never named WhatsApp", async () => {
+    h.batch = {
+      id: "batch-1",
+      consentStatement: "I agree Quibo can contact me by email.",
+    };
+    await POST(authed(SECRET));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ whatsappNamedInConsent: false }),
+    );
+  });
+
+  it("treats a null (not_captured) statement as not naming WhatsApp", async () => {
+    h.batch = { id: "batch-1", consentStatement: null };
+    await POST(authed(SECRET));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ whatsappNamedInConsent: false }),
+    );
+  });
+
+  it("ignores any whatsappNamedInConsent the caller tries to assert in the body", async () => {
+    h.batch = { id: "batch-1", consentStatement: "email only" };
+    // Deliberately probing that a caller-supplied value is ignored — validBody's
+    // overrides are untyped (Record<string, unknown>), so this is not a type error.
+    await POST(authed(SECRET, validBody({ whatsappNamedInConsent: true })));
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ whatsappNamedInConsent: false }),
+    );
+  });
+});
+
+describe("POST /api/leads/from-lead-form — consentAt", () => {
+  it("passes a parseable timestamp through, normalised to UTC", async () => {
+    await POST(
+      authed(SECRET, validBody({ consentAt: "2026-08-20T10:15:00+02:00" })),
+    );
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ consentAt: "2026-08-20T08:15:00.000Z" }),
+    );
+  });
+
+  it("omits an unparseable consentAt rather than passing junk through", async () => {
+    await POST(authed(SECRET, validBody({ consentAt: "not-a-date" })));
+    const call = h.runLeadFormIntake.mock.calls[0][0];
+    expect(call.consentAt).toBeUndefined();
+  });
+
+  it("omits consentAt when the sheet doesn't provide one", async () => {
+    await POST(authed(SECRET, validBody()));
+    const call = h.runLeadFormIntake.mock.calls[0][0];
+    expect(call.consentAt).toBeUndefined();
+  });
+});
+
+describe("POST /api/leads/from-lead-form — response mapping", () => {
+  it("200s a fresh capture", async () => {
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json).toEqual({
+      ok: true,
+      status: "created",
+      leadId: "lead-1",
+      link: "https://quibo.co.uk/upload/tok-1",
+      messageSent: true,
+    });
+  });
+
+  it("200s a duplicate, so n8n does not treat a retry as a failure", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "duplicate",
+      leadId: "lead-1",
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      status: "duplicate",
+      leadId: "lead-1",
+    });
+  });
+
+  it("503s audit_unavailable — loud, and terminal (the lead is already inserted)", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "audit_unavailable",
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "audit_unavailable" });
+  });
+
+  it("500s not_configured — loud, not silently swallowed", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "not_configured",
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: "not_configured" });
+  });
+
+  it("500s a generic failure", async () => {
+    h.runLeadFormIntake.mockResolvedValue({
+      status: "refused",
+      reason: "failed",
+    });
+    const res = await POST(authed(SECRET));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ ok: false, error: "failed" });
+  });
+});

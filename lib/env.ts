@@ -228,6 +228,14 @@ export interface AppEnv {
    * categorising are two distinct disclosures with two distinct go-live decisions.
    */
   EXPENSE_CATEGORISE_ENABLED?: string;
+  /**
+   * Shared secret gating POST /api/leads/from-lead-form — the unattended n8n webhook
+   * that turns a Facebook lead-ads sheet row into a captured lead. SERVER-ONLY,
+   * DELIBERATELY SEPARATE from CIS_OPS_TOKEN: revoking one door must never close the
+   * other. Without this gate the route would be an open lead-insertion (and
+   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
+   */
+  LEAD_FORM_TOKEN?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
