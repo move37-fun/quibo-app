@@ -20,11 +20,14 @@ immediately and automatically, rather than a human doing it days later.
 ## Scope
 
 In: a Facebook Instant Form submission becomes a lead, an upload link, and a delivered
-WhatsApp message, with uploaded files attached to the right lead.
+WhatsApp message, with uploaded files attached to the right lead — **and a clear, deliberate
+route from that upload to paying us through the app** (see "Payment" below, added
+2026-08-28).
 
 Out, and deliberately: STOP/opt-out handling (a hard precondition, tracked separately as
-`M4J2Rm7hRTcLWfjqxxkvWd` and dated the same week); Stripe payment links inside WhatsApp
-(raised in the call, not part of this ask); per-creative *arrival* attribution
+`M4J2Rm7hRTcLWfjqxxkvWd` and dated the same week); Stripe payment links sent *inside*
+WhatsApp (raised in the call — the payment surface here stays the dashboard, which is where
+the mandate and the authorise step already live); per-creative *arrival* attribution
 (`6XXJDgpZ1CFR6XXzQmQZx8`).
 
 ## Architecture
@@ -196,9 +199,83 @@ Mirroring `app/api/cis-documents/link/route.test.ts`:
 - audit failure -> 503 and no link in the body
 - send failure -> lead and link still persisted
 
-## Open item
+## n8n is CLOUD — resolved 2026-08-28, and it carries a compliance obligation
 
-**Is n8n self-hosted or n8n Cloud?** Self-hosted adds no sub-processor. n8n Cloud does —
-name, phone and email transit it — which means `config/subprocessors.ts` and the privacy
-policy change in the same commit, per the discipline already applied to Anthropic and
-Stripe. This does not block the build; it blocks the campaign going live.
+Confirmed by Gabriel: **n8n Cloud, not self-hosted.** Every lead's name, phone number and
+email address therefore transits a third party we do not control.
+
+That makes n8n a **sub-processor**, with the same treatment already applied to Anthropic
+and Stripe: an entry in `config/subprocessors.ts` marked `active`, and the privacy policy
+updated in the SAME commit. Precedent: `config/subprocessors.ts` flipped Stripe to
+`active` *ahead* of the first chargeable lead rather than after.
+
+⚠️ **This blocks the campaign going live, not the build.** Ship the code behind it, but no
+real lead may flow through n8n until the disclosure is published. Getting that backwards
+means processing personal data through an undisclosed processor.
+
+Also note the Google Sheet itself: it holds name, phone and email in a Google Workspace
+document. Restrict sharing to named accounts (James, David, Gabriel), never
+"anyone with the link".
+
+## Payment — the journey a subbie takes to paying us
+
+Added 2026-08-28 on Gabriel's instruction: subcontractors must pay through the app, the
+route to payment must be obvious, and the value must be legible before the card comes out.
+
+### What is already built, and is live
+
+The payment rail is **not** the gap. `BILLING_ENABLED` is `true`, the card mandate form is
+mounted in the dashboard authorisation step, and the charge fires at
+`POST /api/dashboard/authorise`. `CardMandateForm` already carries the three sentences that
+matter: what the fee is, that nothing is taken now, that the trigger is "once we hand you
+your completed return", that "if we never produce your return, you are never charged", and
+the disclosure that the statement line reads MOVE37 before QUIBO.
+
+**£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is `false`,
+so `resolveCohortForLead` gives every new lead `LAUNCH_COHORT`, whatever the served count.
+The £49/£99 bands cannot be handed out until someone flips that line in a PR. Plan against
+£10 and do not write copy promising a band no lead can be assigned.
+
+### The actual gap
+
+A Facebook lead reaches `/upload/[token]`, uploads, and **stops**. The only route onward is
+one line of small text at the foot of that page — *"Want to follow your claim without this
+link? Sign in"* — framed as a convenience for tracking, not as the next step. It was added
+to stop the page being a cul-de-sac, and for that it works; it is not a call to action.
+
+So the journey has a live payment rail and a live upload flow with no deliberate join
+between them. That join is what this section adds:
+
+1. **On successful upload, replace the form with a "what happens next" panel** that names
+   the three remaining steps (we check your documents → you answer a few questions → you
+   approve your figure and we prepare your return) and states the £10 fee and its trigger
+   up front. Value before price, and no surprises at the card step.
+2. **Promote the account step from a footnote to the primary action** on that panel —
+   "Create your account to see your refund" — because the dashboard is where questions,
+   the figure and the payment live.
+3. **Follow up on WhatsApp when documents land but no account is created.** The template
+   rail already exists; this is the same mechanism as the day-2/day-3 reminders.
+
+### ⚠️ An operator click still sits between upload and payment
+
+`EXPENSE_CATEGORISE_ENABLED` and `AI_PARSE_ENABLED` are set in production, but both are
+**admin-triggered** — nothing fires on upload. The live-questions step is fed by the
+proposals that pass produces, and `lib/recompute` turns confirmed claims plus answers into
+the figure the subbie authorises, which is the moment the card is charged.
+
+A subbie whose statements were never parsed and categorised can still reach the questions
+page (the unconditional questions are asked regardless) but would authorise a figure with
+turnover and essentially no expenses — a materially worse refund, which the second-check
+materials rule (zero tolerance, fires on any shortfall) would flag anyway.
+
+**So "subcontractors pay through the app" is not unattended today**, and the task that
+would remove that click — "Trigger parse and categorise automatically when a customer
+submits statements" (`Ms9HbPrPEdxzNvthNek7fi`) — was parked to Someday in the same
+reprioritisation that raised payment to a priority. Those two decisions contradict each
+other.
+
+Recommendation: **un-park it and treat it as part of this work.** The alternative is
+accepting a human step in the middle of the paid journey and making it fast and visible
+rather than invisible. Either is defensible; leaving it parked while calling the journey
+automated is not. Flagged for Gabriel's decision — the plan carries it as a distinct,
+skippable task so the choice stays reversible.
