@@ -1,11 +1,21 @@
 # n8n workflows
 
-Importable n8n Cloud workflows. These are **exports, not the source of truth** — the
-running workflow lives in n8n Cloud, and this directory is how it gets reviewed in a
-PR and rebuilt if the instance is lost. After changing the workflow in n8n, re-export
-it here in the same PR as any endpoint change it depends on.
+n8n Cloud workflow exports. These are **exports, not the source of truth** — the running
+workflow lives in n8n Cloud, and this directory is how it gets reviewed in a PR and
+rebuilt if the instance is lost. After changing the workflow in n8n, re-export it here in
+the same PR as any endpoint change it depends on.
 
 ## `facebook-leads-workflow.json`
+
+**This workflow already exists** on `move-37.app.n8n.cloud`, id **`VCvh0OvwyEa52rmo`** —
+[open it](https://move-37.app.n8n.cloud/workflow/VCvh0OvwyEa52rmo). It was built through
+the n8n MCP server on 31 Aug 2026 and this file is the export read back from the
+instance, so the two match byte for byte. **It is INACTIVE and has no credentials
+attached** — see below. Import this file only to rebuild it elsewhere.
+
+It landed in the **personal** project (`Gabriel Guérin <gabriel@move37.fun>`), not the
+**GABRIEL** team project where the Google Sheets, Twilio and WhatsApp credentials live.
+If a credential is not selectable from the node, move the workflow into GABRIEL.
 
 Watches the `facebook_leads` tab of the **Quibo_Leads** spreadsheet
 (`1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw`) and POSTs each new row to
@@ -43,11 +53,14 @@ prefix included) in `leads.consent_evidence_ref`, which carries a partial unique
 `400 leadgenId is required.`, which is the endpoint refusing to run unguarded rather
 than a bug to work around.
 
-⚠️ **`consent_at` must be TEXT, not a Google Sheets date cell.** A date-typed cell can
-arrive as a serial number, `Date.parse` rejects it, and the endpoint falls back to
-"now" **silently** — a processing timestamp then sits in `leads.consent_at`
-indistinguishable from a real form-submission time. Format the column as plain text and
-write ISO-8601 (`2026-09-01T10:04:15+01:00`).
+⚠️ **`consent_at` must not reach the endpoint as a serial number.** A Google Sheets
+date-typed cell is a number under the hood; `Date.parse` rejects it, and the endpoint
+then falls back to "now" **silently** — a processing timestamp sitting in
+`leads.consent_at` indistinguishable from a real form-submission time. The trigger is
+configured against this: `dateTimeRenderOption: "FORMATTED_STRING"` makes Google render
+dates as text rather than serials. **Do not change that option** — and, belt and braces,
+prefer a plain-text column holding ISO-8601 (`2026-09-01T10:04:15+01:00`), which is
+immune either way.
 
 `phone_number` may keep Meta's `p:` prefix (`p:+447831198019`) — `normalizeE164`
 parses it correctly, so it needs no cleaning.
@@ -65,14 +78,24 @@ the row on `id`:
 
 ### 2. n8n credentials
 
-Two, both referenced by placeholder id in the export — create them in n8n and re-select
-them on each node after importing:
+⚠️ **No credentials are attached to any node.** Nothing runs until all five are set —
+one on the trigger and one on each of the three Sheets nodes and the HTTP node. This is
+deliberate: a credential holds a secret, so it is created by a human in the n8n UI and
+never written into this file.
 
-- **Google Sheets OAuth2** ("Google Sheets (Quibo)") — used by the trigger and all
-  three update nodes.
-- **Header Auth** ("Quibo LEAD_FORM_TOKEN (staging)") — name `Authorization`, value
-  `Bearer <the LEAD_FORM_TOKEN for that environment>`. **Never paste the token into
-  the node itself**; a credential keeps it out of this exported JSON.
+**Two distinct Google credential TYPES are needed, and this catches people out.** The
+Sheets *trigger* authenticates with `googleSheetsTriggerOAuth2Api`, while the Sheets
+*action* nodes use `googleSheetsOAuth2Api` — different types, so an existing Sheets
+credential cannot be selected on the trigger. The instance already has
+**"Google Sheets account - gabriel@move37.fun"** (`googleSheetsOAuth2Api`) for the three
+update nodes; the trigger needs a **new** one authorised separately.
+
+The HTTP node uses **`httpTemplatedCustomAuth`**, not plain header auth. Create the
+credential with this template and put the token in the `api_key` field:
+
+```json
+{ "headers": { "Authorization": "Bearer {{api_key}}" } }
+```
 
 Give staging and production **separate** credentials holding **different** tokens. A
 staging token that also opens production turns a test run into real leads and real
@@ -80,11 +103,18 @@ WhatsApp messages.
 
 ### 3. Before switching it on
 
-1. Mint the batch (`--create-batch`, see the runbook) and paste the returned uuid over
+1. Add the `id` column to the sheet (see the warning above) plus the five write-back
+   columns.
+2. Set the five credentials.
+3. Mint the batch (`--create-batch`, see the runbook) and paste the returned uuid over
    `REPLACE_WITH_BATCH_UUID` in the **Capture lead in Quibo** node.
-2. Point the URL at the environment you mean. It ships pointing at **staging**.
-3. Confirm `/privacy` **on production** names n8n as a sub-processor. A disclosure that
+4. Point the URL at the environment you mean. It is set to **staging**.
+5. Confirm `/privacy` **on production** names n8n as a sub-processor. A disclosure that
    has not shipped satisfies nobody, and this pipeline moves lead PII through n8n Cloud.
+
+Only then activate it. The workflow is created **inactive**, and the trigger polls every
+minute the moment it is switched on — against a tab that already has rows, if you add the
+`id` column to one that is not empty.
 
 ### Why failures are recorded rather than retried
 
