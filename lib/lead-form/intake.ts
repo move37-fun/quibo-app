@@ -25,6 +25,7 @@ import { intakeTemplateSid } from "@/config/lead-form";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
+import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
@@ -32,7 +33,11 @@ import { getLeadStore } from "@/lib/leads/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { whatsAppSendAllowed } from "@/lib/whatsapp/opt-in";
 import { whatsAppOptInFor } from "@/lib/whatsapp/opt-in-lookup";
-import { sendWhatsAppTemplate } from "@/lib/whatsapp/send";
+import {
+  type SendResult,
+  senderE164,
+  sendWhatsAppTemplate,
+} from "@/lib/whatsapp/send";
 
 export interface LeadFormIntakeInput {
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
@@ -108,6 +113,105 @@ export type LeadFormIntakeResult =
        */
       retryable: boolean;
     };
+
+/**
+ * Record a DELIVERED outbound template in `whatsapp_messages`, mirroring what
+ * POST /api/admin/whatsapp/send writes for a staff-composed message.
+ *
+ * WHY THIS EXISTS: without it Twilio delivers a real message to a real person and
+ * nothing in the database says so. The admin lead page reads this table filtered on
+ * `lead_id`, so the WhatsApp/SMS card renders empty; `isWindowOpen` is measured over
+ * these same rows, so staff cannot even reply; and /api/twilio/status only ever UPDATEs
+ * a row matched on `twilio_sid`, so every delivery receipt for the message matches
+ * nothing and is silently discarded. The visible symptom is a thread that begins with
+ * the subbie's REPLY, because the inbound webhook does write its row.
+ *
+ * ONLY EVER CALLED FOR A SUCCESSFUL SEND, which is why it reads `sent` without
+ * re-checking `ok`. A failed send has no SID for a status callback to key on, and an
+ * outbound row would both display a message that never arrived and open the 24-hour
+ * reply window off a delivery that never happened. A failure is already reported to the
+ * caller and written to the sheet for a human to send by hand.
+ *
+ * Returns nothing on purpose — see the call site for why a failed insert must not
+ * change what the caller is told.
+ */
+async function recordOutboundTemplate(input: {
+  leadId: string;
+  to: string;
+  contentSid: string;
+  sent: SendResult;
+}): Promise<void> {
+  const { leadId, to, contentSid, sent } = input;
+  const twilioSid = sent.sid ?? null;
+  // Twilio returns the RENDERED text for a ContentSid send, and that is the only place
+  // we can get it: the template's wording lives in Twilio's Console and this app holds
+  // no local copy to render from (lib/whatsapp/templates.ts fetches them over the API).
+  // A null body therefore means Twilio omitted it, not that the message was empty — and
+  // the audit row's `templateSid` is the durable pointer back to the copy either way.
+  const body = sent.body ?? null;
+
+  const svc = getServiceSupabase();
+  const written = svc
+    ? await svc
+        .from("whatsapp_messages")
+        .insert({
+          lead_id: leadId,
+          direction: "outbound",
+          channel: "whatsapp",
+          from_number: senderE164(),
+          to_number: to,
+          body,
+          twilio_sid: twilioSid,
+          status: sent.status ?? "queued",
+          sent_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single()
+    : { data: null, error: { message: "Supabase is not configured." } };
+
+  const persisted = !written.error;
+  if (written.error) {
+    console.error(
+      "[lead-form] message sent but the row could not be persisted",
+      { lead: leadId, sid: twilioSid, error: written.error.message },
+    );
+  }
+
+  // The audit row is the backstop: it records that this person WAS contacted even when
+  // the message row above failed, which is the same reason the admin route writes one.
+  // NOT fail-closed, unlike the link mint earlier in this file — there is no credential
+  // left to withhold, because the message has already been delivered.
+  const recorded = await logAdminAction({
+    action: "message_sent",
+    // No human actor: this is the automation. `via` names it so the trail never implies
+    // a member of staff sent the message, matching upload_link_generated above.
+    actor: null,
+    subjectType: "message",
+    subjectId: persisted ? String(written.data?.id) : twilioSid,
+    leadId,
+    metadata: {
+      ...sendAuditMetadata({
+        channel: "whatsapp",
+        to,
+        // Length only, never the text — it already lives in the row above.
+        body: body ?? "",
+        persisted,
+        twilioSid,
+      }),
+      templateSid: contentSid,
+      via: "lead_form_automation",
+    },
+  });
+
+  if (!persisted && !recorded) {
+    // Both writes failed: a real person was messaged and nothing in the database says
+    // so. The Worker log is the last surviving record, as in the admin route.
+    console.error(
+      "[lead-form] message sent but neither the message row nor the audit row persisted",
+      { lead: leadId, sid: twilioSid },
+    );
+  }
+}
 
 export async function runLeadFormIntake(
   input: LeadFormIntakeInput,
@@ -346,6 +450,21 @@ export async function runLeadFormIntake(
     console.error("[lead-form] template send failed", {
       lead: saved.id,
       error: sent.error,
+    });
+  }
+
+  // Persist the message so the admin dashboard shows it, staff can reply within the
+  // 24-hour window, and Twilio's delivery receipts have a row to land on. Its outcome
+  // deliberately does NOT reach the return value: `messageSent` describes what TWILIO
+  // did, never what the database did. Reporting false after a real delivery would make
+  // n8n mark the sheet row for manual send, and a human would then message the same
+  // subbie a second time.
+  if (sent.ok) {
+    await recordOutboundTemplate({
+      leadId: saved.id,
+      to: input.mobile,
+      contentSid,
+      sent,
     });
   }
 

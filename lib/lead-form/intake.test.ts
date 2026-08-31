@@ -33,6 +33,12 @@ const h = vi.hoisted(() => ({
     mobile: string | null;
     whatsapp_opt_in: boolean | null;
   }[],
+  /** Captures the whatsapp_messages insert, and lets a test fail it. */
+  messageInsert: vi.fn(),
+  messageInsertResult: { data: { id: "msg-1" }, error: null } as {
+    data: { id: string } | null;
+    error: { message: string } | null;
+  },
 }));
 
 vi.mock("@/lib/auth/customer-account", () => ({
@@ -49,6 +55,7 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 vi.mock("@/lib/whatsapp/send", () => ({
   sendWhatsAppTemplate: (...args: unknown[]) => h.sendWhatsAppTemplate(...args),
+  senderE164: () => "+447700900000",
 }));
 vi.mock("@/config/lead-form", () => ({
   intakeTemplateSid: () => h.templateSid,
@@ -57,7 +64,17 @@ vi.mock("@/config/lead-form", () => ({
 // the decline-wins merge is actually exercised rather than assumed.
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => ({
-    from: () => ({ select: async () => ({ data: h.leadRows, error: null }) }),
+    from: (table: string) =>
+      table === "whatsapp_messages"
+        ? {
+            insert: (row: unknown) => {
+              h.messageInsert(row);
+              return {
+                select: () => ({ single: async () => h.messageInsertResult }),
+              };
+            },
+          }
+        : { select: async () => ({ data: h.leadRows, error: null }) },
   }),
 }));
 
@@ -88,6 +105,8 @@ beforeEach(() => {
     .mockResolvedValue({ ok: true, sid: "SM1" });
   // No row on file for this lead: "never asked", which allows.
   h.leadRows = [];
+  h.messageInsert.mockReset();
+  h.messageInsertResult = { data: { id: "msg-1" }, error: null };
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -383,5 +402,99 @@ describe("runLeadFormIntake", () => {
       "HX_intake",
       { "1": "Dave", "2": LINK },
     );
+  });
+});
+
+/**
+ * The send used to be fire-and-forget: Twilio delivered a real message to a real
+ * person and nothing in the database recorded it, so the admin lead page's
+ * WhatsApp/SMS card — which reads `whatsapp_messages` filtered on `lead_id` — was
+ * always empty, staff could not reply (the 24-hour window is measured over these
+ * rows), and every delivery receipt was discarded because /api/twilio/status only
+ * ever UPDATEs a row matched on `twilio_sid`.
+ *
+ * The old suite passed throughout, because it only ever asserted the returned
+ * `messageSent` boolean. These assert the ROW.
+ */
+describe("runLeadFormIntake message recording", () => {
+  it("records the delivered message so the admin dashboard can show it", async () => {
+    h.sendWhatsAppTemplate.mockResolvedValue({
+      ok: true,
+      sid: "SM123",
+      status: "queued",
+      body: "Hi Dave, it's Quibo — ...",
+    });
+
+    await runLeadFormIntake(input);
+
+    expect(h.messageInsert).toHaveBeenCalledTimes(1);
+    expect(h.messageInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lead_id: LEAD_ID,
+        direction: "outbound",
+        channel: "whatsapp",
+        to_number: input.mobile,
+        // Twilio's RENDERED text — the app holds no local copy of the template
+        // wording to reconstruct it from.
+        body: "Hi Dave, it's Quibo — ...",
+        // The key /api/twilio/status matches delivery receipts on. Without it the
+        // message can never move past "queued".
+        twilio_sid: "SM123",
+        status: "queued",
+      }),
+    );
+  });
+
+  it("writes a message_sent audit row naming the automation and the template", async () => {
+    await runLeadFormIntake(input);
+
+    const sent = h.logAdminAction.mock.calls
+      .map((call) => call[0] as Record<string, unknown>)
+      .find((entry) => entry.action === "message_sent");
+
+    expect(sent).toMatchObject({
+      action: "message_sent",
+      // No human actor: nothing in the trail may imply a member of staff sent it.
+      actor: null,
+      subjectType: "message",
+      leadId: LEAD_ID,
+    });
+    expect(sent?.metadata).toMatchObject({
+      channel: "whatsapp",
+      persisted: true,
+      templateSid: "HX_intake",
+      via: "lead_form_automation",
+    });
+  });
+
+  it("records nothing when the send failed", async () => {
+    h.sendWhatsAppTemplate.mockResolvedValue({ ok: false, error: "nope" });
+
+    const result = await runLeadFormIntake(input);
+
+    expect(result).toMatchObject({ messageSent: false });
+    // An outbound row here would show a message that never arrived AND open the
+    // 24-hour reply window off a delivery that never happened.
+    expect(h.messageInsert).not.toHaveBeenCalled();
+  });
+
+  it("still reports the message as SENT when the row could not be persisted", async () => {
+    h.messageInsertResult = { data: null, error: { message: "boom" } };
+
+    const result = await runLeadFormIntake(input);
+
+    // Load-bearing: `messageSent` describes what TWILIO did, never what the database
+    // did. Reporting false here would make n8n mark the sheet row for manual send and
+    // a human would message the same subbie a second time.
+    expect(result).toMatchObject({ status: "created", messageSent: true });
+
+    // The audit row is the backstop, and must say the message row did not survive.
+    const sent = h.logAdminAction.mock.calls
+      .map((call) => call[0] as Record<string, unknown>)
+      .find((entry) => entry.action === "message_sent");
+    expect(sent?.metadata).toMatchObject({
+      persisted: false,
+      to: input.mobile,
+    });
   });
 });
