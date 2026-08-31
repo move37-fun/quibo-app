@@ -104,22 +104,31 @@ credential cannot be selected on the trigger. The instance already has
 **"Google Sheets account - gabriel@move37.fun"** (`googleSheetsOAuth2Api`) for the three
 update nodes; the trigger needs a **new** one authorised separately.
 
-The HTTP node uses **Header Auth** (`httpHeaderAuth`) — two fields:
+The HTTP node uses **Custom Auth (templated)** (`httpTemplatedCustomAuth`). In the
+credential editor, the **Auth template** is:
 
-| Field | Value |
-| --- | --- |
-| Name | `Authorization` |
-| Value | `Bearer <the LEAD_FORM_TOKEN for that environment>` |
+```json
+{"headers":{"Authorization":"Bearer {{token}}"}}
+```
 
-The `Bearer ` prefix, with its trailing space, is part of the value — the route slices
-exactly seven characters off the header before comparing, so a value without it fails
-the compare and returns 401 like any wrong token.
+A field named `token` then appears. Put the **raw** `LEAD_FORM_TOKEN` in it.
 
-The n8n MCP server warns that this should be `httpTemplatedCustomAuth` instead. That
-guidance is about credentials created **through the MCP server**, which rejects new
-plain generic types; a human creating a Header Auth credential in the n8n UI is the
-ordinary path and works. It was templated originally and swapped because a JSON
-template is a worse thing to hand a person for what is one static header.
+⚠️ **No `Bearer ` prefix in the field** — the template supplies it. A field holding
+`Bearer abc…` sends `Authorization: Bearer Bearer abc…` and earns a 401 indistinguishable
+from a wrong token. (This is the reverse of plain Header Auth, where the prefix *is* part
+of the value — hence the trap.)
+
+Leave **Test URL**, **Accepted status codes** and **Documentation URL** blank. Test URL is
+particularly tempting and useless here: n8n would GET the endpoint, which exports POST
+only, so Next rejects the method before the handler runs and the 405 says nothing about
+the token. Prove it with a workflow run instead.
+
+**Do not "simplify" this to plain `httpHeaderAuth`.** It was tried on 31 Aug 2026, on the
+reasoning that two labelled fields beat a JSON template for a human — but n8n's credential
+setup for the HTTP Request node only offers the templated type for a *new* credential, so
+the node ended up unable to attach the credential the UI actually produces. The MCP
+server's `PLAIN_GENERIC_AUTH` warning says exactly this; it is right, and overriding it
+cost a round trip.
 
 Give staging and production **separate** credentials holding **different** tokens. A
 staging token that also opens production turns a test run into real leads and real

@@ -43,7 +43,7 @@
         "method": "POST",
         "url": "https://staging.quibo.co.uk/api/leads/from-lead-form",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "genericAuthType": "httpTemplatedCustomAuth",
         "sendBody": true,
         "bodyParameters": {
           "parameters": [
@@ -334,7 +334,7 @@
       "typeVersion": 1,
       "position": [-528, -240],
       "parameters": {
-        "content": "## Staging only — not ready for real leads\n\nOutstanding:\n- **Header Auth credential** on \"HTTP — Create Quibo Lead\": Name `Authorization`, Value `Bearer <staging LEAD_FORM_TOKEN>`.\n\nBefore ANY real lead:\n1. The batchId below is `fb-lead-form-staging-test`, whose consent wording is a DRAFT nobody was ever shown (see its notes column). Mint a fresh batch from the live Facebook form's verbatim wording and replace it.\n2. Point the URL at production, with its OWN token — never staging's.\n3. Confirm /privacy on production names n8n as a sub-processor.\n\nAlready handled: the sheet's `id` column (the idempotency key), `consent_at` read as FORMATTED_STRING so it cannot arrive as a serial number, and the Sheets credentials.",
+        "content": "## Staging only — not ready for real leads\n\nOutstanding:\n- **Custom Auth (templated) credential** on \"HTTP — Create Quibo Lead\". Auth template: `{\"headers\":{\"Authorization\":\"Bearer {{token}}\"}}` — then put the RAW token in the `token` field, with NO `Bearer ` prefix (the template adds it).\n\nBefore ANY real lead:\n1. The batchId below is `fb-lead-form-staging-test`, whose consent wording is a DRAFT nobody was ever shown (see its notes column). Mint a fresh batch from the live Facebook form's verbatim wording and replace it.\n2. Point the URL at production, with its OWN token — never staging's.\n3. Confirm /privacy on production names n8n as a sub-processor.\n\nAlready handled: the sheet's `id` column (the idempotency key), `consent_at` read as FORMATTED_STRING so it cannot arrive as a serial number, and the Sheets credentials.",
         "color": 3,
         "width": 580,
         "height": 200
