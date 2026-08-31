@@ -116,6 +116,27 @@ describe("the cta Button size", () => {
     ).not.toContain("mt-5");
   });
 
+  it("keeps its horizontal padding when a call site forces auto width", () => {
+    // Four call sites legitimately want an auto-width pill in a side-by-side row and
+    // pass w-auto to get it (StatementUploadForm ×2, CisUploadForm's retry,
+    // NextStepsPanel's "See my refund"). While the variant relied on w-full for its
+    // horizontal room, cancelling that left a rounded-full control with vertical
+    // padding and NONE horizontally, so the pill's curved ends cut into its own label.
+    // It only showed from sm: up, because those rows stack to full width on mobile and
+    // flex stretch hid it there.
+    render(
+      <Button size="cta" className="w-auto">
+        Add another account
+      </Button>,
+    );
+    const cls = screen.getByRole("button", {
+      name: "Add another account",
+    }).className;
+    expect(cls).toContain("w-auto");
+    expect(cls).not.toContain("w-full");
+    expect(cls).toContain("px-7");
+  });
+
   it("lets a block action hug its text when the layout needs it", () => {
     // The calculator's "know your numbers" disclosure is a subtle link that sits left
     // under a field rather than spanning the card.

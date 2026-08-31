@@ -40,12 +40,22 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
-        // The customer-flow primary action: a full-width brand pill. Promoted from a
-        // duplicated className string copy-pasted into four files, which overrode the
-        // whole size system including the radius. Deliberately carries no margin —
-        // spacing is the call site's job. `gap-2` is for the pending-state spinner:
-        // the base cva sets no gap, and only the `default`/`sm` sizes ship one.
-        cta: "h-auto w-full gap-2 rounded-full py-3.5 text-base font-bold",
+        // The customer-flow primary action: a brand pill, full-width by default.
+        // Promoted from a duplicated className string copy-pasted into four files, which
+        // overrode the whole size system including the radius. Deliberately carries no
+        // margin — spacing is the call site's job. `gap-2` is for the pending-state
+        // spinner: the base cva sets no gap, and only the `default`/`sm` sizes ship one.
+        //
+        // ⚠️ `px-7` IS LOAD-BEARING, even though it looks redundant next to `w-full`.
+        // Four call sites legitimately want an auto-width pill in a side-by-side row and
+        // pass `className="w-auto"` to get it — StatementUploadForm ×2, CisUploadForm's
+        // retry, and NextStepsPanel's "See my refund". Cancelling `w-full` used to leave
+        // a `rounded-full` control with vertical padding and NO horizontal padding, so
+        // the pill's curved ends cut into its own label. It only showed from `sm:` up,
+        // because those rows stack to full width on mobile and stretch hides it.
+        // With `w-full` the padding is invisible (the label is centred either way), so
+        // this costs the default case nothing. Do not "tidy" it away.
+        cta: "h-auto w-full gap-2 rounded-full px-7 py-3.5 text-base font-bold",
         // Dimensions for a full-width TEXT action stacked under a CTA — it pairs with
         // `variant="subtle-link"`, which is the only variant that paints nothing.
         //
