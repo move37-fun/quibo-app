@@ -130,6 +130,19 @@ A field named `token` then appears. Put the **raw** `LEAD_FORM_TOKEN` in it.
 from a wrong token. (This is the reverse of plain Header Auth, where the prefix *is* part
 of the value — hence the trap.)
 
+⚠️ **The token goes in the VALUE field, never in `Label`.** The editor has two screens and
+they are easy to confuse. **Edit setup** defines the *placeholder*: its `Label` is a
+human-readable name for the field (put `Token`), its `Hint` is help text, and the
+`Secret` / `Plain text` radio governs how the **value** is stored — not the label. The
+second screen is where the secret itself goes, in a masked input.
+
+A token typed into `Label` **leaks it**: the label is display metadata, rendered in clear
+text as the field's name on the value screen and to anyone who can view the credential,
+and it is not protected the way the value is. It happened on 31 Aug 2026. The tell is that
+the value screen's label reads as a base64 blob instead of the word "Token". Treat such a
+token as disclosed and rotate it — `openssl rand -base64 32`, `wrangler secret put`, then
+paste the new one into the value field.
+
 Leave **Test URL**, **Accepted status codes** and **Documentation URL** blank. Test URL is
 particularly tempting and useless here: n8n would GET the endpoint, which exports POST
 only, so Next rejects the method before the handler runs and the 405 says nothing about
