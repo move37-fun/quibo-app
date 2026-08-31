@@ -24,6 +24,10 @@ import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
+// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
+// upload link ("We're going through your statements") — reused here rather
+// than writing new copy, per Task 13.
+import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -35,6 +39,29 @@ import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The panel that stands in for the figure while `loadCaseProposals` reports
+ * `awaiting_processing` — shown ALONGSIDE the question runner, never instead of
+ * it (see the long comment at its call site for why the runner keeps rendering).
+ *
+ * Reuses `CASE_STAGE_COPY.checking` verbatim, the same wording CaseProgress
+ * already shows on the pre-account upload link, so this state never grows copy
+ * of its own and the two surfaces cannot drift.
+ */
+function CheckingNotice() {
+  const { title, body } = CASE_STAGE_COPY.checking;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">
+        <p>{body}</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default async function QuestionsPage({
   searchParams,
@@ -104,6 +131,30 @@ export default async function QuestionsPage({
     );
   }
 
+  // Statements were uploaded but have not become claims yet (unreconciled,
+  // incomplete, or not yet categorised — see case-proposals.ts).
+  //
+  // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
+  // version returned the "checking" card here and rendered nothing else, which
+  // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
+  // asks turnover_declared, use_of_home_hours, cis_materials_declared,
+  // disposal_proceeds and vehicle_roster UNCONDITIONALLY — none of them derive
+  // from a proposal — so blocking the runner stranded the subbie on questions
+  // they could have answered while their statements sat in the queue. It also
+  // put this page in direct contradiction with app/dashboard/page.tsx, which
+  // counts those same questions and offers "Answer them now": the overview's
+  // count and the runner it links to must never disagree, and keeping the
+  // runner is what makes the count TRUE rather than something to hide.
+  //
+  // What must NOT survive this state is the FIGURE: a recompute here would omit
+  // every bank-derived expense and understate the refund without the customer
+  // ever seeing anything was missing. So `AuthorisationFlow` is withheld and
+  // the same "checking" progress copy the pre-account upload link already uses
+  // stands in its place, explaining why. The server-side guard in
+  // POST /api/dashboard/authorise refuses this state too — that is the backstop,
+  // not the only guard.
+  const awaitingProcessing = loaded.kind === "awaiting_processing";
+
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
   const questions = buildQuestions(proposals, answers, locks, knownVehicles);
   // A merchant categorise attempted but couldn't rebuild into a usable
@@ -117,6 +168,19 @@ export default async function QuestionsPage({
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
   if (questions.length === 0) {
+    // Everything asked has been answered — but with statements still unprocessed
+    // there is no figure we would stand behind, so the authorise control never
+    // appears and the "checking" copy takes its place. This is the ONLY branch
+    // that state suppresses; the runner above it renders as normal.
+    if (awaitingProcessing) {
+      return (
+        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <CheckingNotice />
+        </main>
+      );
+    }
+
     // Everything asked has been answered, so this is where the figure itself
     // belongs — the step that turns answers into a number the customer can see.
     // Recompute REFUSES rather than approximating, so each refusal falls back
@@ -210,6 +274,13 @@ export default async function QuestionsPage({
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+      {/*
+        ABOVE the runner while statements are still being processed: the questions
+        below are answerable now, but the customer needs to know why answering them
+        all will not immediately produce a figure. Nothing is hidden — only the
+        authorise control is withheld, and it lives on the all-answered branch above.
+      */}
+      {awaitingProcessing ? <CheckingNotice /> : null}
       <LiveQuestionsFlow
         leadId={selectedCase.leadId}
         initialQuestions={questions}

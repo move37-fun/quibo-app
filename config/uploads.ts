@@ -9,7 +9,11 @@
 
 /** Link validity window — how long a minted upload link stays usable. */
 // 2026-07-20: widened 72h → 336h (14 days) so First-20 WhatsApp links survive a slow reply cycle.
-export const UPLOAD_TOKEN_TTL_HOURS = 336;
+// 2026-08-28: widened 336h → 2160h (90 days) for the Facebook lead-form automation, where
+// the link is the ONLY route back into the journey and subbies reply slowly. Safe to widen
+// only because revocation landed in the same change (cis_documents.revoked_at) — without an
+// off-switch this would make every minted link a 90-day capability we could not withdraw.
+export const UPLOAD_TOKEN_TTL_HOURS = 2160;
 
 /**
  * Plausible age bounds for a CIS subcontractor's date of birth (SA100 box 1). Used by the

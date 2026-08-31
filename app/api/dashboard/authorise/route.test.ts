@@ -414,12 +414,39 @@ describe("POST /api/dashboard/authorise", () => {
     expect(saveAuthorisation).not.toHaveBeenCalled();
   });
 
-  it("503s on a proposals read outage rather than authorising a partial figure", async () => {
-    // Missing proposals would simply be absent from box 20 — an under-claim
-    // that reconciles against everything else on the stored row.
+  it("refuses to authorise while uploaded statements are still unprocessed", async () => {
+    // The statements exist and their expenses are missing from any figure
+    // computed right now — authorising would charge for a return that
+    // silently omits them.
+    state.proposals = { kind: "awaiting_processing" };
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "statements_awaiting_processing",
+    });
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+  });
+
+  it("still authorises a subbie who never uploaded statements", async () => {
+    // Labour-only: no statements, no bank-derived expenses, and nothing wrong
+    // with that. Blocking here would strand them with no route forward.
+    state.proposals = { kind: "none" };
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(201);
+    expect(saveAuthorisation).toHaveBeenCalled();
+  });
+
+  it("refuses when the proposal read failed, rather than guessing", async () => {
+    // Fail-closed: we cannot tell whether expenses are missing, and the cost
+    // of being wrong is a customer paying for an understated return. Missing
+    // proposals would simply be absent from box 20 — an under-claim that
+    // reconciles against everything else on the stored row.
     state.proposals = { kind: "unavailable" };
     const res = await POST(post({ leadId: "lead-1" }));
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "statements_awaiting_processing",
+    });
     expect(saveAuthorisation).not.toHaveBeenCalled();
   });
 

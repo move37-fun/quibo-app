@@ -122,6 +122,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
 
   // ---- No foreign key: nothing touches these -----------------------------
   {
+    name: "auth.users",
+    kind: "table",
+    linkedBy: "email (no FK — matched, not referenced)",
+    disposition: "explicit",
+    why: "The Facebook lead-form automation pre-creates this account at intake, before the subbie ever meets a signup form, so it exists for every such lead — including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session. ⚠️ KNOWN RESIDUE, DOCUMENTED RATHER THAN FIXED: createCustomerAccount runs BEFORE the lead insert (lib/lead-form/intake.ts), so a save failure leaves an auth.users row with NO leads row at all. This entry matches on email, so an erasure request that starts from a lead cannot find it — there is nothing to start from. Such a row holds only the email and the name from the form, and the erasure mechanism (still unbuilt — docs/consent-withdrawal.md) will have to sweep auth.users by email independently of `leads` rather than deriving the address from one.",
+  },
+  {
     name: "parsed_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",

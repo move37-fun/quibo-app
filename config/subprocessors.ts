@@ -312,6 +312,63 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     verifiedAgainst:
       "Stripe privacy policy, International Data Transfers and US Consumer Privacy Notice sections: UK IDTA relied on for UK transfers. Entity confirmed as Companies House 08480771.",
   },
+  {
+    name: "n8n GmbH",
+    // Watches the Google Sheet that Meta's Instant Form / Google Sheets
+    // integration writes to, and calls POST /api/leads/from-lead-form. Every
+    // Facebook lead's name, phone number and email address therefore transits
+    // n8n's infrastructure before it reaches Quibo.
+    //
+    // n8n CLOUD, not self-hosted — confirmed by Gabriel, 28 Aug 2026.
+    // Self-hosted would not make n8n a sub-processor at all (the workflow
+    // would run on our own infrastructure); do not soften or remove this
+    // entry if the deployment model is ever assumed rather than checked
+    // against the live n8n workspace.
+    purpose:
+      "Lead-capture automation via n8n Cloud, forwarding your name, mobile number and email address from a Facebook lead form to Quibo",
+    // Deliberately just "European Union" — not "European Union (Microsoft
+    // Azure)". The only source that names a hosting provider is n8n's
+    // Security page, and this entry's evidence does not cite that provider
+    // claim, only the plain "hosted in the European Union" statement. Naming
+    // a provider `verifiedAgainst` does not actually support would be exactly
+    // the unverified-fact trap `confirmed` exists to catch.
+    location: "European Union",
+    // Recorded third-country DESPITE the EU-registered entity and EU-hosted
+    // platform claim — mirroring Supabase, which stays third-country despite
+    // EU storage because storage location alone does not settle jurisdiction.
+    // Two facts are NOT established (see verifiedAgainst): whether n8n GmbH
+    // has a US parent or affiliate with support access to the data, and
+    // which physical region our specific n8n Cloud instance processes in —
+    // n8n Cloud offers more than one region. `adequate` would be an
+    // assumption this file's own header warns against ("storage inside an
+    // adequate jurisdiction does NOT by itself make a vendor adequate").
+    // Over-disclosing the safeguard is the safe direction; under-disclosing
+    // it is the Art. 13(1)(f) gap this file exists to close.
+    jurisdiction: "third-country",
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    status: "active",
+    registrationNumber: "HRB 212509 B",
+    confirmed: true,
+    verifiedAgainst:
+      "n8n's sample Data Processing Agreement (linked from n8n.io/legal/data-processing-agreement/, " +
+      "Data_Processing_Agreement_n8n_Sample_590c8d703d.pdf), clause 1.1: \"'n8n' means N8N GMBH " +
+      "trading as n8n incorporated and registered in Germany with company number HRB 212509 B " +
+      'whose registered office is at Novalisstraße 10, 10115 Berlin, Germany" — matching the ' +
+      "Imprint (n8n.io/imprint/) and the DPA's own page-footer entity block. Clause 7.1 names the " +
+      'safeguard: "the SCCs ... shall be considered a part of this Agreement ... For data ' +
+      "transfers subject to UK GDPR, the parties shall incorporate the UK Addendum to the SCCs " +
+      "issued by the UK Information Commissioner's Office\"; Appendix A states n8n's \"legal " +
+      'basis for Processing outside the EEA" as "Standard Contractual Clauses". Location recorded ' +
+      'as plain "European Union" per n8n\'s Security page (n8n.io/legal/security/): "the data ' +
+      'stored by the platform, is currently hosted in the European Union" — that page does not ' +
+      "name a hosting provider, so none is asserted here. Recorded `third-country` rather than " +
+      "`adequate` because two further facts are NOT established: whether n8n GmbH has a US " +
+      "parent or affiliate with support access to the data (the DPA's clause 8 names " +
+      "subcontractors only generically, via a live list this check did not open), and which " +
+      "physical region our specific n8n Cloud instance processes in (the Security page's EU " +
+      "claim is platform-wide, not confirmed against our tenant). Deployment model — n8n CLOUD, " +
+      "not self-hosted — confirmed by Gabriel on 28 Aug 2026.",
+  },
 ];
 
 /** Entries with the given status, in declaration order. */

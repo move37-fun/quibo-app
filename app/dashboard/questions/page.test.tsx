@@ -7,8 +7,9 @@ import type { Answer } from "@/lib/live-questions/types";
 
 /**
  * The two REFUSALS this page owes, and nothing else — plus, since Task 8
- * wires the categorise step in, the three `CaseProposals` states
- * `loadCaseProposals` can hand back (`unavailable` / `none` / `ready`).
+ * wires the categorise step in, the four `CaseProposals` states
+ * `loadCaseProposals` can hand back (`unavailable` / `none` /
+ * `awaiting_processing` / `ready`).
  *
  * The first page test in this repo, added because spec §12's
  * `EXPENSE_TAXONOMY_SIGNED_OFF` gate has no other home: it is a property of the
@@ -220,6 +221,83 @@ describe("/dashboard/questions", () => {
     // (`cases.find(c => c.leadId === selectedId)`), so both are "lead-1"
     // here regardless of which one the page actually passes through.
     expect(loadCaseProposals).toHaveBeenCalledWith("lead-1");
+  });
+
+  it("STILL ASKS the unconditional questions while uploaded statements are unprocessed, with the 'checking' copy alongside", async () => {
+    // A figure computed here would omit every bank-derived expense — a lower
+    // refund than the subbie is owed, invisibly — so the authorise control must
+    // not appear (the server-side refusal in POST /api/dashboard/authorise is
+    // the backstop, not the only guard).
+    //
+    // But the QUESTIONS are a different matter, and this is the state every new
+    // Facebook lead is in. turnover_declared, use_of_home_hours,
+    // cis_materials_declared, disposal_proceeds and vehicle_roster are asked
+    // unconditionally and answerable now — none derives from a proposal — so
+    // suppressing the runner stranded the subbie AND made /dashboard's
+    // "5 questions waiting / Answer them now" a link to a dead end.
+    loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    // The runner renders, with exactly the five unconditional questions the
+    // overview counted.
+    const asked = screen.getByTestId("questions");
+    expect(asked.textContent).toContain("use_of_home_hours");
+    expect(asked.textContent).toContain("turnover_declared");
+    expect(asked.textContent).toContain("cis_materials_declared");
+    expect(asked.textContent).toContain("disposal_proceeds");
+    expect(asked.textContent).toContain("vehicle_roster");
+    // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
+    expect(
+      screen.getByText(/we.re going through your statements/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
+    expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
+  it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {
+    // The branch the suppression actually lives on: nothing left to ask, so
+    // without the guard this is where a recompute would run and hand the
+    // customer a figure missing every bank-derived expense.
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "use_of_home_hours",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 10,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(
+      screen.getByText(/we.re going through your statements/i),
+    ).toBeTruthy();
+    // NOT "nothing outstanding" — that would read as "we're done", which is the
+    // one thing this state is not.
+    expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+    expect(screen.queryByTestId("questions")).toBeNull();
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {

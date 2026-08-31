@@ -46,6 +46,28 @@
  * already records what the cohort was shown, and the table is append-only. It can only
  * stamp rows that already exist — an insert aborts the run, because the batch's row_count
  * could never be corrected to include it.
+ *
+ * Usage — minting a batch with no CSV at all (the Facebook lead-form channel: leads
+ * arrive one at a time over HTTP via n8n, so there is never an export to read; see
+ * docs/n8n-lead-form-runbook.md). Prints the new batch id and exits — it imports nobody,
+ * so --csv is rejected if passed alongside it:
+ *   npm run import:lead-cohort -- --create-batch \
+ *     --cohort fb-lead-form-sep-2026 \
+ *     --platform meta_lead_ads \
+ *     --imported-by you@example.com \
+ *     --consent-statement-file ./fb-form-consent.txt \
+ *     --consent-statement-source meta_form_definition \
+ *     --whatsapp-named-in-consent true|false \
+ *     [--yes]
+ *
+ * --whatsapp-named-in-consent is REQUIRED here and is YOUR reading of the wording in
+ * --consent-statement-file: does it name WhatsApp as a channel WE may use to contact
+ * THEM, unconditionally? It is a declaration, not a derivation — two regex matchers
+ * were tried and each shipped a defect in the unrecoverable direction (see the column
+ * comment in 20260828140000_lead_import_batches_whatsapp_named.sql). It decides whether
+ * the unattended n8n sender opens WhatsApp for every lead this batch accounts for, so:
+ * an inbound offer ("message US on WhatsApp"), a separate optional field, a channel
+ * behind a further opt-in, and a third party named as the sender are all `false`.
  */
 
 import { createHash } from "node:crypto";
@@ -57,20 +79,13 @@ import { parseCsvRecords } from "../lib/csv/parse";
 import {
   assertAdoptOnly,
   CohortImportError,
+  type CreateBatchArgs,
   IMPORTED_SOURCE,
   mapExport,
   planImport,
+  STATEMENT_SOURCES,
+  validateCreateBatchArgs,
 } from "../lib/leads/cohort-import";
-
-/**
- * The wording sources this script accepts. 'not_captured' is a valid value in the
- * database — the historical batch needs it — but is deliberately NOT offered here: an
- * import happening now has no excuse for not knowing what the form said.
- */
-const STATEMENT_SOURCES = [
-  "meta_form_definition",
-  "operator_attestation",
-] as const;
 
 function loadDevVars(): void {
   const path = ".dev.vars";
@@ -133,6 +148,11 @@ interface BatchRow {
   campaign_name: string;
   consent_statement: string;
   consent_statement_source: string;
+  // NO whatsapp_named_in_consent here, deliberately: only --create-batch asks for the
+  // declaration, because only that channel (the n8n lead-form webhook) has an unattended
+  // sender behind it. A CSV import leaves the column NULL — never declared — and the
+  // sender treats NULL as false, so a CSV cohort is never messaged on the strength of a
+  // declaration nobody made.
   privacy_notice_url: string | null;
   export_filename: string;
   export_sha256: string;
@@ -140,10 +160,140 @@ interface BatchRow {
   notes: string | null;
 }
 
+/**
+ * --create-batch: mint the provenance row for a channel with no CSV export at all and
+ * stop.
+ *
+ * The CSV importer mints a batch as a side effect of importing rows. The Facebook
+ * lead-form automation has no CSV — leads arrive one at a time over HTTP via n8n — but it
+ * still needs somewhere to snapshot the form's verbatim consent wording, because a
+ * third-party form cannot be re-read historically (see config/consent-statements.ts).
+ *
+ * Minting it UP FRONT is deliberate: no batch means no recorded wording means no leads
+ * flow, which is the correct failure direction. Validation happens entirely in
+ * validateCreateBatchArgs (pure, no I/O) before this function touches the filesystem or
+ * Supabase — that split is what makes the refusal provable without a live connection.
+ */
+async function runCreateBatch(
+  args: Record<string, string | true>,
+  dryRun: boolean,
+): Promise<void> {
+  let validated: CreateBatchArgs;
+  try {
+    validated = validateCreateBatchArgs({
+      csv: args.csv,
+      cohort: args.cohort,
+      platform: args.platform,
+      importedBy: args["imported-by"],
+      consentStatementFile: args["consent-statement-file"],
+      consentStatementSource: args["consent-statement-source"],
+      whatsappNamedInConsent: args["whatsapp-named-in-consent"],
+    });
+  } catch (error) {
+    if (error instanceof CohortImportError) fail(error.message);
+    throw error;
+  }
+
+  if (!existsSync(validated.consentStatementFile)) {
+    fail(`No such consent-statement file: ${validated.consentStatementFile}`);
+  }
+  const statement = readFileSync(validated.consentStatementFile, "utf8").trim();
+  if (statement.length === 0) {
+    fail(
+      `${validated.consentStatementFile} is empty. It must contain the wording shown ` +
+        "to the leads — an empty file is not a record of consent.",
+    );
+  }
+
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    fail("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (.dev.vars).");
+  }
+
+  console.info("");
+  console.info(`  cohort            ${validated.cohort}`);
+  console.info(`  platform          ${validated.platform}`);
+  console.info(
+    `  consent wording   ${statement.length} chars (${validated.consentStatementSource})`,
+  );
+  console.info(`  imported by       ${validated.importedBy}`);
+  // Printed as loudly as the target host, because it is the operator's own declaration
+  // and this is their last chance to catch a mistyped one before it becomes the standing
+  // permission for every lead this batch ever accounts for.
+  console.info(
+    `  WhatsApp named    ${validated.whatsappNamedInConsent ? "YES — the unattended sender MAY message these leads" : "no — these leads are never messaged on WhatsApp"}`,
+  );
+  // Printed loudly for the same reason as the CSV path: TARGET is one env var away from
+  // being the wrong project, and this writes a row a real customer journey depends on.
+  console.info(`  TARGET            ${new URL(url).host}`);
+  console.info(
+    `  mode              ${dryRun ? "DRY RUN (no writes)" : "LIVE WRITE"}`,
+  );
+  console.info("");
+
+  // No export exists in this mode — there is no form/campaign identity, filename or
+  // checksum to record — so those columns stay null. row_count is 0: no lead has flowed
+  // through this batch yet, which is the whole point of minting it ahead of the first one.
+  const batch = {
+    imported_by: validated.importedBy,
+    cohort: validated.cohort,
+    platform: validated.platform,
+    form_id: null,
+    form_name: null,
+    campaign_id: null,
+    campaign_name: null,
+    consent_statement: statement,
+    consent_statement_source: validated.consentStatementSource,
+    // DECLARED, never derived from the statement above — see the column comment in
+    // 20260828140000_lead_import_batches_whatsapp_named.sql.
+    whatsapp_named_in_consent: validated.whatsappNamedInConsent,
+    privacy_notice_url: null,
+    export_filename: null,
+    export_sha256: null,
+    row_count: 0,
+    notes: null,
+  };
+
+  if (dryRun) {
+    console.info("  row to insert:");
+    console.info(JSON.stringify(batch, null, 2));
+    console.info("\n✓ Dry run complete — nothing written.\n");
+    return;
+  }
+
+  if (args.yes !== true) {
+    fail(
+      "Refusing to write without --yes. Re-run with --yes once the TARGET above is " +
+        "the project you meant, or set DRY_RUN=1 to preview.",
+    );
+  }
+
+  const supabase: SupabaseClient = createClient(url, key, {
+    auth: { persistSession: false },
+  });
+  const { data, error } = await supabase
+    .from("lead_import_batches")
+    .insert(batch)
+    .select("id")
+    .single();
+  if (error) fail(`Could not record the import batch: ${error.message}`);
+
+  console.log(String(data.id));
+  process.exit(0);
+}
+
 async function main(): Promise<void> {
   loadDevVars();
   const args = parseArgs(process.argv.slice(2));
   const dryRun = process.env.DRY_RUN === "1";
+
+  // --create-batch has no CSV and none of the CSV path's other required arguments, so
+  // it is handled — and returns — before any of them are read.
+  if (args["create-batch"] !== undefined) {
+    await runCreateBatch(args, dryRun);
+    return;
+  }
 
   // ---- provenance arguments: all required, no defaults -------------------------------
   const csvPath = requiredArg(args, "csv", "Path to the lead-ads export.");
@@ -491,6 +641,12 @@ async function main(): Promise<void> {
       // would look like the subbie's answer without being one. Read from config so it
       // rolls forward with TAX_YEAR rather than pinning 2025/26 here.
       tax_year: TAX_YEAR,
+      // 'assumed', never 'stated': an imported lead never saw the calculator's year
+      // selector, so nobody chose this — see the leads.tax_year_source column comment
+      // (supabase/migrations/20260828130000_leads_tax_year_source.sql). Existing rows
+      // are deliberately NOT backfilled to this value — NULL on them means "predates the
+      // column" and must stay distinguishable from an explicit 'assumed'.
+      tax_year_source: "assumed",
     });
     if (error) {
       fail(

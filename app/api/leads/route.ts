@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
+import { looksLikeEmail } from "@/lib/leads/email";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -22,9 +23,6 @@ const isNonEmpty = (v: unknown): v is string =>
 // missing) becomes undefined. Used for the capture-only capital-item fields.
 const asOptionalNumber = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
-
-const looksLikeEmail = (v: string): boolean =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
@@ -119,6 +117,9 @@ export async function POST(request: Request) {
     // reaches here. Still never affects the estimate, which is always computed on the
     // signed-off 2025/26 rates.
     taxYear: body.taxYear,
+    // STATED, not assumed: this endpoint is the calculator's capture step, and the
+    // year came off a selector the subbie used. The lead-form path writes "assumed".
+    taxYearSource: "stated",
     // Which income tax regime the estimate used. Validated against the offered
     // regions rather than trimmed-and-trusted like taxYear: an unrecognised value
     // here would be a claim about which band table produced the figure, so anything
