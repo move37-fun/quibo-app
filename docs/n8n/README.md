@@ -79,6 +79,18 @@ immune either way.
 `phone_number` may keep Meta's `p:` prefix (`p:+447831198019`) — `normalizeE164`
 parses it correctly, so it needs no cleaning.
 
+⚠️ **A leading `+` in a hand-typed `phone_number` cell is eaten by Google Sheets.** Sheets
+parses `+33695409569` as a **formula**, evaluates it to the number `33695409569`, and the
+`+` is gone for good — reformatting the column afterwards does not bring it back, you have
+to retype the value. Format the column as **plain text** before entering numbers by hand.
+Meta's own rows are immune by accident: the `p:` prefix means the cell can never start a
+formula, which is why `facebook_leads_first_20` kept every `+`.
+
+The body parameters wrap each sheet value in `String(… ?? '')` for this reason. It does
+**not** rescue a mangled number — the `+` is already lost — but it turns the endpoint's
+answer from `mobile is required` (a field the sheet plainly contains) into
+`mobile is invalid`, which points at the real problem.
+
 The three write-back columns are added by hand — the workflow updates them, matching
 the row on `id`:
 
