@@ -104,31 +104,53 @@ credential cannot be selected on the trigger. The instance already has
 **"Google Sheets account - gabriel@move37.fun"** (`googleSheetsOAuth2Api`) for the three
 update nodes; the trigger needs a **new** one authorised separately.
 
-The HTTP node uses **`httpTemplatedCustomAuth`**, not plain header auth. Create the
-credential with this template and put the token in the `api_key` field:
+The HTTP node uses **Header Auth** (`httpHeaderAuth`) — two fields:
 
-```json
-{ "headers": { "Authorization": "Bearer {{api_key}}" } }
-```
+| Field | Value |
+| --- | --- |
+| Name | `Authorization` |
+| Value | `Bearer <the LEAD_FORM_TOKEN for that environment>` |
+
+The `Bearer ` prefix, with its trailing space, is part of the value — the route slices
+exactly seven characters off the header before comparing, so a value without it fails
+the compare and returns 401 like any wrong token.
+
+The n8n MCP server warns that this should be `httpTemplatedCustomAuth` instead. That
+guidance is about credentials created **through the MCP server**, which rejects new
+plain generic types; a human creating a Header Auth credential in the n8n UI is the
+ordinary path and works. It was templated originally and swapped because a JSON
+template is a worse thing to hand a person for what is one static header.
 
 Give staging and production **separate** credentials holding **different** tokens. A
 staging token that also opens production turns a test run into real leads and real
 WhatsApp messages.
 
-### 3. Before switching it on
+### 3. State as of 31 Aug 2026
 
-1. Add the `id` column to the sheet (see the warning above) plus the five write-back
-   columns.
-2. Set the five credentials.
-3. Mint the batch (`--create-batch`, see the runbook) and paste the returned uuid over
-   `REPLACE_WITH_BATCH_UUID` in the **HTTP — Create Quibo Lead** node.
-4. Point the URL at the environment you mean. It is set to **staging**.
-5. Confirm `/privacy` **on production** names n8n as a sub-processor. A disclosure that
-   has not shipped satisfies nobody, and this pipeline moves lead PII through n8n Cloud.
+Done: the sheet's ten columns, the Sheets credentials on all four Sheets nodes, and the
+`batchId` — set to **`a0445213-7972-4090-9abe-3977ee78e5f9`**, the
+`fb-lead-form-staging-test` batch on **quibo-test**.
 
-Only then activate it. The workflow is created **inactive**, and the trigger polls every
-minute the moment it is switched on — against a tab that already has rows, if you add the
-`id` column to one that is not empty.
+⚠️ **That batch is NOT a consent record.** Its `consent_statement` is draft wording
+composed on 31 Aug 2026, when the Facebook form did not yet exist — nobody has ever been
+shown it. Its `notes` column says exactly that, which is the only thing distinguishing it
+from a real one. `whatsapp_named_in_consent` is `true` on it, so the unattended sender
+*will* message leads that carry it. **Before any real lead flows, mint a fresh batch from
+the live form's verbatim wording and swap the uuid.** `lead_import_batches` is
+append-only, so a new form means a new batch regardless.
+
+Outstanding, in order:
+
+1. The **Header Auth credential** on **HTTP — Create Quibo Lead** (see above). Nothing
+   runs without it.
+2. Activate. Then test per the runbook.
+3. Before production: replace the batch, repoint the URL, mint a **separate** production
+   token, and confirm `/privacy` **on production** names n8n as a sub-processor — a
+   disclosure that has not shipped satisfies nobody, and this pipeline moves lead PII
+   through n8n Cloud.
+
+The workflow is **inactive**, and the trigger polls every minute the moment it is
+switched on — including against rows that are already in the tab.
 
 ### Why failures are recorded rather than retried
 

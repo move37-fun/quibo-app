@@ -211,6 +211,15 @@ async function runCreateBatch(
     fail("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (.dev.vars).");
   }
 
+  // Optional free text, and the one column that can say what the row itself cannot.
+  // The CSV path has always accepted --notes; this mode did not, which had it backwards:
+  // a batch minted BEFORE any lead exists is precisely the one whose wording may not yet
+  // be the live form's — a draft, or a rehearsal against staging. Without a note, such a
+  // row is indistinguishable from a real consent record, and `consent_statement` is the
+  // evidence the whole pipeline rests on. Still optional: a batch snapshotting the real
+  // form needs no explanation.
+  const notes = typeof args.notes === "string" ? args.notes.trim() : null;
+
   console.info("");
   console.info(`  cohort            ${validated.cohort}`);
   console.info(`  platform          ${validated.platform}`);
@@ -227,6 +236,7 @@ async function runCreateBatch(
   // Printed loudly for the same reason as the CSV path: TARGET is one env var away from
   // being the wrong project, and this writes a row a real customer journey depends on.
   console.info(`  TARGET            ${new URL(url).host}`);
+  if (notes) console.info(`  notes             ${notes}`);
   console.info(
     `  mode              ${dryRun ? "DRY RUN (no writes)" : "LIVE WRITE"}`,
   );
@@ -252,7 +262,7 @@ async function runCreateBatch(
     export_filename: null,
     export_sha256: null,
     row_count: 0,
-    notes: null,
+    notes,
   };
 
   if (dryRun) {

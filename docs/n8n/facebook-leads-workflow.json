@@ -8,7 +8,13 @@
       "typeVersion": 1,
       "position": [-400, 0],
       "parameters": {
-        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
         "documentId": {
           "__rl": true,
           "mode": "id",
@@ -37,20 +43,43 @@
         "method": "POST",
         "url": "https://staging.quibo.co.uk/api/leads/from-lead-form",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpTemplatedCustomAuth",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "bodyParameters": {
           "parameters": [
-            { "name": "leadgenId", "value": "={{ $json.id }}" },
-            { "name": "name", "value": "={{ $json.full_name }}" },
-            { "name": "mobile", "value": "={{ $json.phone_number }}" },
-            { "name": "email", "value": "={{ $json.email }}" },
-            { "name": "consentAt", "value": "={{ $json.consent_at }}" },
-            { "name": "campaign", "value": "={{ $json.campaign_name }}" },
-            { "name": "batchId", "value": "REPLACE_WITH_BATCH_UUID" }
+            {
+              "name": "leadgenId",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "name": "name",
+              "value": "={{ $json.full_name }}"
+            },
+            {
+              "name": "mobile",
+              "value": "={{ $json.phone_number }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $json.email }}"
+            },
+            {
+              "name": "consentAt",
+              "value": "={{ $json.consent_at }}"
+            },
+            {
+              "name": "campaign",
+              "value": "={{ $json.campaign_name }}"
+            },
+            {
+              "name": "batchId",
+              "value": "a0445213-7972-4090-9abe-3977ee78e5f9"
+            }
           ]
         },
-        "options": { "timeout": 30000 }
+        "options": {
+          "timeout": 30000
+        }
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -305,7 +334,7 @@
       "typeVersion": 1,
       "position": [-528, -240],
       "parameters": {
-        "content": "## Before switching on\n\n1. Paste the lead_import_batches uuid over REPLACE_WITH_BATCH_UUID in \"HTTP — Create Quibo Lead\".\n2. The sheet MUST have an `id` column carrying Meta's lead id. It is the idempotency key -- without it every row is refused with 400, and if it were bypassed a retry would send a SECOND WhatsApp to a real person.\n3. `consent_at` must be a TEXT cell, not a date cell.\n4. Confirm /privacy on production names n8n as a sub-processor before any real lead flows.",
+        "content": "## Staging only — not ready for real leads\n\nOutstanding:\n- **Header Auth credential** on \"HTTP — Create Quibo Lead\": Name `Authorization`, Value `Bearer <staging LEAD_FORM_TOKEN>`.\n\nBefore ANY real lead:\n1. The batchId below is `fb-lead-form-staging-test`, whose consent wording is a DRAFT nobody was ever shown (see its notes column). Mint a fresh batch from the live Facebook form's verbatim wording and replace it.\n2. Point the URL at production, with its OWN token — never staging's.\n3. Confirm /privacy on production names n8n as a sub-processor.\n\nAlready handled: the sheet's `id` column (the idempotency key), `consent_at` read as FORMATTED_STRING so it cannot arrive as a serial number, and the Sheets credentials.",
         "color": 3,
         "width": 580,
         "height": 200
@@ -328,12 +357,24 @@
   "connections": {
     "Google Sheets Trigger — Facebook Lead Row Added": {
       "main": [
-        [{ "node": "HTTP — Create Quibo Lead", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "HTTP — Create Quibo Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "HTTP — Create Quibo Lead": {
       "main": [
-        [{ "node": "Lead Captured?", "type": "main", "index": 0 }],
+        [
+          {
+            "node": "Lead Captured?",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Google Sheets — Mark Lead Failed",
