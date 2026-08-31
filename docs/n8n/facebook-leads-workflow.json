@@ -1,15 +1,14 @@
 {
-  "name": "Quibo — Facebook leads → app",
+  "name": "Quibo — Import Facebook Leads",
   "nodes": [
     {
       "id": "aa9a619e-f0bf-40a3-99dd-7664855c5e9a",
-      "name": "Facebook lead row added",
+      "name": "Google Sheets Trigger — Facebook Lead Row Added",
       "type": "n8n-nodes-base.googleSheetsTrigger",
       "typeVersion": 1,
       "position": [-400, 0],
       "parameters": {
         "pollTimes": { "item": [{ "mode": "everyMinute" }] },
-        "authentication": "triggerOAuth2",
         "documentId": {
           "__rl": true,
           "mode": "id",
@@ -30,18 +29,16 @@
     },
     {
       "id": "28c42865-f82c-4c98-afa6-86aa5b239dad",
-      "name": "Capture lead in Quibo",
+      "name": "HTTP — Create Quibo Lead",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
-      "position": [-120, 0],
+      "position": [-128, 0],
       "parameters": {
         "method": "POST",
         "url": "https://staging.quibo.co.uk/api/leads/from-lead-form",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpTemplatedCustomAuth",
         "sendBody": true,
-        "contentType": "json",
-        "specifyBody": "keypair",
         "bodyParameters": {
           "parameters": [
             { "name": "leadgenId", "value": "={{ $json.id }}" },
@@ -62,7 +59,7 @@
     },
     {
       "id": "ffbfb7ea-be3a-49c8-aad1-32ce052f4c00",
-      "name": "Captured?",
+      "name": "Lead Captured?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [160, 0],
@@ -87,17 +84,17 @@
             }
           ],
           "combinator": "and"
-        }
+        },
+        "options": {}
       }
     },
     {
       "id": "2074ce8f-73e8-4bb8-8b22-4b8aa831d2d3",
-      "name": "Record success",
+      "name": "Google Sheets — Mark Lead Captured",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
-      "position": [440, -140],
+      "position": [448, -144],
       "parameters": {
-        "resource": "sheet",
         "operation": "update",
         "documentId": {
           "__rl": true,
@@ -114,7 +111,7 @@
           "mappingMode": "defineBelow",
           "matchingColumns": ["id"],
           "value": {
-            "id": "={{ $('Facebook lead row added').item.json.id }}",
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
             "intake_status": "={{ $json.status }}",
             "lead_id": "={{ $json.leadId }}",
             "upload_link": "={{ $json.link }}",
@@ -183,12 +180,11 @@
     },
     {
       "id": "2ccccca2-b54b-4d82-b515-7ae1917d39a8",
-      "name": "Record needs-manual",
+      "name": "Google Sheets — Mark Lead For Manual Send",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
-      "position": [440, 40],
+      "position": [448, 48],
       "parameters": {
-        "resource": "sheet",
         "operation": "update",
         "documentId": {
           "__rl": true,
@@ -205,7 +201,7 @@
           "mappingMode": "defineBelow",
           "matchingColumns": ["id"],
           "value": {
-            "id": "={{ $('Facebook lead row added').item.json.id }}",
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
             "intake_status": "needs_manual",
             "intake_error": "={{ $json.error }}"
           },
@@ -244,12 +240,11 @@
     },
     {
       "id": "eea70bcc-38fc-4faa-9fb0-a9203514d0bc",
-      "name": "Record failure",
+      "name": "Google Sheets — Mark Lead Failed",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
-      "position": [160, 220],
+      "position": [160, 224],
       "parameters": {
-        "resource": "sheet",
         "operation": "update",
         "documentId": {
           "__rl": true,
@@ -266,7 +261,7 @@
           "mappingMode": "defineBelow",
           "matchingColumns": ["id"],
           "value": {
-            "id": "={{ $('Facebook lead row added').item.json.id }}",
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
             "intake_status": "failed",
             "intake_error": "={{ $json.error?.message ?? \"request failed\" }}"
           },
@@ -308,9 +303,9 @@
       "name": "Sticky Note ca85330a",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-450, -50],
+      "position": [-528, -240],
       "parameters": {
-        "content": "## Before switching on\n\n1. Paste the lead_import_batches uuid over REPLACE_WITH_BATCH_UUID in \"Capture lead in Quibo\".\n2. The sheet MUST have an `id` column carrying Meta's lead id. It is the idempotency key -- without it every row is refused with 400, and if it were bypassed a retry would send a SECOND WhatsApp to a real person.\n3. `consent_at` must be a TEXT cell, not a date cell.\n4. Confirm /privacy on production names n8n as a sub-processor before any real lead flows.",
+        "content": "## Before switching on\n\n1. Paste the lead_import_batches uuid over REPLACE_WITH_BATCH_UUID in \"HTTP — Create Quibo Lead\".\n2. The sheet MUST have an `id` column carrying Meta's lead id. It is the idempotency key -- without it every row is refused with 400, and if it were bypassed a retry would send a SECOND WhatsApp to a real person.\n3. `consent_at` must be a TEXT cell, not a date cell.\n4. Confirm /privacy on production names n8n as a sub-processor before any real lead flows.",
         "color": 3,
         "width": 580,
         "height": 200
@@ -321,7 +316,7 @@
       "name": "Sticky Note be2c426c",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [110, -190],
+      "position": [96, -400],
       "parameters": {
         "content": "## Why ok:false is NOT retried\n\nRetries fire only on thrown (non-2xx) responses. The endpoint answers 200 {ok:false} for every state a retry cannot heal -- the lead row already exists, and only the link mint, the audit row or a duplicate re-read failed.\n\nRetrying those would re-POST the same leadgenId, hit the duplicate branch, get a 200 and record the run as SUCCEEDED while nobody was ever messaged. Those land in intake_status = needs_manual for a human to finish.",
         "color": 4,
@@ -331,21 +326,39 @@
     }
   ],
   "connections": {
-    "Facebook lead row added": {
+    "Google Sheets Trigger — Facebook Lead Row Added": {
       "main": [
-        [{ "node": "Capture lead in Quibo", "type": "main", "index": 0 }]
+        [{ "node": "HTTP — Create Quibo Lead", "type": "main", "index": 0 }]
       ]
     },
-    "Capture lead in Quibo": {
+    "HTTP — Create Quibo Lead": {
       "main": [
-        [{ "node": "Captured?", "type": "main", "index": 0 }],
-        [{ "node": "Record failure", "type": "main", "index": 0 }]
+        [{ "node": "Lead Captured?", "type": "main", "index": 0 }],
+        [
+          {
+            "node": "Google Sheets — Mark Lead Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Captured?": {
+    "Lead Captured?": {
       "main": [
-        [{ "node": "Record success", "type": "main", "index": 0 }],
-        [{ "node": "Record needs-manual", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Google Sheets — Mark Lead Captured",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets — Mark Lead For Manual Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },

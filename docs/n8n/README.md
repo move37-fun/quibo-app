@@ -23,10 +23,24 @@ Watches the `facebook_leads` tab of the **Quibo_Leads** spreadsheet
 90-day upload link and the audit row, then sends the WhatsApp intake template.
 
 ```
-Facebook lead row added ─► Capture lead in Quibo ─┬─► Captured? ─┬─► Record success
-   (Sheets trigger,           (HTTP, 3 tries)     │              └─► Record needs-manual
-    rowAdded, 1 min)                              └─► Record failure
+Google Sheets Trigger —      HTTP — Create        Lead        Google Sheets — Mark
+Facebook Lead Row Added ─►   Quibo Lead      ─┬─► Captured? ─┬─►   Lead Captured
+  (rowAdded, 1 min)          (3 tries)        │              │
+                                              │              └─► Google Sheets — Mark
+                                              │                    Lead For Manual Send
+                                              └─► Google Sheets — Mark Lead Failed
 ```
+
+Node and workflow names follow the house convention (the "n8n Naming Conventions"
+note): workflows as `[Domain] — [Action] [Outcome]`, nodes as
+`[Type or Service] — [Action] [Object]`, the trigger as
+`[Service] Trigger — [Starting Event]`, and the IF node as a yes/no question.
+
+⚠️ **Renaming a node does NOT rewrite the `$('Node Name')` expressions that reference
+it** — not through the n8n MCP server's `renameNode`, which silently left all three
+Sheets nodes matching rows on a trigger name that no longer existed. Nothing warns you;
+the workflow just stops matching rows at runtime. After any rename, grep the export for
+the old name before trusting it.
 
 Go to [../n8n-lead-form-runbook.md](../n8n-lead-form-runbook.md) for the compliance
 gates. This file covers only the wiring.
@@ -107,7 +121,7 @@ WhatsApp messages.
    columns.
 2. Set the five credentials.
 3. Mint the batch (`--create-batch`, see the runbook) and paste the returned uuid over
-   `REPLACE_WITH_BATCH_UUID` in the **Capture lead in Quibo** node.
+   `REPLACE_WITH_BATCH_UUID` in the **HTTP — Create Quibo Lead** node.
 4. Point the URL at the environment you mean. It is set to **staging**.
 5. Confirm `/privacy` **on production** names n8n as a sub-processor. A disclosure that
    has not shipped satisfies nobody, and this pipeline moves lead PII through n8n Cloud.
