@@ -321,14 +321,45 @@ Because it's one account, `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` (Worker sec
    ONLINE**, so only flip that env's `TWILIO_WHATSAPP_FROM` in `wrangler.jsonc` afterwards.
 3. **UK SMS geo-permission** on the account for SMS to actually deliver (see PHASE2.md).
 
-**`LEAD_FORM_TEMPLATE_SID` — per environment, and NOT SET in either yet.** The Facebook
-lead-form automation (`lib/lead-form/intake.ts`) sends its first message outside the
-24-hour customer-service window, so it must be an **approved template**, identified by
-its Twilio **Content SID** (`HX…`). A template is approved against **one WhatsApp
-Business account**, so production and staging each need their own — never copy one
-between the `wrangler.jsonc` env blocks, or staging sends production's approved wording
-to real subbies. It is a non-secret var (a commented placeholder sits next to
-`TWILIO_SMS_FROM` in both blocks), not a `wrangler secret`.
+**`LEAD_FORM_TEMPLATE_SID` — the template EXISTS now, but is NOT SET in either env.** The
+Facebook lead-form automation (`lib/lead-form/intake.ts`) sends its first message outside
+the 24-hour customer-service window, so it must be an **approved template**, identified by
+its Twilio **Content SID** (`HX…`). It is a non-secret var (a commented placeholder sits
+next to `TWILIO_SMS_FROM` in both blocks), not a `wrangler secret`.
+
+The template is **`lead_form_intake`, `HXa1991cfb1c1124ed78b5a8b8a5bd3e6a`** (`en_GB`,
+`twilio/text`), created on the Quibo Twilio account on 31 Aug 2026 and submitted for
+WhatsApp **UTILITY** approval the same day. Its body takes exactly the two positional
+variables the code sends:
+
+> Hi {{1}}, it's Quibo — thanks for asking for your CIS refund check. Send us your CIS
+> statements and bank statements through your secure link and we'll work out what you're
+> owed: {{2}} — takes about two minutes.
+
+⚠️ **It deliberately does NOT state that the link expires**, though it does — after
+`UPLOAD_TOKEN_TTL_HOURS` (90 days). Three reasons, and each one is a reason not to
+"helpfully" add it back: staff can **revoke** a link early, so a stated lifetime is a
+promise a single click breaks; 90 days creates no urgency and reads as licence to defer,
+which is how the July batch went 27 leads to 1 submission; and the TTL is config, so
+baking it into wording would mean re-submitting to Meta every time it moved. Expiry
+belongs on the upload page, which already handles expired and revoked links.
+
+⚠️ **Do NOT reuse `document_statement_request` (`HXe8f1c9…`)** even though it is already
+approved UTILITY and looks close. It takes **three named** variables
+(`{{first_name}}`, `{{tax_year}}`, `{{upload_link}}`) while `intake.ts` sends **two
+positional** ones (`{"1": firstName, "2": link}`) — the substitution would silently not
+happen — and it asks only for bank statements when the link covers CIS documents too.
+
+**Whether the two environments need separate SIDs is UNCONFIRMED.** The older claim here
+was that they must, on the grounds that approval binds to one WhatsApp Business account.
+What is actually observable on this account: Content templates and their approval records
+are **account-level** (one approval per Content SID, with no per-sender or per-WABA
+breakdown in the API response), and **both** UK senders — `+447728327316` (production)
+and `+447414145403` (preview) — are `ONLINE` under the same Twilio account, with
+`waba_id` null on both. That is consistent with one WABA covering both numbers, in which
+case one SID serves both. Confirm in the Twilio console before relying on either reading;
+if it does turn out to be one WABA, the "never copy one between env blocks" rule below
+is unnecessary rather than merely cautious.
 
 Until it is set, the automation is **not broken, just quieter**: the lead is captured,
 the upload link is minted and audited, and only the WhatsApp send is skipped — the

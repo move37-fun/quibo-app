@@ -94,12 +94,22 @@ data subject once the branch carrying it has shipped to `quibo.co.uk` — a disc
 sitting on an unmerged branch satisfies nobody. Confirm `/privacy` on production names
 n8n before switching the n8n workflow on, not just before merging the PR.
 
-_**Still outstanding, and it is human ops rather than code:** wiring the n8n workflow
-itself, the Google Sheet trigger, and walking the go-live checklist. Nothing in this
-branch builds them and no task will — they are console work in n8n and Google, done by
-whoever switches the pipeline on. The Quibo side they talk to is finished: the endpoint,
-its `LEAD_FORM_TOKEN` gate (documented in [deployment.md](deployment.md)) and the
-`LEAD_FORM_TEMPLATE_SID` template are all in place._
+**The workflow itself now exists**, as an importable export at
+[n8n/facebook-leads-workflow.json](n8n/facebook-leads-workflow.json) — six nodes,
+watching the `facebook_leads` tab of the **Quibo_Leads** spreadsheet. Its wiring, the
+exact sheet columns it needs and the two n8n credentials to create are documented in
+[n8n/README.md](n8n/README.md). Import it, re-select the credentials, paste the batch
+uuid over `REPLACE_WITH_BATCH_UUID`, and it is ready to switch on.
+
+The **WhatsApp template also exists**: `lead_form_intake`,
+`HXa1991cfb1c1124ed78b5a8b8a5bd3e6a`, submitted for UTILITY approval on 31 Aug 2026 —
+wording and the reasons behind it in [deployment.md](deployment.md).
+
+_**Still outstanding, and it is human ops rather than code:** importing the workflow into
+n8n Cloud, provisioning its two credentials, adding the `id` column to the sheet (see the
+warning in the README — it is the idempotency key, and without it the endpoint refuses
+every row), and walking the go-live checklist below. The Quibo side is finished: the
+endpoint, its `LEAD_FORM_TOKEN` gate and the template are all in place._
 
 ## Secrets
 

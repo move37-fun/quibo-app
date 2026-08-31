@@ -1,0 +1,165 @@
+# n8n workflows
+
+n8n Cloud workflow exports. These are **exports, not the source of truth** — the running
+workflow lives in n8n Cloud, and this directory is how it gets reviewed in a PR and
+rebuilt if the instance is lost. After changing the workflow in n8n, re-export it here in
+the same PR as any endpoint change it depends on.
+
+## `facebook-leads-workflow.json`
+
+**This workflow already exists** on `move-37.app.n8n.cloud`, id **`VCvh0OvwyEa52rmo`** —
+[open it](https://move-37.app.n8n.cloud/workflow/VCvh0OvwyEa52rmo). It was built through
+the n8n MCP server on 31 Aug 2026 and this file is the export read back from the
+instance, so the two match byte for byte. **It is INACTIVE and has no credentials
+attached** — see below. Import this file only to rebuild it elsewhere.
+
+It landed in the **personal** project (`Gabriel Guérin <gabriel@move37.fun>`), not the
+**GABRIEL** team project where the Google Sheets, Twilio and WhatsApp credentials live.
+If a credential is not selectable from the node, move the workflow into GABRIEL.
+
+Watches the `facebook_leads` tab of the **Quibo_Leads** spreadsheet
+(`1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw`) and POSTs each new row to
+`POST /api/leads/from-lead-form`, which creates the customer account, the lead, the
+90-day upload link and the audit row, then sends the WhatsApp intake template.
+
+```
+Google Sheets Trigger —      HTTP — Create        Lead        Google Sheets — Mark
+Facebook Lead Row Added ─►   Quibo Lead      ─┬─► Captured? ─┬─►   Lead Captured
+  (rowAdded, 1 min)          (3 tries)        │              │
+                                              │              └─► Google Sheets — Mark
+                                              │                    Lead For Manual Send
+                                              └─► Google Sheets — Mark Lead Failed
+```
+
+Node and workflow names follow the house convention (the "n8n Naming Conventions"
+note): workflows as `[Domain] — [Action] [Outcome]`, nodes as
+`[Type or Service] — [Action] [Object]`, the trigger as
+`[Service] Trigger — [Starting Event]`, and the IF node as a yes/no question.
+
+⚠️ **Renaming a node does NOT rewrite the `$('Node Name')` expressions that reference
+it** — not through the n8n MCP server's `renameNode`, which silently left all three
+Sheets nodes matching rows on a trigger name that no longer existed. Nothing warns you;
+the workflow just stops matching rows at runtime. After any rename, grep the export for
+the old name before trusting it.
+
+Go to [../n8n-lead-form-runbook.md](../n8n-lead-form-runbook.md) for the compliance
+gates. This file covers only the wiring.
+
+### 1. Sheet columns
+
+The trigger reads these, and the names must match exactly (Meta's Lead Ads → Sheets
+integration produces the first five; the `facebook_leads_first_20` tab already has
+them all):
+
+| Column | Maps to | Required |
+| --- | --- | --- |
+| `id` | `leadgenId` | **yes** |
+| `full_name` | `name` | **yes** |
+| `phone_number` | `mobile` | **yes** |
+| `email` | `email` | **yes** |
+| `consent_at` | `consentAt` | no |
+| `campaign_name` | `campaign` | no |
+
+⚠️ **`id` is the idempotency key, not a nicety.** It is stored verbatim (Meta's `l:`
+prefix included) in `leads.consent_evidence_ref`, which carries a partial unique index
+— that index is the only thing that stops a retry creating a second lead and sending a
+**second WhatsApp to a real person**. A tab without an `id` column gets a flat
+`400 leadgenId is required.`, which is the endpoint refusing to run unguarded rather
+than a bug to work around.
+
+⚠️ **`consent_at` must not reach the endpoint as a serial number.** A Google Sheets
+date-typed cell is a number under the hood; `Date.parse` rejects it, and the endpoint
+then falls back to "now" **silently** — a processing timestamp sitting in
+`leads.consent_at` indistinguishable from a real form-submission time. The trigger is
+configured against this: `dateTimeRenderOption: "FORMATTED_STRING"` makes Google render
+dates as text rather than serials. **Do not change that option** — and, belt and braces,
+prefer a plain-text column holding ISO-8601 (`2026-09-01T10:04:15+01:00`), which is
+immune either way.
+
+`phone_number` may keep Meta's `p:` prefix (`p:+447831198019`) — `normalizeE164`
+parses it correctly, so it needs no cleaning.
+
+The three write-back columns are added by hand — the workflow updates them, matching
+the row on `id`:
+
+| Column | Written |
+| --- | --- |
+| `intake_status` | `created` · `duplicate` · `needs_manual` · `failed` |
+| `lead_id` | the Quibo lead uuid |
+| `upload_link` | the tokenised upload URL |
+| `message_sent` | whether the WhatsApp actually went |
+| `intake_error` | the reason, when there is one |
+
+### 2. n8n credentials
+
+⚠️ **No credentials are attached to any node.** Nothing runs until all five are set —
+one on the trigger and one on each of the three Sheets nodes and the HTTP node. This is
+deliberate: a credential holds a secret, so it is created by a human in the n8n UI and
+never written into this file.
+
+**Two distinct Google credential TYPES are needed, and this catches people out.** The
+Sheets *trigger* authenticates with `googleSheetsTriggerOAuth2Api`, while the Sheets
+*action* nodes use `googleSheetsOAuth2Api` — different types, so an existing Sheets
+credential cannot be selected on the trigger. The instance already has
+**"Google Sheets account - gabriel@move37.fun"** (`googleSheetsOAuth2Api`) for the three
+update nodes; the trigger needs a **new** one authorised separately.
+
+The HTTP node uses **Header Auth** (`httpHeaderAuth`) — two fields:
+
+| Field | Value |
+| --- | --- |
+| Name | `Authorization` |
+| Value | `Bearer <the LEAD_FORM_TOKEN for that environment>` |
+
+The `Bearer ` prefix, with its trailing space, is part of the value — the route slices
+exactly seven characters off the header before comparing, so a value without it fails
+the compare and returns 401 like any wrong token.
+
+The n8n MCP server warns that this should be `httpTemplatedCustomAuth` instead. That
+guidance is about credentials created **through the MCP server**, which rejects new
+plain generic types; a human creating a Header Auth credential in the n8n UI is the
+ordinary path and works. It was templated originally and swapped because a JSON
+template is a worse thing to hand a person for what is one static header.
+
+Give staging and production **separate** credentials holding **different** tokens. A
+staging token that also opens production turns a test run into real leads and real
+WhatsApp messages.
+
+### 3. State as of 31 Aug 2026
+
+Done: the sheet's ten columns, the Sheets credentials on all four Sheets nodes, and the
+`batchId` — set to **`a0445213-7972-4090-9abe-3977ee78e5f9`**, the
+`fb-lead-form-staging-test` batch on **quibo-test**.
+
+⚠️ **That batch is NOT a consent record.** Its `consent_statement` is draft wording
+composed on 31 Aug 2026, when the Facebook form did not yet exist — nobody has ever been
+shown it. Its `notes` column says exactly that, which is the only thing distinguishing it
+from a real one. `whatsapp_named_in_consent` is `true` on it, so the unattended sender
+*will* message leads that carry it. **Before any real lead flows, mint a fresh batch from
+the live form's verbatim wording and swap the uuid.** `lead_import_batches` is
+append-only, so a new form means a new batch regardless.
+
+Outstanding, in order:
+
+1. The **Header Auth credential** on **HTTP — Create Quibo Lead** (see above). Nothing
+   runs without it.
+2. Activate. Then test per the runbook.
+3. Before production: replace the batch, repoint the URL, mint a **separate** production
+   token, and confirm `/privacy` **on production** names n8n as a sub-processor — a
+   disclosure that has not shipped satisfies nobody, and this pipeline moves lead PII
+   through n8n Cloud.
+
+The workflow is **inactive**, and the trigger polls every minute the moment it is
+switched on — including against rows that are already in the tab.
+
+### Why failures are recorded rather than retried
+
+The node retries three times, but **only on a thrown error — that is, a non-2xx**. The
+endpoint deliberately answers `200 {ok:false}` for every state a retry cannot heal
+(the lead row already exists; only the mint, the audit row or a duplicate re-read
+failed). Retrying those would re-POST the same `leadgenId`, hit the duplicate branch,
+get a 200 and record the run as **succeeded** — while nobody was ever messaged and
+nothing said so.
+
+So `ok:false` lands in `intake_status = needs_manual` for a human to finish. Do not
+"improve" this by retrying on `ok:false`.
