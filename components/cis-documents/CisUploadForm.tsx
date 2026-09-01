@@ -258,7 +258,7 @@ export function CisUploadForm({
             <Button
               type="button"
               onClick={() => void submitDocuments()}
-              size="cta"
+              size="lg"
               className="mt-5 w-auto"
             >
               Try again
@@ -474,8 +474,8 @@ export function CisUploadForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          size="cta"
-          className="mt-5"
+          size="lg"
+          className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
             <>

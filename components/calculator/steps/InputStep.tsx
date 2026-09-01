@@ -241,7 +241,7 @@ function InputStep({
           </FieldSet>
         )}
 
-        <Button type="submit" size="cta" className="mt-5">
+        <Button type="submit" size="lg" className="w-full mt-5">
           See my estimate →
         </Button>
 

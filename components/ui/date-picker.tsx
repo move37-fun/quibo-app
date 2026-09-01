@@ -2,7 +2,7 @@
 
 /**
  * Single-date picker (Popover + Button + Calendar) — the shadcn date-picker pattern,
- * styled to match the app's form inputs (h-11 trigger, rounded, muted placeholder).
+ * styled to match the app's form inputs (size="lg" trigger, muted placeholder).
  *
  * CONTRACT: `value` in and out is an ISO "yyyy-MM-dd" STRING, never a Date. This lets it
  * drop straight into a react-hook-form field whose schema is z.string() — field.value /
@@ -80,10 +80,16 @@ export function DatePicker({
             id={id}
             type="button"
             variant="outline"
+            size="lg"
             disabled={disabled}
             aria-label={ariaLabel}
+            // Height comes from `size="lg"`, not a hard-coded `h-11` here. It used
+            // to be the latter, which matched Input's old h-11 by coincidence rather
+            // than by contract — so the two drifted apart the moment either moved.
+            // `rounded-md` also went: it fought the Button's own `rounded-lg` for no
+            // stated reason, and this control sits in a row with Inputs that use it.
             className={cn(
-              "h-11 w-full justify-start rounded-md text-left font-normal",
+              "w-full justify-start text-left font-normal",
               !selected && "text-muted-foreground",
             )}
           />

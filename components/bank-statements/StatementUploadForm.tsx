@@ -330,7 +330,7 @@ export function StatementUploadForm({
             type="button"
             variant="outline"
             onClick={addAnother}
-            size="cta"
+            size="lg"
             className="w-auto"
           >
             Add another account
@@ -338,12 +338,7 @@ export function StatementUploadForm({
           {/* Only where the host HAS a next step — on the tokenised page the upload
               is the whole errand, so a "Continue" button would lead nowhere. */}
           {onDone && (
-            <Button
-              type="button"
-              onClick={onDone}
-              size="cta"
-              className="w-auto"
-            >
+            <Button type="button" onClick={onDone} size="lg" className="w-auto">
               Continue →
             </Button>
           )}
@@ -523,7 +518,8 @@ export function StatementUploadForm({
           <Button
             type="submit"
             disabled={form.formState.isSubmitting || !consentGiven}
-            size="cta"
+            size="lg"
+            className="w-full"
           >
             {form.formState.isSubmitting ? (
               <>

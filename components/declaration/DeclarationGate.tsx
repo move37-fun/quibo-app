@@ -208,8 +208,8 @@ export function DeclarationGate({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !allTicked}
-          size="cta"
-          className="mt-5"
+          size="lg"
+          className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
             <>

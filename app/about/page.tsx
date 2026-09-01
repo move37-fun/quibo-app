@@ -200,7 +200,8 @@ export default function About() {
               and see what you could be owed.
             </p>
             <Button
-              className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
+              size="lg"
+              className="mt-6"
               render={<Link href="/#trades" />}
             >
               Pick your trade →

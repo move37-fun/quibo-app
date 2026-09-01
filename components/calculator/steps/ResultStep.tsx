@@ -161,7 +161,7 @@ function ResultStep({
         </p>
       )}
 
-      <Button onClick={onWantExact} size="cta" className="mt-5">
+      <Button onClick={onWantExact} size="lg" className="w-full mt-5">
         Want the exact figure? →
       </Button>
       <Button

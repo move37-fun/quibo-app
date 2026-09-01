@@ -15,9 +15,22 @@ import { cn } from "@/lib/utils";
  * `data-size` stays on the element as the public marker; it just no longer drives
  * this component's own styles. Nothing outside targets it.
  */
+// `lg` IS h-9 BECAUSE Button's `lg` IS h-9 — that agreement is the whole point.
+// It was h-11 (44px) against a 36px Button, so a field and its own submit button
+// were 8px apart and `lg` meant two different things depending on what you put it
+// on. Gabriel's call (1 Sep 2026): one name, one height, on shadcn's stock values.
+//
+// ⚠️ This is BELOW the 44px touch-target guidance the h-11 was chosen for, and that
+// was accepted knowingly rather than overlooked. Raise Button, Input, SelectTrigger
+// and DatePicker together if it is ever revisited — moving one alone is what
+// produced the mismatch this replaced.
+//
+// `text-base` survives at both sizes deliberately: iOS zooms the viewport when a
+// focused input's text is under 16px, so shrinking it would make every form on a
+// phone jump. Only the box gets smaller.
 const SIZE_CLASSES = {
   default: "h-8 px-2.5 py-1 text-base md:text-sm",
-  lg: "h-11 px-3 py-2 text-base",
+  lg: "h-9 px-3 py-2 text-base",
 } as const;
 
 /**

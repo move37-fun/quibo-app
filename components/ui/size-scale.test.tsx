@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 
 /**
- * The customer flow needs larger controls than base-nova's dense h-8 default. Before
- * this variant existed, every call site patched it with className="h-11 w-full", which
- * grew the box while padding, font size and icon size stayed at their h-8 values — the
- * stretched look this variant exists to fix.
+ * ONE `lg`, ONE HEIGHT. Button, Input, SelectTrigger and DatePicker are all h-9 as of
+ * 1 Sep 2026; before that `lg` meant 36px on a Button and 44px on an Input, so a field
+ * and its own submit button disagreed and the name told you nothing about the size.
  *
- * These assert the `data-size` contract, not Tailwind class strings: the classes are
- * keyed off the attribute, so the attribute is the API.
+ * The `cta` size is gone with them — a bespoke ~54px pill whose height came from
+ * padding rather than a height. A full-width primary action is now
+ * `size="lg" className="w-full"`, which is how shadcn's own docs write it.
+ *
+ * Most of these assert the `data-size` contract rather than Tailwind class strings:
+ * the classes are keyed off the attribute, so the attribute is the API. The few that
+ * do assert classes say why.
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -83,58 +87,56 @@ describe("a call site's padding override", () => {
   it("still scales an un-overridden large input", () => {
     render(<Input size="lg" aria-label="large plain" />);
     const cls = screen.getByLabelText("large plain").className;
-    expect(cls).toContain("h-11");
+    // h-9, the same height Button's `lg` is. Asserted as a class because jsdom
+    // computes no layout, so a measured height would be 0 for everything and would
+    // pass on the bug.
+    expect(cls).toContain("h-9");
     expect(cls).toContain("px-3");
+  });
+
+  it("gives Button and Input the SAME height at lg", () => {
+    // The regression this whole change exists to prevent. Two components, one size
+    // name: if these ever disagree again, a form and its submit button do too.
+    render(
+      <>
+        <Input size="lg" aria-label="field" />
+        <Button size="lg">Submit</Button>
+      </>,
+    );
+    expect(screen.getByLabelText("field").className).toContain("h-9");
+    expect(screen.getByRole("button", { name: "Submit" }).className).toContain(
+      "h-9",
+    );
   });
 });
 
-describe("the cta Button size", () => {
-  it("renders a full-width pill", () => {
-    render(<Button size="cta">Work out my refund</Button>);
-    const cls = screen.getByRole("button", {
-      name: "Work out my refund",
-    }).className;
-    expect(cls).toContain("rounded-full");
-    expect(cls).toContain("w-full");
-    // The base cva's rounded-lg must have been merged away by twMerge, or the pill
-    // silently loses to it depending on stylesheet order.
-    expect(cls).not.toContain("rounded-lg");
-  });
-
-  it("spaces an icon from its label", () => {
-    // The pending state puts a Spinner next to the label; the base cva sets no gap.
-    render(<Button size="cta">Continue</Button>);
-    expect(
-      screen.getByRole("button", { name: "Continue" }).className,
-    ).toContain("gap-2");
-  });
-
-  it("carries no layout margin — spacing belongs to the call site", () => {
-    render(<Button size="cta">Continue</Button>);
-    expect(
-      screen.getByRole("button", { name: "Continue" }).className,
-    ).not.toContain("mt-5");
-  });
-
-  it("keeps its horizontal padding when a call site forces auto width", () => {
-    // Four call sites legitimately want an auto-width pill in a side-by-side row and
-    // pass w-auto to get it (StatementUploadForm ×2, CisUploadForm's retry,
-    // NextStepsPanel's "See my refund"). While the variant relied on w-full for its
-    // horizontal room, cancelling that left a rounded-full control with vertical
-    // padding and NONE horizontally, so the pill's curved ends cut into its own label.
-    // It only showed from sm: up, because those rows stack to full width on mobile and
-    // flex stretch hid it there.
+describe("the primary customer action", () => {
+  it("is a stock lg button, not a bespoke size", () => {
     render(
-      <Button size="cta" className="w-auto">
-        Add another account
+      <Button size="lg" className="w-full">
+        Work out my refund
       </Button>,
     );
     const cls = screen.getByRole("button", {
+      name: "Work out my refund",
+    }).className;
+    // Stock height, stock radius. The old `cta` was h-auto + py-3.5 (~54px) and
+    // rounded-full; both went on 1 Sep 2026.
+    expect(cls).toContain("h-9");
+    expect(cls).toContain("w-full");
+    expect(cls).not.toContain("rounded-full");
+    expect(cls).not.toContain("py-3.5");
+  });
+
+  it("takes its width from the call site, never from the size", () => {
+    // `cta` was `w-full` by default and four call sites had to cancel it with
+    // `w-auto`. Width is a layout decision, so it now belongs to the call site and
+    // an unqualified lg button is auto-width.
+    render(<Button size="lg">Add another account</Button>);
+    const cls = screen.getByRole("button", {
       name: "Add another account",
     }).className;
-    expect(cls).toContain("w-auto");
     expect(cls).not.toContain("w-full");
-    expect(cls).toContain("px-7");
   });
 
   it("lets a block action hug its text when the layout needs it", () => {

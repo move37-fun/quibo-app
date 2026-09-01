@@ -1011,8 +1011,8 @@ export function PrepareReturnForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
-          size="cta"
-          className="mt-5"
+          size="lg"
+          className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
             <>

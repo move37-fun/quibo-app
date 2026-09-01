@@ -30,7 +30,8 @@ export function CalculatorPlaceholder() {
       </div>
 
       <Button
-        className="mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold"
+        size="lg"
+        className="mt-5 w-full"
         render={<a href="#final-cta" />}
       >
         Sign up for your exact figure →
