@@ -44,7 +44,24 @@ describe("buildProposalInsert", () => {
       matched: null,
       model: "claude-opus-5",
       usage: { inputTokens: 10, outputTokens: 20 },
+      // NULL means the MODEL proposed this — the resting state, and not the same
+      // as an unknown human. An admin override sets it to their email.
+      proposed_by: null,
     });
+  });
+
+  it("sends an override's author, and NULL when the model proposed it", () => {
+    // The column exists so a human edit is distinguishable from a model's row.
+    // Both undefined (the categorise route, which never sets it) and an explicit
+    // null must land as NULL, or "written by the model" becomes ambiguous.
+    expect(buildProposalInsert(base).proposed_by).toBeNull();
+    expect(
+      buildProposalInsert({ ...base, proposedBy: null }).proposed_by,
+    ).toBeNull();
+    expect(
+      buildProposalInsert({ ...base, proposedBy: "staff@quibo.co.uk" })
+        .proposed_by,
+    ).toBe("staff@quibo.co.uk");
   });
 
   it("writes NO amount column — amounts stay in parsed_statements", () => {
@@ -186,6 +203,9 @@ describe("getProposalsForBatch", () => {
       model: "claude-opus-5",
       usage: { inputTokens: 1, outputTokens: 2 },
       proposedAt: "2026-01-01T00:00:00.000Z",
+      // Always present on a read, unlike the write shape where it is optional.
+      // Null here because this fixture row has no proposed_by column value.
+      proposedBy: null,
     });
   });
 

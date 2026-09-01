@@ -1,0 +1,88 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { CategoriseReviewTable } from "@/components/categorise-review/CategoriseReviewTable";
+import { FieldError } from "@/components/ui/field";
+import type { CategoriseReview } from "@/lib/categorise-review/types";
+
+/**
+ * The admin's writable wrapper around the shared review table.
+ *
+ * The table itself is audience-agnostic and read-only unless given `onOverride`; this
+ * component is what supplies it. When the same view reaches the customer dashboard it
+ * gets its own wrapper (or none), rather than this one growing a `role` prop.
+ *
+ * `router.refresh()` after a successful override rather than local state: the row is
+ * APPENDED server-side and the winning proposal is resolved by `summariseProposals`,
+ * so re-reading is the only way to show what actually won. Patching local state would
+ * be guessing at the server's answer, and it would diverge the moment two admins had
+ * the page open.
+ */
+export function BatchReviewClient({
+  batchId,
+  review,
+}: {
+  batchId: string;
+  review: CategoriseReview;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  async function onOverride(
+    merchantKey: string,
+    next: { outcome: "proposed"; category: string } | { outcome: "personal" },
+  ) {
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bank-statements/${batchId}/proposals`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ merchantKey, ...next }),
+        },
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setError(messageFor(data?.error, res.status));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError("Couldn't save that. Check your connection and try again.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {error ? <FieldError className="font-medium">{error}</FieldError> : null}
+      <CategoriseReviewTable review={review} onOverride={onOverride} />
+    </div>
+  );
+}
+
+/** Route codes → staff-facing copy. Branch on the code, never the prose. */
+function messageFor(code: string | undefined, status: number): string {
+  switch (code) {
+    case "not_found":
+      return "That batch no longer exists.";
+    case "unknown_merchant":
+      return "That merchant isn't in this batch any more — reload the page.";
+    case "batch_not_ready":
+      return "This batch isn't fully parsed and chained, so its merchants can't be grouped yet.";
+    case "lead_missing_tax_year":
+      return "This lead has no tax year, so a proposal can't be attributed to a year.";
+    case "batch_without_lead":
+      return "This batch isn't attached to a lead.";
+    case "read_failed":
+    case "write_failed":
+      return "Couldn't save that just now — nothing was changed. Try again.";
+    default:
+      return status === 403
+        ? "You don't have permission to do that."
+        : "Couldn't save that. Try again.";
+  }
+}
