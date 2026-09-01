@@ -349,9 +349,13 @@ correctly; what changed is **which cohort a new lead is assigned**, and therefor
 rows on quibo-live were Gabriel's own rehearsals (`gabriel+subcontractor3-4@move37.fun`, "John Doe" / "Jane
 Doe", 28 Aug), including the one holding a saved £10 mandate — so **no real customer had ever been assigned a
 cohort or charged**, and write-once protected nobody because there was nobody to protect. Census at the close:
-28 `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`; `payments` two £10 rows, both rehearsals. The three
-28 Aug rows are relabelled `internal` by hand (docs/stripe-go-live.md §8 — `supabase-live` is read-only).
-⚠️ **`payments` is no longer 0 rows on quibo-live**, so do not repeat that line from the paragraph below.
+28 `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`; `payments` two £10 rows, both rehearsals. ✅ **The
+three 28 Aug rows were relabelled `internal` on 1 Sep 2026** (docs/stripe-go-live.md §8 — a hand-run write,
+since `supabase-live` is read-only), so the census now reads **28 `first-20-free` + 8 `internal` = 36, with
+0 `first-20`, 0 `test-2` and nothing NULL**: every live lead sits in an unchargeable cohort, and no row can be
+assigned a price on first use. `test-2` goes to 1 with the first real lead after this ships.
+⚠️ **`payments` is no longer 0 rows on quibo-live** (2, both rehearsals), so do not repeat that line from the
+paragraph below. **Re-count rather than trusting this one** — same §8.
 
 **The one customer-facing surface that had to move with it:** [components/upload/NextStepsPanel.tsx](components/upload/NextStepsPanel.tsx)
 is the only page naming a price, and it read the £10 from config unconditionally — its own header comment said

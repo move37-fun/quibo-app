@@ -683,10 +683,31 @@ so closing the launch offer repriced nobody and the write-once protection had no
 protect. The exposure the two NULLs carry is the usual one: `resolveCohortForLead` assigns on
 first use, so left alone they would now be handed `test-2` and asked for a card at £49/£99.
 
-⏳ **NOT YET APPLIED — this needs a human.** `supabase-live` is `--read-only` and refuses the
-UPDATE, and the claude.ai connector route used on 25 Aug requires Gabriel's explicit
-instruction, which has not been given for these rows. Verify as a `SELECT` first: expect exactly
-3 rows, cohorts NULL, `first-20`, NULL.
+✅ **APPLIED 1 Sep 2026**, on Gabriel's explicit instruction ("Run it on live too"), and verified
+afterwards. All three ids returned `internal`, and the census re-read over the **read-only**
+`supabase-live` server — deliberately a different path from the one that made the write — is:
+
+| | |
+| --- | --- |
+| `first-20-free` | 28 |
+| `internal` | **8** |
+| `first-20` | **0** |
+| `test-2` | 0 |
+| NULL | **0** |
+| total leads | 36 |
+
+`payments` still **2** and the served counter still **1**, both untouched. Every live lead is now
+in an unchargeable cohort and **nothing is NULL** — so no live row can be assigned a price on
+first use. The `test-2` count is the one to watch from here: it goes to 1 with the first real
+lead after #453 deploys, and that lead saves a card at £49/£99.
+
+⚠️ **MECHANISM, same as the 25 Aug entry and worth restating.** `supabase-live` is `--read-only`
+and refuses the UPDATE outright; this was applied through the **claude.ai Supabase connector**,
+which is not pinned read-only, with the live project id passed explicitly. The `--read-only` flag
+stops *that server* writing; it does **not** make production unwritable. The decision was the
+human's, and this is not a path to take on your own initiative.
+
+Verify as a `SELECT` first: expect exactly 3 rows, cohorts NULL, `first-20`, NULL.
 
 ```sql
 -- Scoped by explicit id: no predicate (date, email, campaign) separates a rehearsal from a
@@ -704,7 +725,9 @@ returning id, cohort;
 **What this does NOT do:** it does not touch either `payments` row (immutable history, retained
 under Art. 17(3)(b)/(e) — see [lib/privacy/erasure-map.ts](../lib/privacy/erasure-map.ts)), and
 it does not free a launch place, since `servedClientCount()` is not keyed on cohort. Neither
-matters much now that the allowance is 0.
+matters much now that the allowance is 0. It also leaves the 28 Aug `mandate_pending` payment
+attached to a lead that is now `internal` — which is *more* truthful than leaving it in the
+customer cohort, not less, and matches how the 21 Aug rehearsal was handled.
 
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
