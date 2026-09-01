@@ -88,9 +88,24 @@ export async function POST(request: Request) {
   }
 
   for (const field of ["leadgenId", "name", "mobile", "email", "batchId"]) {
-    if (!isNonEmpty(body[field])) {
+    const value = body[field];
+    if (!isNonEmpty(value)) {
+      // DISTINGUISH ABSENT FROM WRONG-TYPE. Both are rejected, but "is required" sent
+      // for a field the sheet plainly contains sends the operator hunting for a missing
+      // value that is right there. It happened on the first real staging run: a leading
+      // "+" in a Google Sheets cell is parsed as a FORMULA, so `+33695409569` becomes
+      // the NUMBER 33695409569 — the "+" silently gone — and n8n then posts a JSON
+      // number, which fails the string check above.
+      //
+      // Still a refusal, never a coercion: by the time the value is numeric the leading
+      // "+" (or a leading 0) is already lost in the spreadsheet, so accepting it would
+      // risk messaging a wrong number rather than reporting a fixable mistake.
+      const reason =
+        value === undefined || value === null || typeof value === "string"
+          ? "is required"
+          : `must be text, not a ${typeof value} — check the sheet cell's formatting`;
       return NextResponse.json(
-        { ok: false, error: `${field} is required.` },
+        { ok: false, error: `${field} ${reason}.` },
         { status: 400 },
       );
     }

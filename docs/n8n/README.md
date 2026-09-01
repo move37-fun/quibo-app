@@ -79,6 +79,18 @@ immune either way.
 `phone_number` may keep Meta's `p:` prefix (`p:+447831198019`) — `normalizeE164`
 parses it correctly, so it needs no cleaning.
 
+⚠️ **A leading `+` in a hand-typed `phone_number` cell is eaten by Google Sheets.** Sheets
+parses `+33695409569` as a **formula**, evaluates it to the number `33695409569`, and the
+`+` is gone for good — reformatting the column afterwards does not bring it back, you have
+to retype the value. Format the column as **plain text** before entering numbers by hand.
+Meta's own rows are immune by accident: the `p:` prefix means the cell can never start a
+formula, which is why `facebook_leads_first_20` kept every `+`.
+
+The body parameters wrap each sheet value in `String(… ?? '')` for this reason. It does
+**not** rescue a mangled number — the `+` is already lost — but it turns the endpoint's
+answer from `mobile is required` (a field the sheet plainly contains) into
+`mobile is invalid`, which points at the real problem.
+
 The three write-back columns are added by hand — the workflow updates them, matching
 the row on `id`:
 
@@ -117,6 +129,19 @@ A field named `token` then appears. Put the **raw** `LEAD_FORM_TOKEN` in it.
 `Bearer abc…` sends `Authorization: Bearer Bearer abc…` and earns a 401 indistinguishable
 from a wrong token. (This is the reverse of plain Header Auth, where the prefix *is* part
 of the value — hence the trap.)
+
+⚠️ **The token goes in the VALUE field, never in `Label`.** The editor has two screens and
+they are easy to confuse. **Edit setup** defines the *placeholder*: its `Label` is a
+human-readable name for the field (put `Token`), its `Hint` is help text, and the
+`Secret` / `Plain text` radio governs how the **value** is stored — not the label. The
+second screen is where the secret itself goes, in a masked input.
+
+A token typed into `Label` **leaks it**: the label is display metadata, rendered in clear
+text as the field's name on the value screen and to anyone who can view the credential,
+and it is not protected the way the value is. It happened on 31 Aug 2026. The tell is that
+the value screen's label reads as a base64 blob instead of the word "Token". Treat such a
+token as disclosed and rotate it — `openssl rand -base64 32`, `wrangler secret put`, then
+paste the new one into the value field.
 
 Leave **Test URL**, **Accepted status codes** and **Documentation URL** blank. Test URL is
 particularly tempting and useless here: n8n would GET the endpoint, which exports POST

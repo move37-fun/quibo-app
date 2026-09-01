@@ -49,27 +49,27 @@
           "parameters": [
             {
               "name": "leadgenId",
-              "value": "={{ $json.id }}"
+              "value": "={{ String($json.id ?? '') }}"
             },
             {
               "name": "name",
-              "value": "={{ $json.full_name }}"
+              "value": "={{ String($json.full_name ?? '') }}"
             },
             {
               "name": "mobile",
-              "value": "={{ $json.phone_number }}"
+              "value": "={{ String($json.phone_number ?? '') }}"
             },
             {
               "name": "email",
-              "value": "={{ $json.email }}"
+              "value": "={{ String($json.email ?? '') }}"
             },
             {
               "name": "consentAt",
-              "value": "={{ $json.consent_at }}"
+              "value": "={{ String($json.consent_at ?? '') }}"
             },
             {
               "name": "campaign",
-              "value": "={{ $json.campaign_name }}"
+              "value": "={{ String($json.campaign_name ?? '') }}"
             },
             {
               "name": "batchId",

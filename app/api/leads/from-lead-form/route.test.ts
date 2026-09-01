@@ -153,6 +153,33 @@ describe("POST /api/leads/from-lead-form — parsing", () => {
     },
   );
 
+  it("400s on a NUMERIC mobile, and says it is a type problem rather than a missing one", async () => {
+    // What a Google Sheets cell produces when a leading "+" is parsed as a formula:
+    // `+33695409569` becomes the number 33695409569 and n8n posts a JSON number. The
+    // old message said "mobile is required" for a field the sheet plainly contained,
+    // which sent the operator hunting for a value that was right there.
+    const res = await POST(
+      authed(SECRET, validBody({ mobile: 33695409569 as unknown as string })),
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("must be text");
+    expect(body.error).not.toContain("is required");
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("still says 'is required' when a field is genuinely absent or blank", async () => {
+    // The wrong-type message must not swallow the ordinary case: an absent field and an
+    // empty string are both missing, not mistyped.
+    for (const value of [undefined, ""]) {
+      const res = await POST(authed(SECRET, validBody({ mobile: value })));
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toBe("mobile is required.");
+    }
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
   it("400s when name is whitespace-only (would greet the subbie with nothing)", async () => {
     const res = await POST(authed(SECRET, validBody({ name: "   " })));
     expect(res.status).toBe(400);
