@@ -389,13 +389,13 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "issued by the UK Information Commissioner's Office\"; Appendix A states n8n's \"legal " +
       'basis for Processing outside the EEA" as "Standard Contractual Clauses". Location recorded ' +
       'as "Germany — Microsoft Azure Germany West Central, Frankfurt am Main". Two sources: ' +
-      'n8n\'s Security page (n8n.io/legal/security/), "the data stored by the platform, is ' +
+      "n8n's Security page (n8n.io/legal/security/), \"the data stored by the platform, is " +
       'currently hosted in the European Union", which names no provider; and, for the region ' +
       "and provider, an n8n staff answer on n8n's own community forum " +
-      "(community.n8n.io/t/n8n-cloud-hosting-location/21621), \"We currently use Azure Germany " +
+      '(community.n8n.io/t/n8n-cloud-hosting-location/21621), "We currently use Azure Germany ' +
       'West Central, which is Frankfurt am Main, Germany". THAT SECOND SOURCE IS WEAKER THAN ' +
       "the rest of this entry and is labelled as such: a forum post rather than the DPA or a " +
-      "legal page, dated 9 Jan 2023, phrased \"currently\", and silent on whether it holds for " +
+      'legal page, dated 9 Jan 2023, phrased "currently", and silent on whether it holds for ' +
       "every Cloud tenant. Recorded `third-country` rather than `adequate` because ONE fact " +
       "remains NOT established: whether n8n GmbH has a US parent or affiliate with support " +
       "access to the data (the DPA's clause 8 names subcontractors only generically, via a live " +
