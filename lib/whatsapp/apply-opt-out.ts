@@ -133,7 +133,7 @@ export async function applyOptOutKeyword(
 
   // Uniform by construction: STOP only ever writes false, START only ever true. Derived
   // from the keyword rather than read off moving[0] so that stays obvious.
-  const nextState = keyword === "stop" ? false : true;
+  const nextState = keyword === "start";
 
   if (moving.length > 0) {
     const { error: updateError } = await client
