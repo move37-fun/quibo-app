@@ -101,9 +101,15 @@ exact sheet columns it needs and the two n8n credentials to create are documente
 [n8n/README.md](n8n/README.md). Import it, re-select the credentials, paste the batch
 uuid over `REPLACE_WITH_BATCH_UUID`, and it is ready to switch on.
 
-The **WhatsApp template also exists**: `lead_form_intake`,
-`HXa1991cfb1c1124ed78b5a8b8a5bd3e6a`, submitted for UTILITY approval on 31 Aug 2026 —
-wording and the reasons behind it in [deployment.md](deployment.md).
+The **WhatsApp template also exists and is APPROVED**: `lead_form_intake`,
+`HXa1991cfb1c1124ed78b5a8b8a5bd3e6a`, `en_GB` — Meta approved it as UTILITY, confirmed
+against the Twilio Content API on 1 Sep 2026 (this line previously said "submitted", which
+was stale). Wording and the reasons behind it in [deployment.md](deployment.md).
+
+A **media-header version** carrying pictures of the two documents
+(`lead_form_intake_media`) is prepared but not yet submitted — it cannot be, until the
+image is live on production. See "The media-header version" in
+[deployment.md](deployment.md) for the forced ordering.
 
 _**The staging pipeline is live and proven** (31 Aug – 1 Sep 2026): the workflow is
 imported and active, both credentials are provisioned, the sheet carries its `id`
