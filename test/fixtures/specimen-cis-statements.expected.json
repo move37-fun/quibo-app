@@ -1,0 +1,134 @@
+{
+  "contractor": "Harwood Construction Ltd",
+  "employerRef": "475/HA82914",
+  "subcontractor": "R J Testworth t/a Testworth Plumbing",
+  "deductionRatePercent": 20,
+  "totals": {
+    "grossPence": 4200000,
+    "materialsPence": 0,
+    "deductedPence": 840000,
+    "netPence": 3360000
+  },
+  "statements": [
+    {
+      "n": 1,
+      "paid": "2025-04-14",
+      "taxMonthEnd": "2025-05-05",
+      "netPence": 265000,
+      "grossPence": 331250,
+      "liablePence": 331250,
+      "deductedPence": 66250,
+      "materialsPence": 0
+    },
+    {
+      "n": 2,
+      "paid": "2025-05-14",
+      "taxMonthEnd": "2025-06-05",
+      "netPence": 310000,
+      "grossPence": 387500,
+      "liablePence": 387500,
+      "deductedPence": 77500,
+      "materialsPence": 0
+    },
+    {
+      "n": 3,
+      "paid": "2025-06-14",
+      "taxMonthEnd": "2025-07-05",
+      "netPence": 240000,
+      "grossPence": 300000,
+      "liablePence": 300000,
+      "deductedPence": 60000,
+      "materialsPence": 0
+    },
+    {
+      "n": 4,
+      "paid": "2025-07-14",
+      "taxMonthEnd": "2025-08-05",
+      "netPence": 295000,
+      "grossPence": 368750,
+      "liablePence": 368750,
+      "deductedPence": 73750,
+      "materialsPence": 0
+    },
+    {
+      "n": 5,
+      "paid": "2025-08-14",
+      "taxMonthEnd": "2025-09-05",
+      "netPence": 280000,
+      "grossPence": 350000,
+      "liablePence": 350000,
+      "deductedPence": 70000,
+      "materialsPence": 0
+    },
+    {
+      "n": 6,
+      "paid": "2025-09-14",
+      "taxMonthEnd": "2025-10-05",
+      "netPence": 325000,
+      "grossPence": 406250,
+      "liablePence": 406250,
+      "deductedPence": 81250,
+      "materialsPence": 0
+    },
+    {
+      "n": 7,
+      "paid": "2025-10-14",
+      "taxMonthEnd": "2025-11-05",
+      "netPence": 250000,
+      "grossPence": 312500,
+      "liablePence": 312500,
+      "deductedPence": 62500,
+      "materialsPence": 0
+    },
+    {
+      "n": 8,
+      "paid": "2025-11-14",
+      "taxMonthEnd": "2025-12-05",
+      "netPence": 290000,
+      "grossPence": 362500,
+      "liablePence": 362500,
+      "deductedPence": 72500,
+      "materialsPence": 0
+    },
+    {
+      "n": 9,
+      "paid": "2025-12-14",
+      "taxMonthEnd": "2026-01-05",
+      "netPence": 275000,
+      "grossPence": 343750,
+      "liablePence": 343750,
+      "deductedPence": 68750,
+      "materialsPence": 0
+    },
+    {
+      "n": 10,
+      "paid": "2026-01-14",
+      "taxMonthEnd": "2026-02-05",
+      "netPence": 305000,
+      "grossPence": 381250,
+      "liablePence": 381250,
+      "deductedPence": 76250,
+      "materialsPence": 0
+    },
+    {
+      "n": 11,
+      "paid": "2026-02-14",
+      "taxMonthEnd": "2026-03-05",
+      "netPence": 260000,
+      "grossPence": 325000,
+      "liablePence": 325000,
+      "deductedPence": 65000,
+      "materialsPence": 0
+    },
+    {
+      "n": 12,
+      "paid": "2026-03-14",
+      "taxMonthEnd": "2026-04-05",
+      "netPence": 265000,
+      "grossPence": 331250,
+      "liablePence": 331250,
+      "deductedPence": 66250,
+      "materialsPence": 0
+    }
+  ]
+}
