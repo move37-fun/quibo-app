@@ -16,13 +16,9 @@
 import "server-only";
 import Stripe from "stripe";
 import { readEnv } from "@/lib/env";
-
-/**
- * Stripe API version this integration is pinned to. Pinning keeps request/response
- * shapes stable when the installed `stripe` package bumps its default. Matches the
- * version the installed SDK targets.
- */
-export const STRIPE_API_VERSION = "2026-07-29.dahlia" as const;
+// Its own module so the sandbox probe can share this exact string rather than
+// hand-copy it — this one is `server-only`. See lib/stripe/api-version.ts.
+import { STRIPE_API_VERSION } from "@/lib/stripe/api-version";
 
 /**
  * Build a Stripe client for the current environment, or return null if the env
