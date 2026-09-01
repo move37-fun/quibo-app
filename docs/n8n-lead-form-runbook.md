@@ -105,11 +105,17 @@ The **WhatsApp template also exists**: `lead_form_intake`,
 `HXa1991cfb1c1124ed78b5a8b8a5bd3e6a`, submitted for UTILITY approval on 31 Aug 2026 —
 wording and the reasons behind it in [deployment.md](deployment.md).
 
-_**Still outstanding, and it is human ops rather than code:** importing the workflow into
-n8n Cloud, provisioning its two credentials, adding the `id` column to the sheet (see the
-warning in the README — it is the idempotency key, and without it the endpoint refuses
-every row), and walking the go-live checklist below. The Quibo side is finished: the
-endpoint, its `LEAD_FORM_TOKEN` gate and the template are all in place._
+_**The staging pipeline is live and proven** (31 Aug – 1 Sep 2026): the workflow is
+imported and active, both credentials are provisioned, the sheet carries its `id`
+idempotency column, and a real row has run end to end — lead created, link minted and
+audited, WhatsApp delivered and recorded. **The duplicate check ran and passed**: the same
+row re-submitted returns `duplicate` and sends nothing. Statement parsing is confirmed
+working too._
+
+_**Still outstanding is the production cutover only:** a fresh batch minted from the live
+form's verbatim wording, the URL repointed with its own separate production token, the n8n
+sub-processor disclosure live on production `/privacy`, and the disclosed staging token
+rotated. See [n8n/README.md](n8n/README.md) §3._
 
 ## Secrets
 
