@@ -85,7 +85,6 @@ function InputStep({
           // nothing. The placeholder ("e.g. 42,000") carries the same cue.
           placeholder="e.g. 42,000"
           itemClassName="mt-4"
-          scale="hero"
           autoFocus
         />
 

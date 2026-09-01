@@ -94,19 +94,22 @@ describe("InputStep", () => {
     expect(trigger.textContent).not.toContain("rest_of_uk");
   });
 
-  it("keeps the hero figure larger than the optional ones", () => {
-    // Both used to carry `data-size="lg"`; Input has had no size axis since
-    // 1 Sep 2026, so the distinction now lives entirely in the hero's className.
-    // It is the ONE height override left in the app and is deliberate: this is the
-    // single number the whole estimate turns on, and shrinking it to the stock
-    // control is a conversion decision rather than a consistency one.
+  it("gives every money field the stock Input, hero included", () => {
+    // Three passes of history in one assertion. Both fields carried
+    // `data-size="lg"`; then Input lost its size axis and the hero kept
+    // `h-12 text-lg` through a `scale="hero"` prop; then that went too, on
+    // 1 Sep 2026, and the prop with it — it existed solely to produce that class.
+    //
+    // Asserted as the ABSENCE of a bespoke height rather than the presence of h-8,
+    // because what regresses here is someone re-adding an override to make the
+    // first screen's figure feel bigger. jsdom computes no layout, so a measured
+    // height would be 0 for both and would pass on the bug.
     render(<Harness />);
-    expect(screen.getByPlaceholderText("e.g. 42,000").className).toContain(
-      "h-12",
-    );
+    const hero = screen.getByPlaceholderText("e.g. 42,000").className;
+    expect(hero).not.toContain("h-12");
+    expect(hero).not.toContain("text-lg");
 
     fireEvent.click(disclosure());
-    // The optional figures are plain stock — no override, so no h-12.
     expect(screen.getByPlaceholderText("e.g. 8,400").className).not.toContain(
       "h-12",
     );
