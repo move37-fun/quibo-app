@@ -182,6 +182,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
 
   // ---- Must be retained --------------------------------------------------
   {
+    name: "whatsapp_consent_events",
+    kind: "table",
+    linkedBy: "lead_id (no FK) + contact_e164",
+    disposition: "retain",
+    why: "RETAIN, and this is the entry whose reasoning inverts. It is the SUPPRESSION RECORD: deleting it would forget that this person replied STOP, so the next cohort import would message them again — the erasure itself would cause the breach it was meant to honour. Kept under Art. 17(3)(b), the same footing as admin_audit_log. Holds a phone number and no other identity data, which is the minimum needed to keep honouring the refusal, and lib/whatsapp/opt-in-lookup.ts reads it by number precisely so a STOP still binds when no lead row survives.",
+  },
+  {
     name: "admin_audit_log",
     kind: "table",
     linkedBy: "lead_id (no FK)",
