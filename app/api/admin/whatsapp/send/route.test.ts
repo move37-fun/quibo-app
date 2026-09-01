@@ -34,6 +34,11 @@ const state = vi.hoisted(() => ({
   }[],
   /** When set, the mocked `leads` select fails instead of returning leadRows. */
   leadsError: null as { message: string } | null,
+  /**
+   * Newest-first consent events for the contact, feeding the suppression half of the
+   * opt-in lookup. Empty by default: these tests cover the `leads`-backed half.
+   */
+  consentEvents: [] as { new_state: boolean | null }[],
 }));
 
 const PROFILE = { id: "u-1", email: "gabriel@move37.fun", role: "admin" };
@@ -65,6 +70,20 @@ vi.mock("@/lib/admin/data", () => ({
                   ? { data: null, error: state.leadsError }
                   : { data: state.leadRows, error: null },
               ),
+          }),
+        };
+      }
+      if (table === "whatsapp_consent_events") {
+        // The suppression lookup: newest consent event for this number. Empty here —
+        // these tests exercise the `leads`-backed half of the rule. The number-only
+        // suppression path has its own coverage in lib/whatsapp/opt-in-lookup.test.ts.
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: async () => ({ data: state.consentEvents, error: null }),
+              }),
+            }),
           }),
         };
       }

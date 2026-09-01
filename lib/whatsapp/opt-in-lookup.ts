@@ -1,6 +1,18 @@
 /**
- * Resolve a lead's WhatsApp opt-in state from the `leads` table — the impure half of
- * the three-state rule whose pure half is `whatsAppSendAllowed` in ./opt-in.ts.
+ * Resolve a lead's WhatsApp opt-in state — the impure half of the three-state rule whose
+ * pure half is `whatsAppSendAllowed` in ./opt-in.ts.
+ *
+ * TWO SOURCES SINCE STOP HANDLING SHIPPED, and the rule spans both. `leads.whatsapp_opt_in`
+ * is the live per-lead permission; `whatsapp_consent_events` is the append-only history,
+ * and doubles as the SUPPRESSION RECORD for a number with no lead row at all — someone we
+ * never captured, or whose lead was erased (that table is `retain` in the erasure map
+ * exactly so a refusal outlives the lead). Without the second source a STOP from an
+ * unmatched number resolves to `undefined`, which ALLOWS, and the admin composer would
+ * happily message someone who had asked us not to.
+ *
+ * Where both sources exist they are written in the same operation
+ * (lib/whatsapp/apply-opt-out.ts), so they can only disagree via direct SQL — and
+ * decline-wins resolves that safely.
  *
  * Shared rather than per-caller, and the sharing is the point: "a decline on ANY matched
  * row wins" is a compliance rule, and a second call site re-implementing it slightly
@@ -69,6 +81,43 @@ export interface OptInLookup {
  * of the one rule this module exists to enforce, so every row matching EITHER the id OR
  * the normalised number is collected, and a decline on ANY of them wins — see below.
  */
+/**
+ * Whether this number's consent history ends in a withdrawal.
+ *
+ * Reads the NEWEST whatsapp_consent_events row for the number and asks what it decided.
+ * Keyed on `new_state`, not on `source`: an admin-recorded decline is as binding as a
+ * customer's STOP, and keying on the source would honour one and miss the other.
+ *
+ * Newest-wins rather than "any stop ever", because a later START is a genuine
+ * re-subscription and must not be overridden by an older refusal. This is the one place
+ * decline-wins does NOT apply, and the distinction is real: those two records are the
+ * same person changing their mind in a known order, not two sources disagreeing.
+ *
+ * Fails OPEN on a query error, matching how this module already treats an unreadable
+ * `leads` table: an outage that silently muted every send would be its own incident, and
+ * `lookupFailed` exists so the trail can tell "checked and allowed" from "couldn't check".
+ */
+async function hasSuppressingStop(
+  client: SupabaseClient,
+  e164: string,
+): Promise<boolean> {
+  const { data, error } = await client
+    .from("whatsapp_consent_events")
+    .select("new_state")
+    .eq("contact_e164", e164)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) {
+    console.error(
+      "[whatsapp-opt-in] consent event lookup failed",
+      error.message,
+    );
+    return false;
+  }
+  const newest = (data ?? [])[0] as { new_state: boolean | null } | undefined;
+  return newest?.new_state === false;
+}
+
 export async function whatsAppOptInFor(
   client: SupabaseClient,
   leadId: string | null,
@@ -94,6 +143,23 @@ export async function whatsAppOptInFor(
       (leadId !== null && lead.id === leadId) ||
       (e164 !== null && normalizeE164(lead.mobile) === e164),
   );
+  // A STOP is honoured even when no lead row carries it. The customer may have no lead
+  // (a number we never captured, or whose row was since erased — whatsapp_consent_events
+  // is RETAINED precisely so the refusal outlives the lead), and there is nowhere on
+  // `leads` to record that. Checked BEFORE the no-match early return below, which would
+  // otherwise hand back "no record either way" and allow the send.
+  if (e164 !== null && (await hasSuppressingStop(client, e164))) {
+    // matchedLeadId prefers a real matched row so the audit trail still names a lead
+    // where there is one; null is correct when the suppression is number-only.
+    const matched =
+      matches.find((lead) => lead.whatsapp_opt_in === false) ?? null;
+    return {
+      state: false,
+      matchedLeadId: matched?.id ?? null,
+      lookupFailed: false,
+    };
+  }
+
   if (matches.length === 0) {
     // No row on either key: undefined, meaning "no record either way" — never a refusal.
     return { state: undefined, matchedLeadId: null, lookupFailed: false };
