@@ -104,7 +104,7 @@ function InputStep({
             value={taxYear}
             onValueChange={(value) => onTaxYearChange(value ?? "")}
           >
-            <SelectTrigger id="tax-year" size="lg" className="w-full">
+            <SelectTrigger id="tax-year" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -143,7 +143,7 @@ function InputStep({
               if (value) onRegionChange(value as TaxRegion);
             }}
           >
-            <SelectTrigger id="tax-region" size="lg" className="w-full">
+            <SelectTrigger id="tax-region" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -167,7 +167,6 @@ function InputStep({
         <Button
           type="button"
           variant="subtle-link"
-          size="block"
           onClick={() => setShowAdvanced(!showAdvanced)}
           className="mt-3 w-auto"
         >
@@ -241,7 +240,7 @@ function InputStep({
           </FieldSet>
         )}
 
-        <Button type="submit" size="lg" className="w-full mt-5">
+        <Button type="submit" className="w-full mt-5">
           See my estimate →
         </Button>
 

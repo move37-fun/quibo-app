@@ -173,7 +173,6 @@ export function ContactForm() {
                   <Input
                     placeholder="Full name"
                     autoComplete="name"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -193,7 +192,6 @@ export function ContactForm() {
                     placeholder="you@example.com"
                     inputMode="email"
                     autoComplete="email"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -218,7 +216,6 @@ export function ContactForm() {
                     placeholder="Mobile number"
                     inputMode="tel"
                     autoComplete="tel"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -244,7 +241,7 @@ export function ContactForm() {
                   onValueChange={field.onChange}
                 >
                   <FormControl>
-                    <SelectTrigger size="lg" className="w-full">
+                    <SelectTrigger className="w-full">
                       <SelectValue placeholder="Select your trade" />
                     </SelectTrigger>
                   </FormControl>
@@ -270,7 +267,6 @@ export function ContactForm() {
                 <FormControl>
                   <Textarea
                     placeholder="Tell us how we can help."
-                    size="lg"
                     className="min-h-28"
                     {...field}
                   />
@@ -309,7 +305,6 @@ export function ContactForm() {
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          size="lg"
           className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (

@@ -142,11 +142,11 @@ describe("FilingRouteChoice", () => {
   ])("gives the %s route button real height, not p-0", (_route, name) => {
     setup();
     const cls = screen.getByRole("button", { name }).className;
-    // h-9 from the stock `lg` size. This used to assert `py-3.5`, which came from the
-    // bespoke `cta` size removed on 1 Sep 2026 — the point of the assertion is
-    // unchanged: these two buttons PAINT, so they must not be on `block`, whose `p-0`
-    // collapses a painted control to its text's line box (~20px).
-    expect(cls).toContain("h-9");
+    // h-8, the stock default. This asserted `py-3.5` (from the bespoke `cta` size)
+    // and then `h-9`; both are gone. The POINT is unchanged throughout: these two
+    // buttons PAINT, so they must not be link-shaped — `p-0` on a filled or outlined
+    // variant collapses the control to its text's line box, about 20px.
+    expect(cls).toContain("h-8");
     expect(cls).not.toContain("p-0");
   });
 

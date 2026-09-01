@@ -201,7 +201,6 @@ export default async function Home({
 
           <div className="mt-8 flex flex-col items-center gap-5">
             <Button
-              size="lg"
               className="w-full max-w-xs sm:w-auto"
               render={<a href="#trades" />}
             >
@@ -424,7 +423,7 @@ export default async function Home({
               Free to check, no sign-up to see your estimate. You&apos;ve
               nothing to lose but the tax you overpaid.
             </p>
-            <Button size="lg" className="mt-6" render={<a href="#trades" />}>
+            <Button className="mt-6" render={<a href="#trades" />}>
               Pick your trade →
             </Button>
           </div>

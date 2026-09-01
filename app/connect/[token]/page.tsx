@@ -83,7 +83,6 @@ function ConsentPanel({ token }: { token: string }) {
 
       {/* A plain link, not a fetch: /start 302s the browser onward to the bank. */}
       <Button
-        size="lg"
         className="w-full mt-6"
         render={
           <a href={`/api/bank-feed/start?token=${encodeURIComponent(token)}`} />

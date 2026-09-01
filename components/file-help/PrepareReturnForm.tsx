@@ -628,9 +628,8 @@ export function PrepareReturnForm({
         <Button
           type="button"
           variant="subtle-link"
-          size="block"
           onClick={onBack}
-          className="mt-3"
+          className="w-full mt-3"
         >
           Back
         </Button>
@@ -1011,7 +1010,6 @@ export function PrepareReturnForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting}
-          size="lg"
           className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
@@ -1026,9 +1024,8 @@ export function PrepareReturnForm({
         <Button
           type="button"
           variant="subtle-link"
-          size="block"
           onClick={onBack}
-          className="mt-3"
+          className="w-full mt-3"
         >
           Back
         </Button>

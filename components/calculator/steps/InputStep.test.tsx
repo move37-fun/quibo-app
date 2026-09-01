@@ -94,15 +94,21 @@ describe("InputStep", () => {
     expect(trigger.textContent).not.toContain("rest_of_uk");
   });
 
-  it("sizes the money fields for the flow, not base-nova's dense default", () => {
+  it("keeps the hero figure larger than the optional ones", () => {
+    // Both used to carry `data-size="lg"`; Input has had no size axis since
+    // 1 Sep 2026, so the distinction now lives entirely in the hero's className.
+    // It is the ONE height override left in the app and is deliberate: this is the
+    // single number the whole estimate turns on, and shrinking it to the stock
+    // control is a conversion decision rather than a consistency one.
     render(<Harness />);
-    // The hero figure goes beyond `lg` deliberately; the optional ones are plain lg.
-    expect(
-      screen.getByPlaceholderText("e.g. 42,000").getAttribute("data-size"),
-    ).toBe("lg");
+    expect(screen.getByPlaceholderText("e.g. 42,000").className).toContain(
+      "h-12",
+    );
+
     fireEvent.click(disclosure());
-    expect(
-      screen.getByPlaceholderText("e.g. 8,400").getAttribute("data-size"),
-    ).toBe("lg");
+    // The optional figures are plain stock — no override, so no h-12.
+    expect(screen.getByPlaceholderText("e.g. 8,400").className).not.toContain(
+      "h-12",
+    );
   });
 });

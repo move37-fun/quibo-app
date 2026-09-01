@@ -56,9 +56,13 @@ describe("TextField", () => {
     expect(input?.tagName).toBe("INPUT");
   });
 
-  it("uses the large size scale, not base-nova's dense default", () => {
+  it("uses the stock Input, with no size axis of its own", () => {
+    // This asserted `data-size="lg"` until 1 Sep 2026, when Input went back to the
+    // registry's single height. The assertion is kept rather than deleted because
+    // re-introducing a size prop is precisely the change that made `lg` mean 36px
+    // on a Button and 44px on an Input.
     render(<Harness />);
-    expect(labelled("Postcode").input?.getAttribute("data-size")).toBe("lg");
+    expect(labelled("Postcode").input?.getAttribute("data-size")).toBeNull();
   });
 
   it("writes what is typed into the form", () => {

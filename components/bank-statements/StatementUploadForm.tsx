@@ -330,7 +330,6 @@ export function StatementUploadForm({
             type="button"
             variant="outline"
             onClick={addAnother}
-            size="lg"
             className="w-auto"
           >
             Add another account
@@ -338,7 +337,7 @@ export function StatementUploadForm({
           {/* Only where the host HAS a next step — on the tokenised page the upload
               is the whole errand, so a "Continue" button would lead nowhere. */}
           {onDone && (
-            <Button type="button" onClick={onDone} size="lg" className="w-auto">
+            <Button type="button" onClick={onDone} className="w-auto">
               Continue →
             </Button>
           )}
@@ -374,7 +373,6 @@ export function StatementUploadForm({
                   <Input
                     placeholder="e.g. Barclays current account"
                     autoComplete="off"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -457,7 +455,6 @@ export function StatementUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                size="lg"
                 className="cursor-pointer pt-2.5"
                 disabled={atFileLimit}
                 aria-describedby="statement-upload-hint"
@@ -518,7 +515,6 @@ export function StatementUploadForm({
           <Button
             type="submit"
             disabled={form.formState.isSubmitting || !consentGiven}
-            size="lg"
             className="w-full"
           >
             {form.formState.isSubmitting ? (
@@ -535,7 +531,7 @@ export function StatementUploadForm({
             <Button
               type="button"
               variant="subtle-link"
-              size="block"
+              className="w-full"
               onClick={onSkip}
             >
               I&apos;ll do this later

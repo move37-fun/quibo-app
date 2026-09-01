@@ -54,7 +54,7 @@ function TextField<TFieldValues extends FieldValues>({
           <FormControl>
             {/* `size` first so a caller can override it; `field` last so its
                 value/onChange/onBlur/ref always win. */}
-            <Input size="lg" {...inputProps} {...field} />
+            <Input {...inputProps} {...field} />
           </FormControl>
           {description ? (
             <FormDescription>{description}</FormDescription>

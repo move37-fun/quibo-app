@@ -79,8 +79,7 @@ function DoneStep({
       {accountsEnabled && (
         <Button
           variant="subtle-link"
-          size="block"
-          className="mt-3"
+          className="w-full mt-3"
           // Reported on the CLICK, before /signup loads, so this measures intent to
           // register rather than a completed signup. The event survives the
           // navigation because the tracker POSTs with `keepalive`.
@@ -93,9 +92,8 @@ function DoneStep({
 
       <Button
         variant="subtle-link"
-        size="block"
         onClick={onFileHelp}
-        className="mt-3"
+        className="w-full mt-3"
       >
         Help me file my return →
       </Button>

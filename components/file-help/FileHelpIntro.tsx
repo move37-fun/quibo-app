@@ -73,7 +73,7 @@ export function FileHelpIntro({
       </p>
 
       {onShowBoxGuide && (
-        <Button onClick={onShowBoxGuide} size="lg" className="w-full mt-5">
+        <Button onClick={onShowBoxGuide} className="w-full mt-5">
           Show me which boxes to fill →
         </Button>
       )}
@@ -85,7 +85,6 @@ export function FileHelpIntro({
         <Button
           onClick={onPrepareReturn}
           variant="outline"
-          size="lg"
           className="w-full mt-3"
         >
           Prepare my return →
@@ -97,12 +96,7 @@ export function FileHelpIntro({
         guided service is coming soon — we&apos;ll be in touch.
       </p>
 
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onDone}
-        className="mt-3"
-      >
+      <Button variant="subtle-link" onClick={onDone} className="w-full mt-3">
         Back
       </Button>
     </div>

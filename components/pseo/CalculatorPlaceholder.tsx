@@ -29,11 +29,7 @@ export function CalculatorPlaceholder() {
         Your estimate will appear here
       </div>
 
-      <Button
-        size="lg"
-        className="mt-5 w-full"
-        render={<a href="#final-cta" />}
-      >
+      <Button className="mt-5 w-full" render={<a href="#final-cta" />}>
         Sign up for your exact figure →
       </Button>
 

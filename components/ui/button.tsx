@@ -58,24 +58,27 @@ const buttonVariants = cva(
         // agree. That agreement is the point: before it, `lg` meant 36px on a Button
         // and 44px on an Input.
         //
-        // Dimensions for a full-width TEXT action stacked under a primary one — it
-        // pairs with `variant="subtle-link"`, the only variant that paints nothing.
+        // ⛔ THE `block` SIZE IS GONE TOO (1 Sep 2026). It was
+        // `h-auto w-full p-0 text-sm font-semibold` — dimensions for a full-width
+        // TEXT action stacked under a primary one, and every one of its 18 call
+        // sites paired it with `variant="subtle-link"`.
         //
-        // KEPT DELIBERATELY when `cta` went. It is not a height override: it sets
-        // `h-auto p-0` and takes its height from its own line box, which is exactly
-        // what a link-shaped control should do. Removing it would turn 16 quiet text
-        // actions into padded buttons — the opposite of the complaint that removed
-        // `cta`, which was about a control being too TALL.
+        // WHY IT WENT AND `subtle-link` DID NOT, which is the distinction worth
+        // keeping: a custom VARIANT is shadcn's sanctioned extension point — their
+        // own docs show editing this cva to add one — whereas `block` was a custom
+        // SIZE carrying `w-full` and `p-0`. No stock size includes width, and this
+        // one set no height at all; it was a link-shaped variant wearing a size's
+        // clothes. So the appearance stayed as a variant and the dimensions went.
         //
-        // ⚠️ `p-0` IS THE POINT, AND IT IS ONLY SAFE WITHOUT A BACKGROUND. On a filled
-        // or outlined variant it paints a box around zero padding, so the control
-        // collapses to its text's line box (~20px) and reads as a squashed button
-        // rather than the link this size is for. Four call sites had drifted into
-        // exactly that (FilingRouteChoice ×2, AuthorisationFlow ×2). A full-width
-        // action that PAINTS wants `size="lg" className="w-full"`; do not add padding
-        // here to accommodate one, or you inflate every subtle-link call site this
-        // size exists for.
-        block: "h-auto w-full p-0 text-sm font-semibold",
+        // A link-shaped action is now `variant="subtle-link"` at the DEFAULT size,
+        // with `className="w-full"` where it should span. The variant paints
+        // nothing, so the default size's padding is invisible on it — which is why
+        // `p-0` was never load-bearing for appearance, only for height.
+        //
+        // ⚠️ A full-width action that PAINTS must not use `subtle-link`: on a filled
+        // or outlined variant a link-shaped control reads as a squashed button.
+        // Four call sites had drifted into exactly that (FilingRouteChoice ×2,
+        // AuthorisationFlow ×2). Those want a normal variant at the default size.
       },
     },
     defaultVariants: {

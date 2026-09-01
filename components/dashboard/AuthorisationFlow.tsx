@@ -206,9 +206,9 @@ export function AuthorisationFlow({
           <Button
             render={<Link href={preparedReturnHref} />}
             data-slot="prepare-return-cta"
-            // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
-            // to the height of its own text. See the size's comment in button.tsx.
-            size="lg"
+            // A filled action, so it must NOT be a link-shaped one: `subtle-link`'s
+            // `p-0` would collapse a painted control to the height of its own text.
+            // The default size is the stock height every form control now shares.
             className="w-full"
           >
             Prepare my return to print and post
@@ -275,7 +275,6 @@ export function AuthorisationFlow({
           onClick={() => authorise(serverFlags.map((f) => f.code))}
           // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
           // to the height of its own text. See the size's comment in button.tsx.
-          size="lg"
           className="w-full"
         >
           I&apos;ve checked these — authorise my return

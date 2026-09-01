@@ -26,12 +26,7 @@ function VatGateStep({ onEdit }: { onEdit: () => void }) {
         justice. Get in touch and we’ll work it out with you properly.
       </p>
 
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
+      <Button variant="subtle-link" onClick={onEdit} className="w-full mt-3">
         Edit my numbers
       </Button>
 

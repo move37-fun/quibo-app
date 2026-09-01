@@ -39,9 +39,9 @@ import {
 } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
-// Layout only. Height, radius and weight come from `size="lg"` — this string
-// used to carry all three by hand, which is how it stayed at the old ~54px
-// pill size after the shared `cta` size was retired on 1 Sep 2026.
+// Layout only. Height comes from the Button's stock default size — this string
+// used to carry height, radius and weight by hand, which is how it stayed at the
+// old ~54px pill after the shared `cta` size was retired on 1 Sep 2026.
 const ctaClass = "mt-5 w-full";
 
 interface SetupIntentResponse {
@@ -253,7 +253,6 @@ function MandateFields({
 
       <Button
         type="submit"
-        size="lg"
         disabled={!stripe || submitting}
         className={ctaClass}
       >

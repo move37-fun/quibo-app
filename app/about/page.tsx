@@ -199,11 +199,7 @@ export default function About() {
               Free to check, no sign-up to see your estimate. Pick your trade
               and see what you could be owed.
             </p>
-            <Button
-              size="lg"
-              className="mt-6"
-              render={<Link href="/#trades" />}
-            >
+            <Button className="mt-6" render={<Link href="/#trades" />}>
               Pick your trade →
             </Button>
           </div>

@@ -61,12 +61,13 @@ function MoneyField({
               inputMode="decimal"
               autoFocus={autoFocus}
               placeholder={placeholder}
-              size="lg"
-              // The first screen's single figure is deliberately larger than the rest
-              // of the flow — it is the one number the whole estimate turns on. `lg`
-              // is h-11/text-base; this is the one call site in the app that goes
-              // beyond it, so it stays a className rather than becoming a fourth size
-              // nobody else would use.
+              // ⚠️ THE ONE REMAINING HEIGHT OVERRIDE IN THE APP, and a deliberate one.
+              // The calculator's first screen is a single figure — the one number the
+              // whole estimate turns on — so it is set larger than the stock control.
+              // Everything else went to stock h-8 on 1 Sep 2026; this stayed because
+              // shrinking the hero input is a conversion decision, not a consistency
+              // one. It is a className rather than a size variant precisely because
+              // exactly one call site wants it.
               className={cn(scale === "hero" && "h-12 text-lg", inputClassName)}
               {...field}
             />
