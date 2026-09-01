@@ -58,6 +58,7 @@ import {
   createSetupIntentForCustomer,
   resolveSetupIntentPaymentMethod,
 } from "@/lib/billing/stripe-transport";
+import { STRIPE_API_VERSION } from "@/lib/stripe/api-version";
 
 /**
  * The amount to charge, in pence. Deliberately £1 and NOT QUIBO_FEE_AMOUNT: this
@@ -65,13 +66,12 @@ import {
  */
 const PROBE_AMOUNT_PENCE = 100;
 
-/**
- * Stripe API version, kept in sync by hand with STRIPE_API_VERSION in
- * lib/stripe/server.ts. That module is `server-only`, which throws outside a
- * Next/React context, so a script cannot import it — the same reason
- * scripts/plaid-sandbox-probe.mts duplicates its .dev.vars parser.
- */
-const STRIPE_API_VERSION = "2026-07-29.dahlia" as const;
+// The API version is now IMPORTED, not hand-copied (see the import above). It used
+// to be duplicated here because lib/stripe/server.ts is `server-only` and throws
+// outside a Next/React context — the same reason plaid-sandbox-probe.mts duplicates
+// its .dev.vars parser. Sharing matters more here than there: this probe is the
+// evidence the billing rail works, and a probe on a different API version to
+// production silently proves nothing about production.
 
 /** Test payment method that saves and charges cleanly. */
 const PM_SUCCESS = "pm_card_visa";
