@@ -7,7 +7,8 @@
  *
  * What matters most here, and what a regression would NOT make obviously
  * broken on screen: the fee reads from config rather than a hardcoded literal
- * (so it tracks INTRODUCTORY_FEE_AMOUNT rather than drifting from it), the CTA
+ * (so it tracks the published bands rather than drifting from them — ⚠️ it tracked
+ * INTRODUCTORY_FEE_AMOUNT until Rich ended the £10 on 29 Aug 2026), the CTA
  * is a button that fires the sign-in-link endpoint rather than a link to
  * /signup (nothing to type — the account and address already exist), the
  * confirmation state names the junk folder — silently dropping that sentence
@@ -20,7 +21,12 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { INTRODUCTORY_FEE_AMOUNT } from "@/config/billing";
+import {
+  FEE_BAND_BOUNDARY_PENCE,
+  INTRODUCTORY_FEE_AMOUNT,
+  QUIBO_FEE_AMOUNT,
+  QUIBO_FEE_LOWER_BAND_AMOUNT,
+} from "@/config/billing";
 import { NextStepsPanel } from "./NextStepsPanel";
 
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use
@@ -42,12 +48,19 @@ describe("NextStepsPanel", () => {
   it("names the fee from config and its trigger, and offers one-tap sign-in", () => {
     render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
-    // The fee comes from config, never a literal: £10 is INTRODUCTORY_FEE_AMOUNT
-    // (in pence), and PAID_COHORT_ASSIGNMENT_ENABLED being false makes it the
-    // only reachable price — so this assertion is against the config value, not
-    // a hardcoded "£10" that could drift from it silently.
-    const expectedFee = `£${INTRODUCTORY_FEE_AMOUNT / 100}`;
-    expect(screen.getByText(new RegExp(expectedFee))).toBeTruthy();
+    // The fee comes from config, never a literal — so this asserts against the
+    // config values rather than hardcoded "£49"/"£99" that could drift from them
+    // silently. BOTH bands and the boundary are named: a subbie whose refund
+    // clears £999 must not meet the higher band for the first time at the card
+    // step. The boundary is inclusive, hence "or more".
+    const lower = `£${QUIBO_FEE_LOWER_BAND_AMOUNT / 100}`;
+    const upper = `£${QUIBO_FEE_AMOUNT / 100}`;
+    const boundary = `£${FEE_BAND_BOUNDARY_PENCE / 100}`;
+    expect(
+      screen.getByText(
+        new RegExp(`${lower}.*${upper}.*${boundary} or more`, "s"),
+      ),
+    ).toBeTruthy();
     expect(screen.getByText(/only.*when your return is ready/i)).toBeTruthy();
     // A BUTTON, not a link to /signup: the subbie types nothing.
     const cta = screen.getByRole("button", { name: /see my refund/i });
@@ -55,13 +68,18 @@ describe("NextStepsPanel", () => {
     expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
   });
 
-  it("does not mention the £49/£99 bands, which no new lead can be assigned", () => {
+  // ⚠️ INVERTED 29 AUG 2026. This read "does not mention the £49/£99 bands, which no
+  // new lead can be assigned" and asserted the bands were ABSENT. Ending the £10 swaps
+  // which figure is the liability: quoting the discount a new lead cannot get is now
+  // the way this panel would mislead someone into a £49 or £99 charge they never saw.
+  it("does not mention the £10, which no new lead can be assigned", () => {
     // Default props (accountsEnabled omitted ⇒ false): the steps and fee are
     // unconditional, so this must hold whether or not the dashboard is lit.
     render(<NextStepsPanel token="tok_1" />);
 
-    expect(screen.queryByText(/£49/)).toBeNull();
-    expect(screen.queryByText(/£99/)).toBeNull();
+    expect(
+      screen.queryByText(new RegExp(`£${INTRODUCTORY_FEE_AMOUNT / 100}\\b`)),
+    ).toBeNull();
   });
 
   it("shows the three steps and the fee even when accounts are dark", () => {
@@ -70,7 +88,7 @@ describe("NextStepsPanel", () => {
     render(<NextStepsPanel token="tok_1" accountsEnabled={false} />);
 
     expect(screen.getByText(/we check your documents/i)).toBeTruthy();
-    const expectedFee = `£${INTRODUCTORY_FEE_AMOUNT / 100}`;
+    const expectedFee = `£${QUIBO_FEE_LOWER_BAND_AMOUNT / 100}`;
     expect(screen.getByText(new RegExp(expectedFee))).toBeTruthy();
   });
 

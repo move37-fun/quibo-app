@@ -25,17 +25,22 @@ entry's own framing was lost, and it was headed "ALSO NEW, NOT A BILLING ITEM", 
 routing the stop-loss elsewhere — which is where it duly ended up. So no decision was lost
 here, only a signpost.
 
-## Current state — 19 Aug 2026
+## Current state — 29 Aug 2026
 
-**Three cohorts, three prices.** Price follows the cohort and nothing else
-([config/billing.ts](../config/billing.ts)).
+**Four cohorts. The £10 launch offer is CLOSED; new leads pay the published bands.** Price
+follows the cohort and nothing else ([config/billing.ts](../config/billing.ts)).
 
 | Cohort (`leads.cohort`) | Price | Status |
 | --- | --- | --- |
-| `first-20` (`LAUNCH_COHORT`) | £10 flat (`INTRODUCTORY_FEE_AMOUNT`) | **Chargeable.** The only price currently reachable. |
+| `test-2` (`PAID_COHORT`) | £49 under a £999 claim, £99 at or above (`FEE_BAND_BOUNDARY_PENCE`) | **The price every new lead now gets.** Opened 29 Aug 2026 — see the entry below. |
+| `first-20` (`LAUNCH_COHORT`) | £10 flat (`INTRODUCTORY_FEE_AMOUNT`) | **Closed to new leads**, still chargeable for anyone already holding it (assignment is write-once). Nobody real does. |
 | `first-20-free` (`LEGACY_FREE_COHORT`) | unchargeable by construction | **Done** — PR #343 merged, and the 28 July Meta leads moved. For those leads only. |
-| `test-2` (`PAID_COHORT`) | £49 under a £999 claim, £99 at or above (`FEE_BAND_BOUNDARY_PENCE`) | Gated shut by `PAID_COHORT_ASSIGNMENT_ENABLED = false`. |
-| `internal` (`INTERNAL_COHORT`) | unchargeable | Our own three walk-through rows. |
+| `internal` (`INTERNAL_COHORT`) | unchargeable | Our own walk-through rows. |
+
+⚠️ **`INTRODUCTORY_PRICING_ACTIVE` stays `true`, and it is not the way to end the £10.**
+It governs whether `LAUNCH_COHORT` is chargeable *at all*, so flipping it makes that cohort
+**free**, not banded. The offer was closed by `LAUNCH_COHORT_ALLOWANCE = 0` plus
+`PAID_COHORT_ASSIGNMENT_ENABLED = true` instead — see below.
 
 `BILLING_ENABLED` is `true`. The charge fires **when the return file is handed over**, not at
 filing and not on HMRC confirming a refund — see the 12 Aug decision below.
@@ -166,6 +171,75 @@ stop-loss — 'if after £100 spend we dont hav". The full quotation is the one 
 stop-loss was routed to the campaign checklist, where it is item 9 of the
 [batch go/no-go](facebook-batch-readiness.md). Rich confirmed and tightened it on 19 Aug: the
 £100 stop is unconditional, and a signup counts as a **paid** customer.
+
+### 28–29 Aug 2026 — the £10 ends; the published bands stand (Rich, decided by Gabriel)
+
+Gmail thread **"Update"**, started by Rich on 28 Aug.
+
+Rich, 28 Aug, having seen the campaign results: *"I want u decide if £10 or £50, ask me if u
+not sure, or pros and cons, I just trying think how testing with £10 helps now its built we
+need get them on paying somehow or it dont work, we can just do £99 half price for next 20
+customers £49 or whatever ? Its still cheap"*.
+
+So he put the decision to Gabriel rather than making it, and floated a **third** option — a
+half-price-for-the-next-20 discount off £99.
+
+Gabriel's answer, 29 Aug, taking both parts:
+
+- **End the £10.** *"It was there to prove people would pay something; now the thing is built,
+  the question is whether they'll pay a real price, and £10 doesn't test that."*
+- **Skip the half-price idea**, because the £49/£99 structure is already published on the
+  homepage and in Terms, scales with the refund, and needs no explaining: *"I'd rather keep it
+  than add a discount we'd have to withdraw later."*
+- **Close the gap between published and charged**: *"£49/£99 is what the site says, but
+  there's still a £10 launch price live in the app from the test. I'm switching that off
+  before campaign 3."*
+
+Rich replied the same morning with inline comments on the rest of the email and **made none on
+the pricing section**. Treat this as decided, not as awaiting him.
+
+**What "before campaign 3" bought.** Campaign 3 is the first traffic to meet the real price,
+so the point was to have the site and the charge agree *before* anyone arrives, rather than
+explaining a discrepancy afterwards.
+
+**How it was closed, and why it took two lines rather than one.** Neither obvious one-liner
+works alone:
+
+- `INTRODUCTORY_PRICING_ACTIVE = false` makes `LAUNCH_COHORT` **free** — it is the only route
+  by which that cohort is chargeable. That direction is deliberate (ending the introductory
+  phase must never silently charge a testimonial customer full price), so it is the wrong
+  lever here and stays `true`.
+- `PAID_COHORT_ASSIGNMENT_ENABLED = true` alone changes nothing either, because
+  `cohortForServedCount` also requires `served >= LAUNCH_COHORT_ALLOWANCE`, and **one** client
+  had ever been served against an allowance of 20.
+
+So both: `LAUNCH_COHORT_ALLOWANCE` 20 → **0** (no launch places remain — an offer withdrawn,
+not a count that ran out) and `PAID_COHORT_ASSIGNMENT_ENABLED` → **true**. A third flag
+(`LAUNCH_COHORT_OPEN`) was considered and rejected: it would have preserved the historical
+`20` at the cost of a third interacting boolean in money code.
+
+⚠️ **To reopen the launch offer, raise the allowance too.** Flipping
+`PAID_COHORT_ASSIGNMENT_ENABLED` back alone reintroduces the £10 by the back door, because
+every new lead falls to `LAUNCH_COHORT` again.
+
+**Nobody was repriced, and the live check inverted an assumption.** Gabriel told Rich *"One
+card mandate saved this morning is on the £10 — I'll leave that one alone rather than reprice
+someone retrospectively."* Checked against quibo-live on 1 Sep: that mandate belongs to
+`gabriel+subcontractor3@move37.fun` ("John DOe"), one of **three** rehearsal rows created on
+28 Aug — the other two uncohorted (`gabriel_subcontractor3@`, `gabriel+subcontractor4@`, "John
+Doe" / "Jane Doe"). **No real customer had ever been assigned a cohort or charged**, so
+closing the offer repriced nobody at all. Census at the close: 28 `first-20-free`, 5
+`internal`, 2 NULL, 1 `first-20`; `payments` held two £10 rows, both rehearsals (21 Aug
+succeeded, 28 Aug `mandate_pending`). The three 28 Aug rows are relabelled `internal` — see
+[stripe-go-live.md](stripe-go-live.md) §8, since `supabase-live` is read-only and this is a
+hand-run statement.
+
+**One customer-facing surface had to change with it.**
+[components/upload/NextStepsPanel.tsx](../components/upload/NextStepsPanel.tsx) is the only
+page that names a price, and it read the £10 from config unconditionally — its own header
+comment instructed *"never mention the £49/£99 bands here"*. Shipping the config change alone
+would have quoted £10 to a subbie who is then charged £49 or £99. It now names both bands and
+the inclusive £999 boundary, from config.
 
 ## A reasoning error left visible on purpose
 

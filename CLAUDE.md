@@ -326,26 +326,50 @@ returned £10 for *every* cohort and discarded the band it had just computed, wh
 whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
 0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
 
-**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
-the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
-on a row count. Hold both, because each alone reads misleadingly:
+⛔ **AND THE £10 IS NOW CLOSED TOO — 29 Aug 2026. A NEW LEAD PAYS THE BANDS.** Rich ended the launch price in
+the Gmail thread **"Update"** (he put £10-vs-£50 to Gabriel and floated a half-price-off-£99 discount; Gabriel's
+reply ended the £10, skipped the discount, and kept the published £49/£99 — Rich commented inline on the rest of
+that email and **not** on pricing, so it is decided, not pending). The table above still describes both prices
+correctly; what changed is **which cohort a new lead is assigned**, and therefore that `test-2` — not
+`first-20` — is the row that applies to anyone arriving today.
 
-- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
-  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
-  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
-- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
-  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
-  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
-  absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
-  19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
-  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 5 `internal`
-  (33 rows — two more rehearsal leads were relabelled `internal` by PR #397, up from the 3 below), both refused.
-  The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
-  is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
-- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
-  **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
-  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
-  shut keeps it for good, since the cohort is write-once.
+**It took TWO lines, and each alone is a trap:**
+
+- `LAUNCH_COHORT_ALLOWANCE` 20 → **`0`** — no launch places remain. An offer *withdrawn*, not a count that ran
+  out: **one** client had ever been served.
+- `PAID_COHORT_ASSIGNMENT_ENABLED` → **`true`**. Alone it does nothing, because `cohortForServedCount` also
+  needs `served >= LAUNCH_COHORT_ALLOWANCE`, which failed at 1 of 20.
+- ⚠️ **`INTRODUCTORY_PRICING_ACTIVE` STAYS `true` — it is NOT the way to end the £10.** It governs whether
+  `LAUNCH_COHORT` is chargeable *at all*, so flipping it makes that cohort **free**, not banded. Deliberate:
+  ending the introductory phase must never silently charge a testimonial customer full price.
+- ⚠️ **To reopen the launch offer, raise the allowance too.** Reverting `PAID_COHORT_ASSIGNMENT_ENABLED` alone
+  puts every new lead back on `first-20` and reintroduces the £10 by the back door.
+
+**Nobody was repriced, and the live check inverted an assumption worth keeping.** All three uncohorted/launch
+rows on quibo-live were Gabriel's own rehearsals (`gabriel+subcontractor3-4@move37.fun`, "John Doe" / "Jane
+Doe", 28 Aug), including the one holding a saved £10 mandate — so **no real customer had ever been assigned a
+cohort or charged**, and write-once protected nobody because there was nobody to protect. Census at the close:
+28 `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`; `payments` two £10 rows, both rehearsals. The three
+28 Aug rows are relabelled `internal` by hand (docs/stripe-go-live.md §8 — `supabase-live` is read-only).
+⚠️ **`payments` is no longer 0 rows on quibo-live**, so do not repeat that line from the paragraph below.
+
+**The one customer-facing surface that had to move with it:** [components/upload/NextStepsPanel.tsx](components/upload/NextStepsPanel.tsx)
+is the only page naming a price, and it read the £10 from config unconditionally — its own header comment said
+*"never mention the £49/£99 bands here"*. Shipping the config change alone would have quoted £10 to a subbie
+then charged £49 or £99. It now names both bands and the inclusive £999 boundary, from config.
+
+**What used to stop a charge, kept because the reasoning is still load-bearing.** Pricing the launch cohort made
+money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out on a row count. Both
+sides of that are now spent — the flag is open and the cohort it used to protect is closed — but:
+
+- What still refuses a charge: `isBillingEligible` rejecting unpriced cohorts (NULL, `INTERNAL_COHORT`,
+  `LEGACY_FREE_COHORT`), and the absence of a saved mandate. ⚠️ **NOT the 28 July leads** — moved to
+  `first-20-free` on 19 Aug 2026 and unchargeable. The exposure is the NEXT NEW lead, which now saves a card at
+  **£49 or £99**, not £10 — which is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it.
+- Why the promotion was a flag and not a counter, and why that argument no longer decides anything: the served
+  count is an **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the
+  money-back wording is still **not built**. None of those were resolved — the pricing decision took the
+  promotion out of the counter's hands entirely. The money-back gap in particular is **still open**.
 
 Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
 `CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
@@ -368,6 +392,12 @@ that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering t
 save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
 is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
 is the only record. **Re-count rather than trusting this paragraph** — same §8.
+
+⚠️ **HISTORY — read the £10-closure block above first; the "chargeable today" claim below is SPENT.** This
+paragraph explains why `first-20` and `first-20-free` are separate strings, which is still true and still
+load-bearing. What is no longer true is its conclusion that a new lead is assigned `first-20` at £10: since
+29 Aug 2026 a new lead is assigned `test-2` at £49/£99. Keep it for the split's reasoning, not for the census
+or the price.
 
 ⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
 `resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly

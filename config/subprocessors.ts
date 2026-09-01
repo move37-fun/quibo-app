@@ -301,6 +301,19 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // back to "planned" to make it tidy — only if the charge path is genuinely closed
     // again, which now takes BOTH `INTRODUCTORY_PRICING_ACTIVE` false (shutting the
     // launch cohort out) AND `PAID_COHORT_ASSIGNMENT_ENABLED` false.
+    //
+    // ⚠️ TWO PREMISES ABOVE HAVE SINCE MOVED, and the conclusion is unchanged by both
+    // — recorded so nobody re-derives "planned" from the newer state. (1) `payments`
+    // is no longer 0 on quibo-live (2 rows at 1 Sep 2026, both rehearsals), so the
+    // "before the first card arrives" caveat has simply expired. (2) The £10 launch
+    // offer CLOSED on 29 Aug 2026: `PAID_COHORT_ASSIGNMENT_ENABLED` is now TRUE and
+    // `LAUNCH_COHORT_ALLOWANCE` is 0, so every new lead resolves to PAID_COHORT and
+    // is charged the £49/£99 bands. The competing "wait for the paid-cohort gate"
+    // argument is therefore moot rather than refuted — that gate is open, and this
+    // disclosure preceded it, which is the order it needed to be in. Closing the
+    // charge path again would now take `PAID_COHORT_ASSIGNMENT_ENABLED` false AND
+    // `INTRODUCTORY_PRICING_ACTIVE` false — note the first of those, alone, reopens
+    // the £10 rather than closing anything.
     status: "active",
     registrationNumber: "08480771",
     confirmed: true,

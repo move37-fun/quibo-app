@@ -10,9 +10,14 @@
  * ONE document submission — and the payment rail, which is live and sits behind
  * /dashboard, was never reached. This panel is the deliberate join between the two.
  *
- * PRICE COMES FROM CONFIG. INTRODUCTORY_FEE_AMOUNT is £10 and is the ONLY reachable price
- * while PAID_COHORT_ASSIGNMENT_ENABLED is false, so never hardcode a figure and never
- * mention the £49/£99 bands here — no lead can currently be assigned them.
+ * PRICE COMES FROM CONFIG, and ⚠️ WHICH price INVERTED ON 29 AUG 2026. This paragraph
+ * used to read "INTRODUCTORY_FEE_AMOUNT is £10 and is the ONLY reachable price … never
+ * mention the £49/£99 bands here". Rich ended the £10 launch offer in the Gmail thread
+ * "Update", so the bands are now what a new lead is assigned and the £10 is what no new
+ * lead can reach — the exact reverse. This panel is the ONLY customer-facing surface that
+ * names a price, so leaving it on the old constant would have quoted £10 to a subbie who
+ * is then charged £49 or £99. Read the bands from config (never hardcode a figure) and
+ * keep them in step with app/terms/page.tsx, which publishes the same two.
  *
  * VALUE BEFORE PRICE, on purpose: the three steps say what the subbie gets before the fee
  * is named, and the fee is named with its trigger ("only when your return is ready") so
@@ -48,7 +53,11 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { INTRODUCTORY_FEE_AMOUNT } from "@/config/billing";
+import {
+  FEE_BAND_BOUNDARY_PENCE,
+  QUIBO_FEE_AMOUNT,
+  QUIBO_FEE_LOWER_BAND_AMOUNT,
+} from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
 // Local send-state machine. "sent" carries the masked address the route returned
@@ -141,9 +150,18 @@ export function NextStepsPanel({
 
       {/* Value before price: the fee is named last, with its trigger, so the
           card step later confirms this rather than surprising anyone. Kept in
-          step with CardMandateForm's mandate sentence and Terms §3. */}
+          step with CardMandateForm's mandate sentence and Terms §3.
+
+          BOTH BANDS ARE NAMED, not "from £49". The panel's whole design is to
+          name the fee with its trigger so nothing is a surprise at the card
+          step, and a subbie whose refund clears the boundary would otherwise
+          meet the higher band for the first time there. The boundary is
+          inclusive — £99 applies AT £999, not above it — so the wording is
+          "or more", matching bandedFeePence rather than approximating it. */}
       <p className="text-muted-foreground mt-5 text-sm">
-        It costs {formatGBP(INTRODUCTORY_FEE_AMOUNT / 100)}, and we only take it
+        It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
+        {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
+        {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
         when your return is ready — the moment we hand you the completed return
         to file with HMRC. If we never produce one, you pay nothing.
       </p>
