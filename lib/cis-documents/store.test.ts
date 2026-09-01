@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UploadFile } from "@/lib/uploads/files";
-import { MemoryCisDocumentStore, memoryCisDocumentStore } from "./store";
+import {
+  cisFileMetadata,
+  MemoryCisDocumentStore,
+  memoryCisDocumentStore,
+} from "./store";
 
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
 const pdf = (): UploadFile => ({
@@ -179,5 +183,55 @@ describe("MemoryCisDocumentStore.revokeUploadLink", () => {
     expect(result.error).toBe(
       "This link has already been used or has expired. Ask Quibo for a fresh one.",
     );
+  });
+});
+
+/**
+ * cis_documents carried NO file metadata at all until 1 Sep 2026 — files were
+ * enumerated by listing the bucket, so there was no size, no MIME and no record
+ * once an object was gone. This helper closes that, and the risk worth pinning is
+ * DRIFT: it exists to mirror lib/bank-statements/store.ts's `fileMetadata` field
+ * for field, so a reader that handles one shape handles both. Dropping `size`
+ * here — the field this was added for — would be silent, because nothing displays
+ * it yet.
+ */
+describe("cisFileMetadata", () => {
+  it("records name, type, size and path — never the bytes", () => {
+    const meta = cisFileMetadata(
+      {
+        name: "october.pdf",
+        type: "application/pdf",
+        size: 20_480,
+        bytes: new Uint8Array([1, 2, 3]),
+      },
+      "lead-1/tok-1/october.pdf",
+    );
+
+    expect(meta).toEqual({
+      name: "october.pdf",
+      type: "application/pdf",
+      size: 20_480,
+      path: "lead-1/tok-1/october.pdf",
+    });
+    // The bytes must never reach a column: this row is metadata about storage,
+    // not a second copy of the document.
+    expect(Object.keys(meta)).not.toContain("bytes");
+  });
+
+  it("sanitises the filename, so the stored name matches the stored path", () => {
+    const meta = cisFileMetadata(
+      {
+        name: "../../etc/pass wd.pdf",
+        type: "application/pdf",
+        size: 1,
+        bytes: new Uint8Array(),
+      },
+      "lead-1/tok-1/whatever.pdf",
+    );
+
+    // The upload path is built from sanitiseFilename(file.name), so recording the
+    // RAW name here would put a name in the row that addresses no object.
+    expect(meta.name).not.toContain("..");
+    expect(meta.name).not.toContain("/");
   });
 });

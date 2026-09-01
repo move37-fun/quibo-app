@@ -32,6 +32,23 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 const BUCKET = "cis-statements";
 
+/**
+ * Metadata recorded per file (never the bytes), mirroring `fileMetadata` in
+ * lib/bank-statements/store.ts field for field.
+ *
+ * Kept identical on purpose: both upload paths land in a private bucket and are read
+ * back through the same signing route, so a reader that can handle one shape can
+ * handle both. A CIS-only shape would mean two things to learn for one extra field.
+ */
+export function cisFileMetadata(file: UploadFile, path: string) {
+  return {
+    name: sanitiseFilename(file.name),
+    type: file.type,
+    size: file.size,
+    path,
+  };
+}
+
 // The portable file shape now lives in lib/uploads/files.ts (shared with the
 // bank-statement flow); re-exported so `import { UploadFile } from ".../cis-documents/store"`
 // keeps resolving.
@@ -446,6 +463,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // Upload files FIRST (before stamping submitted_at), sequentially to bound Worker
     // memory. upsert:true keeps a same-link retry idempotent per filename. If anything
     // fails the token stays unburned, so the subbie can resubmit the whole form.
+    const stored: ReturnType<typeof cisFileMetadata>[] = [];
     for (const file of input.files) {
       const path = `${row.lead_id}/${input.token}/${sanitiseFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
@@ -458,6 +476,29 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
           error: "Couldn't upload one of your files. Please try again.",
         };
       }
+      stored.push(cisFileMetadata(file, path));
+    }
+
+    // Record WHAT was uploaded, before the RPC claims the token. The order is the
+    // point: the objects are in the bucket by now whether or not the claim then
+    // succeeds, so this column describes storage truthfully either way. Writing it
+    // after a successful claim would leave a resubmittable token whose files exist
+    // and are unrecorded — the exact gap this column closes.
+    //
+    // A FAILURE HERE IS NOT FATAL, deliberately. The submission is the customer's
+    // entire journey; losing it over file metadata nothing displays yet would be far
+    // the worse outcome, and the degradation is precisely the state every row was in
+    // before this column existed — an empty array, with the bucket listing still
+    // authoritative (lib/admin/files.ts enumerates by prefix). Same instinct as the
+    // lead-form message row: record what you can, but never let the record break the
+    // thing it is recording.
+    const { error: filesError } = await this.client
+      .from("cis_documents")
+      .update({ files: stored })
+      .eq("upload_token", input.token);
+    if (filesError) {
+      // Message only — never a path, and never the token.
+      console.error("[cis] file metadata not recorded", filesError.message);
     }
 
     // Encrypt UTR/NI + the SA100 identity fields and atomically claim the token, in
