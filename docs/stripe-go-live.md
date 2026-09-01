@@ -639,6 +639,96 @@ first once already, which is what this subsection is about. Re-count with the qu
 than trusting any census in prose.
 
 
+### The £10 launch offer CLOSED — 29 Aug 2026 — and the 3 rehearsal rows of 28 Aug
+
+**The pricing change.** Rich ended the £10 in the Gmail thread "Update"; a new lead is now
+assigned `test-2` and charged the published £49/£99 bands. Closed in code by
+`LAUNCH_COHORT_ALLOWANCE` 20 → **0** *and* `PAID_COHORT_ASSIGNMENT_ENABLED` → **true** — either
+alone leaves every new lead on the £10. `INTRODUCTORY_PRICING_ACTIVE` stays `true`: it makes
+`LAUNCH_COHORT` **free**, not banded, so it is the wrong lever. Full reasoning and Rich's words:
+[billing-pricing-decisions.md](billing-pricing-decisions.md).
+
+**This supersedes "Crossing 20 now needs a deliberate flip" above.** That subsection describes a
+gate that has since been opened — and opened *without* the served count ever crossing 20, which
+was the whole premise it was written under. Read it as the reasoning behind the flag, not as the
+current state.
+
+⚠️ **THE CENSUS IN EVERY SUBSECTION ABOVE IS STALE, and the newest reading changes a
+conclusion.** Re-read on **1 Sep 2026** over the read-only `supabase-live` server:
+
+| cohort | leads | note |
+| --- | --- | --- |
+| `first-20-free` | 28 | the July Meta leads, unchanged |
+| `internal` | 5 | unchanged |
+| **NULL** | **2** | ⚠️ new — 28 Aug, and NULL is not a resting state |
+| **`first-20`** | **1** | ⚠️ new — 28 Aug, holds a `mandate_pending` £10 |
+
+`payments` is **2** (the 21 Aug `succeeded` £10 and a 28 Aug `mandate_pending` £10), and the
+served counter is still **1**. ⚠️ So "`payments` was 0 rows on quibo-live" — repeated in
+`config/billing.ts` and CLAUDE.md — has been false since 21 Aug and is now doubly so.
+
+**All three 28 Aug rows are Gabriel's own rehearsals**, created within ten minutes:
+
+| id | cohort | email | name | created |
+| --- | --- | --- | --- | --- |
+| `1cdc5d9a-ed3e-41b3-9ee8-fcd1ef22395f` | **NULL** | `gabriel_subcontractor3@move37.fun` | John Doe | 2026-08-28 09:25:38Z |
+| `45595ed5-e272-4ab0-bf2d-9b9af4e80a35` | `first-20` | `gabriel+subcontractor3@move37.fun` | John DOe | 2026-08-28 09:27:06Z |
+| `19f371ca-ed8b-4bea-bf2a-d9bb632e7341` | **NULL** | `gabriel+subcontractor4@move37.fun` | Jane Doe | 2026-08-28 09:35:31Z |
+
+**Why this matters beyond hygiene, and it corrects something said to Rich.** Gabriel's 29 Aug
+email said *"One card mandate saved this morning is on the £10 — I'll leave that one alone
+rather than reprice someone retrospectively."* That mandate is the middle row above — a
+rehearsal, not a customer. **No real customer has ever been assigned a cohort or been charged**,
+so closing the launch offer repriced nobody and the write-once protection had nothing to
+protect. The exposure the two NULLs carry is the usual one: `resolveCohortForLead` assigns on
+first use, so left alone they would now be handed `test-2` and asked for a card at £49/£99.
+
+✅ **APPLIED 1 Sep 2026**, on Gabriel's explicit instruction ("Run it on live too"), and verified
+afterwards. All three ids returned `internal`, and the census re-read over the **read-only**
+`supabase-live` server — deliberately a different path from the one that made the write — is:
+
+| | |
+| --- | --- |
+| `first-20-free` | 28 |
+| `internal` | **8** |
+| `first-20` | **0** |
+| `test-2` | 0 |
+| NULL | **0** |
+| total leads | 36 |
+
+`payments` still **2** and the served counter still **1**, both untouched. Every live lead is now
+in an unchargeable cohort and **nothing is NULL** — so no live row can be assigned a price on
+first use. The `test-2` count is the one to watch from here: it goes to 1 with the first real
+lead after #453 deploys, and that lead saves a card at £49/£99.
+
+⚠️ **MECHANISM, same as the 25 Aug entry and worth restating.** `supabase-live` is `--read-only`
+and refuses the UPDATE outright; this was applied through the **claude.ai Supabase connector**,
+which is not pinned read-only, with the live project id passed explicitly. The `--read-only` flag
+stops *that server* writing; it does **not** make production unwritable. The decision was the
+human's, and this is not a path to take on your own initiative.
+
+Verify as a `SELECT` first: expect exactly 3 rows, cohorts NULL, `first-20`, NULL.
+
+```sql
+-- Scoped by explicit id: no predicate (date, email, campaign) separates a rehearsal from a
+-- real lead reliably, and by 28 Aug real leads were arriving. The cohort guard makes this
+-- idempotent and makes it refuse anything since re-labelled by another hand.
+update public.leads
+   set cohort = 'internal'
+ where id in ('1cdc5d9a-ed3e-41b3-9ee8-fcd1ef22395f',
+              '45595ed5-e272-4ab0-bf2d-9b9af4e80a35',
+              '19f371ca-ed8b-4bea-bf2a-d9bb632e7341')
+   and (cohort is null or cohort = 'first-20')
+returning id, cohort;
+```
+
+**What this does NOT do:** it does not touch either `payments` row (immutable history, retained
+under Art. 17(3)(b)/(e) — see [lib/privacy/erasure-map.ts](../lib/privacy/erasure-map.ts)), and
+it does not free a launch place, since `servedClientCount()` is not keyed on cohort. Neither
+matters much now that the allowance is 0. It also leaves the 28 Aug `mandate_pending` payment
+attached to a lead that is now `internal` — which is *more* truthful than leaving it in the
+customer cohort, not less, and matches how the 21 Aug rehearsal was handled.
+
 **Re-count rather than trusting this section** — every number above is a query, and the
 claims that went stale went stale because they were inferred from release history instead:
 
@@ -646,8 +736,11 @@ claims that went stale went stale because they were inferred from release histor
 -- served clients (the counter), plus the two things that used to be the other brakes
 select (select count(distinct lead_id) from return_authorisations)      as served,
        (select count(*) from payments)                                  as payments,
-       -- chargeable at £10; expected to be 0 until the first NEW lead arrives
+       -- chargeable at £10. CLOSED to new leads since 29 Aug 2026, so this should now
+       -- only ever SHRINK (by re-labelling rehearsals); a rise means the offer reopened
        (select count(*) from leads where cohort = 'first-20')            as launch_cohort,
+       -- chargeable at the published £49/£99 bands — what every new lead now gets
+       (select count(*) from leads where cohort = 'test-2')              as paid_cohort,
        -- the 28 July Meta leads, never chargeable
        (select count(*) from leads where cohort = 'first-20-free')       as legacy_free,
        -- our own walk-through rows, never chargeable
