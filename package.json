@@ -20,6 +20,8 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "seed:admins": "node scripts/seed-admins.mjs",
     "backfill:whatsapp": "node scripts/backfill-whatsapp.mjs",
+    "gen:statements": "node scripts/gen-statements.mjs",
+    "gen:cis-statements": "node scripts/gen-cis-statements.mjs",
     "import:lead-cohort": "tsx scripts/import-lead-cohort.ts",
     "probe:anthropic-key": "node scripts/probe-anthropic-key.mjs",
     "read:signup-batch": "tsx scripts/read-signup-batch.mts",
