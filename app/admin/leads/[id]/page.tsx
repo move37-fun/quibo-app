@@ -21,6 +21,7 @@ import {
   User,
   Waypoints,
 } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { CategoriseButton } from "@/components/admin/CategoriseButton";
@@ -564,6 +565,17 @@ export default async function LeadDetailPage({
                         alreadyCategorised={parse.alreadyCategorised}
                       />
                     ) : null}
+                    {/* The way in to the line-by-line review. Deliberately NOT gated
+                        on either AI flag: the page reads stored rows and sends
+                        nothing anywhere, and a batch parsed while a flag was on must
+                        stay readable after it is turned off. It handles its own
+                        not-ready and unreadable states. */}
+                    <Link
+                      className="text-sm underline underline-offset-4"
+                      href={`/admin/bank-statements/${b.id}`}
+                    >
+                      Review every transaction &rarr;
+                    </Link>
                   </div>
                 );
               })

@@ -175,6 +175,7 @@ describe("summariseBatchParse", () => {
         merchantKey: "sentinel-merchant",
         outcome: "proposed",
         category: "tools_and_equipment",
+        proposedBy: null,
         confidence: "high",
         reason: "sentinel reason",
         matched: null,

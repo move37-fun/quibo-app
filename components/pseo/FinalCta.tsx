@@ -23,10 +23,7 @@ export function FinalCta() {
             No sign-up to see your estimate. You&rsquo;ve nothing to lose but
             the tax you overpaid.
           </p>
-          <Button
-            className="mt-6 h-auto rounded-full px-7 py-3.5 text-base font-bold"
-            render={<a href="#calculator" />}
-          >
+          <Button className="mt-6" render={<a href="#calculator" />}>
             Check your number free →
           </Button>
         </div>

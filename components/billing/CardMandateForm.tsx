@@ -39,7 +39,10 @@ import {
 } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
-const ctaClass = "mt-5 h-auto w-full rounded-full py-3.5 text-base font-bold";
+// Layout only. Height comes from the Button's stock default size — this string
+// used to carry height, radius and weight by hand, which is how it stayed at the
+// old ~54px pill after the shared `cta` size was retired on 1 Sep 2026.
+const ctaClass = "mt-5 w-full";
 
 interface SetupIntentResponse {
   ok: boolean;

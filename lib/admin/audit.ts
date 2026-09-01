@@ -102,7 +102,21 @@ export type AuditAction =
    * this row — see the route header for why withholding a revocation would be
    * the harm, not the safeguard.
    */
-  | "upload_link_revoked";
+  | "upload_link_revoked"
+  /**
+   * An admin corrected a category the model proposed
+   * (POST /api/admin/bank-statements/[batchId]/proposals).
+   *
+   * Recorded because it changes WHAT A CUSTOMER IS ASKED about their own tax return.
+   * It is not a disclosure — nothing leaves the system — so unlike statements_parsed
+   * and categorise_proposed this route is NOT fail-closed on the row: the provenance
+   * that matters travels with the data itself, in `categorise_proposals.proposed_by`,
+   * written in the same insert.
+   *
+   * ⚠️ It amends the PROPOSAL, never the claim. The customer still confirms it, which
+   * is what keeps a staff member's judgement off a return they did not sign.
+   */
+  | "categorise_overridden";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

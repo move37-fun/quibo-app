@@ -185,12 +185,7 @@ export function HmrcBoxGuide({
         .
       </p>
 
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onBack}
-        className="mt-6"
-      >
+      <Button variant="subtle-link" onClick={onBack} className="w-full mt-6">
         Back
       </Button>
     </div>
@@ -256,7 +251,6 @@ function BoxRow({
               inputMode="decimal"
               aria-label={entry.label}
               placeholder="e.g. 6,000"
-              size="lg"
               value={expenseInput.value}
               onChange={(e) => expenseInput.onChange(e.target.value)}
             />

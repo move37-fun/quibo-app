@@ -94,3 +94,21 @@ export function validateStatementFiles(
   }
   return null;
 }
+
+/**
+ * A file size for display: "18 KB", "2.4 MB".
+ *
+ * Shared so the pre-submit list (what you are about to send) and CaseDocuments
+ * (what you have already sent) cannot drift — the two sit inches apart on the
+ * dashboard, and two roundings of the same number reads as a bug.
+ *
+ * Rounded, not exact: this is reassurance that the right file was attached, never
+ * an audit figure. Uses 1024, matching the MB limits enforced above, so a file the
+ * validator calls 15MB is not displayed as 15.7MB.
+ */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}

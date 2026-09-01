@@ -159,7 +159,7 @@ Give staging and production **separate** credentials holding **different** token
 staging token that also opens production turns a test run into real leads and real
 WhatsApp messages.
 
-### 3. State as of 31 Aug 2026
+### 3. State as of 1 Sep 2026
 
 Done: the sheet's ten columns, the Sheets credentials on all four Sheets nodes, and the
 `batchId` — set to **`a0445213-7972-4090-9abe-3977ee78e5f9`**, the
@@ -173,18 +173,28 @@ from a real one. `whatsapp_named_in_consent` is `true` on it, so the unattended 
 the live form's verbatim wording and swap the uuid.** `lead_import_batches` is
 append-only, so a new form means a new batch regardless.
 
-Outstanding, in order:
+**Proven on staging, 31 Aug – 1 Sep 2026.** The credential is created, the workflow is
+active, and a real row has been through it end to end: lead created, upload link minted
+and audited, WhatsApp template delivered, and — since PR #447 — the outbound message
+recorded in `whatsapp_messages` so it shows on the admin lead page. The subbie's CIS
+document and bank statement both uploaded, and the bank statement parsed.
 
-1. The **Header Auth credential** on **HTTP — Create Quibo Lead** (see above). Nothing
-   runs without it.
-2. Activate. Then test per the runbook.
-3. Before production: replace the batch, repoint the URL, mint a **separate** production
-   token, and confirm `/privacy` **on production** names n8n as a sub-processor — a
-   disclosure that has not shipped satisfies nobody, and this pipeline moves lead PII
-   through n8n Cloud.
+**The duplicate check has RUN AND PASSED.** Re-submitting the same sheet row returned
+`duplicate` and sent no second WhatsApp — the `leads_consent_evidence_ref_key` unique
+index doing its job. This is no longer an outstanding item; do not re-add it to a list.
 
-The workflow is **inactive**, and the trigger polls every minute the moment it is
-switched on — including against rows that are already in the tab.
+Outstanding, and all of it is the production cutover:
+
+1. Replace the batch (see the warning above), repoint the URL at production, and mint a
+   **separate** production token — a staging token that also opens production turns a
+   test run into real leads and real WhatsApp messages.
+2. Confirm `/privacy` **on production** names n8n as a sub-processor. A disclosure that
+   has not shipped satisfies nobody, and this pipeline moves lead PII through n8n Cloud.
+3. Rotate the staging token, which was pasted into the credential's **Label** field on
+   31 Aug 2026 and is therefore disclosed (see above).
+
+Note the trigger polls every minute while active — **including against rows already in
+the tab**, so anything sitting there when you switch environments will be picked up.
 
 ### Why failures are recorded rather than retried
 

@@ -130,28 +130,44 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   cis_documents: {
     title: "CIS documents",
     table: "cis_documents",
-    description: "Tokenised CIS document uploads and their claim status.",
+    description:
+      "Tokenised CIS document uploads. Submitted means the subbie sent their documents; a live link that is unsubmitted is still outstanding.",
     icon: FileText,
     orderBy: "created_at",
     // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.
+    // `revoked_at` IS projected: a revoked link and a lapsed one look identical to
+    // the customer by design, and staff are the only people who can tell them apart.
     select:
-      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, consent_at",
+      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, consent_at, revoked_at",
     columns: [
       { key: "created_at", label: "Created", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
       { key: "upload_token", label: "Token", kind: "token" },
       { key: "token_expires_at", label: "Expires", kind: "datetime" },
       { key: "submitted_at", label: "Submitted", kind: "datetime" },
+      // Selected but never rendered until now. It is the consent evidence for a
+      // document upload, so "was there consent, and when" should be answerable
+      // from the list rather than only from the row.
+      { key: "consent_at", label: "Consented", kind: "datetime" },
+      { key: "revoked_at", label: "Revoked", kind: "datetime" },
     ],
   },
   bank_statement_uploads: {
     title: "Bank statements",
     table: "bank_statement_uploads",
-    description: "Bank-statement batches uploaded during the calculator flow.",
+    description:
+      "Bank-statement batches. Open one to see every transaction and how it was categorised.",
     icon: Landmark,
     orderBy: "uploaded_at",
+    // `consent` was already selected and never rendered — a column that costs a
+    // round trip and answers nothing. It is now shown: whether a subbie agreed to
+    // us storing these is the first thing to check when one disputes it.
     select:
       "id, uploaded_at, lead_id, account_label, period_start, period_end, file_count, consent",
+    // Each row opens the statement review. That page is the only place in the app
+    // showing what a statement was parsed as, and before this it was reachable by
+    // typing a UUID into the address bar.
+    rowHrefBase: "/admin/bank-statements",
     columns: [
       { key: "uploaded_at", label: "Uploaded", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
@@ -159,6 +175,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "period_start", label: "From", kind: "date" },
       { key: "period_end", label: "To", kind: "date" },
       { key: "file_count", label: "Files", kind: "number" },
+      { key: "consent", label: "Consent", kind: "bool" },
     ],
   },
   payments: {

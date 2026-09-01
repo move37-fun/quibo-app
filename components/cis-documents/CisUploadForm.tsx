@@ -258,7 +258,6 @@ export function CisUploadForm({
             <Button
               type="button"
               onClick={() => void submitDocuments()}
-              size="cta"
               className="mt-5 w-auto"
             >
               Try again
@@ -292,7 +291,6 @@ export function CisUploadForm({
                   <Input
                     placeholder="As on your tax records"
                     autoComplete="name"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -308,7 +306,7 @@ export function CisUploadForm({
               <FormItem>
                 <FormLabel>Date of birth</FormLabel>
                 <FormControl>
-                  <Input type="date" autoComplete="bday" size="lg" {...field} />
+                  <Input type="date" autoComplete="bday" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -325,7 +323,6 @@ export function CisUploadForm({
                   <Input
                     placeholder="House and street"
                     autoComplete="street-address"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -345,7 +342,6 @@ export function CisUploadForm({
                     placeholder="e.g. SW1A 1AA"
                     autoComplete="postal-code"
                     autoCapitalize="characters"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -366,7 +362,6 @@ export function CisUploadForm({
                     placeholder="Mobile or landline"
                     autoComplete="tel"
                     inputMode="tel"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -386,7 +381,6 @@ export function CisUploadForm({
                     placeholder="10 digits"
                     inputMode="numeric"
                     autoComplete="off"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -406,7 +400,6 @@ export function CisUploadForm({
                     placeholder="QQ 12 34 56 C"
                     autoComplete="off"
                     autoCapitalize="characters"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -428,7 +421,6 @@ export function CisUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                size="lg"
                 className="cursor-pointer pt-2.5"
                 onChange={(e) => onFilesChange(e.target.files)}
               />
@@ -474,8 +466,7 @@ export function CisUploadForm({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          size="cta"
-          className="mt-5"
+          className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
             <>

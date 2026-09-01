@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import type { InputValues } from "@/lib/calculator/input-schema";
-import { cn } from "@/lib/utils";
 
 /**
  * One money input on the calculator's first screen, bound to react-hook-form.
@@ -35,7 +34,6 @@ function MoneyField({
   itemClassName,
   inputClassName,
   autoFocus,
-  scale = "lg",
 }: {
   control: Control<InputValues>;
   name: keyof InputValues;
@@ -45,8 +43,6 @@ function MoneyField({
   itemClassName?: string;
   inputClassName?: string;
   autoFocus?: boolean;
-  /** `lg` is the flow default; `hero` is the single first-screen figure. */
-  scale?: "lg" | "hero";
 }) {
   return (
     <FormField
@@ -61,13 +57,16 @@ function MoneyField({
               inputMode="decimal"
               autoFocus={autoFocus}
               placeholder={placeholder}
-              size="lg"
-              // The first screen's single figure is deliberately larger than the rest
-              // of the flow — it is the one number the whole estimate turns on. `lg`
-              // is h-11/text-base; this is the one call site in the app that goes
-              // beyond it, so it stays a className rather than becoming a fourth size
-              // nobody else would use.
-              className={cn(scale === "hero" && "h-12 text-lg", inputClassName)}
+              // NO HEIGHT OVERRIDE. The calculator's first screen used to set the
+              // single hero figure to `h-12 text-lg` through a `scale="hero"` prop —
+              // the last one left in the app after the rest went stock on 1 Sep 2026,
+              // and removed the same day. Every money field is now the stock Input.
+              //
+              // The prop went with it rather than being left accepting a value it no
+              // longer acts on: `scale` existed solely to produce that className, so
+              // keeping it would have been a knob wired to nothing, which reads as a
+              // sizing option and silently is not.
+              className={inputClassName}
               {...field}
             />
           </FormControl>

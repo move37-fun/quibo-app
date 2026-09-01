@@ -193,7 +193,6 @@ export function NextStepsPanel({
             type="button"
             onClick={() => void requestLink()}
             disabled={state.kind === "sending"}
-            size="cta"
             className="mt-6 w-auto"
           >
             {state.kind === "sending" ? "Sending…" : "See my refund"}

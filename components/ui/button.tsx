@@ -40,34 +40,45 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
-        // The customer-flow primary action: a brand pill, full-width by default.
-        // Promoted from a duplicated className string copy-pasted into four files, which
-        // overrode the whole size system including the radius. Deliberately carries no
-        // margin — spacing is the call site's job. `gap-2` is for the pending-state
-        // spinner: the base cva sets no gap, and only the `default`/`sm` sizes ship one.
+        // ⛔ THE `cta` SIZE IS GONE (1 Sep 2026). Do not reintroduce it, and do not
+        // re-add its class string at a call site — that duplication is what it was
+        // created to end, and putting it back one file at a time is how it returns.
         //
-        // ⚠️ `px-7` IS LOAD-BEARING, even though it looks redundant next to `w-full`.
-        // Four call sites legitimately want an auto-width pill in a side-by-side row and
-        // pass `className="w-auto"` to get it — StatementUploadForm ×2, CisUploadForm's
-        // retry, and NextStepsPanel's "See my refund". Cancelling `w-full` used to leave
-        // a `rounded-full` control with vertical padding and NO horizontal padding, so
-        // the pill's curved ends cut into its own label. It only showed from `sm:` up,
-        // because those rows stack to full width on mobile and stretch hides it.
-        // With `w-full` the padding is invisible (the label is centred either way), so
-        // this costs the default case nothing. Do not "tidy" it away.
-        cta: "h-auto w-full gap-2 rounded-full px-7 py-3.5 text-base font-bold",
-        // Dimensions for a full-width TEXT action stacked under a CTA — it pairs with
-        // `variant="subtle-link"`, which is the only variant that paints nothing.
+        // It was `h-auto w-full gap-2 rounded-full px-7 py-3.5 text-base font-bold`:
+        // a brand pill whose height came from PADDING rather than a height, which made
+        // it ~54px against the stock scale's 36px `lg`. Gabriel's call was to conform
+        // to shadcn's own size variants rather than carry a bespoke one, accepting the
+        // loss of the pill (`rounded-full`) and its heavier type as a deliberate brand
+        // change across the whole customer journey.
         //
-        // ⚠️ `p-0` IS THE POINT, AND IT IS ONLY SAFE WITHOUT A BACKGROUND. On a filled or
-        // outlined variant it paints a box around zero padding, so the control's height
-        // collapses to the text's line box (~20px) — well under a 44px touch target, and
-        // it reads as a squashed button rather than the link this size is for. Four call
-        // sites had drifted into exactly that (FilingRouteChoice ×2, AuthorisationFlow ×2)
-        // and were moved to `cta` on 2026-08-21. A full-width action that PAINTS wants
-        // `cta`; do not add padding here to accommodate one, or you inflate every one of
-        // the subtle-link call sites this size actually exists for.
-        block: "h-auto w-full p-0 text-sm font-semibold",
+        // A full-width primary action is now `size="lg" className="w-full"` — width is
+        // a layout decision belonging to the call site, which is how shadcn's own docs
+        // write it. `lg` is `h-9`, and Input/SelectTrigger/DatePicker were brought to
+        // the SAME `h-9` in the same change, so a field and its submit button finally
+        // agree. That agreement is the point: before it, `lg` meant 36px on a Button
+        // and 44px on an Input.
+        //
+        // ⛔ THE `block` SIZE IS GONE TOO (1 Sep 2026). It was
+        // `h-auto w-full p-0 text-sm font-semibold` — dimensions for a full-width
+        // TEXT action stacked under a primary one, and every one of its 18 call
+        // sites paired it with `variant="subtle-link"`.
+        //
+        // WHY IT WENT AND `subtle-link` DID NOT, which is the distinction worth
+        // keeping: a custom VARIANT is shadcn's sanctioned extension point — their
+        // own docs show editing this cva to add one — whereas `block` was a custom
+        // SIZE carrying `w-full` and `p-0`. No stock size includes width, and this
+        // one set no height at all; it was a link-shaped variant wearing a size's
+        // clothes. So the appearance stayed as a variant and the dimensions went.
+        //
+        // A link-shaped action is now `variant="subtle-link"` at the DEFAULT size,
+        // with `className="w-full"` where it should span. The variant paints
+        // nothing, so the default size's padding is invisible on it — which is why
+        // `p-0` was never load-bearing for appearance, only for height.
+        //
+        // ⚠️ A full-width action that PAINTS must not use `subtle-link`: on a filled
+        // or outlined variant a link-shaped control reads as a squashed button.
+        // Four call sites had drifted into exactly that (FilingRouteChoice ×2,
+        // AuthorisationFlow ×2). Those want a normal variant at the default size.
       },
     },
     defaultVariants: {
