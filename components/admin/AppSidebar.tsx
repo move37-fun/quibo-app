@@ -86,7 +86,37 @@ export function AppSidebar({
   const recordsActive = ADMIN_NAV_RECORDS.items.some((i) =>
     navIsActive(pathname, i.href),
   );
-  const [recordsOpen, setRecordsOpen] = React.useState(recordsActive);
+  /**
+   * Whether the Records group is expanded: the ROUTE decides, unless the user has
+   * clicked the header since they last navigated.
+   *
+   * `React.useState(recordsActive)` — what this replaces — read `recordsActive` only on
+   * FIRST MOUNT. Navigating client-side into a Records page flipped `recordsActive` to
+   * true, so the header rendered as active, while the open state kept its stale `false`:
+   * the sidebar said "you are in Records" and showed the group collapsed, with the
+   * current page's link hidden. Nothing about the screen explained the contradiction.
+   *
+   * `null` means "no opinion — follow the route", which is why this is three-state
+   * rather than a boolean. Clearing it on every navigation is what makes arriving at a
+   * page in the group expand it even if the user collapsed the group a moment ago: a
+   * click holds while they stay put, and the route wins the moment they move. Both
+   * halves were asked for, and the reset is the only place they can be reconciled.
+   */
+  const [manualRecordsOpen, setManualRecordsOpen] = React.useState<
+    boolean | null
+  >(null);
+  // Adjusted during render, not in an effect — React's documented pattern for resetting
+  // state when a prop changes. An effect keyed on `pathname` does the same job, but its
+  // body never READS pathname, so Biome's useExhaustiveDependencies calls the dependency
+  // redundant and offers to remove it; taking that fix would run the reset once and
+  // silently restore the stale-state bug. This form has no such trap, and re-renders
+  // before paint rather than after.
+  const [seenPathname, setSeenPathname] = React.useState(pathname);
+  if (seenPathname !== pathname) {
+    setSeenPathname(pathname);
+    setManualRecordsOpen(null);
+  }
+  const recordsOpen = manualRecordsOpen ?? recordsActive;
 
   return (
     <Sidebar collapsible="icon">
@@ -165,7 +195,10 @@ export function AppSidebar({
                 className={ACTIVE_ACCENT}
                 tooltip={ADMIN_NAV_RECORDS.label}
                 isActive={recordsActive}
-                onClick={() => setRecordsOpen((o) => !o)}
+                // Records the user's OVERRIDE, negating what is currently shown — so a
+                // first click always does the visible thing, whether the group was open
+                // because of the route or because of an earlier click.
+                onClick={() => setManualRecordsOpen(!recordsOpen)}
               >
                 <ADMIN_NAV_RECORDS.icon />
                 <span>{ADMIN_NAV_RECORDS.label}</span>

@@ -306,13 +306,26 @@ function GroupRows({
 
   return (
     <>
-      <TableRow>
-        <TableCell className="align-top">
+      {/*
+        The whole row toggles, for the mouse. The chevron BUTTON stays as the
+        keyboard/screen-reader control rather than being replaced by a clickable `<tr>`:
+        this row contains a Select, and `role="button"` on an element wrapping a combobox
+        is invalid ARIA — the row would announce as a button and swallow the dropdown.
+        So the affordance is layered: the button is the semantic toggle, and the row adds
+        a pointer target around it. `onClick` on the row is enough for that; adding
+        tabIndex/onKeyDown would create a SECOND tab stop doing what the button already
+        does. The override cell stops propagation so choosing a category never also
+        collapses the row out from under the click.
+      */}
+      <TableRow className="cursor-pointer" onClick={onToggle}>
+        <TableCell className="align-middle">
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={onToggle}
+            // Deliberately NO onClick: Enter and Space on a <button> fire a click that
+            // BUBBLES, so the row's single handler serves mouse and keyboard alike.
+            // Handling it here as well would toggle twice and net to nothing.
             aria-expanded={expanded}
             aria-label={`${expanded ? "Hide" : "Show"} payments to ${group.exampleDescription}`}
           >
@@ -369,7 +382,13 @@ function GroupRows({
             : "—"}
         </TableCell>
         {onOverride ? (
-          <TableCell className="align-top">
+          // Stops the row's toggle: opening the dropdown, or picking from it, must not
+          // also expand or collapse the group. Keyboard use never reaches here (the
+          // Select handles its own keys and its click does not originate on the row).
+          <TableCell
+            className="align-top"
+            onClick={(event) => event.stopPropagation()}
+          >
             {group.status.kind === "never_allowable" ? (
               // Aaron's signed-off deny list, applied before the model's answer is
               // honoured. Changing it is a PR against NEVER_ALLOWABLE, not a click.
