@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CategoriseReviewTable } from "@/components/categorise-review/CategoriseReviewTable";
+import {
+  CategoriseReviewTable,
+  type OverrideRequest,
+} from "@/components/categorise-review/CategoriseReviewTable";
 import { FieldError } from "@/components/ui/field";
 import type { CategoriseReview } from "@/lib/categorise-review/types";
 
@@ -29,10 +32,7 @@ export function BatchReviewClient({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
-  async function onOverride(
-    merchantKey: string,
-    next: { outcome: "proposed"; category: string } | { outcome: "personal" },
-  ) {
+  async function onOverride(merchantKey: string, next: OverrideRequest) {
     setError(null);
     try {
       const res = await fetch(

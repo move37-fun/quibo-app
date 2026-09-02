@@ -81,12 +81,40 @@ export interface ReviewGroup {
   totalPence: Pence;
   status: LineStatus;
   lines: readonly ReviewLine[];
+  /** Who decided the CURRENT status, and whether it still differs from the model's. */
+  provenance: Provenance;
   /**
-   * Whether the newest stored row for this merchant was written by a human rather
-   * than the model. Drives an "edited" marker; null when nothing is stored.
+   * What the MODEL originally concluded, when a stored row from it exists.
+   *
+   * Carried so the review surface can name what a revert would go back to, and hide
+   * the offer when the current status already matches it. Null when the only rows for
+   * this merchant are human ones — impossible today (a human row is always an
+   * override of something) but not worth asserting away.
    */
-  overriddenBy: string | null;
+  modelStatus: LineStatus | null;
 }
+
+/**
+ * Who decided a group's current category.
+ *
+ * DERIVED BY COMPARING the newest stored row to the MODEL'S OWN, never stored as a
+ * label. That is the whole point: an admin who picks the model's original value back
+ * out of the dropdown has *restored* it, not corrected it, and a stored label would
+ * have to be set by whichever code path happened to run — so picking "Materials" for a
+ * merchant the model already called Materials reported "Corrected by Gabriel", which
+ * is how this was found. Deriving makes the answer right however the admin got there.
+ *
+ * `restored` is deliberately NOT collapsed into `model`. The category matches the
+ * model's again, but a person still touched this row, and an audit trail that hides
+ * that is worse than one that over-reports it.
+ */
+export type Provenance =
+  /** The newest row is the model's — nobody has touched it. */
+  | { kind: "model" }
+  /** A human set a category the model did NOT propose. */
+  | { kind: "corrected"; by: string }
+  /** A human put it back to exactly what the model proposed. */
+  | { kind: "restored"; by: string };
 
 export interface CategoriseReview {
   groups: readonly ReviewGroup[];

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Pencil, TriangleAlert } from "lucide-react";
+import { ChevronRight, Pencil, TriangleAlert, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,10 +57,7 @@ export function CategoriseReviewTable({
    * Amends the PROPOSAL, never the claim — the customer still confirms whatever is
    * proposed, which is what keeps a staff member's judgement off a return.
    */
-  onOverride?: (
-    merchantKey: string,
-    next: { outcome: "proposed"; category: string } | { outcome: "personal" },
-  ) => Promise<void>;
+  onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -280,14 +277,36 @@ function GroupRows({
   group: ReviewGroup;
   expanded: boolean;
   onToggle: () => void;
-  onOverride?: (
-    merchantKey: string,
-    next: { outcome: "proposed"; category: string } | { outcome: "personal" },
-  ) => Promise<void>;
+  onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
   columns: number;
 }) {
   const [saving, setSaving] = useState(false);
   const label = labelFor(group.status);
+
+  /**
+   * The row's choices, with "revert" offered FIRST and only when it would change
+   * something.
+   *
+   * Offered only for `provenance.kind === "corrected"`: on a `model` row there is
+   * nothing to undo, and on a `restored` row the category already matches the model's,
+   * so the option would be a no-op that still appended a row and still re-stamped the
+   * actor. Hiding it is what keeps the audit trail free of writes that changed nothing.
+   *
+   * The label NAMES the destination rather than saying "revert", because on a
+   * deny-listed row that destination is "never allowable", which is worth reading
+   * before clicking.
+   */
+  const options = [
+    ...(group.provenance.kind === "corrected" && group.modelStatus
+      ? [
+          {
+            value: REVERT_VALUE,
+            label: `Put back to the AI’s answer (${labelFor(group.modelStatus).short})`,
+          },
+        ]
+      : []),
+    ...OVERRIDE_OPTIONS,
+  ];
 
   async function choose(value: string) {
     if (!onOverride) return;
@@ -295,9 +314,11 @@ function GroupRows({
     try {
       await onOverride(
         group.merchantKey,
-        value === "personal"
-          ? { outcome: "personal" }
-          : { outcome: "proposed", category: value },
+        value === REVERT_VALUE
+          ? { outcome: "revert" }
+          : value === "personal"
+            ? { outcome: "personal" }
+            : { outcome: "proposed", category: value },
       );
     } finally {
       setSaving(false);
@@ -340,12 +361,21 @@ function GroupRows({
         </TableCell>
         <TableCell className="align-top font-medium">
           {group.exampleDescription}
-          {group.overriddenBy ? (
+          {group.provenance.kind === "model" ? null : (
             <span className="mt-0.5 flex items-center gap-1 font-normal text-muted-foreground text-xs">
-              <Pencil className="size-3" aria-hidden />
-              Corrected by {group.overriddenBy}
+              {group.provenance.kind === "restored" ? (
+                <>
+                  <Undo2 className="size-3" aria-hidden />
+                  Restored to the AI&rsquo;s category by {group.provenance.by}
+                </>
+              ) : (
+                <>
+                  <Pencil className="size-3" aria-hidden />
+                  Corrected by {group.provenance.by}
+                </>
+              )}
             </span>
-          ) : null}
+          )}
         </TableCell>
         <TableCell className="text-right align-top tabular-nums">
           {money(group.totalPence)}
@@ -389,33 +419,37 @@ function GroupRows({
             className="align-top"
             onClick={(event) => event.stopPropagation()}
           >
-            {group.status.kind === "never_allowable" ? (
-              // Aaron's signed-off deny list, applied before the model's answer is
-              // honoured. Changing it is a PR against NEVER_ALLOWABLE, not a click.
-              <span className="text-muted-foreground text-xs">
-                Set by the deny list
-              </span>
-            ) : (
-              <Select
-                value=""
-                onValueChange={(v) => void choose(String(v))}
-                items={OVERRIDE_OPTIONS}
-                disabled={saving}
+            <Select
+              value=""
+              onValueChange={(v) => void choose(String(v))}
+              items={options}
+              disabled={saving}
+            >
+              <SelectTrigger
+                aria-label={`Correct the category for ${group.exampleDescription}`}
               >
-                <SelectTrigger
-                  aria-label={`Correct the category for ${group.exampleDescription}`}
-                >
-                  <SelectValue placeholder={saving ? "Saving…" : "Change…"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {OVERRIDE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+                <SelectValue placeholder={saving ? "Saving…" : "Change…"} />
+              </SelectTrigger>
+              <SelectContent>
+                {options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {group.status.kind === "never_allowable" ? (
+              // ⚠️ THE CONTROL IS OFFERED HERE, and the caption says what for. The
+              // deny list is Aaron's and is not in question; what an override corrects
+              // is a WRONG MATCH, because the list matches narrative substrings —
+              // "national insurance" also matches NATIONAL INSURANCE BROKERS LTD, a
+              // genuine allowable cost. Rewording this to imply the rule itself is
+              // negotiable would invite claiming an actual fine.
+              <p className="mt-1 text-muted-foreground text-xs">
+                Only if the rule matched this merchant in error — the rule
+                itself is a code change.
+              </p>
+            ) : null}
           </TableCell>
         ) : null}
       </TableRow>
@@ -449,6 +483,20 @@ function GroupRows({
     </>
   );
 }
+
+/**
+ * The dropdown value meaning "put it back to the AI's answer".
+ *
+ * Prefixed so it can never collide with an `ExpenseCategoryId`: the same `onValueChange`
+ * handles both, and a category called `revert` would otherwise be silently unreachable.
+ */
+const REVERT_VALUE = "__revert__";
+
+/** What the table asks its caller to do. Mirrors the route's own verb set. */
+export type OverrideRequest =
+  | { outcome: "proposed"; category: string }
+  | { outcome: "personal" }
+  | { outcome: "revert" };
 
 const OVERRIDE_OPTIONS = [
   ...EXPENSE_CATEGORIES.map((category) => ({

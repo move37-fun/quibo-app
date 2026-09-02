@@ -39,7 +39,11 @@ import {
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
-import { recordProposals } from "@/lib/bank-statements/proposal-store";
+import {
+  getProposalsForBatch,
+  type ProposalRecord,
+  recordProposals,
+} from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadBatchReview } from "@/lib/categorise-review/load";
 
@@ -49,16 +53,40 @@ export const dynamic = "force-dynamic";
 type Override =
   | { outcome: "proposed"; category: ExpenseCategoryId }
   /** Reclassify as private spend — a proposal to EXCLUDE, which the customer still confirms. */
-  | { outcome: "personal" };
+  | { outcome: "personal" }
+  /**
+   * Put the merchant back to whatever the MODEL concluded.
+   *
+   * Carries no category, deliberately: the server reads the model's own stored row and
+   * replays it. That is what makes it a revert rather than a coincidence, and it is the
+   * only reason `never_allowable` can be restored at all (see below) — the value is
+   * never taken from the client, so this cannot be used to declare fresh spend
+   * never-allowable.
+   */
+  | { outcome: "revert" };
 
 /**
- * `never_allowable` is deliberately NOT settable.
+ * `never_allowable` cannot be SET by hand, and can only be RESTORED.
  *
  * It is Aaron's signed-off deny list, applied in code before the model's answer is
  * honoured, and it is STATED to the customer rather than asked. Letting a staff member
  * declare spend never-allowable by hand would put a regulated judgement outside the
- * list that is supposed to be the single source of it. Correcting spend the deny list
- * caught wrongly is a change to `NEVER_ALLOWABLE`, reviewed in a PR — not a click.
+ * list that is supposed to be the single source of it. So `outcome: "never_allowable"`
+ * is not accepted from a request body, and never will be.
+ *
+ * ⚠️ WHAT CHANGED, AND WHY IT IS NOT THE SAME THING. This route used to say that
+ * correcting spend the deny list caught wrongly was "a change to NEVER_ALLOWABLE,
+ * reviewed in a PR — not a click", and the review table hid its override control on
+ * such a row to match. That conflated two different faults. The RULE being wrong is a
+ * PR. The rule matching the wrong MERCHANT is not: the list matches narrative
+ * substrings, so `"national insurance"` also matches NATIONAL INSURANCE BROKERS LTD —
+ * a genuine, allowable business expense with no route to being claimed. An admin may
+ * now override such a row, because what they are correcting is the match.
+ *
+ * That opened a hole this `revert` verb closes: for a deny-listed merchant the model's
+ * own conclusion IS `never_allowable`, so "put it back" was unreachable through a
+ * category-carrying override. Replaying the stored row keeps the invariant (no human
+ * types that outcome) while making the undo work.
  *
  * `unplaceable` is not settable either, for a plainer reason: it means "we could not
  * tell", and an admin who wants the customer asked can already achieve that by leaving
@@ -154,28 +182,86 @@ export async function POST(
     );
   }
 
+  // A REVERT'S VALUES COME FROM THE MODEL'S OWN ROW, never from the request body —
+  // that is the whole mechanism. It keeps `never_allowable` unreachable by hand (a
+  // client cannot name it) while still letting a deny-list match be undone, and it
+  // means a revert restores the model's category, confidence and reason together
+  // rather than a human's approximation of them.
+  //
+  // `proposedBy === null` is the model. The LATEST such row wins, matching how
+  // buildCategoriseReview derives `modelStatus`, so what the button offers and what
+  // this writes cannot drift.
+  let replay: ProposalRecord | null = null;
+  if (override.value.outcome === "revert") {
+    const rows = await getProposalsForBatch(batchId);
+    if (rows === null) {
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    }
+    const modelRows = rows
+      .filter(
+        (row) => row.merchantKey === merchantKey && row.proposedBy === null,
+      )
+      .sort((a, b) => a.proposedAt.localeCompare(b.proposedAt));
+    replay = modelRows[modelRows.length - 1] ?? null;
+    if (replay === null) {
+      // Nothing of the model's to go back to. 409 rather than 400: the request was
+      // well-formed, the batch simply has no model proposal for this merchant.
+      return NextResponse.json({ error: "no_model_proposal" }, { status: 409 });
+    }
+  }
+
+  /**
+   * The conclusion to append. One branch per verb rather than a chain of ternaries —
+   * a revert copies FIVE fields off the model's row together, and mixing them with a
+   * human's would produce a row that is neither (the model's category carrying a
+   * staff member's reason prose, say).
+   */
+  const conclusion = replay
+    ? {
+        outcome: replay.outcome,
+        category: replay.category,
+        confidence: replay.confidence,
+        reason: replay.reason,
+        matched: replay.matched,
+        // The CONTENT is this model's, so the column names it. `proposedBy` below is
+        // what records that a human put it back — the two together are exactly the
+        // "restored to the AI's category by X" state the review surface derives.
+        model: replay.model,
+      }
+    : {
+        // Each arm names its own literal `outcome`. Widening it to
+        // `override.value.outcome` would carry "revert" into a type that cannot hold it
+        // — and a revert never reaches here, because it either resolved a `replay` row
+        // above or already returned 409.
+        ...(override.value.outcome === "proposed"
+          ? {
+              outcome: "proposed" as const,
+              category: override.value.category,
+              reason: "Reviewed and set by Quibo.",
+            }
+          : {
+              outcome: "personal" as const,
+              category: null,
+              reason: "Reviewed by Quibo and treated as personal spending.",
+            }),
+        // A human is certain in a way a confidence band does not describe, and the band
+        // only ever decides how the question is ASKED (high confidence batches into one
+        // sweep). "high" keeps an overridden merchant in the quick path, which is the
+        // point of correcting it.
+        confidence: "high" as const,
+        matched: null,
+        // Attribution: not a model, and the column is NOT NULL, so it says so plainly
+        // rather than naming one that did not produce this row.
+        model: "admin-override",
+      };
+
   const stored = await recordProposals([
     {
       batchId,
       leadId: batch.leadId,
       taxYear,
       merchantKey,
-      outcome: override.value.outcome,
-      category:
-        override.value.outcome === "proposed" ? override.value.category : null,
-      // A human is certain in a way a confidence band does not describe, and the band
-      // only ever decides how the question is ASKED (high confidence batches into one
-      // sweep). "high" keeps an overridden merchant in the quick path, which is the
-      // point of correcting it.
-      confidence: "high",
-      reason:
-        override.value.outcome === "personal"
-          ? "Reviewed by Quibo and treated as personal spending."
-          : "Reviewed and set by Quibo.",
-      matched: null,
-      // Attribution: not a model, and the column is NOT NULL, so it says so plainly
-      // rather than naming one that did not produce this row.
-      model: "admin-override",
+      ...conclusion,
       usage: null,
       proposedBy: profile.email,
     },
@@ -196,9 +282,18 @@ export async function POST(
     // categorise_proposals already records which merchant, and who.
     metadata: {
       batchId,
-      outcome: override.value.outcome,
-      ...(override.value.outcome === "proposed"
-        ? { category: override.value.category }
+      // The VERB the admin used, kept alongside the resulting outcome so the trail
+      // distinguishes "set this to materials" from "put this back to what the model
+      // said" even when both land on the same category. Deriving it later from the
+      // rows is possible but needs the model's row too; recording it is one word.
+      verb: override.value.outcome,
+      outcome: conclusion.outcome,
+      ...(conclusion.category ? { category: conclusion.category } : {}),
+      // Names the deny-list rule an override is stepping past. Not customer
+      // narrative — it is our own constant from NEVER_ALLOWABLE — and it is the one
+      // fact that makes such a row's history reviewable: "which rule was overruled".
+      ...(group.status.kind === "never_allowable"
+        ? { overrodeDenyListRule: group.status.matched }
         : {}),
     },
   });
