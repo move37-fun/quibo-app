@@ -29,8 +29,9 @@
  *    not agents" forbids.
  */
 
+import { ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -58,6 +59,10 @@ import {
   USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import { PHONE_PRIVATE_USE_GUIDANCE } from "@/config/live-questions";
+import {
+  describeAnswer,
+  replaceability,
+} from "@/lib/live-questions/describe-answer";
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
@@ -99,6 +104,66 @@ type Step =
   | { kind: "single"; question: Question };
 
 /**
+ * A step already answered in this sitting, kept so it can be re-opened.
+ *
+ * WHY IT HAS TO BE KEPT HERE. `buildQuestions` returns the OUTSTANDING set by
+ * design, and the page re-derives it after every save — so an answered question
+ * leaves `questions` a moment after it is answered, and `index` resets to the top
+ * of the new list. That is exactly why the flow was forward-only: by the time a
+ * customer wanted to go back, there was nothing behind them to go back TO.
+ *
+ * The sweeps carry their submitted answers rather than a checkbox map, because the
+ * map is a detail of how they are rendered and the answers are what was actually
+ * recorded. Re-opening seeds the controls from them.
+ */
+type AnsweredStep =
+  | { kind: "single"; question: Question; answer: AnswerDraft }
+  | {
+      kind: "sweep" | "personal_sweep";
+      questions: readonly Question[];
+      answers: readonly AnswerDraft[];
+    };
+
+/**
+ * Why this step cannot be re-answered, or null when it can.
+ *
+ * A sweep is always replaceable: every answer it produces is a `confirm_batch` or
+ * `personal_spend`, and `live_question_answers` is append-only read
+ * latest-per-question, so a second pass supersedes the first. Only two single
+ * answers are fixed — see `replaceability` for which, and why the rule lives
+ * outside this component.
+ */
+function lockedReason(step: AnsweredStep): string | null {
+  if (step.kind !== "single") return null;
+  const verdict = replaceability(step.answer);
+  return verdict.replaceable ? null : verdict.reason;
+}
+
+/** Seed BatchSweep's checkboxes from what was submitted last time. */
+function checkedFrom(answers: readonly AnswerDraft[]): Record<string, boolean> {
+  const seeded: Record<string, boolean> = {};
+  for (const answer of answers) {
+    if (answer.kind === "confirm_batch" || answer.kind === "confirm_group") {
+      seeded[answer.questionId] = answer.accepted;
+    }
+  }
+  return seeded;
+}
+
+/** Seed PersonalSweep's pickers from what was submitted last time. */
+function choiceFrom(
+  answers: readonly AnswerDraft[],
+): Record<string, ExpenseCategoryId | typeof NOT_BUSINESS> {
+  const seeded: Record<string, ExpenseCategoryId | typeof NOT_BUSINESS> = {};
+  for (const answer of answers) {
+    if (answer.kind === "personal_spend") {
+      seeded[answer.questionId] = answer.category ?? NOT_BUSINESS;
+    }
+  }
+  return seeded;
+}
+
+/**
  * Split into TWO checklist steps — the `confirm_batch` sweep and the
  * `personal_spend` sweep — plus one step per remaining question.
  *
@@ -133,6 +198,17 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   const [index, setIndex] = useState(0);
   const advance = () => setIndex((i) => i + 1);
 
+  /** Answered in this sitting, oldest first — the Back path. See `AnsweredStep`. */
+  const [history, setHistory] = useState<AnsweredStep[]>([]);
+  /**
+   * How many replaceable answers back the customer currently is; 0 is "in the queue".
+   *
+   * A DEPTH rather than a copy of the step being edited, so pressing Back twice
+   * walks two answers back instead of re-opening the same one — and so the entry
+   * being edited is always read fresh out of `history`, never a stale snapshot.
+   */
+  const [backDepth, setBackDepth] = useState(0);
+
   // A re-derived question set is a NEW list with the answered questions already
   // removed — and possibly with questions that did not exist a moment ago, since
   // `apportionment` only comes into being once its confirm answer lands. Keeping
@@ -142,20 +218,97 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
   //
   // Done during render rather than in an effect (React's "adjust state when a
   // prop changes" pattern) so no intermediate frame renders the wrong step.
+  //
+  // `history` and `backDepth` deliberately SURVIVE this reset: the refresh that
+  // changes `questions` is the one that lands after a save, and clearing the Back
+  // path there would undo this whole feature on the very event that creates it.
   const [renderedFor, setRenderedFor] = useState(questions);
   if (renderedFor !== questions) {
     setRenderedFor(questions);
     setIndex(0);
   }
 
-  // Advance only on a SAVED answer — see `onAnswer`'s doc.
-  async function submit(answer: AnswerDraft) {
-    if (await onAnswer(answer)) advance();
+  // Positions in `history` that answering again would actually change. The two
+  // fixed answers are stepped OVER rather than offered — see `replaceability`.
+  const editable: number[] = [];
+  for (const [position, step] of history.entries()) {
+    if (lockedReason(step) === null) editable.push(position);
+  }
+
+  const editingIndex =
+    backDepth > 0 ? (editable[editable.length - backDepth] ?? null) : null;
+  const editing = editingIndex === null ? null : history[editingIndex];
+  const canGoBack = backDepth < editable.length;
+
+  // Shown when the answer a customer would EXPECT Back to reach is one of the
+  // fixed ones. Without it, Back appearing to skip a screen looks like a bug.
+  const newest = history.at(-1);
+  const skippedNote = editing || !newest ? null : lockedReason(newest);
+
+  /** Advance only on a SAVED answer — see `onAnswer`'s doc. */
+  async function submit(question: Question, answer: AnswerDraft) {
+    if (!(await onAnswer(answer))) return;
+    setHistory((prev) => [...prev, { kind: "single", question, answer }]);
+    advance();
+  }
+
+  /** Record a re-answer over the entry being edited, then rejoin the queue. */
+  async function submitEdit(answer: AnswerDraft) {
+    if (!(await onAnswer(answer))) return;
+    setHistory((prev) =>
+      prev.map((step, position) =>
+        position === editingIndex && step.kind === "single"
+          ? { ...step, answer }
+          : step,
+      ),
+    );
+    setBackDepth(0);
+  }
+
+  /** Same, for a re-submitted sweep — its rows are saved by the sweep itself. */
+  function commitSweepEdit(answers: readonly AnswerDraft[]) {
+    setHistory((prev) =>
+      prev.map((step, position) =>
+        position === editingIndex && step.kind !== "single"
+          ? { ...step, answers }
+          : step,
+      ),
+    );
+    setBackDepth(0);
   }
 
   const step = steps[index];
-  if (!step) {
-    return (
+
+  let body: ReactNode;
+  if (editing?.kind === "single") {
+    body = (
+      <SingleQuestion
+        question={editing.question}
+        onAnswer={(answer) => {
+          void submitEdit(answer);
+        }}
+      />
+    );
+  } else if (editing?.kind === "sweep") {
+    body = (
+      <BatchSweep
+        questions={editing.questions}
+        onAnswer={onAnswer}
+        onDone={commitSweepEdit}
+        initialChecked={checkedFrom(editing.answers)}
+      />
+    );
+  } else if (editing?.kind === "personal_sweep") {
+    body = (
+      <PersonalSweep
+        questions={editing.questions}
+        onAnswer={onAnswer}
+        onDone={commitSweepEdit}
+        initialChoice={choiceFrom(editing.answers)}
+      />
+    );
+  } else if (!step) {
+    body = (
       <Card>
         <CardHeader>
           <CardTitle>Nothing left to answer right now</CardTitle>
@@ -165,37 +318,166 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
         </CardContent>
       </Card>
     );
-  }
-
-  if (step.kind === "sweep") {
-    return (
+  } else if (step.kind === "sweep") {
+    body = (
       <BatchSweep
         questions={step.questions}
         onAnswer={onAnswer}
-        onDone={advance}
+        onDone={(answers) => {
+          setHistory((prev) => [
+            ...prev,
+            { kind: "sweep", questions: step.questions, answers },
+          ]);
+          advance();
+        }}
       />
     );
-  }
-
-  if (step.kind === "personal_sweep") {
-    return (
+  } else if (step.kind === "personal_sweep") {
+    body = (
       <PersonalSweep
         questions={step.questions}
         onAnswer={onAnswer}
-        onDone={advance}
+        onDone={(answers) => {
+          setHistory((prev) => [
+            ...prev,
+            { kind: "personal_sweep", questions: step.questions, answers },
+          ]);
+          advance();
+        }}
+      />
+    );
+  } else {
+    body = (
+      <SingleQuestion
+        question={step.question}
+        // The per-kind components stay synchronous and know nothing about
+        // persistence; `submit` owns the await and the advance decision.
+        onAnswer={(answer) => {
+          void submit(step.question, answer);
+        }}
       />
     );
   }
 
   return (
-    <SingleQuestion
-      question={step.question}
-      // The per-kind components stay synchronous and know nothing about
-      // persistence; `submit` owns the await and the advance decision.
-      onAnswer={(answer) => {
-        void submit(answer);
-      }}
-    />
+    <div className="flex flex-col gap-3">
+      {/* ABOVE the question, because it changes what the screen means: this is a
+          second pass over something already recorded, not a new question. */}
+      {editing ? (
+        <PreviousAnswer
+          answer={
+            editing.kind === "single" ? editing.answer : editing.answers.at(0)
+          }
+          count={editing.kind === "single" ? 1 : editing.answers.length}
+        />
+      ) : null}
+      {body}
+      <FlowNav
+        canGoBack={canGoBack}
+        onBack={() => setBackDepth((depth) => depth + 1)}
+        editing={editing !== null}
+        onCancelEdit={() => setBackDepth(0)}
+        skippedNote={skippedNote}
+      />
+    </div>
+  );
+}
+
+/**
+ * What the customer said last time, above a question being re-answered.
+ *
+ * SHOWN RATHER THAN PRE-FILLED, and that is a deliberate trade. Seeding twenty
+ * question components from a stored answer means twenty hand-written expressions
+ * mapping fields into inputs, on a flow whose output is a tax return — twenty
+ * chances to put the CIS figure in the turnover box, none of which the type system
+ * would catch, because both are `Pence`. One formatter with one test per answer
+ * kind carries the same information at a fraction of the risk, and retyping a
+ * corrected figure is no worse than editing a prefilled one.
+ *
+ * The sweeps ARE seeded, because there the state is one checkbox map and a blank
+ * screen would be actively misleading: `BatchSweep` defaults to all-accepted, so
+ * an unseeded second pass would silently re-accept a row the customer had unticked.
+ */
+function PreviousAnswer({
+  answer,
+  count,
+}: {
+  answer: AnswerDraft | undefined;
+  count: number;
+}) {
+  if (!answer) return null;
+
+  return (
+    <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
+      <p className="font-semibold">You&apos;ve already answered this one</p>
+      {count > 1 ? (
+        <p className="text-muted-foreground mt-0.5">
+          Your answers are filled in below — change any of them and confirm
+          again.
+        </p>
+      ) : (
+        <p className="text-muted-foreground mt-0.5">
+          You said:{" "}
+          <span className="text-foreground">{describeAnswer(answer)}</span>.
+          Answering again replaces it.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Back, and the way out of an edit.
+ *
+ * BELOW the question so it never competes with the answer control, and rendered on
+ * EVERY step including "nothing left to answer" — reaching the end and finding no
+ * way back to an earlier figure is the complaint this exists to answer.
+ */
+function FlowNav({
+  canGoBack,
+  onBack,
+  editing,
+  onCancelEdit,
+  skippedNote,
+}: {
+  canGoBack: boolean;
+  onBack: () => void;
+  editing: boolean;
+  onCancelEdit: () => void;
+  skippedNote: string | null;
+}) {
+  if (!canGoBack && !editing) {
+    return skippedNote ? (
+      <p className="text-muted-foreground text-xs">{skippedNote}</p>
+    ) : null;
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2">
+        {canGoBack ? (
+          <Button type="button" variant="outline" size="sm" onClick={onBack}>
+            <ChevronLeft className="size-4" aria-hidden />
+            Change an earlier answer
+          </Button>
+        ) : null}
+        {editing ? (
+          <Button
+            type="button"
+            variant="subtle-link"
+            size="sm"
+            onClick={onCancelEdit}
+          >
+            Leave it as it is
+          </Button>
+        ) : null}
+      </div>
+      {/* Says why Back appears to have skipped a screen. Without it, a customer
+          who just chose a mileage method sees Back land somewhere else. */}
+      {skippedNote ? (
+        <p className="text-muted-foreground text-xs">{skippedNote}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -2134,9 +2416,10 @@ export function LiveQuestionsFlow({
         body: JSON.stringify({ leadId, answer }),
       });
       if (!res.ok) {
-        setError(
-          "We couldn't save that answer — please try again, or come back later and we'll ask again.",
-        );
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setError(saveErrorFor(data?.error));
         return false;
       }
     } catch {
@@ -2161,14 +2444,42 @@ export function LiveQuestionsFlow({
   );
 }
 
+/**
+ * Why an answer could not be saved, in the customer's terms.
+ *
+ * ONE CODE NEEDS ITS OWN WORDING and it is the reason this function exists.
+ * `method_locked` is a 409 from `POST /api/dashboard/answers`: HMRC's rule is that
+ * once flat rates are used for a vehicle they must go on being used, so the route
+ * refuses a DIFFERENT method for a vehicle already claimed for. The generic message
+ * told the customer to try again — advice that can never work, on the one failure
+ * that is a rule rather than a fault. It became reachable the moment going back was
+ * possible at all, which is why it is fixed here rather than left for later.
+ */
+function saveErrorFor(code: string | undefined): string {
+  if (code === "method_locked") {
+    return "HMRC fixes how a vehicle's costs are worked out the first time you claim for it, so that choice can't be changed here. Get in touch if you picked the wrong one and we'll sort it.";
+  }
+  return "We couldn't save that answer — please try again, or come back later and we'll ask again.";
+}
+
 function BatchSweep({
   questions,
   onAnswer,
   onDone,
+  initialChecked,
 }: {
   questions: readonly Question[];
   onAnswer: (answer: AnswerDraft) => Promise<boolean>;
-  onDone: () => void;
+  /** Called with the answers actually submitted, so the runner can record them. */
+  onDone: (answers: readonly AnswerDraft[]) => void;
+  /**
+   * What was ticked last time, when this screen is being re-answered.
+   *
+   * REQUIRED for a second pass, not a nicety: the default below is all-accepted,
+   * so an unseeded re-open would silently re-accept a row the customer had
+   * unticked — the one direction this flow must never drift in.
+   */
+  initialChecked?: Record<string, boolean>;
 }) {
   // Default to accepted: these are the categoriser's HIGH-confidence matches
   // (lib/expense-categorise/types.ts's ConfidenceBand), and batching them at
@@ -2180,7 +2491,9 @@ function BatchSweep({
   // on the customer's behalf, not about a checklist's starting state for a
   // yes/no the customer must still actively submit.
   const [checked, setChecked] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(questions.map((q) => [q.id, true])),
+    Object.fromEntries(
+      questions.map((q) => [q.id, initialChecked?.[q.id] ?? true]),
+    ),
   );
 
   async function submit() {
@@ -2188,31 +2501,35 @@ function BatchSweep({
     // this would make question_id non-derivable per merchant (see
     // lib/live-questions/types.ts's questionId) and leave the backup pack
     // unable to say which merchant was actually confirmed.
-    const saved = await Promise.all(
-      questions
-        // A type-predicate filter, not a bare boolean one: the answer now carries
-        // the question's own `category`, which only exists on the confirm kinds.
-        .filter(
-          (q): q is Question & { kind: "confirm_batch" } =>
-            q.kind === "confirm_batch",
-        )
-        .map((q) =>
-          onAnswer({
-            questionId: q.id,
-            kind: "confirm_batch",
-            accepted: checked[q.id] ?? false,
-            // The proposed category, never null — see ConfirmQuestion above for
-            // why. This screen is where the confirm_batch answers a real customer
-            // gives are actually produced, so it is the one that most needs the
-            // row to record which proposal they were shown.
-            category: q.category,
-          }),
-        ),
-    );
+    //
+    // Built before saving so the same objects can be handed to `onDone`: the
+    // runner records them for the Back path, and re-deriving them there would be
+    // a second copy of this mapping, free to disagree with this one.
+    const answers = questions
+      // A type-predicate filter, not a bare boolean one: the answer now carries
+      // the question's own `category`, which only exists on the confirm kinds.
+      .filter(
+        (q): q is Question & { kind: "confirm_batch" } =>
+          q.kind === "confirm_batch",
+      )
+      .map(
+        (q): AnswerDraft => ({
+          questionId: q.id,
+          kind: "confirm_batch",
+          accepted: checked[q.id] ?? false,
+          // The proposed category, never null — see ConfirmQuestion above for
+          // why. This screen is where the confirm_batch answers a real customer
+          // gives are actually produced, so it is the one that most needs the
+          // row to record which proposal they were shown.
+          category: q.category,
+        }),
+      );
+
+    const saved = await Promise.all(answers.map((answer) => onAnswer(answer)));
     // Leave the sweep on screen if ANY row failed to save — the ones that did
     // save drop out of the re-derived set anyway, so the customer is re-asked
     // only about what genuinely was not recorded.
-    if (saved.every(Boolean)) onDone();
+    if (saved.every(Boolean)) onDone(answers);
   }
 
   return (
@@ -2295,38 +2612,48 @@ function PersonalSweep({
   questions,
   onAnswer,
   onDone,
+  initialChoice,
 }: {
   questions: readonly Question[];
   onAnswer: (answer: AnswerDraft) => Promise<boolean>;
-  onDone: () => void;
+  /** Called with the answers actually submitted, so the runner can record them. */
+  onDone: (answers: readonly AnswerDraft[]) => void;
+  /** What was picked last time, when this screen is being re-answered. */
+  initialChoice?: Record<string, ExpenseCategoryId | typeof NOT_BUSINESS>;
 }) {
   // Keyed by question id. `NOT_BUSINESS` is the default and means "leave it
   // out" — the answer an untouched screen submits.
   const [choice, setChoice] = useState<
     Record<string, ExpenseCategoryId | typeof NOT_BUSINESS>
-  >(() => Object.fromEntries(questions.map((q) => [q.id, NOT_BUSINESS])));
+  >(() =>
+    Object.fromEntries(
+      questions.map((q) => [q.id, initialChoice?.[q.id] ?? NOT_BUSINESS]),
+    ),
+  );
 
   async function submit() {
     // ONE row per merchant group, never one for the whole screen — same rule as
     // BatchSweep, so question_id stays derivable per merchant for the backup pack.
-    const saved = await Promise.all(
-      questions
-        .filter(
-          (q): q is Question & { kind: "personal_spend" } =>
-            q.kind === "personal_spend",
-        )
-        .map((q) => {
-          const picked = choice[q.id] ?? NOT_BUSINESS;
-          return onAnswer({
-            questionId: q.id,
-            kind: "personal_spend",
-            category: picked === NOT_BUSINESS ? null : picked,
-          });
-        }),
-    );
+    // Built before saving for the same reason as BatchSweep's: `onDone` hands the
+    // very objects that were saved to the runner's Back path.
+    const answers = questions
+      .filter(
+        (q): q is Question & { kind: "personal_spend" } =>
+          q.kind === "personal_spend",
+      )
+      .map((q): AnswerDraft => {
+        const picked = choice[q.id] ?? NOT_BUSINESS;
+        return {
+          questionId: q.id,
+          kind: "personal_spend",
+          category: picked === NOT_BUSINESS ? null : picked,
+        };
+      });
+
+    const saved = await Promise.all(answers.map((answer) => onAnswer(answer)));
     // Same as BatchSweep: stay on screen if any row failed to save. The saved
     // ones drop out of the re-derived set, so only genuine failures are re-asked.
-    if (saved.every(Boolean)) onDone();
+    if (saved.every(Boolean)) onDone(answers);
   }
 
   return (
