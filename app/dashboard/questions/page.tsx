@@ -15,6 +15,7 @@ import { notFound, redirect } from "next/navigation";
 import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -156,6 +157,11 @@ export default async function QuestionsPage({
   const awaitingProcessing = loaded.kind === "awaiting_processing";
 
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+  // The batch a payment's `sourceFileIndex` indexes into, so the subbie can open the
+  // statement behind a figure. Null in every state but `ready`: there is then no
+  // reconciled batch, so no document to address — and an index into the wrong batch
+  // would open a real file of theirs with nothing on screen to reveal the mix-up.
+  const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
   const questions = buildQuestions(proposals, answers, locks, knownVehicles);
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
@@ -228,27 +234,34 @@ export default async function QuestionsPage({
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <AuthorisationFlow
+          {/* Wraps the summary so each confirmed payment can link to its source
+              document — the same capability the question flow below gets. */}
+          <StatementOpenerProvider
             leadId={selectedCase.leadId}
-            result={outcome.result}
-            applied={applied}
-            // Run HERE, not in the component, which never runs the check
-            // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
-            // live rather than always-empty: a case whose claims trip Aaron's
-            // thresholds gets the "please double-check these" screen in place of
-            // the authorise button, and answering it is what lets the charge fire.
-            flags={runSecondCheck(outcome.result, applied.confirmed)}
-            needsCard={needsCard}
-            alreadyAuthorised={alreadyAuthorised}
-            // The onward step, offered only once the paper-post flow is live —
-            // the flag is read HERE, server-side, because the component never
-            // reads one. Null keeps the post-authorise screen exactly as it was.
-            preparedReturnHref={
-              PAPER_POST_FLOW_ENABLED
-                ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-                : null
-            }
-          />
+            batchId={sourceBatchId}
+          >
+            <AuthorisationFlow
+              leadId={selectedCase.leadId}
+              result={outcome.result}
+              applied={applied}
+              // Run HERE, not in the component, which never runs the check
+              // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
+              // live rather than always-empty: a case whose claims trip Aaron's
+              // thresholds gets the "please double-check these" screen in place of
+              // the authorise button, and answering it is what lets the charge fire.
+              flags={runSecondCheck(outcome.result, applied.confirmed)}
+              needsCard={needsCard}
+              alreadyAuthorised={alreadyAuthorised}
+              // The onward step, offered only once the paper-post flow is live —
+              // the flag is read HERE, server-side, because the component never
+              // reads one. Null keeps the post-authorise screen exactly as it was.
+              preparedReturnHref={
+                PAPER_POST_FLOW_ENABLED
+                  ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+                  : null
+              }
+            />
+          </StatementOpenerProvider>
         </main>
       );
     }
@@ -281,10 +294,15 @@ export default async function QuestionsPage({
         authorise control is withheld, and it lives on the all-answered branch above.
       */}
       {awaitingProcessing ? <CheckingNotice /> : null}
-      <LiveQuestionsFlow
+      <StatementOpenerProvider
         leadId={selectedCase.leadId}
-        initialQuestions={questions}
-      />
+        batchId={sourceBatchId}
+      >
+        <LiveQuestionsFlow
+          leadId={selectedCase.leadId}
+          initialQuestions={questions}
+        />
+      </StatementOpenerProvider>
     </main>
   );
 }

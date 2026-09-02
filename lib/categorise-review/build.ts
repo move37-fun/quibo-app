@@ -65,13 +65,44 @@ function statusOf(proposal: Proposal): LineStatus {
   }
 }
 
+/**
+ * Whether two conclusions are the SAME DECISION, for the purpose of telling a
+ * correction from a revert.
+ *
+ * Compares the kind, plus the category when proposed — and deliberately NOT
+ * `confidence`, `reason` or `matched`. A human override always stores
+ * `confidence: "high"` and its own reason prose, so including either would make every
+ * revert look like a correction, which is the bug this exists to fix. What a reviewer
+ * means by "put it back" is the CATEGORY, not the sentence explaining it.
+ */
+function sameConclusion(a: LineStatus, b: LineStatus | null): boolean {
+  if (b === null) return false;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "proposed" && b.kind === "proposed") {
+    return a.category === b.category;
+  }
+  return true;
+}
+
 export function buildCategoriseReview(input: {
   groups: readonly MerchantGroup[];
   proposalRows: readonly ProposalRecord[];
   /** Every reconciled statement in the batch — the source of the money-in lines. */
   statements: readonly Reconciled<ParsedBankStatement>[];
+  /**
+   * Which file of the batch each statement came from, as an index into that batch's
+   * file list, so a line can link back to its source document.
+   *
+   * Optional and unused by the tests, which pass no statements. Pass the SAME resolver
+   * given to `groupMoneyOut`: the money-out lines are stamped there and the money-in
+   * lines here, and two different resolvers would have a line and its neighbour
+   * pointing at different files.
+   */
+  resolveSourceIndex?: (
+    statement: Reconciled<ParsedBankStatement>,
+  ) => number | null;
 }): CategoriseReview {
-  const { groups, proposalRows, statements } = input;
+  const { groups, proposalRows, statements, resolveSourceIndex } = input;
 
   const summary = summariseProposals(groups, proposalRows);
   const byKey = new Map<string, Proposal>(
@@ -87,18 +118,46 @@ export function buildCategoriseReview(input: {
     newest.set(row.merchantKey, row);
   }
 
+  // The MODEL's own conclusion, run through summariseProposals a second time over just
+  // its rows rather than reading `outcome`/`category` off the record directly. That
+  // reuse is the point: `outcomeFor` drops a row whose stored category no longer exists
+  // in this build (`capital_item`, deleted with the cash-basis decision) or whose
+  // confidence band is unrecognised, so reading raw would offer a revert to a category
+  // the rest of the pipeline would then silently discard.
+  //
+  // `proposedBy === null` IS the model — the column's documented resting state. Where
+  // the model has been re-run, this is its LATEST opinion, not its first; that is the
+  // one worth reverting to, and it is also what the customer would be asked today.
+  const modelRows = proposalRows.filter((row) => row.proposedBy === null);
+  const modelByKey = new Map<string, Proposal>(
+    summariseProposals(groups, modelRows).proposals.map((p) => [
+      p.group.merchantKey,
+      p,
+    ]),
+  );
+
   const reviewGroups: ReviewGroup[] = groups.map((group) => {
     const proposal = byKey.get(group.merchantKey);
     const status: LineStatus = proposal
       ? statusOf(proposal)
       : { kind: "not_categorised" };
 
+    const modelProposal = modelByKey.get(group.merchantKey);
+    const modelStatus = modelProposal ? statusOf(modelProposal) : null;
+    const by = newest.get(group.merchantKey)?.proposedBy ?? null;
+
     return {
       merchantKey: group.merchantKey,
       exampleDescription: group.exampleDescription,
       totalPence: group.totalPence,
       status,
-      overriddenBy: newest.get(group.merchantKey)?.proposedBy ?? null,
+      modelStatus,
+      provenance:
+        by === null
+          ? { kind: "model" }
+          : sameConclusion(status, modelStatus)
+            ? { kind: "restored", by }
+            : { kind: "corrected", by },
       lines: group.lines.map((line) => ({
         date: line.date,
         description: line.description,
@@ -106,6 +165,9 @@ export function buildCategoriseReview(input: {
         direction: "out" as const,
         merchantKey: group.merchantKey,
         status,
+        // Stamped by `groupMoneyOut` when the caller passed a resolver; `?? null`
+        // because the field is optional there and absent for every other caller.
+        sourceFileIndex: line.sourceFileIndex ?? null,
       })),
     };
   });
@@ -114,6 +176,10 @@ export function buildCategoriseReview(input: {
   // spend, has no category, and must never be totalled with the money-out figures.
   const incomeLines: ReviewLine[] = [];
   for (const statement of statements) {
+    // Income lines never pass through `groupMoneyOut` — it discards money in — so this
+    // is the one place the resolver has to be called directly rather than read off an
+    // already-stamped CandidateLine.
+    const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
     for (const transaction of statement.transactions) {
       if (transaction.moneyInPence === null) continue;
       incomeLines.push({
@@ -121,6 +187,7 @@ export function buildCategoriseReview(input: {
         description: transaction.description,
         amountPence: transaction.moneyInPence,
         direction: "in",
+        sourceFileIndex,
         // Null rather than the normalised key: nothing groups income, and giving it a
         // key would invite a join that must never happen.
         merchantKey: null,

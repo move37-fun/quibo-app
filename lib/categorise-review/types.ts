@@ -71,6 +71,24 @@ export interface ReviewLine {
    */
   merchantKey: string | null;
   status: LineStatus;
+  /**
+   * Which file of the batch this line was transcribed from, as an index into that
+   * batch's own file list, or null when the caller supplied no resolver.
+   *
+   * AN INDEX, NOT A STORAGE PATH — which is what keeps the file header's "no storage
+   * paths" promise true, and what lets one model serve both audiences. Turning it into
+   * a readable document is the surface's job, and the two surfaces do it differently
+   * because their routes differ: `POST /api/admin/file-url` takes a path (a staff
+   * member may legitimately read any lead's file, and the admin page already holds the
+   * batch's file list), while `POST /api/dashboard/documents/file-url` takes the batch
+   * id and this index and resolves the path itself — it REFUSES a client-supplied path,
+   * because a customer may read only their own file.
+   *
+   * That asymmetry is exactly why the INDEX is what travels. A path would have been
+   * admin-only by construction, and the customer's link would then have had to either
+   * weaken that route or borrow the admin one, which authorises by staff role.
+   */
+  sourceFileIndex: number | null;
 }
 
 /** A merchant group: one decision, and the lines it covers. */
@@ -81,12 +99,40 @@ export interface ReviewGroup {
   totalPence: Pence;
   status: LineStatus;
   lines: readonly ReviewLine[];
+  /** Who decided the CURRENT status, and whether it still differs from the model's. */
+  provenance: Provenance;
   /**
-   * Whether the newest stored row for this merchant was written by a human rather
-   * than the model. Drives an "edited" marker; null when nothing is stored.
+   * What the MODEL originally concluded, when a stored row from it exists.
+   *
+   * Carried so the review surface can name what a revert would go back to, and hide
+   * the offer when the current status already matches it. Null when the only rows for
+   * this merchant are human ones — impossible today (a human row is always an
+   * override of something) but not worth asserting away.
    */
-  overriddenBy: string | null;
+  modelStatus: LineStatus | null;
 }
+
+/**
+ * Who decided a group's current category.
+ *
+ * DERIVED BY COMPARING the newest stored row to the MODEL'S OWN, never stored as a
+ * label. That is the whole point: an admin who picks the model's original value back
+ * out of the dropdown has *restored* it, not corrected it, and a stored label would
+ * have to be set by whichever code path happened to run — so picking "Materials" for a
+ * merchant the model already called Materials reported "Corrected by Gabriel", which
+ * is how this was found. Deriving makes the answer right however the admin got there.
+ *
+ * `restored` is deliberately NOT collapsed into `model`. The category matches the
+ * model's again, but a person still touched this row, and an audit trail that hides
+ * that is worse than one that over-reports it.
+ */
+export type Provenance =
+  /** The newest row is the model's — nobody has touched it. */
+  | { kind: "model" }
+  /** A human set a category the model did NOT propose. */
+  | { kind: "corrected"; by: string }
+  /** A human put it back to exactly what the model proposed. */
+  | { kind: "restored"; by: string };
 
 export interface CategoriseReview {
   groups: readonly ReviewGroup[];

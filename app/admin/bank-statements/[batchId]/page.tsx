@@ -142,7 +142,13 @@ export default async function BatchReviewPage({
             The table takes no `onOverride` in that case and renders without it.
           */}
           {EXPENSE_TAXONOMY_SIGNED_OFF ? (
-            <BatchReviewClient batchId={batchId} review={review} />
+            <BatchReviewClient
+              batchId={batchId}
+              review={review}
+              // The same list `loadBatchReview` aligned its statuses with, so a
+              // line's `sourceFileIndex` and this array agree by construction.
+              filePaths={batch.files.map((file) => file.path ?? null)}
+            />
           ) : (
             <CategoriseReviewTable review={review} />
           )}

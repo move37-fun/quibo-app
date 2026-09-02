@@ -46,7 +46,8 @@ vi.mock("@/lib/bank-statements/proposal-status", () => ({
 
 const groupMoneyOut = vi.fn();
 vi.mock("@/lib/expense-categorise/merchant", () => ({
-  groupMoneyOut: (statements: unknown) => groupMoneyOut(statements),
+  groupMoneyOut: (statements: unknown, resolveSourceIndex: unknown) =>
+    groupMoneyOut(statements, resolveSourceIndex),
 }));
 
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -119,6 +120,11 @@ describe("loadCaseProposals", () => {
       kind: "ready",
       proposals: [PROPOSAL],
       missingMerchantKeys: ["some-merchant"],
+      // Returned so the page can offer "open the statement behind this payment".
+      // The NEWEST batch's id, the same one every read above is scoped to — a
+      // stale id here would address a real document of theirs from a superseded
+      // upload, with nothing on screen to reveal it.
+      batchId: "batch-newest",
     });
     // Newest batch id only — never the older one.
     expect(getBatch).toHaveBeenCalledWith("batch-newest");
@@ -132,8 +138,12 @@ describe("loadCaseProposals", () => {
       ["a.pdf"],
       [parsedRow("a.pdf")],
     );
-    // groupMoneyOut is fed the LIVE reconciled statement, not the stored row.
-    expect(groupMoneyOut).toHaveBeenCalledWith([RECONCILED_STATEMENT]);
+    // groupMoneyOut is fed the LIVE reconciled statement, not the stored row,
+    // plus the resolver that stamps each line with the file it came from.
+    expect(groupMoneyOut).toHaveBeenCalledWith(
+      [RECONCILED_STATEMENT],
+      expect.any(Function),
+    );
     expect(summariseProposals).toHaveBeenCalledWith(
       [GROUP],
       [{ sentinel: "row" }],
@@ -375,7 +385,7 @@ describe("loadCaseProposals", () => {
 
     await loadCaseProposals("lead-1");
 
-    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED);
+    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED, expect.any(Function));
   });
 
   it("returns 'none' when the reconciled batch has no money-out lines", async () => {
@@ -495,6 +505,116 @@ describe("loadCaseProposals", () => {
       kind: "ready",
       proposals: [],
       missingMerchantKeys: ["some-merchant"],
+      batchId: "batch-1",
+    });
+  });
+
+  /**
+   * The source-index resolver — what lets a payment on the customer's screen open
+   * the statement it was transcribed from.
+   *
+   * Asserted by CALLING the resolver `loadCaseProposals` handed to `groupMoneyOut`,
+   * rather than by checking a stamped line: `groupMoneyOut` is mocked here (its own
+   * stamping is tested in lib/expense-categorise/merchant.test.ts), so the resolver
+   * is the whole of this module's contribution.
+   */
+  describe("the source-file resolver it passes to groupMoneyOut", () => {
+    /** The resolver from the most recent groupMoneyOut call. */
+    function resolverFromCall() {
+      const call = groupMoneyOut.mock.calls.at(-1);
+      const resolve = call?.[1] as
+        | ((statement: unknown) => number | null)
+        | undefined;
+      if (!resolve) throw new Error("groupMoneyOut got no resolver");
+      return resolve;
+    }
+
+    it("maps each statement to its own position in the batch's file list", async () => {
+      // TWO files, and the reconciled statements in the OPPOSITE order to the
+      // batch's file list — which is the real case, since reconcileBankBatch
+      // re-sorts by period start. Keying on the statement object is what makes
+      // the mapping survive that; a position-based one would cross the two over
+      // and open the wrong month, looking entirely correct on screen.
+      const first = { sentinel: "april" };
+      const second = { sentinel: "may" };
+      listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+      getBatch.mockResolvedValue(batchRow(["april.pdf", "may.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([
+        parsedRow("april.pdf"),
+        parsedRow("may.pdf"),
+      ]);
+      summariseParsedFiles.mockReturnValue([
+        { kind: "reconciled", statement: first },
+        { kind: "reconciled", statement: second },
+      ]);
+      assessBatchForGrouping.mockReturnValue({
+        kind: "ready",
+        statements: [second, first],
+      });
+      groupMoneyOut.mockReturnValue([GROUP]);
+      getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+      summariseProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+      const resolve = resolverFromCall();
+
+      // 0 asserted explicitly: it is the first file and so the commonest value,
+      // and it is falsy — the one a `!index` guard downstream would silently drop.
+      expect(resolve(first)).toBe(0);
+      expect(resolve(second)).toBe(1);
+    });
+
+    it("returns null for a statement the batch has no path for", async () => {
+      // A file the batch lists with no storage path. Its INDEX would address a
+      // document nothing can open, so the resolver withholds it rather than
+      // handing back a position — null renders no link, which is honest, where a
+      // link that always errors is not.
+      const pathless = { sentinel: "pathless" };
+      listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+      getBatch.mockResolvedValue(batchRow([null]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("x.pdf")]);
+      summariseParsedFiles.mockReturnValue([
+        { kind: "reconciled", statement: pathless },
+      ]);
+      assessBatchForGrouping.mockReturnValue({
+        kind: "ready",
+        statements: [pathless],
+      });
+      groupMoneyOut.mockReturnValue([GROUP]);
+      getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+      summariseProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+
+      expect(resolverFromCall()(pathless)).toBeNull();
+    });
+
+    it("returns null for a statement it has never seen", async () => {
+      listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+      getBatch.mockResolvedValue(batchRow(["a.pdf"]));
+      getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+      summariseParsedFiles.mockReturnValue([
+        { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      ]);
+      groupMoneyOut.mockReturnValue([GROUP]);
+      getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+      summariseProposals.mockReturnValue({
+        proposals: [PROPOSAL],
+        missingMerchantKeys: [],
+        attempted: true,
+      });
+
+      await loadCaseProposals("lead-1");
+
+      expect(resolverFromCall()({ sentinel: "stranger" })).toBeNull();
     });
   });
 });

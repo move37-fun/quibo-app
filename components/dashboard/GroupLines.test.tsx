@@ -1,13 +1,25 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
 import { formatPence, sumPence } from "@/lib/statement-parse/money";
 import { GroupLines } from "./GroupLines";
+import { StatementOpenerProvider } from "./StatementOpener";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // `fetch` and `open` are stubbed per test below; leaving one in place would let
+  // an earlier test's response answer a later test's click.
+  vi.unstubAllGlobals();
+});
 
 // NOTE: `Pence` is a plain `number` alias (lib/statement-parse/money.ts:27), NOT a
 // branded type — so amounts are plain numeric literals here. Do not add `as Pence`
@@ -213,5 +225,160 @@ describe("GroupLines", () => {
     expect(screen.getAllByText("Not yet classified").length).toBe(
       screwfix.lines.length,
     );
+  });
+
+  /**
+   * The "Statement" link — the document behind a figure, not just the figure.
+   *
+   * Mounted through the REAL `StatementOpenerProvider` rather than a hand-rolled
+   * context, so these tests also pin that the provider decides link visibility from
+   * `batchId` alone. `fetch` is stubbed per test: what is under test here is the
+   * component's decision to offer a link, not the route.
+   */
+  describe("the statement link", () => {
+    /** The same group, with each payment stamped with the file it came from. */
+    const withSources: MerchantGroup = {
+      ...screwfix,
+      lines: screwfix.lines.map((line, i) => ({
+        ...line,
+        // Alternating 0 and 1: index 0 is the first file of the batch and so the
+        // commonest value, and it is FALSY — a `!index` guard anywhere in this
+        // path would hide the link on most single-file uploads.
+        sourceFileIndex: i % 2,
+      })),
+    };
+
+    it("offers one per payment when the page provided an opener", () => {
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+          <GroupLines group={withSources} category="materials" />
+        </StatementOpenerProvider>,
+      );
+
+      fireEvent.click(screen.getByText(/7 payments/i));
+
+      expect(screen.getAllByRole("button", { name: "Statement" }).length).toBe(
+        withSources.lines.length,
+      );
+    });
+
+    // The falsy-zero case on its own, because it is the one that would regress
+    // silently: every other index is truthy, so a `!fileIndex` guard would pass
+    // every test written with a two-file fixture and drop the link for the
+    // single-file upload almost every subbie actually sends.
+    it("offers one for file index 0", () => {
+      const single: MerchantGroup = {
+        ...screwfix,
+        lines: [{ ...screwfix.lines[0], sourceFileIndex: 0 }],
+        totalPence: screwfix.lines[0].moneyOutPence,
+      };
+
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+          <GroupLines group={single} category="materials" />
+        </StatementOpenerProvider>,
+      );
+
+      fireEvent.click(screen.getByText(/1 payment/i));
+
+      expect(screen.getByRole("button", { name: "Statement" })).toBeTruthy();
+    });
+
+    // No batch means no document to address. Rendering a link that always fails
+    // would be worse than rendering none: the subbie would read it as their
+    // statement having gone missing.
+    it("offers none when there is no batch to address", () => {
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId={null}>
+          <GroupLines group={withSources} category="materials" />
+        </StatementOpenerProvider>,
+      );
+
+      fireEvent.click(screen.getByText(/7 payments/i));
+
+      expect(screen.queryByRole("button", { name: "Statement" })).toBeNull();
+    });
+
+    // A batch parsed before this shipped carries no source file on its lines.
+    it("offers none for a payment with no known source file", () => {
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+          <GroupLines group={screwfix} category="materials" />
+        </StatementOpenerProvider>,
+      );
+
+      fireEvent.click(screen.getByText(/7 payments/i));
+
+      expect(screen.queryByRole("button", { name: "Statement" })).toBeNull();
+    });
+
+    // Mounted with no provider at all — every existing call site until this
+    // shipped, and the state the rest of this file's tests render in.
+    it("offers none outside a provider", () => {
+      render(<GroupLines group={withSources} category="materials" />);
+
+      fireEvent.click(screen.getByText(/7 payments/i));
+
+      expect(screen.queryByRole("button", { name: "Statement" })).toBeNull();
+    });
+
+    it("addresses the document by batch id and file index, never by path", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ ok: true, url: "https://example.test/signed" }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const open = vi.fn();
+      vi.stubGlobal("open", open);
+
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+          <GroupLines group={withSources} category="materials" />
+        </StatementOpenerProvider>,
+      );
+      fireEvent.click(screen.getByText(/7 payments/i));
+      fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[1]);
+      await waitFor(() => expect(open).toHaveBeenCalled());
+
+      // THE CUSTOMER ROUTE, and a body carrying no storage path. That route
+      // refuses a client-supplied path outright, so a path here would be both
+      // rejected and a storage reference on a customer's screen.
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("/api/dashboard/documents/file-url");
+      expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+        leadId: "lead-1",
+        groupId: "batch-1",
+        kind: "statement",
+        index: 1,
+      });
+      expect(String((init as RequestInit).body)).not.toContain("path");
+    });
+
+    // The failure is shown ON the payment that failed, not as a page banner:
+    // nothing the subbie was doing has been lost, and they are mid-way through
+    // answering questions about their return.
+    it("says so on the line when the document cannot be opened", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 404,
+          json: async () => ({ ok: false, error: "unavailable" }),
+        }),
+      );
+      const open = vi.fn();
+      vi.stubGlobal("open", open);
+
+      render(
+        <StatementOpenerProvider leadId="lead-1" batchId="batch-1">
+          <GroupLines group={withSources} category="materials" />
+        </StatementOpenerProvider>,
+      );
+      fireEvent.click(screen.getByText(/7 payments/i));
+      fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[0]);
+
+      expect(await screen.findByText(/file is no longer there/i)).toBeTruthy();
+      expect(open).not.toHaveBeenCalled();
+    });
   });
 });

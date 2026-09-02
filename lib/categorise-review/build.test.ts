@@ -231,7 +231,83 @@ describe("buildCategoriseReview", () => {
     });
     // Surfaced so the view can mark it as edited by a human rather than proposed
     // by the model — the provenance the `model` column alone could not carry.
-    expect(review.groups[0]?.overriddenBy).toBe("staff@quibo.co.uk");
+    expect(review.groups[0]?.provenance).toEqual({
+      kind: "corrected",
+      by: "staff@quibo.co.uk",
+    });
+    // What a revert would go back to, so the offer can name it.
+    expect(review.groups[0]?.modelStatus).toMatchObject({
+      kind: "proposed",
+      category: "motor_and_fuel",
+    });
+  });
+
+  /**
+   * THE REPORTED BUG. Gabriel put Travis Perkins back to `materials` — the category
+   * the model had proposed in the first place — and the row still read "Corrected by
+   * Gabriel". Nothing was corrected; it was restored.
+   *
+   * Derived rather than stored precisely so this is right however the admin got there:
+   * picking the model's own value out of the dropdown and using the revert control
+   * produce the same conclusion, so they must produce the same label.
+   */
+  it("calls it RESTORED, not corrected, when a human sets exactly what the model proposed", () => {
+    const review = buildCategoriseReview({
+      groups: [
+        group("travis", [
+          {
+            date: "2025-04-09",
+            description: "TRAVIS PERKINS",
+            moneyOutPence: 72000,
+          },
+        ]),
+      ],
+      proposalRows: [
+        row("travis", {
+          category: "materials",
+          proposedAt: "2026-09-01T10:00:00Z",
+        }),
+        row("travis", {
+          category: "motor_and_fuel",
+          proposedAt: "2026-09-01T11:00:00Z",
+          proposedBy: "gabriel@move37.fun",
+        }),
+        // Back to the model's own answer. `confidence` and `reason` differ from the
+        // model's row (an override always stores "high" and its own prose), which is
+        // exactly why sameConclusion compares the CATEGORY and not the whole status.
+        row("travis", {
+          category: "materials",
+          proposedAt: "2026-09-01T12:00:00Z",
+          proposedBy: "gabriel@move37.fun",
+        }),
+      ],
+      statements: [],
+    });
+
+    expect(review.groups[0]?.status).toMatchObject({
+      kind: "proposed",
+      category: "materials",
+    });
+    expect(review.groups[0]?.provenance).toEqual({
+      kind: "restored",
+      by: "gabriel@move37.fun",
+    });
+  });
+
+  it("reports provenance as the model when nobody has touched a merchant", () => {
+    const review = buildCategoriseReview({
+      groups: [
+        group("screwfix", [
+          { date: "2025-04-17", description: "SCREWFIX", moneyOutPence: 21000 },
+        ]),
+      ],
+      proposalRows: [row("screwfix", { category: "materials" })],
+      statements: [],
+    });
+
+    // Not `{ kind: "restored" }`: a model row is not a human putting something back,
+    // and collapsing the two would lose the fact that nobody has reviewed this.
+    expect(review.groups[0]?.provenance).toEqual({ kind: "model" });
   });
 
   it("says whether categorisation has ever run", () => {
