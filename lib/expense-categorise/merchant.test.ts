@@ -127,28 +127,27 @@ describe("groupMoneyOut", () => {
     // open the wrong statement — and it would look right, because both are Shell.
     const first = reconciled([out("SHELL 1111", 6000)]);
     const second = reconciled([out("SHELL 2222", 4000)]);
-    const paths = new Map([
-      [first, "lead-1/april.pdf"],
-      [second, "lead-1/may.pdf"],
+    const indexes = new Map([
+      [first, 0],
+      [second, 1],
     ]);
 
     const groups = groupMoneyOut(
       [first, second],
-      (statement) => paths.get(statement) ?? null,
+      (statement) => indexes.get(statement) ?? null,
     );
 
     expect(groups).toHaveLength(1);
-    expect(groups[0].lines.map((line) => line.sourcePath)).toEqual([
-      "lead-1/april.pdf",
-      "lead-1/may.pdf",
-    ]);
+    // Index 0 asserted explicitly: it is the first file and so the commonest value,
+    // and it is falsy — the one a `!index` guard anywhere downstream would drop.
+    expect(groups[0].lines.map((line) => line.sourceFileIndex)).toEqual([0, 1]);
   });
 
-  it("leaves sourcePath null when no resolver is passed", () => {
-    // Every caller but loadBatchReview omits it, and none of them should start
-    // carrying a storage path just because the field exists.
+  it("leaves sourceFileIndex null when no resolver is passed", () => {
+    // Every caller but the two loaders omits it, and null must stay distinguishable
+    // from index 0 — "we don't know which file" is not "the first file".
     const groups = groupMoneyOut([reconciled([out("SCREWFIX", 2100)])]);
-    expect(groups[0].lines[0]?.sourcePath).toBeNull();
+    expect(groups[0].lines[0]?.sourceFileIndex).toBeNull();
   });
 
   it("keeps the first raw narrative as the example", () => {

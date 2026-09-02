@@ -61,13 +61,17 @@ export function CategoriseReviewTable({
    */
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
   /**
-   * Open the statement a line came from. Omit and no source links render.
+   * Open the statement a line came from, addressed by its index in the batch's file
+   * list. Omit and no source links render.
    *
-   * The CALLER mints the URL, because the right route depends on the audience:
-   * admin uses /api/admin/file-url, a customer surface must use
-   * /api/dashboard/documents/file-url, which re-derives the lead from the session.
+   * AN INDEX, NOT A PATH, and the caller resolves it — because the right route
+   * depends on the audience and the two take different arguments. Admin passes a
+   * minter calling /api/admin/file-url (a path, from the file list the admin page
+   * already holds); a customer surface passes one calling
+   * /api/dashboard/documents/file-url, which takes this index with the batch id and
+   * resolves the path server-side, refusing a client-supplied one outright.
    */
-  onOpenSource?: (path: string) => Promise<void>;
+  onOpenSource?: (fileIndex: number) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -292,13 +296,17 @@ function GroupRows({
   onToggle: () => void;
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
   /**
-   * Open the statement a line came from. Omit and no source links render.
+   * Open the statement a line came from, addressed by its index in the batch's file
+   * list. Omit and no source links render.
    *
-   * The CALLER mints the URL, because the right route depends on the audience:
-   * admin uses /api/admin/file-url, a customer surface must use
-   * /api/dashboard/documents/file-url, which re-derives the lead from the session.
+   * AN INDEX, NOT A PATH, and the caller resolves it — because the right route
+   * depends on the audience and the two take different arguments. Admin passes a
+   * minter calling /api/admin/file-url (a path, from the file list the admin page
+   * already holds); a customer surface passes one calling
+   * /api/dashboard/documents/file-url, which takes this index with the batch id and
+   * resolves the path server-side, refusing a client-supplied one outright.
    */
-  onOpenSource?: (path: string) => Promise<void>;
+  onOpenSource?: (fileIndex: number) => Promise<void>;
   columns: number;
 }) {
   const [saving, setSaving] = useState(false);
@@ -537,25 +545,29 @@ const OVERRIDE_OPTIONS = [
  * page load — hundreds of audit rows for documents nobody opened — or an anchor that
  * goes nowhere.
  *
- * The MINTING IS THE CALLER'S. This component knows a path and nothing else, which is
- * what keeps the table usable by both audiences: admin passes a minter that calls
- * `/api/admin/file-url`, and a customer surface would pass one calling
- * `/api/dashboard/documents/file-url`, which re-derives the lead from the session.
- * Handing the admin route to a customer screen is the mistake this shape prevents.
+ * The MINTING IS THE CALLER'S. This component knows a POSITION in the batch's file
+ * list and nothing else — no path, no bucket — which is what keeps the table usable by
+ * both audiences: admin passes a minter that calls `/api/admin/file-url`, and the
+ * customer dashboard passes one calling `/api/dashboard/documents/file-url`, which
+ * takes the index itself and resolves the path from rows it has proven belong to that
+ * session. Handing the admin route to a customer screen is the mistake this shape
+ * prevents.
  *
- * Renders nothing without a path or a minter — a batch parsed before this shipped has
- * no `sourcePath`, and a read-only view has no opener.
+ * Renders nothing without an index or a minter — a batch parsed before this shipped
+ * has no `sourceFileIndex`, and a read-only view has no opener.
  */
 function SourceLink({
   line,
   onOpenSource,
 }: {
   line: ReviewLine;
-  onOpenSource?: (path: string) => Promise<void>;
+  onOpenSource?: (fileIndex: number) => Promise<void>;
 }) {
   const [opening, setOpening] = useState(false);
-  const path = line.sourcePath;
-  if (!path || !onOpenSource) return null;
+  // `=== null`, never a falsy test: 0 is the FIRST file in the batch and therefore the
+  // commonest value here, so `!index` would hide the link on most single-file uploads.
+  const fileIndex = line.sourceFileIndex;
+  if (fileIndex === null || !onOpenSource) return null;
 
   return (
     <Button
@@ -567,7 +579,7 @@ function SourceLink({
       onClick={(event) => {
         event.stopPropagation();
         setOpening(true);
-        void onOpenSource(path).finally(() => setOpening(false));
+        void onOpenSource(fileIndex).finally(() => setOpening(false));
       }}
     >
       {opening ? "Opening…" : "Statement"}

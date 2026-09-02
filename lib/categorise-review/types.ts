@@ -72,27 +72,23 @@ export interface ReviewLine {
   merchantKey: string | null;
   status: LineStatus;
   /**
-   * Storage path of the statement this line was transcribed from, or null when the
-   * caller did not supply one.
+   * Which file of the batch this line was transcribed from, as an index into that
+   * batch's own file list, or null when the caller supplied no resolver.
    *
-   * ⚠️ THE ONE PLACE THIS MODEL CARRIES A STORAGE PATH, and the file header's promise
-   * that it holds "no storage paths" is now qualified rather than true. A path is not a
-   * URL and grants nothing on its own — both buckets are private, and reaching a file
-   * means asking a route that checks authority and audits the disclosure — but it IS
-   * the identifier `POST /api/admin/file-url` takes, and that route authorises by STAFF
-   * ROLE. So this field is for the admin surface.
+   * AN INDEX, NOT A STORAGE PATH — which is what keeps the file header's "no storage
+   * paths" promise true, and what lets one model serve both audiences. Turning it into
+   * a readable document is the surface's job, and the two surfaces do it differently
+   * because their routes differ: `POST /api/admin/file-url` takes a path (a staff
+   * member may legitimately read any lead's file, and the admin page already holds the
+   * batch's file list), while `POST /api/dashboard/documents/file-url` takes the batch
+   * id and this index and resolves the path itself — it REFUSES a client-supplied path,
+   * because a customer may read only their own file.
    *
-   * ⛔ IT IS NOT THE CARRIER FOR A CUSTOMER SURFACE, and adding one is not a matter of
-   * passing this along. `POST /api/dashboard/documents/file-url` deliberately REFUSES a
-   * path from the body — a customer may read only their own file, so it names a group
-   * and an index and resolves the path server-side from rows. Handing it a path would
-   * mean either weakening that (a client-named capability) or bypassing it for the
-   * admin route, which would let a subbie's screen authorise as staff.
-   *
-   * A customer-facing version of this view therefore needs an index-based reference
-   * (batch id + file index) rather than this field. That is unbuilt.
+   * That asymmetry is exactly why the INDEX is what travels. A path would have been
+   * admin-only by construction, and the customer's link would then have had to either
+   * weaken that route or borrow the admin one, which authorises by staff role.
    */
-  sourcePath: string | null;
+  sourceFileIndex: number | null;
 }
 
 /** A merchant group: one decision, and the lines it covers. */

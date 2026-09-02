@@ -79,8 +79,8 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
     };
   }
 
-  // Which file each reconciled statement came from, so a reviewed line can link back
-  // to its source document.
+  // Which file of the batch each reconciled statement came from, so a reviewed line
+  // can link back to its source document.
   //
   // BY INDEX, and that is sound rather than lucky: `summariseParsedFiles` documents
   // its result as index-aligned with `filePaths`, and its `no_file` kind exists
@@ -91,20 +91,25 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   //
   // Deliberately not keyed on (account, period): two statements with an unreadable
   // period both key as null, which is the exact case `period_unreadable` exists for.
-  const pathByStatement = new Map<Reconciled<ParsedBankStatement>, string>();
+  //
+  // The INDEX is what is carried, not the path it was found at, so the review model
+  // stays free of storage paths and a customer-facing surface can address the same
+  // document through its own route (see `ReviewLine.sourceFileIndex`). A file the
+  // batch lists with no path is skipped rather than mapped to its position: its index
+  // would address a document that cannot be opened.
+  const indexByStatement = new Map<Reconciled<ParsedBankStatement>, number>();
   statuses.forEach((status, index) => {
-    const path = filePaths[index];
-    if (status.kind === "reconciled" && path) {
-      pathByStatement.set(status.statement, path);
+    if (status.kind === "reconciled" && filePaths[index]) {
+      indexByStatement.set(status.statement, index);
     }
   });
 
   // ONE resolver for both callers below. Two would let a money-out line and the
   // money-in line beside it point at different files.
-  const resolveSource = (statement: Reconciled<ParsedBankStatement>) =>
-    pathByStatement.get(statement) ?? null;
+  const resolveSourceIndex = (statement: Reconciled<ParsedBankStatement>) =>
+    indexByStatement.get(statement) ?? null;
 
-  const groups = groupMoneyOut(verdict.statements, resolveSource);
+  const groups = groupMoneyOut(verdict.statements, resolveSourceIndex);
 
   const proposalRows = await getProposalsForBatch(batchId);
   if (proposalRows === null) return { kind: "unavailable" };
@@ -114,7 +119,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
     review: buildCategoriseReview({
       groups,
       proposalRows,
-      resolveSource,
+      resolveSourceIndex,
       // The reconciled statements are the ONLY source of the money-in lines —
       // `groupMoneyOut` has already discarded them by this point.
       statements: verdict.statements,
