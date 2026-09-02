@@ -76,13 +76,21 @@ export interface ReviewLine {
    * caller did not supply one.
    *
    * ⚠️ THE ONE PLACE THIS MODEL CARRIES A STORAGE PATH, and the file header's promise
-   * that it holds "no storage paths" is now qualified rather than true — so read this
-   * before exposing the type to customers. A path is not a URL and grants nothing on
-   * its own: both buckets are private, and reaching a file still means asking a route
-   * that checks ownership and audits the disclosure. But it IS the identifier those
-   * routes take, so a surface built for the subbie must mint through the CUSTOMER
-   * route (`/api/dashboard/documents/file-url`, which re-derives the lead from the
-   * session) and never hand this to the admin one.
+   * that it holds "no storage paths" is now qualified rather than true. A path is not a
+   * URL and grants nothing on its own — both buckets are private, and reaching a file
+   * means asking a route that checks authority and audits the disclosure — but it IS
+   * the identifier `POST /api/admin/file-url` takes, and that route authorises by STAFF
+   * ROLE. So this field is for the admin surface.
+   *
+   * ⛔ IT IS NOT THE CARRIER FOR A CUSTOMER SURFACE, and adding one is not a matter of
+   * passing this along. `POST /api/dashboard/documents/file-url` deliberately REFUSES a
+   * path from the body — a customer may read only their own file, so it names a group
+   * and an index and resolves the path server-side from rows. Handing it a path would
+   * mean either weakening that (a client-named capability) or bypassing it for the
+   * admin route, which would let a subbie's screen authorise as staff.
+   *
+   * A customer-facing version of this view therefore needs an index-based reference
+   * (batch id + file index) rather than this field. That is unbuilt.
    */
   sourcePath: string | null;
 }
