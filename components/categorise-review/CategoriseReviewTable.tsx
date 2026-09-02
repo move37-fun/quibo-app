@@ -28,6 +28,7 @@ import { labelFor, type StatusTone } from "@/lib/categorise-review/labels";
 import type {
   CategoriseReview,
   ReviewGroup,
+  ReviewLine,
 } from "@/lib/categorise-review/types";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,7 @@ import { cn } from "@/lib/utils";
 export function CategoriseReviewTable({
   review,
   onOverride,
+  onOpenSource,
 }: {
   review: CategoriseReview;
   /**
@@ -58,6 +60,14 @@ export function CategoriseReviewTable({
    * proposed, which is what keeps a staff member's judgement off a return.
    */
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
+  /**
+   * Open the statement a line came from. Omit and no source links render.
+   *
+   * The CALLER mints the URL, because the right route depends on the audience:
+   * admin uses /api/admin/file-url, a customer surface must use
+   * /api/dashboard/documents/file-url, which re-derives the lead from the session.
+   */
+  onOpenSource?: (path: string) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -206,6 +216,7 @@ export function CategoriseReviewTable({
                   expanded={open.has(group.merchantKey)}
                   onToggle={() => toggle(group.merchantKey)}
                   onOverride={onOverride}
+                  onOpenSource={onOpenSource}
                   columns={onOverride ? 7 : 6}
                 />
               ))
@@ -235,6 +246,7 @@ export function CategoriseReviewTable({
                   {line.description}
                 </span>
                 <span className="tabular-nums">{money(line.amountPence)}</span>
+                <SourceLink line={line} onOpenSource={onOpenSource} />
               </li>
             ))}
           </ul>
@@ -272,12 +284,21 @@ function GroupRows({
   expanded,
   onToggle,
   onOverride,
+  onOpenSource,
   columns,
 }: {
   group: ReviewGroup;
   expanded: boolean;
   onToggle: () => void;
   onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
+  /**
+   * Open the statement a line came from. Omit and no source links render.
+   *
+   * The CALLER mints the URL, because the right route depends on the audience:
+   * admin uses /api/admin/file-url, a customer surface must use
+   * /api/dashboard/documents/file-url, which re-derives the lead from the session.
+   */
+  onOpenSource?: (path: string) => Promise<void>;
   columns: number;
 }) {
   const [saving, setSaving] = useState(false);
@@ -474,6 +495,7 @@ function GroupRows({
                   <span className="tabular-nums">
                     {money(line.amountPence)}
                   </span>
+                  <SourceLink line={line} onOpenSource={onOpenSource} />
                 </li>
               ))}
             </ul>
@@ -505,6 +527,53 @@ const OVERRIDE_OPTIONS = [
   })),
   { value: "personal", label: "Personal spending" },
 ];
+
+/**
+ * "Statement" link on one line, opening the document it was transcribed from.
+ *
+ * A BUTTON, not an `<a href>`, because there is no URL until one is minted: both
+ * buckets are private, the signed URL lives 60 seconds, and minting it is an audited
+ * disclosure. Rendering a link would mean either minting a URL for every line on every
+ * page load — hundreds of audit rows for documents nobody opened — or an anchor that
+ * goes nowhere.
+ *
+ * The MINTING IS THE CALLER'S. This component knows a path and nothing else, which is
+ * what keeps the table usable by both audiences: admin passes a minter that calls
+ * `/api/admin/file-url`, and a customer surface would pass one calling
+ * `/api/dashboard/documents/file-url`, which re-derives the lead from the session.
+ * Handing the admin route to a customer screen is the mistake this shape prevents.
+ *
+ * Renders nothing without a path or a minter — a batch parsed before this shipped has
+ * no `sourcePath`, and a read-only view has no opener.
+ */
+function SourceLink({
+  line,
+  onOpenSource,
+}: {
+  line: ReviewLine;
+  onOpenSource?: (path: string) => Promise<void>;
+}) {
+  const [opening, setOpening] = useState(false);
+  const path = line.sourcePath;
+  if (!path || !onOpenSource) return null;
+
+  return (
+    <Button
+      type="button"
+      variant="subtle-link"
+      size="xs"
+      disabled={opening}
+      // Stops the row toggle when this sits inside an expanded group's line list.
+      onClick={(event) => {
+        event.stopPropagation();
+        setOpening(true);
+        void onOpenSource(path).finally(() => setOpening(false));
+      }}
+    >
+      {opening ? "Opening…" : "Statement"}
+    </Button>
+  );
+}
 
 /** Integer pence → "£1,234.56". Never a float: these are exact figures. */
 function money(pence: number): string {

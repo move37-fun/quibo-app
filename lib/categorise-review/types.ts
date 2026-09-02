@@ -71,6 +71,20 @@ export interface ReviewLine {
    */
   merchantKey: string | null;
   status: LineStatus;
+  /**
+   * Storage path of the statement this line was transcribed from, or null when the
+   * caller did not supply one.
+   *
+   * ⚠️ THE ONE PLACE THIS MODEL CARRIES A STORAGE PATH, and the file header's promise
+   * that it holds "no storage paths" is now qualified rather than true — so read this
+   * before exposing the type to customers. A path is not a URL and grants nothing on
+   * its own: both buckets are private, and reaching a file still means asking a route
+   * that checks ownership and audits the disclosure. But it IS the identifier those
+   * routes take, so a surface built for the subbie must mint through the CUSTOMER
+   * route (`/api/dashboard/documents/file-url`, which re-derives the lead from the
+   * session) and never hand this to the admin one.
+   */
+  sourcePath: string | null;
 }
 
 /** A merchant group: one decision, and the lines it covers. */

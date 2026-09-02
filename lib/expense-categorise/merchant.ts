@@ -92,10 +92,25 @@ export function normaliseNarrative(description: string): string {
  */
 export function groupMoneyOut(
   statements: readonly Reconciled<ParsedBankStatement>[],
+  /**
+   * Optional: where each statement came from, so a line can point back at its source
+   * document. Called once per statement, not per transaction.
+   *
+   * A RESOLVER RATHER THAN A FIELD ON THE STATEMENT. `ParsedBankStatement` carries
+   * transcribed content and no file identity, and it is what gets stored — so the
+   * caller that happens to know the path passes it in, and callers that do not are
+   * unaffected. `loadBatchReview` is the one that knows: `summariseParsedFiles`
+   * returns statuses index-aligned with the batch's file paths.
+   */
+  resolveSource?: (statement: Reconciled<ParsedBankStatement>) => string | null,
 ): readonly MerchantGroup[] {
   const byKey = new Map<string, { example: string; lines: CandidateLine[] }>();
 
   for (const statement of statements) {
+    // Resolved once per statement: every line in it shares a source, and calling the
+    // resolver per transaction would be the same lookup a few hundred times.
+    const sourcePath = resolveSource?.(statement) ?? null;
+
     for (const transaction of statement.transactions) {
       if (transaction.moneyOutPence === null) continue;
 
@@ -105,6 +120,7 @@ export function groupMoneyOut(
         date: transaction.date,
         description: transaction.description,
         moneyOutPence: transaction.moneyOutPence,
+        sourcePath,
       };
 
       if (existing) existing.lines.push(line);

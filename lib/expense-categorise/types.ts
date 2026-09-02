@@ -35,6 +35,21 @@ export interface CandidateLine {
   description: string;
   /** Money out, unsigned, exact pence. */
   moneyOutPence: Pence;
+  /**
+   * Storage path of the statement this line was transcribed from, when the caller
+   * supplied a resolver. Lets a reviewer open the source document behind a figure.
+   *
+   * OPTIONAL, and NOT part of what reaches the model. `buildCategoriseGroupsBlock`
+   * sends only the merchant key, one example narrative and a line COUNT, so adding a
+   * field here changes no prompt — but keep it that way: a storage path in a model
+   * payload would be both useless to it and a new disclosure.
+   *
+   * It is also deliberately NOT stored. `parsed_statements.parsed` holds transcribed
+   * content only, and putting a path inside it would create another place a Storage
+   * reference lives — which `lib/privacy/erasure-map.ts` would then have to account
+   * for, since objects there are deleted BY PATH.
+   */
+  sourcePath?: string | null;
 }
 
 /**

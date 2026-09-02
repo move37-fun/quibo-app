@@ -89,8 +89,17 @@ export function buildCategoriseReview(input: {
   proposalRows: readonly ProposalRecord[];
   /** Every reconciled statement in the batch — the source of the money-in lines. */
   statements: readonly Reconciled<ParsedBankStatement>[];
+  /**
+   * Where each statement came from, so a line can link back to its source document.
+   *
+   * Optional and unused by the tests, which pass no statements. Pass the SAME resolver
+   * given to `groupMoneyOut`: the money-out lines are stamped there and the money-in
+   * lines here, and two different resolvers would have a line and its neighbour
+   * pointing at different files.
+   */
+  resolveSource?: (statement: Reconciled<ParsedBankStatement>) => string | null;
 }): CategoriseReview {
-  const { groups, proposalRows, statements } = input;
+  const { groups, proposalRows, statements, resolveSource } = input;
 
   const summary = summariseProposals(groups, proposalRows);
   const byKey = new Map<string, Proposal>(
@@ -153,6 +162,9 @@ export function buildCategoriseReview(input: {
         direction: "out" as const,
         merchantKey: group.merchantKey,
         status,
+        // Stamped by `groupMoneyOut` when the caller passed a resolver; `?? null`
+        // because the field is optional there and absent for every other caller.
+        sourcePath: line.sourcePath ?? null,
       })),
     };
   });
@@ -161,6 +173,10 @@ export function buildCategoriseReview(input: {
   // spend, has no category, and must never be totalled with the money-out figures.
   const incomeLines: ReviewLine[] = [];
   for (const statement of statements) {
+    // Income lines never pass through `groupMoneyOut` — it discards money in — so this
+    // is the one place the resolver has to be called directly rather than read off an
+    // already-stamped CandidateLine.
+    const sourcePath = resolveSource?.(statement) ?? null;
     for (const transaction of statement.transactions) {
       if (transaction.moneyInPence === null) continue;
       incomeLines.push({
@@ -168,6 +184,7 @@ export function buildCategoriseReview(input: {
         description: transaction.description,
         amountPence: transaction.moneyInPence,
         direction: "in",
+        sourcePath,
         // Null rather than the normalised key: nothing groups income, and giving it a
         // key would invite a join that must never happen.
         merchantKey: null,

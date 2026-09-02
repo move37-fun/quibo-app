@@ -120,6 +120,37 @@ describe("groupMoneyOut", () => {
     expect(groups[0].totalPence).toBe(10000);
   });
 
+  it("stamps each line with the statement it came from, per statement not per group", () => {
+    // The case that matters: ONE merchant spanning TWO files. A group is a single
+    // decision, but its lines are evidence from different documents, so the source
+    // belongs on the LINE. Hanging it off the group would make one of these two links
+    // open the wrong statement — and it would look right, because both are Shell.
+    const first = reconciled([out("SHELL 1111", 6000)]);
+    const second = reconciled([out("SHELL 2222", 4000)]);
+    const paths = new Map([
+      [first, "lead-1/april.pdf"],
+      [second, "lead-1/may.pdf"],
+    ]);
+
+    const groups = groupMoneyOut(
+      [first, second],
+      (statement) => paths.get(statement) ?? null,
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].lines.map((line) => line.sourcePath)).toEqual([
+      "lead-1/april.pdf",
+      "lead-1/may.pdf",
+    ]);
+  });
+
+  it("leaves sourcePath null when no resolver is passed", () => {
+    // Every caller but loadBatchReview omits it, and none of them should start
+    // carrying a storage path just because the field exists.
+    const groups = groupMoneyOut([reconciled([out("SCREWFIX", 2100)])]);
+    expect(groups[0].lines[0]?.sourcePath).toBeNull();
+  });
+
   it("keeps the first raw narrative as the example", () => {
     const groups = groupMoneyOut([
       reconciled([out("SHELL 1111", 6000), out("SHELL 2222", 4000)]),
