@@ -398,7 +398,7 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
  * screen would be actively misleading: `BatchSweep` defaults to all-accepted, so
  * an unseeded second pass would silently re-accept a row the customer had unticked.
  */
-function PreviousAnswer({
+export function PreviousAnswer({
   answer,
   count,
 }: {
@@ -481,7 +481,7 @@ function FlowNav({
   );
 }
 
-function SingleQuestion({
+export function SingleQuestion({
   question,
   onAnswer,
 }: {

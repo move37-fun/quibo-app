@@ -13,6 +13,7 @@
 
 import { notFound, redirect } from "next/navigation";
 import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
+import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -32,6 +33,7 @@ import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
@@ -174,6 +176,39 @@ export default async function QuestionsPage({
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
   if (questions.length === 0) {
+    // Has this lead already authorised? Read ONCE for the whole all-answered
+    // branch, because it gates two different things now: the authorise control
+    // (a second press would write a duplicate row and take a second payment) and
+    // the change-an-answer panel below.
+    //
+    // ⚠️ WHY IT GATES EDITING TOO. `return_authorisations` SNAPSHOTS the figures
+    // at the moment of authorisation. Changing an answer afterwards cannot alter
+    // that snapshot, so it would leave the screen showing a figure the customer
+    // never authorised, sitting above a record of one they did — with nothing to
+    // say which is which. Changing an authorised return is a support
+    // conversation, not a form.
+    const alreadyAuthorised =
+      (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+      null;
+
+    // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
+    // button lives in the runner's component state, and the runner is exactly
+    // what this branch does NOT render, so reaching the end used to mean losing
+    // every route back to an earlier figure. Derived here instead, which is also
+    // what makes it survive a reload and a different device.
+    //
+    // A pure call over data already read above: no query, and `editableAnswers`
+    // probes `buildQuestions` rather than rebuilding question shapes (see its
+    // doc for why that distinction is the whole design).
+    const editable = alreadyAuthorised
+      ? []
+      : editableAnswers({ proposals, answers, locks, knownVehicles });
+
+    const changePanel =
+      editable.length === 0 ? null : (
+        <ChangeAnswerPanel leadId={selectedCase.leadId} editable={editable} />
+      );
+
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
     // appears and the "checking" copy takes its place. This is the ONLY branch
@@ -183,6 +218,15 @@ export default async function QuestionsPage({
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           <CheckingNotice />
+          {/* Offered even here: the case-level figures were answerable while the
+              statements queued, so a typo in one is fixable now rather than after
+              a wait the customer cannot see the end of. */}
+          <StatementOpenerProvider
+            leadId={selectedCase.leadId}
+            batchId={sourceBatchId}
+          >
+            {changePanel}
+          </StatementOpenerProvider>
         </main>
       );
     }
@@ -222,14 +266,11 @@ export default async function QuestionsPage({
         (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
           null;
 
-      // Has this lead already authorised? The "done" state lived only in
-      // AuthorisationFlow's client state, so a reload used to bring the
-      // authorise button back with no sign the customer had already authorised
-      // and been charged — and pressing it again took a second £10. Read here,
-      // server-side, and passed in: the component never queries anything.
-      const alreadyAuthorised =
-        (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
-        null;
+      // The "done" state lived only in AuthorisationFlow's client state, so a
+      // reload used to bring the authorise button back with no sign the customer
+      // had already authorised and been charged — and pressing it again took a
+      // second payment. `alreadyAuthorised` is read once at the top of this
+      // branch and passed in: the component never queries anything.
 
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
@@ -261,6 +302,10 @@ export default async function QuestionsPage({
                   : null
               }
             />
+            {/* BELOW the figure, and below the authorise control. It is a
+                correction path, not the main action — and it is absent entirely
+                once authorised, since the snapshot cannot be re-cut. */}
+            {changePanel}
           </StatementOpenerProvider>
         </main>
       );
@@ -280,6 +325,15 @@ export default async function QuestionsPage({
             </p>
           </CardContent>
         </Card>
+        {/* The branch that most needs it: this is where `recompute` REFUSED
+            rather than approximating, and one of its refusals — a missing
+            turnover — is an answer the customer can fix from right here. */}
+        <StatementOpenerProvider
+          leadId={selectedCase.leadId}
+          batchId={sourceBatchId}
+        >
+          {changePanel}
+        </StatementOpenerProvider>
       </main>
     );
   }

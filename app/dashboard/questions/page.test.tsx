@@ -52,6 +52,11 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   },
+  // Needed since the all-answered branches render ChangeAnswerPanel, a client
+  // component that asks the router to re-derive this page after a corrected
+  // answer. These tests render the server component and its client children in
+  // one pass, so the hook is reached here even though nothing clicks it.
+  useRouter: () => ({ refresh: () => {} }),
 }));
 
 const getCurrentProfile = vi.fn(async () => ({
@@ -104,6 +109,22 @@ vi.mock("@/lib/live-questions/store", () => ({
 const loadCaseProposals = vi.fn();
 vi.mock("@/lib/live-questions/case-proposals", () => ({
   loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
+}));
+
+// Defaults to "not authorised yet", which is every case in this file except the
+// one that asserts the guard. Mocked rather than left real because the page now
+// reads it on EVERY all-answered branch, not just the one that renders a figure.
+const latestForLead = vi.fn<(leadId: string) => Promise<unknown>>(
+  async () => null,
+);
+vi.mock("@/lib/recompute/authorisation-store", () => ({
+  getAuthorisationStore: () => ({
+    latestForLead: (leadId: string) => latestForLead(leadId),
+    // The OTHER caller on this page, and easy to miss: `resolveCohortForLead`
+    // reads the served-client count to decide which cohort a new lead lands in.
+    // Zero is "nobody served yet", the state these fixtures describe.
+    servedClientCount: async () => 0,
+  }),
 }));
 
 // Renders the questions it was actually handed, rather than swallowing them
@@ -163,6 +184,8 @@ beforeEach(() => {
   listMethodLocks.mockReset().mockResolvedValue([]);
   listVehicles.mockReset().mockResolvedValue([]);
   loadCaseProposals.mockReset();
+  // Back to "not authorised" — every case here but the one asserting the guard.
+  latestForLead.mockReset().mockResolvedValue(null);
 });
 
 afterEach(cleanup);
@@ -463,6 +486,118 @@ describe("/dashboard/questions", () => {
       null,
     );
     expect(screen.getByText(/nothing outstanding/i)).toBeTruthy();
+  });
+
+  /**
+   * The correction path on the all-answered screen — the half item 16 left open.
+   *
+   * Its Back button lives in the runner's component state, and the runner is
+   * exactly what these branches do NOT render, so reaching the end used to mean
+   * losing every route back to an earlier figure.
+   */
+  describe("changing an answer once everything is answered", () => {
+    /** The all-answered state, with recompute refusing on an unsupported year. */
+    function allAnswered() {
+      findAdoptableCases.mockResolvedValue([
+        {
+          leadId: "lead-1",
+          taxYear: "2023/24",
+          taxRegion: null,
+          maskedName: "J*** S****",
+          capturedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]);
+      listAnswers.mockResolvedValue([
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 10,
+        },
+        {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 3_000_000,
+          cisDeductedPence: 600_000,
+        },
+        {
+          questionId: "disposal_proceeds",
+          kind: "disposal_proceeds",
+          proceedsPence: 0,
+        },
+        {
+          questionId: "cis_materials_declared",
+          kind: "cis_materials_declared",
+          materialsPence: 0,
+        },
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [],
+        },
+      ]);
+      loadCaseProposals.mockResolvedValue({ kind: "none" });
+    }
+
+    it("offers the figures they typed, even where the figure itself is withheld", async () => {
+      // THE BRANCH THAT MOST NEEDS IT: recompute has refused, so there is no
+      // number on screen — and one of its refusals is a missing turnover, which
+      // is an answer the customer can fix from right here.
+      allAnswered();
+
+      const element = await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      });
+      const { container } = render(element);
+
+      expect(
+        container.querySelector('[data-slot="change-answer-panel"]'),
+      ).not.toBe(null);
+      expect(
+        screen.getByText("What you were paid, and CIS deducted"),
+      ).toBeTruthy();
+      // Their own figures, via the same formatter the in-flow Back panel uses.
+      expect(
+        screen.getByText("Paid £30,000.00, CIS deducted £6,000.00"),
+      ).toBeTruthy();
+    });
+
+    it("does NOT offer the empty roster as something to change", async () => {
+      // `replaceability` keeps it out: an entry with no id mints a vehicle row,
+      // so re-answering would leave the subbie owning a duplicate. Asserted at
+      // the page level too, because this is the surface a customer sees.
+      allAnswered();
+
+      const element = await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      });
+      const { container } = render(element);
+
+      const rows = container.querySelectorAll(
+        '[data-slot="change-answer-row"]',
+      );
+      expect(rows.length).toBe(4);
+      expect(
+        [...rows].some((row) => /vehicle/i.test(row.textContent ?? "")),
+      ).toBe(false);
+    });
+
+    it("withdraws the whole panel once the return has been authorised", async () => {
+      // ⚠️ `return_authorisations` SNAPSHOTS the figures at authorisation. A later
+      // edit cannot alter that snapshot, so leaving the panel up would show a
+      // figure the customer never authorised above a record of one they did, with
+      // nothing to say which is which.
+      allAnswered();
+      latestForLead.mockResolvedValue({ id: "auth-1" });
+
+      const element = await QuestionsPage({
+        searchParams: Promise.resolve({ case: "lead-1" }),
+      });
+      const { container } = render(element);
+
+      expect(container.querySelector('[data-slot="change-answer-panel"]')).toBe(
+        null,
+      );
+    });
   });
 
   it("treats a 'ready' result with an empty proposals array exactly like 'none'", async () => {
