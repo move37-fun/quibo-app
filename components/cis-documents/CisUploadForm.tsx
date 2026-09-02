@@ -5,9 +5,10 @@
  *
  * Mirrors components/contact/ContactForm.tsx: react-hook-form + zod for the text fields,
  * shadcn Form primitives, a fetch POST to /api/cis-documents/submit, and a friendly
- * success panel. Files are held in local state (react-hook-form doesn't bind file
- * inputs cleanly) and assembled into a multipart FormData on submit — the browser sets
- * the Content-Type/boundary, so we never set it manually.
+ * success panel. Files are held OUTSIDE the form (react-hook-form doesn't bind file
+ * inputs cleanly) in the shared `useSelectedFiles` hook, which the bank-statement form
+ * uses too, and assembled into a multipart FormData on submit — the browser sets the
+ * Content-Type/boundary, so we never set it manually.
  *
  * Only the opaque `token` is passed in from the server page — no PII, nothing in the URL.
  * The client guards are a courtesy; the server (route + store + DB) re-validates and is
@@ -42,6 +43,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
+import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_STATEMENT_FILE_MB,
@@ -55,8 +57,8 @@ import {
   NINO_RE,
   normaliseNino,
   UTR_RE,
-  validateStatementFiles,
 } from "@/lib/cis-documents/validation";
+import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 // Same rules the server enforces (lib/cis-documents/validation.ts), kept friendly for a
 // non-technical tradesperson. The SA100 page TR 1 identity fields reuse the shared
@@ -139,8 +141,14 @@ export function CisUploadForm({
       consent: false,
     },
   });
-  const [files, setFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState<string | null>(null);
+  // The selection, its dedupe rule and its cap all live in the shared hook, which
+  // the bank-statement form uses too. Before this the CIS form REPLACED the whole
+  // selection on every pick, which is the worse default on the form that needs it
+  // more: a subbie gets a CIS statement per month from every contractor, so a second
+  // pick silently discarding the first lost real documents with nothing on screen to
+  // say so.
+  const selected = useSelectedFiles(MAX_STATEMENT_FILES);
+  const files = selected.files;
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [step, setStep] = useState<Step>("form");
@@ -149,28 +157,13 @@ export function CisUploadForm({
   const [values, setValues] = useState<UploadValues | null>(null);
   const consentGiven = form.watch("consent");
 
-  function onFilesChange(list: FileList | null) {
-    const picked = list ? Array.from(list) : [];
-    setFiles(picked);
-    setFileError(
-      validateStatementFiles(
-        picked.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-      ),
-    );
-  }
-
   // Step 1: validate the CIS fields, then advance to the declaration gate. Nothing is
   // submitted here — the gate must persist a declaration first.
   function onSubmit(vals: UploadValues) {
     setServerError(null);
 
-    const filesProblem = validateStatementFiles(
-      files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-    );
-    if (filesProblem) {
-      setFileError(filesProblem);
-      return;
-    }
+    // The one place an empty selection IS an error — see the hook's `validate`.
+    if (selected.validate()) return;
 
     setValues(vals);
     setStep("declaration");
@@ -425,18 +418,38 @@ export function CisUploadForm({
                 // stock `h-8` input's 22px content box cannot hold a 24px
                 // `file:h-6` button, and `pt-2.5` pushed it down further still.
                 className="cursor-pointer py-0 file:align-middle"
-                onChange={(e) => onFilesChange(e.target.files)}
+                disabled={selected.atLimit}
+                onChange={(e) => {
+                  selected.add(e.target.files);
+                  // Clear the native value so the SAME file can be picked again
+                  // after being removed. Without this the input still holds it, the
+                  // change event never fires, and re-adding looks broken — which is
+                  // the whole of "re-upload a file" as far as this form is concerned.
+                  e.target.value = "";
+                }}
               />
             </FormControl>
-            {files.length > 0 && !fileError && (
+            {selected.atLimit && (
               <p className="text-muted-foreground mt-1 text-xs">
-                {files.length} file{files.length === 1 ? "" : "s"} ready to
-                send.
+                That&apos;s the maximum of {MAX_STATEMENT_FILES}. Remove one to
+                swap it for another.
               </p>
             )}
-            {fileError && (
-              <FieldError className="mt-1 font-medium">{fileError}</FieldError>
+            {selected.error && (
+              <FieldError className="mt-1 font-medium">
+                {selected.error}
+              </FieldError>
             )}
+
+            {/* Replaces a bare "3 files ready to send", which told a subbie the
+                count and nothing else — not WHICH files, so an accidental
+                duplicate or a wrong month could not be spotted before sending. */}
+            <SelectedFiles
+              files={files}
+              maxFiles={MAX_STATEMENT_FILES}
+              onRemove={selected.remove}
+              onClear={selected.clear}
+            />
           </FormItem>
         </div>
 

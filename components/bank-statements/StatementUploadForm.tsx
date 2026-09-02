@@ -23,7 +23,7 @@
  */
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, FileText, X } from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -42,12 +42,13 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
 } from "@/config/uploads";
-import { formatFileSize, validateStatementFiles } from "@/lib/uploads/files";
+import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 // Account label and period are optional (a subbie may not know exact dates); consent is
 // required. The server re-validates and is authoritative.
@@ -83,82 +84,6 @@ export type StatementUploadOwnership =
    */
   | { kind: "case"; leadId: string };
 
-/**
- * What is attached but NOT yet sent.
- *
- * Presented like CaseDocuments' "What you've sent us" on purpose — the two sit
- * inches apart on the dashboard and describe the same kind of thing, so a
- * different treatment would read as a different kind of object. The distinction
- * is tense, and the heading carries it: this list is what you are ABOUT to send,
- * and every row can still be taken back out.
- *
- * Before this existed the form said only "3 files ready to send", so a subbie who
- * attached the wrong month, or the same month twice, had no way to notice before
- * submitting — and no way to fix it short of reloading the page.
- */
-function SelectedFiles({
-  files,
-  onRemove,
-  onClear,
-}: {
-  files: File[];
-  onRemove: (index: number) => void;
-  onClear: () => void;
-}) {
-  if (files.length === 0) return null;
-
-  return (
-    <div className="mt-3 rounded-lg border bg-muted/30 p-3">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <p className="font-semibold text-sm">
-          Ready to send{" "}
-          <span className="text-muted-foreground font-normal">
-            ({files.length} of {MAX_BANK_STATEMENT_FILES})
-          </span>
-        </p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onClear}
-          className="h-auto px-2 py-1 text-xs"
-        >
-          Remove all
-        </Button>
-      </div>
-      <ul className="flex flex-col gap-1">
-        {files.map((file, index) => (
-          // Keyed on the same triple the dedupe uses, which guarantees it is
-          // unique — so no array index is needed. Two same-named files from
-          // different accounts differ in size or timestamp and both survive.
-          <li
-            key={`${file.name}:${file.size}:${file.lastModified}`}
-            className="flex items-center gap-2"
-          >
-            <FileText
-              className="size-4 shrink-0 text-muted-foreground"
-              aria-hidden
-            />
-            <span className="min-w-0 flex-1 truncate text-sm">{file.name}</span>
-            <span className="text-muted-foreground shrink-0 text-xs">
-              {formatFileSize(file.size)}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => onRemove(index)}
-              aria-label={`Remove ${file.name}`}
-            >
-              <X className="size-4" aria-hidden />
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function StatementUploadForm({
   ownership,
   onDone,
@@ -182,72 +107,20 @@ export function StatementUploadForm({
       consent: false,
     },
   });
-  const [files, setFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState<string | null>(null);
+  // The selection, its dedupe rule and its cap all live in the shared hook — the
+  // CIS form uses the same one, so "add in batches", "remove one", "remove all" and
+  // the file cap cannot drift between the two forms.
+  const selected = useSelectedFiles(MAX_BANK_STATEMENT_FILES);
+  const files = selected.files;
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const consentGiven = form.watch("consent");
 
-  const atFileLimit = files.length >= MAX_BANK_STATEMENT_FILES;
-
-  /** Re-run the shared validator over a candidate list and store both. */
-  function applyFiles(next: File[]) {
-    setFiles(next);
-    setFileError(
-      next.length === 0
-        ? null
-        : validateStatementFiles(
-            next.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-            MAX_BANK_STATEMENT_FILES,
-          ),
-    );
-  }
-
-  /**
-   * ADDS to the selection rather than replacing it.
-   *
-   * A full tax year is twelve statements, and a file picker is a poor way to select
-   * twelve things at once — people pick a few, then a few more. Replacing meant the
-   * second pick silently discarded the first, and it also made "remove one file"
-   * meaningless: you could not get back to eleven without redoing all of them.
-   *
-   * Deduped on name+size+lastModified so picking the same file twice is a no-op
-   * instead of uploading it twice. Not on name alone: two different accounts
-   * genuinely produce "statement.pdf", and dropping the second would lose a real
-   * document silently.
-   */
-  function onFilesChange(list: FileList | null) {
-    const picked = list ? Array.from(list) : [];
-    if (picked.length === 0) return;
-
-    const seen = new Set(
-      files.map((f) => `${f.name}:${f.size}:${f.lastModified}`),
-    );
-    const added = picked.filter(
-      (f) => !seen.has(`${f.name}:${f.size}:${f.lastModified}`),
-    );
-    applyFiles([...files, ...added]);
-  }
-
-  function removeFile(index: number) {
-    applyFiles(files.filter((_, i) => i !== index));
-  }
-
-  function clearFiles() {
-    applyFiles([]);
-  }
-
   async function onSubmit(values: UploadValues) {
     setServerError(null);
 
-    const filesProblem = validateStatementFiles(
-      files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-      MAX_BANK_STATEMENT_FILES,
-    );
-    if (filesProblem) {
-      setFileError(filesProblem);
-      return;
-    }
+    // The one place an empty selection IS an error — see the hook's `validate`.
+    if (selected.validate()) return;
 
     // The proof and the endpoint come from the SAME value, so a session payload can
     // never be posted at the token door or vice versa.
@@ -306,8 +179,7 @@ export function StatementUploadForm({
       periodEnd: "",
       consent: false,
     });
-    setFiles([]);
-    setFileError(null);
+    selected.clear();
     setServerError(null);
     setSent(false);
   }
@@ -467,10 +339,10 @@ export function StatementUploadForm({
                 // Applied HERE and not in components/ui/input.tsx on purpose: that file
                 // is deliberately stock, and a text input must keep its `py-1`.
                 className="cursor-pointer py-0 file:align-middle"
-                disabled={atFileLimit}
+                disabled={selected.atLimit}
                 aria-describedby="statement-upload-hint"
                 onChange={(e) => {
-                  onFilesChange(e.target.files);
+                  selected.add(e.target.files);
                   // Clear the native value so the SAME file can be picked again
                   // after being removed. Without this the input still holds it,
                   // the change event never fires, and re-adding looks broken.
@@ -478,20 +350,23 @@ export function StatementUploadForm({
                 }}
               />
             </FormControl>
-            {atFileLimit && (
+            {selected.atLimit && (
               <p className="text-muted-foreground mt-1 text-xs">
                 That&apos;s the maximum of {MAX_BANK_STATEMENT_FILES}. Remove
                 one to swap it for another.
               </p>
             )}
-            {fileError && (
-              <FieldError className="mt-1 font-medium">{fileError}</FieldError>
+            {selected.error && (
+              <FieldError className="mt-1 font-medium">
+                {selected.error}
+              </FieldError>
             )}
 
             <SelectedFiles
               files={files}
-              onRemove={removeFile}
-              onClear={clearFiles}
+              maxFiles={MAX_BANK_STATEMENT_FILES}
+              onRemove={selected.remove}
+              onClear={selected.clear}
             />
           </FormItem>
         </div>
