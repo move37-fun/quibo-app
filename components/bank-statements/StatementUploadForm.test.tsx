@@ -23,55 +23,27 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import "../../test/dom-stubs";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+// Shared with CisUploadForm.test.tsx, which mirrors these cases: both forms now use
+// one selection hook and one "Ready to send" list, so a dedupe key defined twice
+// here could disagree with itself about what the same file means.
+import {
+  fileInputIn,
+  listedNames,
+  pdf,
+  pick,
+} from "../../test/stubs/file-picker";
 import { StatementUploadForm } from "./StatementUploadForm";
 
 afterEach(cleanup);
-
-const pdf = (name: string, size = 1024, lastModified = 1): File => {
-  const file = new File(["x"], name, { type: "application/pdf" });
-  // jsdom computes size from the blob parts, and `lastModified` defaults to now();
-  // both are part of the dedupe key, so they have to be controllable.
-  Object.defineProperty(file, "size", { value: size });
-  Object.defineProperty(file, "lastModified", { value: lastModified });
-  return file;
-};
-
-/**
- * Drive the file input. `input.files` is read-only in jsdom, and fireEvent's
- * `target` assignment cannot set it, so it is defined directly.
- */
-function pick(input: HTMLInputElement, files: File[]) {
-  Object.defineProperty(input, "files", {
-    value: files,
-    writable: true,
-    configurable: true,
-  });
-  fireEvent.change(input);
-}
 
 function renderForm() {
   const { container } = render(
     <StatementUploadForm ownership={{ kind: "case", leadId: "lead-1" }} />,
   );
   // Queried by type rather than by label: "Statements" also matches the submit
-  // button and the new hint copy, so getByLabelText finds several nodes.
-  const input = container.querySelector('input[type="file"]');
-  if (!input) throw new Error("no file input rendered");
-  return input as HTMLInputElement;
+  // button and the hint copy, so getByLabelText finds several nodes.
+  return fileInputIn(container);
 }
-
-/**
- * The rows inside the "Ready to send" list, by their remove buttons.
- *
- * Filtered on the aria-label ATTRIBUTE, not the accessible name: "Remove all"
- * has no aria-label and would otherwise come through as an empty entry.
- */
-const listedNames = () =>
-  screen
-    .queryAllByRole("button")
-    .map((b) => b.getAttribute("aria-label") ?? "")
-    .filter((label) => label.startsWith("Remove "))
-    .map((label) => label.replace(/^Remove /, ""));
 
 describe("StatementUploadForm file selection", () => {
   it("shows nothing before a file is picked", () => {
