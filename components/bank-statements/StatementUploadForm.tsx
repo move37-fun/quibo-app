@@ -455,7 +455,18 @@ export function StatementUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                className="cursor-pointer pt-2.5"
+                // `py-0 file:align-middle`, NOT the `pt-2.5` this replaces. The stock
+                // Input is `h-8` with `py-1`, leaving a 22px content box — but the
+                // file-selector button is `file:h-6` (24px), so it never fitted, and
+                // `pt-2.5` pushed it down another 10px on top of that. The old value
+                // was compensating for a taller input that no longer exists (the
+                // component went to shadcn's stock sizes). Dropping the vertical
+                // padding gives the button the full 30px box, and `align-middle`
+                // centres it there instead of sitting it on the text baseline.
+                //
+                // Applied HERE and not in components/ui/input.tsx on purpose: that file
+                // is deliberately stock, and a text input must keep its `py-1`.
+                className="cursor-pointer py-0 file:align-middle"
                 disabled={atFileLimit}
                 aria-describedby="statement-upload-hint"
                 onChange={(e) => {

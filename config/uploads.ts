@@ -38,8 +38,20 @@ export const ALLOWED_STATEMENT_MIME = [
  * Maximum number of statement files per submission — the CIS document flow's cap.
  * Bank statements use MAX_BANK_STATEMENT_FILES instead (see below); the two are split
  * because they collect different things.
+ *
+ * RAISED FROM 8 to 24 on 2 Sep 2026: 8 rejected a full tax year outright, which is the
+ * ordinary case, not an edge one — a subbie gets a CIS statement per month FROM EVERY
+ * CONTRACTOR they work for. So 12 would only move the wall one contractor along, which
+ * is why this is not simply matched to MAX_BANK_STATEMENT_FILES: bank statements are
+ * capped by the calendar (there are only twelve months), CIS statements are capped by
+ * the calendar TIMES the number of contractors. 24 covers two contractors for a year.
+ *
+ * The count is not the real bound in any case — MAX_STATEMENT_TOTAL_MB is, and a CIS
+ * statement is a single page (well under a megabyte), so 24 of them sit far below the
+ * 90MB ceiling. Raise the count again if a subbie turns up with three contractors;
+ * the aggregate check is what keeps the request inside the Workers body limit.
  */
-export const MAX_STATEMENT_FILES = 8;
+export const MAX_STATEMENT_FILES = 24;
 
 /**
  * Bank-statement flow cap. Aaron (accountant) needs a full tax year — 12 monthly

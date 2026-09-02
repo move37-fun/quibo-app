@@ -121,7 +121,7 @@ export function AdoptionInterstitial({ cases }: AdoptionInterstitialProps) {
             <Button
               key={adoptableCase.leadId}
               variant="outline"
-              className="h-auto justify-start py-2 text-left"
+              className="h-auto justify-start whitespace-normal py-2 text-left"
               render={<Link href={`/dashboard?case=${adoptableCase.leadId}`} />}
             >
               {describeCase(adoptableCase)}

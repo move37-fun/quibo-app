@@ -190,7 +190,11 @@ function DocumentButton({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-auto justify-start gap-2 px-2 py-1.5 text-left"
+        // `whitespace-normal` because the label is a FILE NAME the subbie chose —
+        // "HSBC statement April 2026 (1).pdf" and worse — and Button's base sets
+        // `whitespace-nowrap`, which `h-auto` does not undo. Same fix as the
+        // QuestionRunner option buttons.
+        className="h-auto justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
         onClick={open}
         disabled={loading}
       >
