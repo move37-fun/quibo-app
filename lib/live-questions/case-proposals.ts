@@ -61,12 +61,28 @@ import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
 import type { Proposal } from "@/lib/expense-categorise/types";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
 
 export type CaseProposals =
   | {
       kind: "ready";
       proposals: readonly Proposal[];
       missingMerchantKeys: readonly string[];
+      /**
+       * The batch these proposals were grouped from — what a line's
+       * `sourceFileIndex` indexes into.
+       *
+       * Returned so the page can let the subbie open the statement behind a
+       * payment, through `POST /api/dashboard/documents/file-url`, which takes
+       * this id with the index and resolves the path server-side. Carried as an
+       * ID rather than the file list itself: that route refuses a
+       * client-supplied path, so a path here would be both unusable and a
+       * storage reference on a customer screen.
+       */
+      batchId: string;
     }
   /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no
    * bank statements, and is entitled to authorise a return with no
@@ -140,7 +156,29 @@ export async function loadCaseProposals(
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind !== "ready") return { kind: "awaiting_processing" };
 
-  const groups = groupMoneyOut(verdict.statements);
+  // Which file of the batch each reconciled statement came from, so a payment on
+  // screen can be traced back to the document it was transcribed from.
+  //
+  // The SAME derivation `loadBatchReview` uses, and sound for the same reason:
+  // `summariseParsedFiles` documents its result as index-aligned with `filePaths`,
+  // and its `no_file` kind exists precisely to preserve that alignment rather than
+  // drop a pathless file and shift everything after it. Keyed on the statement
+  // OBJECT because `reconcileBankBatch` re-sorts by period start — the order
+  // changes, the references do not.
+  //
+  // A file the batch lists with no path is skipped rather than mapped to its
+  // position: its index would address a document that cannot be opened.
+  const indexByStatement = new Map<Reconciled<ParsedBankStatement>, number>();
+  statuses.forEach((status, index) => {
+    if (status.kind === "reconciled" && filePaths[index]) {
+      indexByStatement.set(status.statement, index);
+    }
+  });
+
+  const groups = groupMoneyOut(
+    verdict.statements,
+    (statement) => indexByStatement.get(statement) ?? null,
+  );
   // Exception to the rule above: this batch DID parse and reconcile cleanly,
   // and genuinely has no outgoings — a processed batch with an empty result,
   // not an unprocessed one, so it stays `none`.
@@ -159,5 +197,6 @@ export async function loadCaseProposals(
     kind: "ready",
     proposals: summary.proposals,
     missingMerchantKeys: summary.missingMerchantKeys,
+    batchId,
   };
 }
