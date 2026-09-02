@@ -212,8 +212,38 @@ The lookup resolves every row matching **either** the supplied `leadId` **or** t
 normalised phone number, and **a recorded decline on any matched row wins** over an
 ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
 visible, escalatable blocked message, while wrongly sending to someone who declined is an
-unrecoverable breach. Still NOT built: **STOP/opt-out handling** — nothing in the inbound
-webhook honours a later "no", which is a WhatsApp Business Policy gap, not merely a nicety.
+unrecoverable breach.
+
+✅ **STOP/opt-out handling IS NOW BUILT** (1 Sep 2026) — this used to read "nothing in the
+inbound webhook honours a later no", and that is no longer true. `POST /api/twilio/incoming`
+classifies the body through [lib/whatsapp/opt-out.ts](lib/whatsapp/opt-out.ts) and applies it
+via [lib/whatsapp/apply-opt-out.ts](lib/whatsapp/apply-opt-out.ts): STOP writes `false` to
+**every** lead row matching the number (duplicates are normal, and the send guard's
+decline-wins rule is why one row is not enough), START lifts an explicit `false`, and the
+sender gets one confirmation — free-form, needing no template, because they just messaged us
+so the 24h window is open by definition. `whatsapp_consent_events` is the append-only
+history. Four things worth knowing before changing any of it:
+- **The match is the WHOLE message, never a substring.** "stop by tomorrow with the forms"
+  must not unsubscribe anyone. `YES` is deliberately absent from the START words, though
+  Twilio's canonical list includes it: a "yes" to an unrelated question would manufacture a
+  consent record on a row nobody ever asked.
+- **START never promotes a `null` row to `true`.** `true` means "agreed to
+  `WEB_CONSENT_STATEMENT`", and someone typing START has never seen that wording. `null`
+  already permits sending, so the promotion buys nothing and costs the column its honesty.
+- **`whatsapp_consent_events` is the SUPPRESSION record too**, read by number in
+  `whatsAppOptInFor`, so a STOP from a number with **no lead row** still refuses a send —
+  without it that case resolves to `undefined`, which allows. It is `retain` in the erasure
+  map for the same reason: deleting it would forget the refusal and the next import would
+  message them again, so the erasure itself would cause the breach.
+- **Scope is WhatsApp only, and a STOP over SMS is STILL not honoured.** The SMS send path
+  has no opt-out check at all. That is a real remaining gap, deliberately left rather than
+  overlooked — `leads.whatsapp_opt_in` governs one channel, and treating an SMS STOP as a
+  WhatsApp withdrawal would withdraw a permission the subbie never withdrew.
+
+Staff can change a recorded value too, via `PATCH /api/admin/leads/[id]/whatsapp-opt-in` and
+the control on the lead detail page (audited as `whatsapp_opt_in_changed`). It takes a strict
+boolean: there is **no route back to `null`**, because "never asked" is a fact about the past
+and cannot be restored by picking it from a menu.
 
 **Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
 deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since

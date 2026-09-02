@@ -41,6 +41,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "admin_audit_log",
   "payments",
   "leads",
+  "whatsapp_consent_events",
 ] as const;
 
 describe("the erasure map", () => {
@@ -76,15 +77,21 @@ describe("the erasure map", () => {
     expect(store?.disposition).toBe("explicit");
   });
 
-  // THE TWO ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If
-  // either flips to a deleting disposition, this fails — deleting them destroys
+  // THE THREE ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If any
+  // flips to a deleting disposition, this fails — deleting them destroys
   // evidence rather than honouring a right.
-  it("RETAINS the audit log and payments", () => {
+  //
+  // The list is EXHAUSTIVE on purpose, so adding a `retain` is a deliberate act that
+  // has to be argued for here too. whatsapp_consent_events was the third, added with
+  // STOP handling: it is the suppression record, and deleting it would forget that
+  // someone withdrew consent, so the next import would message them again — the one
+  // case where honouring erasure literally causes the breach.
+  it("RETAINS the audit log, payments and the consent suppression record", () => {
     expect(
       retainedTargets()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["admin_audit_log", "payments"]);
+    ).toEqual(["admin_audit_log", "payments", "whatsapp_consent_events"]);
   });
 
   // The four verified gaps: these survive `delete from leads` untouched, and

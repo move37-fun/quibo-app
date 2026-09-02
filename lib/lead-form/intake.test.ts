@@ -33,6 +33,11 @@ const h = vi.hoisted(() => ({
     mobile: string | null;
     whatsapp_opt_in: boolean | null;
   }[],
+  /**
+   * Newest-first consent events for the number, feeding the suppression half of the
+   * opt-in lookup. Empty by default so these tests keep exercising the `leads` merge.
+   */
+  consentEvents: [] as { new_state: boolean | null }[],
   /** Captures the whatsapp_messages insert, and lets a test fail it. */
   messageInsert: vi.fn(),
   messageInsertResult: { data: { id: "msg-1" }, error: null } as {
@@ -64,17 +69,32 @@ vi.mock("@/config/lead-form", () => ({
 // the decline-wins merge is actually exercised rather than assumed.
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => ({
-    from: (table: string) =>
-      table === "whatsapp_messages"
-        ? {
-            insert: (row: unknown) => {
-              h.messageInsert(row);
-              return {
-                select: () => ({ single: async () => h.messageInsertResult }),
-              };
-            },
-          }
-        : { select: async () => ({ data: h.leadRows, error: null }) },
+    from: (table: string) => {
+      if (table === "whatsapp_messages") {
+        return {
+          insert: (row: unknown) => {
+            h.messageInsert(row);
+            return {
+              select: () => ({ single: async () => h.messageInsertResult }),
+            };
+          },
+        };
+      }
+      if (table === "whatsapp_consent_events") {
+        // Suppression half of the opt-in lookup: newest consent event for the number.
+        // Empty by default, so these tests keep exercising the `leads`-backed merge.
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: async () => ({ data: h.consentEvents, error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      return { select: async () => ({ data: h.leadRows, error: null }) };
+    },
   }),
 }));
 

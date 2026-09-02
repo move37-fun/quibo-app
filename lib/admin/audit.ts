@@ -116,7 +116,21 @@ export type AuditAction =
    * ⚠️ It amends the PROPOSAL, never the claim. The customer still confirms it, which
    * is what keeps a staff member's judgement off a return they did not sign.
    */
-  | "categorise_overridden";
+  | "categorise_overridden"
+  /**
+   * An admin recorded or restored a lead's WhatsApp permission (PATCH
+   * /api/admin/leads/[id]/whatsapp-opt-in). Recorded because it is a decision about a
+   * real person's consent taken on their behalf: afterwards either we are messaging
+   * someone whose row said no, or we have stopped messaging someone who never asked us
+   * to. Neither should be attributable to nobody.
+   *
+   * The CUSTOMER-initiated half of the same change — replying STOP or START, handled in
+   * app/api/twilio/incoming — is deliberately NOT logged here. This table is the admin
+   * action trail, and a row whose actor is a customer would make "who did this"
+   * ambiguous for every reader. Both halves land in public.whatsapp_consent_events,
+   * which is the consent history proper and carries `source` to tell them apart.
+   */
+  | "whatsapp_opt_in_changed";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =
