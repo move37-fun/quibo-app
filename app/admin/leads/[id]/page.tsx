@@ -45,6 +45,7 @@ import {
 } from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
+import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
 
@@ -631,6 +632,13 @@ export default async function LeadDetailPage({
                 // header itself is gated on `contact` being non-null, which is
                 // false for every lead with no WhatsApp thread — the common case.
                 windowOpen={waWindowOpen}
+                // Without this the prop defaults to false, so `canSendOnChannel` was
+                // false for SMS and the channel picker had nothing to fall back to —
+                // the composer offered WhatsApp only and refused it out of window,
+                // leaving no way to reach the subbie at all. /admin/whatsapp has always
+                // passed it; this page simply never did. TWILIO_SMS_FROM is set in both
+                // environments, so this is the whole fix.
+                smsConfigured={isSmsConfigured()}
                 canReply={Boolean(waContact)}
                 initialMessages={messages.map((m) => ({
                   id: String(m.id),

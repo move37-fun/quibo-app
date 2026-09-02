@@ -421,7 +421,10 @@ export function CisUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                className="cursor-pointer pt-2.5"
+                // Same fix and same reasoning as StatementUploadForm's file input: the
+                // stock `h-8` input's 22px content box cannot hold a 24px
+                // `file:h-6` button, and `pt-2.5` pushed it down further still.
+                className="cursor-pointer py-0 file:align-middle"
                 onChange={(e) => onFilesChange(e.target.files)}
               />
             </FormControl>

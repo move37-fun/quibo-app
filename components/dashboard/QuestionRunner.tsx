@@ -556,7 +556,7 @@ function VehicleAttributionQuestion({
           <Button
             key={choice.vehicle.id}
             variant="outline"
-            className="h-auto justify-start py-2 text-left"
+            className="h-auto justify-start whitespace-normal py-2 text-left"
             onClick={() =>
               onAnswer({
                 questionId: question.id,
@@ -719,14 +719,14 @@ function MotorMethodQuestion({
       <CardContent className="flex flex-col gap-2">
         <Button
           variant="outline"
-          className="h-auto justify-start py-2 text-left"
+          className="h-auto justify-start whitespace-normal py-2 text-left"
           onClick={() => setMethod("mileage")}
         >
           Mileage — a flat rate per business mile
         </Button>
         <Button
           variant="outline"
-          className="h-auto justify-start py-2 text-left"
+          className="h-auto justify-start whitespace-normal py-2 text-left"
           onClick={() =>
             onAnswer({
               questionId,
@@ -1162,7 +1162,7 @@ function MissingVehicleCostsQuestion({
         <CardContent className="flex flex-col gap-2">
           <Button
             variant="outline"
-            className="h-auto justify-start py-2 text-left"
+            className="h-auto justify-start whitespace-normal py-2 text-left"
             onClick={() =>
               onAnswer({
                 questionId,
@@ -1176,7 +1176,7 @@ function MissingVehicleCostsQuestion({
           </Button>
           <Button
             variant="outline"
-            className="h-auto justify-start py-2 text-left"
+            className="h-auto justify-start whitespace-normal py-2 text-left"
             onClick={() => setHasCosts(true)}
           >
             Yes, there&apos;s something missing

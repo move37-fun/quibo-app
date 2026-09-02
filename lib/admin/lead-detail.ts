@@ -18,6 +18,7 @@ import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
 import { type LeadNote, listLeadNotes } from "@/lib/admin/lead-workflow";
+import { normalizeE164 } from "@/lib/admin/phone";
 import {
   assessBatchForGrouping,
   summariseParsedFiles,
@@ -25,7 +26,13 @@ import {
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
-import { contactOf, isWindowOpen, type WaMessage } from "@/lib/whatsapp/thread";
+import { getAllMessages } from "@/lib/whatsapp/conversations";
+import {
+  contactOf,
+  isWindowOpen,
+  threadFor,
+  type WaMessage,
+} from "@/lib/whatsapp/thread";
 
 export interface CisDocSummary {
   id: string;
@@ -348,8 +355,38 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   });
 
   // WhatsApp reply target + window, derived here (not in the page render).
-  const wa = messages as unknown as WaMessage[];
-  const waContact = wa.length ? contactOf(wa[wa.length - 1]) : null;
+  //
+  // ⚠️ SCOPED TO THE CONTACT'S NUMBER, NOT TO `lead_id` — and that is the whole point.
+  // POST /api/admin/whatsapp/send authorises a free-form reply against
+  // `threadFor(await getAllMessages(), contact)`, so a lead-scoped window here made the
+  // page REFUSE sends the API would have accepted. Observed on staging (2 Sep 2026):
+  // five `leads` rows share +447789975258, the inbound webhook matches by phone and
+  // takes the FIRST row it finds, so a reply landed on a July row while the lead being
+  // viewed held one outbound and no inbound — "outside the 24h window", wrongly, with
+  // no way to tell from the screen. Calling the SAME function the route calls is what
+  // makes the two structurally unable to disagree; keeping a second notion of "the
+  // thread" is what produced the bug.
+  //
+  // No new exposure: /admin/whatsapp already renders every message grouped by contact,
+  // so an admin can reach this exact thread one click away. It does mean a number
+  // genuinely shared by two people would show both their messages — the real fix for
+  // that is lead deduplication (the webhook's arbitrary first-match), which is tracked
+  // separately and must not be papered over by re-narrowing this read.
+  const contact = normalizeE164(
+    typeof lead.mobile === "string" ? lead.mobile : null,
+  );
+  const wa = contact
+    ? threadFor(await getAllMessages(), contact)
+    : // No usable number on the lead row: fall back to the lead-scoped history, which is
+      // all we have. `contactOf` on the newest message still gives a reply target for a
+      // thread that predates a corrected/blank mobile.
+      (messages as unknown as WaMessage[]);
+  const waContact =
+    // The lead's OWN number, when we have one — not the last message's. Derived from
+    // history alone, `waContact` was null for a lead nobody had messaged yet, and
+    // `canReply` is gated on it, so the composer was dead on exactly the leads campaign
+    // 3 creates: brand-new ones with no conversation to reply to.
+    contact ?? (wa.length ? contactOf(wa[wa.length - 1]) : null);
   const waWindowOpen = isWindowOpen(wa, Date.now());
 
   // Consent provenance for an imported lead. Fetched only when the lead points at a
