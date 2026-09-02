@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidateLine } from "@/lib/expense-categorise/types";
-import type { Question } from "@/lib/live-questions/types";
+import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
 // LiveQuestionsFlow re-derives the outstanding set by asking the App Router to
@@ -1234,5 +1234,199 @@ describe("personal_spend", () => {
     );
 
     expect(screen.queryByRole("option", { name: /use of home/i })).toBeNull();
+  });
+});
+
+/**
+ * Going back and changing an answer — item 16 of the staging sign-off.
+ *
+ * The flow was forward-only, and not by oversight: the page re-derives the
+ * OUTSTANDING question set after every save, so an answered question leaves
+ * `questions` immediately and the runner resets to the top of the new list. A
+ * subbie who mistyped their turnover reached the authorisation screen with a wrong
+ * figure and nothing behind them to go back to.
+ *
+ * `onAnswer` resolves true throughout, because these cases are about navigation.
+ * The failure path (an answer that did not save must not advance) is covered above.
+ */
+describe("QuestionRunner back-navigation", () => {
+  const turnoverQuestion: Question = {
+    id: "turnover_declared",
+    kind: "turnover_declared",
+  };
+
+  const rosterQuestion: Question = {
+    id: "vehicle_roster",
+    kind: "vehicle_roster",
+    known: [],
+    allowNone: true,
+  };
+
+  // Typed, so `mock.calls[n][0]` is the answer rather than `never` — the
+  // assertion that the corrected figure went to the SAME questionId depends on it.
+  const saves = () =>
+    vi.fn<(answer: AnswerDraft) => Promise<boolean>>(async () => true);
+  const backButton = () =>
+    screen.queryByRole("button", { name: /change an earlier answer/i });
+
+  /** Answer the use-of-home question with `hours`. */
+  function answerHours(hours: string) {
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: hours },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+  }
+
+  /** Answer the turnover question. Two fields, targeted by placeholder. */
+  function answerTurnover(paid: string, cis: string) {
+    fireEvent.change(screen.getByPlaceholderText("e.g. 32000"), {
+      target: { value: paid },
+    });
+    fireEvent.change(screen.getByPlaceholderText("e.g. 6400"), {
+      target: { value: cis },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+  }
+
+  it("offers no way back on the first question", () => {
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, turnoverQuestion]}
+        onAnswer={saves()}
+      />,
+    );
+
+    expect(backButton()).toBeNull();
+  });
+
+  it("re-opens the previous question, showing what was said", async () => {
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, turnoverQuestion]}
+        onAnswer={saves()}
+      />,
+    );
+    answerHours("10");
+
+    const back = await screen.findByRole("button", {
+      name: /change an earlier answer/i,
+    });
+    fireEvent.click(back);
+
+    expect(screen.getByText(/already answered this one/i)).toBeTruthy();
+    // The previous answer is SHOWN, not pre-filled — see PreviousAnswer's doc for
+    // why twenty hand-written seed expressions were the worse half of that trade.
+    expect(screen.getByText("10 hours a month")).toBeTruthy();
+  });
+
+  it("saves the corrected figure against the same question", async () => {
+    const onAnswer = saves();
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, turnoverQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    answerHours("10");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /change an earlier answer/i }),
+    );
+    answerHours("25");
+
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(2));
+    // The SAME questionId, which is what makes this an edit rather than a second
+    // answer: live_question_answers is append-only read latest-per-question, so
+    // the corrected figure supersedes the first with nothing to clean up.
+    expect(onAnswer.mock.calls[1][0]).toEqual({
+      questionId: "use_of_home_hours",
+      kind: "use_of_home_hours",
+      hoursPerMonth: 25,
+    });
+    // And it rejoins the queue rather than staying on the edited question.
+    await vi.waitFor(() =>
+      expect(screen.queryByText(/already answered this one/i)).toBeNull(),
+    );
+  });
+
+  it("walks two answers back when Back is pressed twice", async () => {
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, turnoverQuestion]}
+        onAnswer={saves()}
+      />,
+    );
+    answerHours("10");
+    await screen.findByText(/What were you paid/i);
+    answerTurnover("32000", "6400");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /change an earlier answer/i }),
+    );
+    expect(
+      screen.getByText("Paid £32,000.00, CIS deducted £6,400.00"),
+    ).toBeTruthy();
+
+    // A DEPTH, not a pop: the second press must reach the answer before this one
+    // rather than re-opening the same one.
+    fireEvent.click(
+      screen.getByRole("button", { name: /change an earlier answer/i }),
+    );
+    expect(screen.getByText("10 hours a month")).toBeTruthy();
+  });
+
+  it("leaves the answer alone when the customer backs out of an edit", async () => {
+    const onAnswer = saves();
+    render(
+      <QuestionRunner
+        questions={[homeQuestion, turnoverQuestion]}
+        onAnswer={onAnswer}
+      />,
+    );
+    answerHours("10");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /change an earlier answer/i }),
+    );
+    fireEvent.click(screen.getByText(/leave it as it is/i));
+
+    expect(screen.queryByText(/already answered this one/i)).toBeNull();
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The two answers Back must not offer, and the reason it says so.
+   *
+   * A roster entry with no id MINTS a `vehicles` row, so re-answering would leave
+   * the customer owning two of the same van — and the method lock hangs off the
+   * vehicle id, so the duplicate would carry no history. Offering an edit that is
+   * then ignored, or that quietly duplicates a vehicle, is worse than offering none.
+   */
+  it("does not offer to re-answer the vehicle roster, and says why", async () => {
+    render(
+      <QuestionRunner
+        questions={[rosterQuestion, homeQuestion]}
+        onAnswer={saves()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /didn't use a vehicle/i }),
+    );
+
+    // The next question arrives, and there is nothing on the Back path.
+    await screen.findByRole("spinbutton");
+    expect(backButton()).toBeNull();
+    expect(screen.getByText(/vehicles stay on your account/i)).toBeTruthy();
+  });
+
+  it("still offers Back once every question is answered", async () => {
+    // THE MOMENT THE COMPLAINT WAS ABOUT: reaching the end and finding no way to
+    // change an earlier figure.
+    render(<QuestionRunner questions={[homeQuestion]} onAnswer={saves()} />);
+    answerHours("10");
+
+    await screen.findByText(/nothing left to answer/i);
+    expect(backButton()).not.toBeNull();
   });
 });
