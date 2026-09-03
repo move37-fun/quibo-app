@@ -996,10 +996,19 @@ a parameter, and export both constants.
 ```ts
 import { cisResponseSchema } from "@/lib/statement-parse/cis-statement";
 
-// `Parameters<typeof z.toJSONSchema>[0]` rather than a named zod type: it tracks whatever
-// the installed zod accepts, so a zod major cannot silently widen what we pass here.
+// Derived from zod's own declared signature rather than a hand-named zod type, so a zod
+// major cannot silently widen what we pass here.
+//
+// ⚠️ The explicit `<z.core.$ZodType>` instantiation is REQUIRED, not decoration.
+// `z.toJSONSchema` is overloaded — a generic schema-accepting signature and a
+// registry-accepting one — and TypeScript's `Parameters<>` resolves only the LAST
+// overload, the registry one, so the bare `Parameters<typeof z.toJSONSchema>[0]` fails
+// with TS2740 against zod ^4.5.2. Instantiating the generic pins the schema overload
+// (the registry one has no type parameter list to instantiate). Do NOT "simplify" this to
+// `source: z.core.$ZodType`: that compiles, but it stops deriving from the overload's
+// declared parameter shape, which is the whole point.
 function buildSchema(
-  source: Parameters<typeof z.toJSONSchema>[0],
+  source: Parameters<typeof z.toJSONSchema<z.core.$ZodType>>[0],
 ): Record<string, unknown> {
   const schema = z.toJSONSchema(source, {
     io: "input",
