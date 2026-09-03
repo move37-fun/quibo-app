@@ -95,12 +95,10 @@ describe("EstimatePanel", () => {
       <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
     );
 
-    // Queried by TEXT, not by the "link" role: shadcn/ui's Base UI `Button` stamps
-    // `role="button"` onto whatever it renders, so this anchor announces as a button
-    // even though it navigates. That is the established pattern at every other call
-    // site (DoneStep does it for /signup), so this page follows it rather than
-    // diverging on its own — but it is why the role query would fail here.
-    const cta = screen.getByText(/send your statements/i);
+    // By the LINK role, which is the point: this navigates, so it must announce as a
+    // link and not a button. It did not until `components/ui/button.tsx` stopped
+    // letting Base UI stamp `role="button"` onto an anchor — see button.test.tsx.
+    const cta = screen.getByRole("link", { name: /send your statements/i });
     expect(cta.getAttribute("href")).toBe("/upload/tok-1");
   });
 });

@@ -631,9 +631,7 @@ describe("Calculator — account prompt events", () => {
   it("records the click when the subbie takes the account link", async () => {
     await skipUploadToDone(true);
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /create an account/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /create an account/i }));
     });
 
     expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);
