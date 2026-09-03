@@ -9,8 +9,10 @@ import type {
   TradeLink,
 } from "@/lib/content/types";
 import { AreasWeCover } from "./AreasWeCover";
+import { CalculatorSection } from "./CalculatorSection";
 import { OtherTrades } from "./OtherTrades";
 import { TradeCalculatorPage } from "./TradeCalculatorPage";
+import { TrustStripFixed } from "./TrustStripFixed";
 
 // Declared type is Trade (not Trade | undefined) so the narrowing survives
 // capture by the fixture builders below — TS reverts to a const's DECLARED type
@@ -80,6 +82,63 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
   if (element.type === type) return element;
   return findElement(element.props?.children, type);
 }
+
+/**
+ * Where a section sits among the page's top-level children.
+ *
+ * The template returns a <main> with a flat list of sections, so their ORDER is
+ * just their index in that list. Read structurally rather than by rendering: the
+ * only thing under test is which section comes first, and a DOM render would drag
+ * the auth-aware navbar and the whole calculator subtree in to prove it.
+ *
+ * Throws rather than returning -1 on a miss — a section that is not mounted at all
+ * would otherwise silently satisfy "comes before" against another missing one.
+ */
+function indexOfSection(tree: ReactElement, type: unknown): number {
+  const children = (tree.props as { children?: ReactNode }).children;
+  const list = Array.isArray(children) ? children : [children];
+  const index = list.findIndex(
+    (child) =>
+      !!child &&
+      typeof child === "object" &&
+      "type" in child &&
+      (child as ReactElement).type === type,
+  );
+  if (index === -1)
+    throw new Error("section is not mounted on the page at all");
+  return index;
+}
+
+/**
+ * The calculator has to come before the reassurance card, and this is a measured
+ * fix rather than a preference. Campaign 2 put ~1,000 views on these pages and got
+ * almost no completions with a four-point trust card sitting between the headline
+ * and the one thing we want tapped — enough to push the calculator under the fold
+ * on a phone, which is most of this traffic. Rich, 00:20:11: "just to make the
+ * calculator as blatantly obvious... The top of the website with a calculator".
+ *
+ * Asserted on POSITION, not on presence: both sections were already mounted before
+ * this change, so a presence test would have passed on the layout that failed.
+ */
+describe("TradeCalculatorPage — the calculator comes first", () => {
+  it("puts the calculator above the trust strip on the canonical page", () => {
+    const tree = TradeCalculatorPage({ content: content() });
+
+    expect(indexOfSection(tree, CalculatorSection)).toBeLessThan(
+      indexOfSection(tree, TrustStripFixed),
+    );
+  });
+
+  it("does the same on a town page", () => {
+    // Same template, but the ads point at both routes, so the ordering has to hold
+    // for whichever one a subbie lands on.
+    const tree = TradeCalculatorPage({ content: content(), town: town() });
+
+    expect(indexOfSection(tree, CalculatorSection)).toBeLessThan(
+      indexOfSection(tree, TrustStripFixed),
+    );
+  });
+});
 
 /**
  * `page_view` had no call site anywhere, so we held no first-party count of
