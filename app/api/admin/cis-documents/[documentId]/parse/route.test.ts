@@ -247,6 +247,9 @@ describe("the re-transmission guard", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already_reconciled" });
     expect(sendCisStatementForParse).not.toHaveBeenCalled();
+    // Constraint 1 requires this guard to run BEFORE the signed URL is even minted —
+    // pin that the URL was never requested, not just that nothing was transmitted.
+    expect(createSignedUrl).not.toHaveBeenCalled();
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "denied" }),
     );
@@ -285,6 +288,79 @@ describe("the re-transmission guard", () => {
       [PDF.path],
       ROWS_FIXTURE,
       expect.any(Function),
+    );
+  });
+});
+
+describe("index selects one file", () => {
+  it("signs, transmits, and reports the REQUESTED index's file — a three-file submission, middle index", async () => {
+    // Every other test in this file uses a one-file target, so nothing pins that
+    // `index` selects the SAME file's path throughout — a route hard-coded to
+    // `target.files[0]` would still pass all of them while signing, transmitting,
+    // auditing and reporting the WRONG document whenever index !== 0. A three-file
+    // fixture requesting the MIDDLE one (not 0, not the last) rules that out.
+    const fileA = {
+      path: "lead-1/tok/a.pdf",
+      name: "a.pdf",
+      type: "application/pdf",
+    };
+    const fileB = {
+      path: "lead-1/tok/b.pdf",
+      name: "b.pdf",
+      type: "application/pdf",
+    };
+    const fileC = {
+      path: "lead-1/tok/c.pdf",
+      name: "c.pdf",
+      type: "application/pdf",
+    };
+    getCisParseTarget.mockResolvedValue(target([fileA, fileB, fileC]));
+    summariseFiles.mockReturnValue([
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+    ] as never);
+    // createSignedUrl takes the PATH, not the index — answer by path so a route that
+    // signed the wrong file gets the wrong URL, not accidentally the right one.
+    const urlByPath: Record<string, string> = {
+      [fileA.path]: "https://signed/a.pdf",
+      [fileB.path]: "https://signed/b.pdf",
+      [fileC.path]: "https://signed/c.pdf",
+    };
+    createSignedUrl.mockImplementation(
+      async (_bucket: string, path: string) => urlByPath[path] ?? null,
+    );
+    const bytesB = new Uint8Array([0xbb]);
+    // a.pdf and c.pdf are deliberately left unstubbed: if the route ever fetched a
+    // URL for the wrong file, that fetch answers `{ ok: false }` (stubFetch's own
+    // fallback) rather than silently serving B's bytes, so a wrong-file send fails
+    // this test's outcome/body assertions instead of passing unnoticed.
+    stubFetch({ "https://signed/b.pdf": bytesB });
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "raw-b",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { b: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { b: 1 },
+      issues: [],
+    });
+
+    const res = await callPost(1);
+    const body = (await res.json()) as { path: string; outcome: string };
+
+    expect(createSignedUrl).toHaveBeenCalledWith("cis-statements", fileB.path);
+    expect(sendCisStatementForParse).toHaveBeenCalledTimes(1);
+    const sentBytes = (
+      sendCisStatementForParse.mock.calls[0][0] as { bytes: Uint8Array }
+    ).bytes;
+    expect(sentBytes).toEqual(bytesB);
+    expect(body.path).toBe(fileB.path);
+    expect(body.outcome).toBe("reconciled");
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: `cis-statements/${fileB.path}` }),
     );
   });
 });
@@ -426,6 +502,10 @@ describe("outcomes", () => {
       detail: null,
       stored: true,
     });
+    // Pins the bucket name (both "cis-statements" and "bank-statements" typecheck as
+    // valid AdminBucket members, so only an assertion catches the wrong one) and that
+    // the call carries a PATH, not the requested index.
+    expect(createSignedUrl).toHaveBeenCalledWith("cis-statements", PDF.path);
   });
 
   it("reports stored:false when the row could not be written", async () => {
@@ -467,6 +547,31 @@ describe("outcomes", () => {
     await callPost(0);
     expect(sendCisStatementForParse).toHaveBeenCalledWith(
       expect.objectContaining({ mime: "image/png" }),
+    );
+  });
+
+  it("prefers the stored entry's MIME over the response's, when both are present", async () => {
+    // The only other MIME test has file.type === "" on both sides that matter, so a
+    // route with the precedence REVERSED (`response header || file.type`) would still
+    // pass it. Here file.type is "application/pdf" and the fetch stub serves
+    // "image/png" — the STORED type must win.
+    getCisParseTarget.mockResolvedValue(target([PDF]));
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) }, "image/png");
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+
+    await callPost(0);
+    expect(sendCisStatementForParse).toHaveBeenCalledWith(
+      expect.objectContaining({ mime: "application/pdf" }),
     );
   });
 });
