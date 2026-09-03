@@ -32,6 +32,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "events",
   "auth.users",
   "parsed_statements",
+  "parsed_cis_statements",
   "categorise_proposals",
   "live_question_answers",
   "return_authorisations",
@@ -75,6 +76,18 @@ describe("the erasure map", () => {
     const store = ERASURE_TARGETS.find((t) => t.name === "auth.users");
     expect(store).toBeDefined();
     expect(store?.disposition).toBe("explicit");
+  });
+
+  it("declares parsed_cis_statements, which no lead delete can reach", () => {
+    const target = ERASURE_TARGETS.find(
+      (t) => t.name === "parsed_cis_statements",
+    );
+    expect(target).toBeDefined();
+    // `explicit`, not `cascade`: the table carries lead_id with NO foreign key (so history
+    // cannot be nulled from under us), which is exactly why deleting the lead row leaves
+    // every transcribed CIS figure behind.
+    expect(target?.disposition).toBe("explicit");
+    expect(target?.kind).toBe("table");
   });
 
   // THE THREE ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If any
