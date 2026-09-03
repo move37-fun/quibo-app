@@ -127,12 +127,7 @@ export function OnlineHandoverView({
         works out the tax itself once your boxes are in.
       </p>
 
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onBack}
-        className="mt-6"
-      >
+      <Button variant="subtle-link" onClick={onBack} className="w-full mt-6">
         Back
       </Button>
     </div>

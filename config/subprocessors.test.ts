@@ -110,3 +110,20 @@ describe("SUBPROCESSORS", () => {
     expect(unsafeguarded).toEqual([]);
   });
 });
+
+describe("n8n sub-processor", () => {
+  it("is declared active, because lead PII transits n8n Cloud", () => {
+    // The Facebook lead-ads automation (docs/superpowers/specs/2026-08-28-
+    // facebook-lead-form-automation-design.md) routes every lead's name,
+    // phone number and email address through n8n Cloud before they reach
+    // POST /api/leads/from-lead-form. That makes n8n a live recipient from
+    // the moment any real lead flows through it, so the disclosure has to
+    // land ahead of the automation going live — same discipline as Stripe.
+    const n8n = SUBPROCESSORS.find((entry) =>
+      entry.name.toLowerCase().includes("n8n"),
+    );
+
+    expect(n8n).toBeDefined();
+    expect(n8n?.status).toBe("active");
+  });
+});

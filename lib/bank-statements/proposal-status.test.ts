@@ -29,6 +29,9 @@ function row(
     merchantKey,
     outcome: "proposed",
     category: "tools_and_equipment",
+    // Null = the model proposed it, which is every row this suite is about. An
+    // override sets it to an admin's email; latest-row-wins does the rest.
+    proposedBy: null,
     confidence: "high",
     reason: "Trade tool merchant.",
     matched: null,

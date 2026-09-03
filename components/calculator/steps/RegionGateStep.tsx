@@ -35,12 +35,7 @@ function RegionGateStep({ onEdit }: { onEdit: () => void }) {
         at your refund. Right now we cover England, Wales and Northern Ireland.
       </p>
 
-      <Button
-        variant="subtle-link"
-        size="block"
-        onClick={onEdit}
-        className="mt-3"
-      >
+      <Button variant="subtle-link" onClick={onEdit} className="w-full mt-3">
         Edit my numbers
       </Button>
 

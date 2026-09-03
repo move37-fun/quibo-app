@@ -293,8 +293,7 @@ function CaptureStep({
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          size="cta"
-          className="mt-5"
+          className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
             <>
@@ -308,9 +307,8 @@ function CaptureStep({
         <Button
           type="button"
           variant="subtle-link"
-          size="block"
           onClick={onBack}
-          className="mt-3"
+          className="w-full mt-3"
         >
           Back to my estimate
         </Button>

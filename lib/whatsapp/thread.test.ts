@@ -101,6 +101,52 @@ describe("threadFor / buildConversations", () => {
     expect(recent.windowOpen).toBe(true); // inbound at 09:00 same day
     expect(stale.windowOpen).toBe(false); // inbound 3 days ago
   });
+
+  /**
+   * REGRESSION, and the reason lib/admin/lead-detail.ts derives its window from
+   * `threadFor(getAllMessages(), contact)` rather than from `whatsapp_messages` filtered
+   * by `lead_id`.
+   *
+   * Observed on staging, 2 Sep 2026: FIVE `leads` rows shared +447789975258, the inbound
+   * webhook matches by phone and takes the first row it finds, so the customer's replies
+   * attached to a July row while the lead being viewed held one outbound and no inbound.
+   * The lead page reported "outside the 24h window" and refused a send that
+   * POST /api/admin/whatsapp/send — which has always been contact-scoped — would have
+   * accepted. The disagreement, not the window rule, was the bug.
+   *
+   * Asserts BOTH halves, because only the pair is evidence: contact scope says open, and
+   * the lead-scoped filter that shipped says closed on the very same rows.
+   */
+  it("reports the window OPEN for a contact whose inbound reply is attached to a different lead_id", () => {
+    const contact = "+447789975258";
+    const all = [
+      // The lead an admin is looking at: one outbound, nothing back.
+      msg({
+        lead_id: "lead-being-viewed",
+        direction: "outbound",
+        from_number: "+447728327316",
+        to_number: contact,
+        body: "template",
+        sent_at: "2026-07-22T09:43:00Z",
+      }),
+      // The SAME person's reply, matched onto an older duplicate lead row.
+      msg({
+        lead_id: "older-duplicate-lead",
+        direction: "inbound",
+        from_number: contact,
+        to_number: "+447728327316",
+        body: "yes that's me",
+        sent_at: "2026-07-22T11:51:00Z",
+      }),
+    ];
+
+    expect(isWindowOpen(threadFor(all, contact), NOW)).toBe(true);
+
+    // The shipped behaviour, kept as the contrast: filtering by the viewed lead drops the
+    // only inbound message, so the window reads closed and the composer refuses.
+    const leadScoped = all.filter((m) => m.lead_id === "lead-being-viewed");
+    expect(isWindowOpen(leadScoped, NOW)).toBe(false);
+  });
 });
 
 describe("mergeThreadMessages", () => {

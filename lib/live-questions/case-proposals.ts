@@ -21,19 +21,26 @@
  * 3. Reconciliation is RE-DERIVED through `summariseParsedFiles`, never
  *    trusted off a stored `outcome` column — the `Reconciled<T>` brand
  *    cannot survive jsonb. An unreconciled OR INCOMPLETE batch returns
- *    `none`, never a partial set of proposals: a partial set is an expenses
- *    total quietly missing months. "Incomplete" is checked against the
- *    batch's own file list (`getBatch`), not just the files a parse attempt
- *    happens to have a row for — a file nobody has parsed yet has no row at
- *    all, and judging completeness from rows alone would miss exactly that
- *    file and silently group only the others. And it is NOT the whole rule:
- *    the batch must also CHAIN, which is why the verdict comes from the
- *    shared `assessBatchForGrouping` rather than an `every(reconciled)` here
- *    — see its own doc for the missing-month and double-count cases that
- *    pass per-file reconciliation while misstating a year of spend.
- * 4. No batch, or a batch nobody has categorised yet, is `none` — both are
- *    honestly "nothing to ask about yet", the same empty state the page
- *    already renders today.
+ *    `awaiting_processing`, never a partial set of proposals: a partial set
+ *    is an expenses total quietly missing months, and unlike "nothing was
+ *    ever uploaded" this batch DOES exist and must not silently authorise a
+ *    figure that omits it. "Incomplete" is checked against the batch's own
+ *    file list (`getBatch`), not just the files a parse attempt happens to
+ *    have a row for — a file nobody has parsed yet has no row at all, and
+ *    judging completeness from rows alone would miss exactly that file and
+ *    silently group only the others. And it is NOT the whole rule: the
+ *    batch must also CHAIN, which is why the verdict comes from the shared
+ *    `assessBatchForGrouping` rather than an `every(reconciled)` here — see
+ *    its own doc for the missing-month and double-count cases that pass
+ *    per-file reconciliation while misstating a year of spend.
+ * 4. No batch at all is `none` — genuinely nothing to ask about yet, and a
+ *    labour-only subbie is entitled to that. A batch nobody has categorised
+ *    yet is `awaiting_processing` instead: their statements exist and their
+ *    expenses are missing from any figure computed right now, so this must
+ *    read as "not ready", never as the same honest-empty state a bare "no
+ *    upload" gets. The one exception is a batch that parsed and reconciled
+ *    cleanly but genuinely holds no money-out lines — that IS a processed
+ *    batch with an empty result, so it stays `none`.
  *
  * `categorise_proposals.tax_year` is deliberately NOT filtered on here, even
  * though the write path refuses a lead with no year (409
@@ -54,24 +61,59 @@ import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
 import type { Proposal } from "@/lib/expense-categorise/types";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
 
 export type CaseProposals =
   | {
       kind: "ready";
       proposals: readonly Proposal[];
       missingMerchantKeys: readonly string[];
+      /**
+       * The batch these proposals were grouped from — what a line's
+       * `sourceFileIndex` indexes into.
+       *
+       * Returned so the page can let the subbie open the statement behind a
+       * payment, through `POST /api/dashboard/documents/file-url`, which takes
+       * this id with the index and resolves the path server-side. Carried as an
+       * ID rather than the file list itself: that route refuses a
+       * client-supplied path, so a path here would be both unusable and a
+       * storage reference on a customer screen.
+       */
+      batchId: string;
     }
+  /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no
+   * bank statements, and is entitled to authorise a return with no
+   * bank-derived expenses. */
   | { kind: "none" }
+  /**
+   * Statements WERE uploaded but have not become claims: not categorised
+   * yet, unreconciled, or an incomplete batch.
+   *
+   * Split out from `none` deliberately (Task 13). The two used to share a
+   * value, and a guard written against `none` alone would block the
+   * labour-only subbie above — who is entitled to proceed — while doing
+   * nothing for the person whose expenses are sitting unprocessed. That is
+   * exactly backwards: it strands the person who did nothing wrong and
+   * silently lets the dangerous case through. Callers that must not
+   * authorise on a partial figure (the authorise route) refuse on this
+   * AND on `unavailable`; callers that only render the empty state ("no
+   * batch yet") must treat this as distinct from `none` too.
+   */
+  | { kind: "awaiting_processing" }
   | { kind: "unavailable" };
 
 /**
  * Load the proposals for a lead's most recent bank-statement batch.
  *
- * Returns `unavailable` on any read failure (never `none`); `none` when
- * there is genuinely nothing to ask about yet — no batch, a batch that is
- * unreconciled or still incomplete, a batch with no money-out lines, or a
- * batch nobody has run categorise on yet; `ready` with the regrouped,
- * re-branded proposals otherwise.
+ * Returns `unavailable` on any read failure (never `none` or
+ * `awaiting_processing`); `none` when there is genuinely nothing to ask
+ * about yet — no batch at all, or a batch that reconciled cleanly but holds
+ * no money-out lines; `awaiting_processing` when a batch EXISTS but has not
+ * yet become claims — unreconciled, incomplete, or not yet categorised;
+ * `ready` with the regrouped, re-branded proposals otherwise.
  */
 export async function loadCaseProposals(
   leadId: string,
@@ -103,28 +145,58 @@ export async function loadCaseProposals(
   // CHAIN, not merely to have every file reconcile individually. Both live in
   // `assessBatchForGrouping`, shared with the admin categorise route and
   // `categoriseDisabledReason`. A batch with a hole (or the same month twice)
-  // is `none`: showing a customer merchant totals derived from it would ask
-  // them to confirm spend that is understated or double-counted, and nothing
-  // on the screen would look wrong.
+  // returns `awaiting_processing`, never a partial set of proposals: showing
+  // a customer merchant totals derived from it would ask them to confirm
+  // spend that is understated or double-counted, with nothing on the screen
+  // to say so — and unlike "nothing was ever uploaded", this batch DOES
+  // exist, so it must not be silently authorised over rather than surfaced
+  // as not-yet-ready.
   const filePaths = batch.files.map((file) => file.path ?? null);
   const statuses = summariseParsedFiles(filePaths, parsedRows);
   const verdict = assessBatchForGrouping(statuses);
-  if (verdict.kind !== "ready") return { kind: "none" };
+  if (verdict.kind !== "ready") return { kind: "awaiting_processing" };
 
-  const groups = groupMoneyOut(verdict.statements);
+  // Which file of the batch each reconciled statement came from, so a payment on
+  // screen can be traced back to the document it was transcribed from.
+  //
+  // The SAME derivation `loadBatchReview` uses, and sound for the same reason:
+  // `summariseParsedFiles` documents its result as index-aligned with `filePaths`,
+  // and its `no_file` kind exists precisely to preserve that alignment rather than
+  // drop a pathless file and shift everything after it. Keyed on the statement
+  // OBJECT because `reconcileBankBatch` re-sorts by period start — the order
+  // changes, the references do not.
+  //
+  // A file the batch lists with no path is skipped rather than mapped to its
+  // position: its index would address a document that cannot be opened.
+  const indexByStatement = new Map<Reconciled<ParsedBankStatement>, number>();
+  statuses.forEach((status, index) => {
+    if (status.kind === "reconciled" && filePaths[index]) {
+      indexByStatement.set(status.statement, index);
+    }
+  });
+
+  const groups = groupMoneyOut(
+    verdict.statements,
+    (statement) => indexByStatement.get(statement) ?? null,
+  );
+  // Exception to the rule above: this batch DID parse and reconcile cleanly,
+  // and genuinely has no outgoings — a processed batch with an empty result,
+  // not an unprocessed one, so it stays `none`.
   if (groups.length === 0) return { kind: "none" };
 
-  // Rule 4: a fully-reconciled batch nobody has categorised yet is
-  // "nothing to ask about yet", not an outage.
+  // Rule 4: a fully-reconciled batch nobody has categorised yet has real
+  // expenses sitting unprocessed, not "nothing to ask about yet" — same
+  // reasoning as the verdict check above.
   const proposalRows = await getProposalsForBatch(batchId);
   if (proposalRows === null) return { kind: "unavailable" };
 
   const summary = summariseProposals(groups, proposalRows);
-  if (!summary.attempted) return { kind: "none" };
+  if (!summary.attempted) return { kind: "awaiting_processing" };
 
   return {
     kind: "ready",
     proposals: summary.proposals,
     missingMerchantKeys: summary.missingMerchantKeys,
+    batchId,
   };
 }

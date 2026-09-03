@@ -148,6 +148,15 @@ export interface AppEnv {
    */
   TWILIO_SMS_FROM?: string;
   /**
+   * Twilio Content SID (HX…) of the APPROVED WhatsApp template the Facebook
+   * lead-form automation sends: "{{1}}, here's your Quibo upload link: {{2}}".
+   * NON-secret, but per environment — a Content SID is approved against one
+   * WhatsApp Business account, so staging and production do not share one.
+   * Absent ⇒ the intake still captures the lead and mints the link, and only
+   * the send fails (see config/lead-form.ts).
+   */
+  LEAD_FORM_TEMPLATE_SID?: string;
+  /**
    * Plaid application client id — the PRIMARY bank-feed provider. NON-secret, but
    * still set per environment (sandbox and production credentials differ). Absent ⇒
    * the bank feed is unconfigured and the provider factory returns null (mirrors
@@ -219,6 +228,23 @@ export interface AppEnv {
    * categorising are two distinct disclosures with two distinct go-live decisions.
    */
   EXPENSE_CATEGORISE_ENABLED?: string;
+  /**
+   * Shared secret gating POST /api/leads/from-lead-form — the unattended n8n webhook
+   * that turns a Facebook lead-ads sheet row into a captured lead. SERVER-ONLY,
+   * DELIBERATELY SEPARATE from CIS_OPS_TOKEN: revoking one door must never close the
+   * other. Without this gate the route would be an open lead-insertion (and
+   * WhatsApp-send) oracle. Unset ⇒ locked, not open — see isAuthorised in the route.
+   */
+  LEAD_FORM_TOKEN?: string;
+  /**
+   * The on-duty staff mobile (bare +E164) that receives an SMS the moment a subbie's
+   * CIS documents or bank statements land (lib/ops/notify.ts) — parse and categorise
+   * are admin-triggered by choice, so nothing else tells anyone the wait has started.
+   * NON-secret in the sense that it's just a phone number, but set per environment via
+   * `wrangler secret put` all the same. Unset ⇒ alerts are OFF, not an error: local dev
+   * and preview have no number, and an upload must behave identically there.
+   */
+  OPS_ALERT_NUMBER?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

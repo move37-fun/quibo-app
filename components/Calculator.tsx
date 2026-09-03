@@ -584,9 +584,8 @@ export function Calculator({
             <Button
               type="button"
               variant="subtle-link"
-              size="block"
               onClick={() => setStep("file_help")}
-              className="mt-3"
+              className="w-full mt-3"
             >
               Back
             </Button>

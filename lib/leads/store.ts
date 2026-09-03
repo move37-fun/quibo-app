@@ -131,6 +131,21 @@ export interface Lead {
    */
   taxYear: string;
   /**
+   * Whether `taxYear` was ANSWERED by the subbie or ASSUMED by us.
+   *
+   * 'stated'  — the subbie chose it on the calculator's selector.
+   * 'assumed' — we defaulted it, because the capture surface could not ask. The
+   *             Facebook lead form collects name, phone and email only.
+   * absent    — the row predates this field.
+   *
+   * `taxYear` stays REQUIRED and this stays optional: the point is not to make a
+   * missing year legal, it is to keep a supplied-but-guessed year findable. An
+   * assumed year is not wrong yet — 2025/26 is the only year with signed-off
+   * figures, so it is the only year lib/recompute can process anyway — but it is
+   * unconfirmed, and confirming it is a real follow-up.
+   */
+  taxYearSource?: "stated" | "assumed";
+  /**
    * Income tax regime the estimate was computed against ("rest_of_uk" |
    * "scotland"), chosen on the calculator.
    *
@@ -163,6 +178,50 @@ export interface SaveLeadResult {
   ok: boolean;
   id?: string;
   error?: string;
+  /**
+   * The insert was rejected by `leads_consent_evidence_ref_key` — this
+   * `consentEvidenceRef` is already on a row, so this consent event has been captured
+   * before.
+   *
+   * NOT a failure to the lead-form caller: it is how "we have already processed this
+   * leadgen id" is detected, and it is what stops a retried n8n run messaging a real
+   * person twice. Surfaced as a distinct field rather than folded into `error` because
+   * the caller has to branch on it — see lib/lead-form/intake.ts, where it is the one
+   * outcome that must NOT send. `id` carries the EXISTING row's id where it could be
+   * re-read.
+   *
+   * `ok` stays false: nothing was written by this call.
+   */
+  duplicateEvidenceRef?: boolean;
+}
+
+/** Postgres unique-violation SQLSTATE. */
+const UNIQUE_VIOLATION = "23505";
+
+/**
+ * The partial unique index on `leads.consent_evidence_ref` (created in
+ * supabase/migrations/20260729120000_lead_consent_provenance.sql, live in production).
+ * Matched by NAME so any OTHER unique violation still reads as a genuine failure rather
+ * than being mistaken for an already-seen consent event.
+ */
+const EVIDENCE_REF_INDEX = "leads_consent_evidence_ref_key";
+
+/**
+ * Whether a Supabase insert error is that index rejecting a repeat consent event.
+ *
+ * PostgREST does not expose the constraint name as its own field, so the index name is
+ * matched inside the message/details prose Postgres puts it in. Guarded by the SQLSTATE
+ * first, so the prose match can only ever narrow a unique violation, never invent one.
+ */
+function isDuplicateEvidenceRef(error: {
+  code?: string;
+  message?: string;
+  details?: string | null;
+}): boolean {
+  if (error.code !== UNIQUE_VIOLATION) return false;
+  return `${error.message ?? ""} ${error.details ?? ""}`.includes(
+    EVIDENCE_REF_INDEX,
+  );
 }
 
 export interface LeadStore {
@@ -186,6 +245,16 @@ export interface LeadStore {
    * write, so two concurrent requests cannot land two different cohorts.
    */
   assignCohortIfUnset(leadId: string, cohort: string): Promise<string | null>;
+  /**
+   * The lead's email address, or null when the lead is unknown.
+   *
+   * Deliberately narrow, exactly like `cohortFor` above: POST /api/upload/sign-in-link
+   * needs exactly this column to hand to `signInWithOtp`, and a general `get(id)` would
+   * hand it the name, mobile and consent record it has no use for. An unknown lead
+   * returns null rather than raising, which is what lets that route give an unknown
+   * token the same response as a real one with no email on file.
+   */
+  emailFor(leadId: string): Promise<string | null>;
 }
 
 /**
@@ -200,6 +269,23 @@ class MemoryLeadStore implements LeadStore {
     if (!lead.consent) {
       return { ok: false, error: "Consent is required to capture a lead." };
     }
+    // Stand in for the partial unique index the Supabase store relies on. Without it
+    // the idempotency the lead-form intake depends on would hold in production and
+    // quietly not hold in local dev — where a retried n8n run would message the same
+    // person twice, which is precisely the failure the index exists to prevent.
+    if (lead.consentEvidenceRef) {
+      const existing = this.leads.find(
+        (l) => l.consentEvidenceRef === lead.consentEvidenceRef,
+      );
+      if (existing) {
+        return {
+          ok: false,
+          duplicateEvidenceRef: true,
+          id: existing.id,
+          error: "This lead has already been captured.",
+        };
+      }
+    }
     const id = `lead_${++this.seq}`;
     this.leads.push({ ...lead, id });
     // Visible in dev so we can confirm the flow without a DB.
@@ -210,6 +296,10 @@ class MemoryLeadStore implements LeadStore {
 
   async cohortFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.cohort ?? null;
+  }
+
+  async emailFor(leadId: string): Promise<string | null> {
+    return this.leads.find((l) => l.id === leadId)?.email ?? null;
   }
 
   async assignCohortIfUnset(
@@ -273,6 +363,10 @@ export class SupabaseLeadStore implements LeadStore {
         // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
         // there is no lead without a year to fall back for.
         tax_year: lead.taxYear,
+        // Stated-vs-assumed provenance for tax_year (see Lead). `?? null` because this
+        // insert names its columns — an omitted key is silently dropped, and NULL means
+        // "predates this column", distinct from an explicit 'assumed'.
+        tax_year_source: lead.taxYearSource ?? null,
         tax_region: lead.taxRegion ?? null,
         // Capture-only capital items (see Lead). Must be listed here explicitly —
         // this insert names its columns, so an omitted field is silently dropped.
@@ -286,6 +380,22 @@ export class SupabaseLeadStore implements LeadStore {
       .single();
 
     if (error) {
+      // A repeat consent event, not a fault: the row is already there. Report it as
+      // such, with the existing row's id, so the caller can recognise its own earlier
+      // run instead of re-doing the work (and re-messaging the subbie). Deliberately
+      // an INSERT that is allowed to fail rather than an upsert — an upsert would
+      // succeed silently and destroy exactly this signal.
+      if (isDuplicateEvidenceRef(error) && lead.consentEvidenceRef) {
+        const existingId = await this.idForConsentEvidenceRef(
+          lead.consentEvidenceRef,
+        );
+        return {
+          ok: false,
+          duplicateEvidenceRef: true,
+          id: existingId ?? undefined,
+          error: "This lead has already been captured.",
+        };
+      }
       console.error("[leads] supabase insert failed", error.message);
       return {
         ok: false,
@@ -294,6 +404,28 @@ export class SupabaseLeadStore implements LeadStore {
     }
 
     return { ok: true, id: String(data.id) };
+  }
+
+  /**
+   * The id of the row already holding `consentEvidenceRef`, or null.
+   *
+   * Only ever called after the unique index has proved such a row exists, so a null
+   * here means the re-read itself failed (a transient error, or the row was deleted
+   * between the two statements). The caller must treat that as "duplicate, id unknown"
+   * and still not send anything.
+   */
+  private async idForConsentEvidenceRef(ref: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("id")
+      .eq("consent_evidence_ref", ref)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] duplicate lookup failed", error.message);
+      return null;
+    }
+    return data?.id ? String(data.id) : null;
   }
 
   /**
@@ -314,6 +446,28 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.cohort as string | null) ?? null;
+  }
+
+  /**
+   * Read just the email. Selects that single column for the same reason as
+   * `cohortFor`: the sign-in-link route has no use for a lead's name, mobile or
+   * consent record, only the address `signInWithOtp` sends to. A missing row
+   * returns null rather than raising — the caller treats an unknown lead
+   * identically to a lead with no email on file, which is what keeps a bogus
+   * upload token indistinguishable from a real one.
+   */
+  async emailFor(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("email")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[leads] email lookup failed", error.message);
+      return null;
+    }
+    return (data?.email as string | null) ?? null;
   }
 
   async assignCohortIfUnset(

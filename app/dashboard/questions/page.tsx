@@ -13,8 +13,10 @@
 
 import { notFound, redirect } from "next/navigation";
 import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
+import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
@@ -24,9 +26,14 @@ import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
+// CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
+// upload link ("We're going through your statements") — reused here rather
+// than writing new copy, per Task 13.
+import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { editableAnswers } from "@/lib/live-questions/editable-answers";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorisationStore } from "@/lib/recompute/authorisation-store";
@@ -35,6 +42,29 @@ import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The panel that stands in for the figure while `loadCaseProposals` reports
+ * `awaiting_processing` — shown ALONGSIDE the question runner, never instead of
+ * it (see the long comment at its call site for why the runner keeps rendering).
+ *
+ * Reuses `CASE_STAGE_COPY.checking` verbatim, the same wording CaseProgress
+ * already shows on the pre-account upload link, so this state never grows copy
+ * of its own and the two surfaces cannot drift.
+ */
+function CheckingNotice() {
+  const { title, body } = CASE_STAGE_COPY.checking;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">
+        <p>{body}</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default async function QuestionsPage({
   searchParams,
@@ -104,7 +134,36 @@ export default async function QuestionsPage({
     );
   }
 
+  // Statements were uploaded but have not become claims yet (unreconciled,
+  // incomplete, or not yet categorised — see case-proposals.ts).
+  //
+  // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
+  // version returned the "checking" card here and rendered nothing else, which
+  // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
+  // asks turnover_declared, use_of_home_hours, cis_materials_declared,
+  // disposal_proceeds and vehicle_roster UNCONDITIONALLY — none of them derive
+  // from a proposal — so blocking the runner stranded the subbie on questions
+  // they could have answered while their statements sat in the queue. It also
+  // put this page in direct contradiction with app/dashboard/page.tsx, which
+  // counts those same questions and offers "Answer them now": the overview's
+  // count and the runner it links to must never disagree, and keeping the
+  // runner is what makes the count TRUE rather than something to hide.
+  //
+  // What must NOT survive this state is the FIGURE: a recompute here would omit
+  // every bank-derived expense and understate the refund without the customer
+  // ever seeing anything was missing. So `AuthorisationFlow` is withheld and
+  // the same "checking" progress copy the pre-account upload link already uses
+  // stands in its place, explaining why. The server-side guard in
+  // POST /api/dashboard/authorise refuses this state too — that is the backstop,
+  // not the only guard.
+  const awaitingProcessing = loaded.kind === "awaiting_processing";
+
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+  // The batch a payment's `sourceFileIndex` indexes into, so the subbie can open the
+  // statement behind a figure. Null in every state but `ready`: there is then no
+  // reconciled batch, so no document to address — and an index into the wrong batch
+  // would open a real file of theirs with nothing on screen to reveal the mix-up.
+  const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
   const questions = buildQuestions(proposals, answers, locks, knownVehicles);
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
@@ -117,6 +176,61 @@ export default async function QuestionsPage({
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
   if (questions.length === 0) {
+    // Has this lead already authorised? Read ONCE for the whole all-answered
+    // branch, because it gates two different things now: the authorise control
+    // (a second press would write a duplicate row and take a second payment) and
+    // the change-an-answer panel below.
+    //
+    // ⚠️ WHY IT GATES EDITING TOO. `return_authorisations` SNAPSHOTS the figures
+    // at the moment of authorisation. Changing an answer afterwards cannot alter
+    // that snapshot, so it would leave the screen showing a figure the customer
+    // never authorised, sitting above a record of one they did — with nothing to
+    // say which is which. Changing an authorised return is a support
+    // conversation, not a form.
+    const alreadyAuthorised =
+      (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
+      null;
+
+    // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
+    // button lives in the runner's component state, and the runner is exactly
+    // what this branch does NOT render, so reaching the end used to mean losing
+    // every route back to an earlier figure. Derived here instead, which is also
+    // what makes it survive a reload and a different device.
+    //
+    // A pure call over data already read above: no query, and `editableAnswers`
+    // probes `buildQuestions` rather than rebuilding question shapes (see its
+    // doc for why that distinction is the whole design).
+    const editable = alreadyAuthorised
+      ? []
+      : editableAnswers({ proposals, answers, locks, knownVehicles });
+
+    const changePanel =
+      editable.length === 0 ? null : (
+        <ChangeAnswerPanel leadId={selectedCase.leadId} editable={editable} />
+      );
+
+    // Everything asked has been answered — but with statements still unprocessed
+    // there is no figure we would stand behind, so the authorise control never
+    // appears and the "checking" copy takes its place. This is the ONLY branch
+    // that state suppresses; the runner above it renders as normal.
+    if (awaitingProcessing) {
+      return (
+        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <CheckingNotice />
+          {/* Offered even here: the case-level figures were answerable while the
+              statements queued, so a typo in one is fixable now rather than after
+              a wait the customer cannot see the end of. */}
+          <StatementOpenerProvider
+            leadId={selectedCase.leadId}
+            batchId={sourceBatchId}
+          >
+            {changePanel}
+          </StatementOpenerProvider>
+        </main>
+      );
+    }
+
     // Everything asked has been answered, so this is where the figure itself
     // belongs — the step that turns answers into a number the customer can see.
     // Recompute REFUSES rather than approximating, so each refusal falls back
@@ -152,39 +266,47 @@ export default async function QuestionsPage({
         (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
           null;
 
-      // Has this lead already authorised? The "done" state lived only in
-      // AuthorisationFlow's client state, so a reload used to bring the
-      // authorise button back with no sign the customer had already authorised
-      // and been charged — and pressing it again took a second £10. Read here,
-      // server-side, and passed in: the component never queries anything.
-      const alreadyAuthorised =
-        (await getAuthorisationStore().latestForLead(selectedCase.leadId)) !==
-        null;
+      // The "done" state lived only in AuthorisationFlow's client state, so a
+      // reload used to bring the authorise button back with no sign the customer
+      // had already authorised and been charged — and pressing it again took a
+      // second payment. `alreadyAuthorised` is read once at the top of this
+      // branch and passed in: the component never queries anything.
 
       return (
         <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <AuthorisationFlow
+          {/* Wraps the summary so each confirmed payment can link to its source
+              document — the same capability the question flow below gets. */}
+          <StatementOpenerProvider
             leadId={selectedCase.leadId}
-            result={outcome.result}
-            applied={applied}
-            // Run HERE, not in the component, which never runs the check
-            // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
-            // live rather than always-empty: a case whose claims trip Aaron's
-            // thresholds gets the "please double-check these" screen in place of
-            // the authorise button, and answering it is what lets the charge fire.
-            flags={runSecondCheck(outcome.result, applied.confirmed)}
-            needsCard={needsCard}
-            alreadyAuthorised={alreadyAuthorised}
-            // The onward step, offered only once the paper-post flow is live —
-            // the flag is read HERE, server-side, because the component never
-            // reads one. Null keeps the post-authorise screen exactly as it was.
-            preparedReturnHref={
-              PAPER_POST_FLOW_ENABLED
-                ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-                : null
-            }
-          />
+            batchId={sourceBatchId}
+          >
+            <AuthorisationFlow
+              leadId={selectedCase.leadId}
+              result={outcome.result}
+              applied={applied}
+              // Run HERE, not in the component, which never runs the check
+              // itself. SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
+              // live rather than always-empty: a case whose claims trip Aaron's
+              // thresholds gets the "please double-check these" screen in place of
+              // the authorise button, and answering it is what lets the charge fire.
+              flags={runSecondCheck(outcome.result, applied.confirmed)}
+              needsCard={needsCard}
+              alreadyAuthorised={alreadyAuthorised}
+              // The onward step, offered only once the paper-post flow is live —
+              // the flag is read HERE, server-side, because the component never
+              // reads one. Null keeps the post-authorise screen exactly as it was.
+              preparedReturnHref={
+                PAPER_POST_FLOW_ENABLED
+                  ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+                  : null
+              }
+            />
+            {/* BELOW the figure, and below the authorise control. It is a
+                correction path, not the main action — and it is absent entirely
+                once authorised, since the snapshot cannot be re-cut. */}
+            {changePanel}
+          </StatementOpenerProvider>
         </main>
       );
     }
@@ -203,6 +325,15 @@ export default async function QuestionsPage({
             </p>
           </CardContent>
         </Card>
+        {/* The branch that most needs it: this is where `recompute` REFUSED
+            rather than approximating, and one of its refusals — a missing
+            turnover — is an answer the customer can fix from right here. */}
+        <StatementOpenerProvider
+          leadId={selectedCase.leadId}
+          batchId={sourceBatchId}
+        >
+          {changePanel}
+        </StatementOpenerProvider>
       </main>
     );
   }
@@ -210,10 +341,22 @@ export default async function QuestionsPage({
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-      <LiveQuestionsFlow
+      {/*
+        ABOVE the runner while statements are still being processed: the questions
+        below are answerable now, but the customer needs to know why answering them
+        all will not immediately produce a figure. Nothing is hidden — only the
+        authorise control is withheld, and it lives on the all-answered branch above.
+      */}
+      {awaitingProcessing ? <CheckingNotice /> : null}
+      <StatementOpenerProvider
         leadId={selectedCase.leadId}
-        initialQuestions={questions}
-      />
+        batchId={sourceBatchId}
+      >
+        <LiveQuestionsFlow
+          leadId={selectedCase.leadId}
+          initialQuestions={questions}
+        />
+      </StatementOpenerProvider>
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
   areBankFeedRoutesEnabled,
   BANK_FEED_ENABLED,
@@ -110,7 +111,9 @@ describe("token lifetimes", () => {
   });
 
   it("expires the connect link sooner than a CIS upload link — it grants bank access", () => {
-    // UPLOAD_TOKEN_TTL_HOURS is 336 (14 days) in config/uploads.ts.
-    expect(CONNECT_LINK_TTL_HOURS).toBeLessThan(336);
+    // Compares against the real constant, not a hardcoded copy of its value, so this
+    // keeps enforcing the invariant even as UPLOAD_TOKEN_TTL_HOURS changes (336 → 2160
+    // on 2026-08-28) instead of silently degrading into a check against a stale number.
+    expect(CONNECT_LINK_TTL_HOURS).toBeLessThan(UPLOAD_TOKEN_TTL_HOURS);
   });
 });

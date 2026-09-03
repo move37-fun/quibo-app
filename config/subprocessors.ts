@@ -301,6 +301,19 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // back to "planned" to make it tidy — only if the charge path is genuinely closed
     // again, which now takes BOTH `INTRODUCTORY_PRICING_ACTIVE` false (shutting the
     // launch cohort out) AND `PAID_COHORT_ASSIGNMENT_ENABLED` false.
+    //
+    // ⚠️ TWO PREMISES ABOVE HAVE SINCE MOVED, and the conclusion is unchanged by both
+    // — recorded so nobody re-derives "planned" from the newer state. (1) `payments`
+    // is no longer 0 on quibo-live (2 rows at 1 Sep 2026, both rehearsals), so the
+    // "before the first card arrives" caveat has simply expired. (2) The £10 launch
+    // offer CLOSED on 29 Aug 2026: `PAID_COHORT_ASSIGNMENT_ENABLED` is now TRUE and
+    // `LAUNCH_COHORT_ALLOWANCE` is 0, so every new lead resolves to PAID_COHORT and
+    // is charged the £49/£99 bands. The competing "wait for the paid-cohort gate"
+    // argument is therefore moot rather than refuted — that gate is open, and this
+    // disclosure preceded it, which is the order it needed to be in. Closing the
+    // charge path again would now take `PAID_COHORT_ASSIGNMENT_ENABLED` false AND
+    // `INTRODUCTORY_PRICING_ACTIVE` false — note the first of those, alone, reopens
+    // the £10 rather than closing anything.
     status: "active",
     registrationNumber: "08480771",
     confirmed: true,
@@ -311,6 +324,84 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     // of a data subject as the safeguard.
     verifiedAgainst:
       "Stripe privacy policy, International Data Transfers and US Consumer Privacy Notice sections: UK IDTA relied on for UK transfers. Entity confirmed as Companies House 08480771.",
+  },
+  {
+    name: "n8n GmbH",
+    // Watches the Google Sheet that Meta's Instant Form / Google Sheets
+    // integration writes to, and calls POST /api/leads/from-lead-form. Every
+    // Facebook lead's name, phone number and email address therefore transits
+    // n8n's infrastructure before it reaches Quibo.
+    //
+    // n8n CLOUD, not self-hosted — confirmed by Gabriel, 28 Aug 2026.
+    // Self-hosted would not make n8n a sub-processor at all (the workflow
+    // would run on our own infrastructure); do not soften or remove this
+    // entry if the deployment model is ever assumed rather than checked
+    // against the live n8n workspace.
+    purpose:
+      "Lead-capture automation via n8n Cloud, forwarding your name, mobile number and email address from a Facebook lead form to Quibo",
+    // NAMES THE REGION as of 1 Sep 2026. This used to read plain "European
+    // Union", on the correct reasoning that no cited source named a hosting
+    // provider — n8n's Security page claims only "hosted in the European
+    // Union". A source now does: n8n staff, on n8n's own community forum,
+    // "We currently use Azure Germany West Central, which is Frankfurt am
+    // Main, Germany" (see verifiedAgainst).
+    //
+    // ⚠️ TREAT THIS AS WEAKER EVIDENCE THAN THE REST OF THIS ENTRY, and do not
+    // promote it to a contractual commitment. It is a forum answer, not the DPA
+    // or the Security page; it is dated 9 Jan 2023, nearly four years old; and
+    // its "currently" is explicitly time-bound. It also does not say whether
+    // every Cloud tenant is in that region, so it is a platform statement we
+    // are applying to our tenant. Re-check it if a customer ever relies on the
+    // region specifically, and prefer a written answer about OUR workspace.
+    location:
+      "Germany — Microsoft Azure Germany West Central, Frankfurt am Main",
+    // STILL third-country, and naming the region does NOT change that — this
+    // is the tempting wrong move, so it is spelled out. The classification
+    // rested on TWO unestablished facts, and the Frankfurt answer settles only
+    // the second:
+    //
+    //   1. whether n8n GmbH has a US parent or affiliate with support access
+    //      to the data — STILL NOT ESTABLISHED. The DPA's clause 8 names
+    //      subcontractors only generically, via a live list nobody has opened.
+    //   2. which physical region processes our data — now answered (Frankfurt),
+    //      on the weak, dated evidence flagged above.
+    //
+    // Fact 1 alone is sufficient to keep `third-country`, and it is the fact
+    // that actually bears on jurisdiction: access, not storage. Mirrors
+    // Supabase, which stays third-country despite EU storage. `adequate` would
+    // be the assumption this file's own header warns against ("storage inside
+    // an adequate jurisdiction does NOT by itself make a vendor adequate").
+    // Over-disclosing the safeguard is the safe direction; under-disclosing it
+    // is the Art. 13(1)(f) gap this file exists to close.
+    jurisdiction: "third-country",
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    status: "active",
+    registrationNumber: "HRB 212509 B",
+    confirmed: true,
+    verifiedAgainst:
+      "n8n's sample Data Processing Agreement (linked from n8n.io/legal/data-processing-agreement/, " +
+      "Data_Processing_Agreement_n8n_Sample_590c8d703d.pdf), clause 1.1: \"'n8n' means N8N GMBH " +
+      "trading as n8n incorporated and registered in Germany with company number HRB 212509 B " +
+      'whose registered office is at Novalisstraße 10, 10115 Berlin, Germany" — matching the ' +
+      "Imprint (n8n.io/imprint/) and the DPA's own page-footer entity block. Clause 7.1 names the " +
+      'safeguard: "the SCCs ... shall be considered a part of this Agreement ... For data ' +
+      "transfers subject to UK GDPR, the parties shall incorporate the UK Addendum to the SCCs " +
+      "issued by the UK Information Commissioner's Office\"; Appendix A states n8n's \"legal " +
+      'basis for Processing outside the EEA" as "Standard Contractual Clauses". Location recorded ' +
+      'as "Germany — Microsoft Azure Germany West Central, Frankfurt am Main". Two sources: ' +
+      "n8n's Security page (n8n.io/legal/security/), \"the data stored by the platform, is " +
+      'currently hosted in the European Union", which names no provider; and, for the region ' +
+      "and provider, an n8n staff answer on n8n's own community forum " +
+      '(community.n8n.io/t/n8n-cloud-hosting-location/21621), "We currently use Azure Germany ' +
+      'West Central, which is Frankfurt am Main, Germany". THAT SECOND SOURCE IS WEAKER THAN ' +
+      "the rest of this entry and is labelled as such: a forum post rather than the DPA or a " +
+      'legal page, dated 9 Jan 2023, phrased "currently", and silent on whether it holds for ' +
+      "every Cloud tenant. Recorded `third-country` rather than `adequate` because ONE fact " +
+      "remains NOT established: whether n8n GmbH has a US parent or affiliate with support " +
+      "access to the data (the DPA's clause 8 names subcontractors only generically, via a live " +
+      "list this check did not open). That fact concerns ACCESS rather than storage, so knowing " +
+      "the region does not answer it. Deployment model — n8n CLOUD, not self-hosted — confirmed " +
+      "by Gabriel on 28 Aug 2026; region corrected on 1 Sep 2026.",
   },
 ];
 

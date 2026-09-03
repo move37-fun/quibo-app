@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UploadFile } from "@/lib/uploads/files";
-import { memoryCisDocumentStore } from "./store";
+import {
+  cisFileMetadata,
+  MemoryCisDocumentStore,
+  memoryCisDocumentStore,
+} from "./store";
 
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
 const pdf = (): UploadFile => ({
@@ -100,5 +104,134 @@ describe("MemoryCisDocumentStore.submitCisDocuments (identity fields)", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("MemoryCisDocumentStore.revokeUploadLink", () => {
+  it("treats a revoked token as expired, not as valid", async () => {
+    // A fresh instance, not the shared singleton, so this test's token can't
+    // collide with tokens minted by other tests in this file.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_1");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    expect((await store.resolveToken(token)).status).toBe("valid");
+
+    await store.revokeUploadLink("lead_1");
+
+    // "expired" rather than a new status: the customer-facing copy must not
+    // distinguish a revoked link from a lapsed one, and MessagePanel already
+    // renders the friendly explanation for expired.
+    expect((await store.resolveToken(token)).status).toBe("expired");
+  });
+
+  it("is idempotent and reports the count of rows it newly revoked", async () => {
+    const store = new MemoryCisDocumentStore();
+    await store.createUploadLink("lead_2");
+    await store.createUploadLink("lead_2");
+    await store.createUploadLink("other-lead");
+
+    const first = await store.revokeUploadLink("lead_2");
+    expect(first).toEqual({ ok: true, revoked: 2 });
+
+    // Revoking again finds nothing left to revoke — already-revoked rows don't
+    // get re-counted, and the other lead's link is untouched.
+    const second = await store.revokeUploadLink("lead_2");
+    expect(second).toEqual({ ok: true, revoked: 0 });
+  });
+
+  it("also closes the bank-statement door for a revoked token", async () => {
+    // findLeadForUnexpiredToken deliberately ignores submitted_at (bank statements
+    // are repeatable through the same link), but revocation is an off-switch for
+    // the WHOLE link, not just the single-use CIS submission, so it must gate this
+    // path too.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_3");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    expect(await store.findLeadForUnexpiredToken(token)).toBe("lead_3");
+
+    await store.revokeUploadLink("lead_3");
+
+    expect(await store.findLeadForUnexpiredToken(token)).toBeNull();
+  });
+
+  it("refuses submitCisDocuments on a revoked token — the door revocation exists for", async () => {
+    // The gap this test exists to close: resolveToken honoured revocation, but
+    // submitCisDocuments (which POST /api/cis-documents/submit calls with NO
+    // resolveToken pre-check) did not, so a revoked link could still accept UTR, NI,
+    // date of birth, address, phone and files. This asserts the actual PII-accepting
+    // write refuses a revoked token, not just the classification the upload page reads.
+    const store = new MemoryCisDocumentStore();
+    const { link } = await store.createUploadLink("lead_4");
+    // biome-ignore lint/style/noNonNullAssertion: createUploadLink succeeded, so link is present
+    const token = link!.split("/upload/")[1];
+
+    await store.revokeUploadLink("lead_4");
+
+    const result = await store.submitCisDocuments({
+      token,
+      ...identity,
+      files: [pdf()],
+    });
+
+    expect(result.ok).toBe(false);
+    // Same non-revealing message as expired/used — the caller must not be able to tell
+    // a revoked link apart from any other kind of invalid one.
+    expect(result.error).toBe(
+      "This link has already been used or has expired. Ask Quibo for a fresh one.",
+    );
+  });
+});
+
+/**
+ * cis_documents carried NO file metadata at all until 1 Sep 2026 — files were
+ * enumerated by listing the bucket, so there was no size, no MIME and no record
+ * once an object was gone. This helper closes that, and the risk worth pinning is
+ * DRIFT: it exists to mirror lib/bank-statements/store.ts's `fileMetadata` field
+ * for field, so a reader that handles one shape handles both. Dropping `size`
+ * here — the field this was added for — would be silent, because nothing displays
+ * it yet.
+ */
+describe("cisFileMetadata", () => {
+  it("records name, type, size and path — never the bytes", () => {
+    const meta = cisFileMetadata(
+      {
+        name: "october.pdf",
+        type: "application/pdf",
+        size: 20_480,
+        bytes: new Uint8Array([1, 2, 3]),
+      },
+      "lead-1/tok-1/october.pdf",
+    );
+
+    expect(meta).toEqual({
+      name: "october.pdf",
+      type: "application/pdf",
+      size: 20_480,
+      path: "lead-1/tok-1/october.pdf",
+    });
+    // The bytes must never reach a column: this row is metadata about storage,
+    // not a second copy of the document.
+    expect(Object.keys(meta)).not.toContain("bytes");
+  });
+
+  it("sanitises the filename, so the stored name matches the stored path", () => {
+    const meta = cisFileMetadata(
+      {
+        name: "../../etc/pass wd.pdf",
+        type: "application/pdf",
+        size: 1,
+        bytes: new Uint8Array(),
+      },
+      "lead-1/tok-1/whatever.pdf",
+    );
+
+    // The upload path is built from sanitiseFilename(file.name), so recording the
+    // RAW name here would put a name in the row that addresses no object.
+    expect(meta.name).not.toContain("..");
+    expect(meta.name).not.toContain("/");
   });
 });

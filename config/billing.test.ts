@@ -143,10 +143,17 @@ describe("cohortForServedCount", () => {
     }
   });
 
+  // The "below the allowance" leg is guarded rather than deleted: with the launch
+  // offer closed the allowance is 0, so every non-negative count is at or past it and
+  // there is no below-case left to assert. A negative served count is not a valid
+  // input (`resolveCohortForLead` refuses one), so asserting on `0 - 1` here would
+  // pass while testing nothing. Reopening the offer restores the leg automatically.
   it("promotes at the allowance, inclusively, once the paid cohort is open", () => {
-    expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE - 1, true)).toBe(
-      LAUNCH_COHORT,
-    );
+    if (LAUNCH_COHORT_ALLOWANCE > 0) {
+      expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE - 1, true)).toBe(
+        LAUNCH_COHORT,
+      );
+    }
     expect(cohortForServedCount(LAUNCH_COHORT_ALLOWANCE, true)).toBe(
       PAID_COHORT,
     );
@@ -155,30 +162,40 @@ describe("cohortForServedCount", () => {
     );
   });
 
-  it("puts an empty ledger on the launch price, not the bands", () => {
-    expect(cohortForServedCount(0, true)).toBe(LAUNCH_COHORT);
+  // ⚠️ INVERTED 29 AUG 2026, and the old title is worth seeing next to the new one:
+  // this read "puts an empty ledger on the launch price, not the bands". That was the
+  // behaviour the £10 rested on — a lead arriving before anyone had been served got
+  // the discount — and closing the offer is exactly what removes it.
+  it("puts an empty ledger on the bands, now the launch offer is closed", () => {
+    expect(cohortForServedCount(0, true)).toBe(PAID_COHORT);
   });
 
-  // Pinned so a "tidy-up" cannot quietly change how many clients get the launch
-  // price, and so the gate's default is asserted rather than assumed above.
-  it("keeps the allowance at 20 and the promotion gate shut", () => {
-    expect(LAUNCH_COHORT_ALLOWANCE).toBe(20);
-    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(false);
+  // Pinned so a "tidy-up" cannot quietly reopen the £10. BOTH lines are load-bearing:
+  // either one on its own puts every new lead back on the launch price.
+  it("keeps the launch offer closed and the promotion gate open", () => {
+    expect(LAUNCH_COHORT_ALLOWANCE).toBe(0);
+    expect(PAID_COHORT_ASSIGNMENT_ENABLED).toBe(true);
   });
 
-  // ⚠️ THE NET EFFECT OF THE TWO CHANGES THAT LANDED ON 19 AUG 2026, which point in
-  // opposite directions and are easy to reason about separately and get wrong
-  // together: pricing the launch cohort at £10 made money movable, while gating the
-  // promotion stopped the bands being handed out. Asserted end to end here because
-  // no single constant states it — the only price currently reachable is £10.
-  it("makes £10 the ONLY price a real lead can be charged today", () => {
-    const assigned = cohortForServedCount(
-      9_999,
-      PAID_COHORT_ASSIGNMENT_ENABLED,
-    );
-    expect(assigned).toBe(LAUNCH_COHORT);
-    expect(isBillingEligible(assigned)).toBe(true);
-    expect(feeToChargePence(assigned, 250_000)).toBe(INTRODUCTORY_FEE_AMOUNT);
+  // ⚠️ THE NET EFFECT, asserted end to end because no single constant states it.
+  // REPLACES "makes £10 the ONLY price a real lead can be charged today", which was
+  // true from 19 Aug 2026 until Rich ended the £10 in the "Update" thread on 29 Aug.
+  // Note what is deliberately NOT asserted: that the £10 is unreachable. It remains a
+  // real price for a lead ALREADY holding the launch cohort, because assignment is
+  // write-once — closing the offer stops it being handed out, it reprices nobody.
+  it("makes the published bands the price a NEW lead is charged, at any count", () => {
+    for (const served of [0, 1, LAUNCH_COHORT_ALLOWANCE, 9_999]) {
+      const assigned = cohortForServedCount(
+        served,
+        PAID_COHORT_ASSIGNMENT_ENABLED,
+      );
+      expect(assigned).toBe(PAID_COHORT);
+      expect(isBillingEligible(assigned)).toBe(true);
+      expect(feeToChargePence(assigned, 250_000)).toBe(QUIBO_FEE_AMOUNT);
+      expect(feeToChargePence(assigned, 50_000)).toBe(
+        QUIBO_FEE_LOWER_BAND_AMOUNT,
+      );
+    }
   });
 });
 

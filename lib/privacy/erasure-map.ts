@@ -122,6 +122,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
 
   // ---- No foreign key: nothing touches these -----------------------------
   {
+    name: "auth.users",
+    kind: "table",
+    linkedBy: "email (no FK — matched, not referenced)",
+    disposition: "explicit",
+    why: "The Facebook lead-form automation pre-creates this account at intake, before the subbie ever meets a signup form, so it exists for every such lead — including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session. ⚠️ KNOWN RESIDUE, DOCUMENTED RATHER THAN FIXED: createCustomerAccount runs BEFORE the lead insert (lib/lead-form/intake.ts), so a save failure leaves an auth.users row with NO leads row at all. This entry matches on email, so an erasure request that starts from a lead cannot find it — there is nothing to start from. Such a row holds only the email and the name from the form, and the erasure mechanism (still unbuilt — docs/consent-withdrawal.md) will have to sweep auth.users by email independently of `leads` rather than deriving the address from one.",
+  },
+  {
     name: "parsed_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",
@@ -174,6 +181,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   },
 
   // ---- Must be retained --------------------------------------------------
+  {
+    name: "whatsapp_consent_events",
+    kind: "table",
+    linkedBy: "lead_id (no FK) + contact_e164",
+    disposition: "retain",
+    why: "RETAIN, and this is the entry whose reasoning inverts. It is the SUPPRESSION RECORD: deleting it would forget that this person replied STOP, so the next cohort import would message them again — the erasure itself would cause the breach it was meant to honour. Kept under Art. 17(3)(b), the same footing as admin_audit_log. Holds a phone number and no other identity data, which is the minimum needed to keep honouring the refusal, and lib/whatsapp/opt-in-lookup.ts reads it by number precisely so a STOP still binds when no lead row survives.",
+  },
   {
     name: "admin_audit_log",
     kind: "table",

@@ -140,11 +140,30 @@ export async function POST(request: Request) {
     loadCaseProposals(selectedCase.leadId),
   ]);
 
-  // A read outage must not authorise a figure computed over a partial set: the
-  // missing proposals would simply be absent from box 20, an under-claim that
-  // reconciles against everything else on the row.
-  if (loaded.kind === "unavailable") {
-    return NextResponse.json({ error: "unavailable" }, { status: 503 });
+  // A figure computed with no proposals omits every bank-derived expense, which
+  // RAISES taxable profit and LOWERS the refund. The customer cannot see that
+  // anything is missing, and the charge fires on this request — so refuse rather
+  // than let them pay for an understated return.
+  //
+  // Two distinct `CaseProposals` kinds land here, and both refuse: `unavailable`
+  // (a read outage — the missing proposals would simply be absent from box 20,
+  // an under-claim that reconciles against everything else on the row) and
+  // `awaiting_processing` (statements were uploaded but never became claims —
+  // not categorised yet, unreconciled, or an incomplete batch). `none` does NOT
+  // refuse: it means nothing was ever uploaded, and a labour-only subbie is
+  // entitled to authorise a return with no bank-derived expenses. Guarding on
+  // `kind !== "ready"` here would be exactly backwards.
+  //
+  // 409, matching the second-check flag refusal: this is a "not yet", not a
+  // permanent rejection. It clears on its own once the categorise pass runs.
+  // Deliberately NOT acknowledgeable — unlike a second-check flag, there is no
+  // judgement for the customer to exercise here. They cannot know what is
+  // missing, so there is nothing for `acknowledgedFlagCodes` to name.
+  if (loaded.kind === "awaiting_processing" || loaded.kind === "unavailable") {
+    return NextResponse.json(
+      { error: "statements_awaiting_processing" },
+      { status: 409 },
+    );
   }
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
 

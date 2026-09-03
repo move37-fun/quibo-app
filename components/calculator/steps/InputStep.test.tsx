@@ -94,15 +94,24 @@ describe("InputStep", () => {
     expect(trigger.textContent).not.toContain("rest_of_uk");
   });
 
-  it("sizes the money fields for the flow, not base-nova's dense default", () => {
+  it("gives every money field the stock Input, hero included", () => {
+    // Three passes of history in one assertion. Both fields carried
+    // `data-size="lg"`; then Input lost its size axis and the hero kept
+    // `h-12 text-lg` through a `scale="hero"` prop; then that went too, on
+    // 1 Sep 2026, and the prop with it — it existed solely to produce that class.
+    //
+    // Asserted as the ABSENCE of a bespoke height rather than the presence of h-8,
+    // because what regresses here is someone re-adding an override to make the
+    // first screen's figure feel bigger. jsdom computes no layout, so a measured
+    // height would be 0 for both and would pass on the bug.
     render(<Harness />);
-    // The hero figure goes beyond `lg` deliberately; the optional ones are plain lg.
-    expect(
-      screen.getByPlaceholderText("e.g. 42,000").getAttribute("data-size"),
-    ).toBe("lg");
+    const hero = screen.getByPlaceholderText("e.g. 42,000").className;
+    expect(hero).not.toContain("h-12");
+    expect(hero).not.toContain("text-lg");
+
     fireEvent.click(disclosure());
-    expect(
-      screen.getByPlaceholderText("e.g. 8,400").getAttribute("data-size"),
-    ).toBe("lg");
+    expect(screen.getByPlaceholderText("e.g. 8,400").className).not.toContain(
+      "h-12",
+    );
   });
 });

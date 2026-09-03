@@ -92,10 +92,29 @@ export function normaliseNarrative(description: string): string {
  */
 export function groupMoneyOut(
   statements: readonly Reconciled<ParsedBankStatement>[],
+  /**
+   * Optional: which file of the batch each statement came from, as an INDEX into that
+   * batch's file list, so a line can point back at its source document. Called once
+   * per statement, not per transaction.
+   *
+   * A RESOLVER RATHER THAN A FIELD ON THE STATEMENT. `ParsedBankStatement` carries
+   * transcribed content and no file identity, and it is what gets stored — so the
+   * caller that happens to know the ordering passes it in, and callers that do not are
+   * unaffected. Two callers know, and both learn it the same way: `loadBatchReview`
+   * and `loadCaseProposals`, because `summariseParsedFiles` returns statuses
+   * index-aligned with the batch's own file list.
+   */
+  resolveSourceIndex?: (
+    statement: Reconciled<ParsedBankStatement>,
+  ) => number | null,
 ): readonly MerchantGroup[] {
   const byKey = new Map<string, { example: string; lines: CandidateLine[] }>();
 
   for (const statement of statements) {
+    // Resolved once per statement: every line in it shares a source, and calling the
+    // resolver per transaction would be the same lookup a few hundred times.
+    const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
+
     for (const transaction of statement.transactions) {
       if (transaction.moneyOutPence === null) continue;
 
@@ -105,6 +124,7 @@ export function groupMoneyOut(
         date: transaction.date,
         description: transaction.description,
         moneyOutPence: transaction.moneyOutPence,
+        sourceFileIndex,
       };
 
       if (existing) existing.lines.push(line);

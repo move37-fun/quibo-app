@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
+import { CaseDocuments } from "@/components/dashboard/CaseDocuments";
 import { CaseOverview } from "@/components/dashboard/CaseOverview";
 import { CaseStatementUpload } from "@/components/dashboard/CaseStatementUpload";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
@@ -27,6 +28,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
+import { loadCaseDocuments } from "@/lib/dashboard/documents";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -147,7 +149,7 @@ export default async function DashboardPage({
   // use-of-home question reachable at all. At First-20 volumes (≤12 statements)
   // the arithmetic is trivial.
   const store = getLiveQuestionStore();
-  const [loaded, answers, locks, knownVehicles, authorisation] =
+  const [loaded, answers, locks, knownVehicles, authorisation, documents] =
     await Promise.all([
       loadCaseProposals(selectedCase.leadId),
       store.listAnswers(selectedCase.leadId),
@@ -160,6 +162,10 @@ export default async function DashboardPage({
       // same round-trip as the four above, so the overview costs no extra
       // latency for knowing where the customer actually is.
       getAuthorisationStore().latestForLead(selectedCase.leadId),
+      // What they have already sent us. In the same round-trip as the rest, so the
+      // list costs no extra latency, and it never throws — a failed read renders as
+      // "we couldn't load these", never as "you have sent us nothing".
+      loadCaseDocuments(selectedCase.leadId),
     ]);
 
   if (loaded.kind === "unavailable") {
@@ -212,6 +218,14 @@ export default async function DashboardPage({
         thing to do next. Always rendered — see CaseStatementUpload on why there
         is no "already uploaded" state to hide it behind.
       */}
+      {/*
+        ABOVE the upload form, because it answers the question a returning subbie
+        actually arrives with — "did my statements get through, and which months
+        have I already done?" — and that answer changes whether they upload again.
+        Renders nothing when they have sent nothing and no read failed, so it never
+        sits above the upload card as an empty box.
+      */}
+      <CaseDocuments leadId={selectedCase.leadId} documents={documents} />
       <CaseStatementUpload leadId={selectedCase.leadId} />
     </main>
   );

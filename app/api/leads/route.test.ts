@@ -147,6 +147,20 @@ describe("POST /api/leads — the WhatsApp permission rides the main consent", (
 });
 
 /**
+ * Task 4: taxYearSource distinguishes an answered year from a defaulted one. This
+ * endpoint is the calculator's own capture step — the year came off a selector the
+ * subbie used — so it must always write 'stated'. The Facebook lead-form path (a
+ * later task) is the one that writes 'assumed'.
+ */
+describe("POST /api/leads — the tax year is recorded as stated", () => {
+  it("records a web capture's tax year as stated, not assumed", async () => {
+    const res = await POST(post(body({ taxYear: "2025/26" })));
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({ taxYearSource: "stated" });
+  });
+});
+
+/**
  * TRIPWIRE, not a feature test: /api/leads records a WhatsApp permission purely on the
  * strength of WEB_CONSENT_STATEMENT.text naming the channel. If a future rewording drops
  * "WhatsApp" from that sentence, `whatsappOptIn: true` above becomes an unfounded record —

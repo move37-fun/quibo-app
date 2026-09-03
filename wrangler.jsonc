@@ -139,6 +139,13 @@
         // on the Twilio account (ops, outside the repo) — until then the toggle appears and
         // Twilio accepts the send, but messages won't actually deliver (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447728327316",
+        // Twilio Content SID of the APPROVED WhatsApp template the Facebook lead-form
+        // automation sends (non-secret). NOT SET YET — a Content SID is approved against
+        // one WhatsApp Business account, so production and staging need their own, and a
+        // staging SID here would send unapproved wording to real subbies. Until it is
+        // set, the intake still captures the lead, mints the upload link and audits it;
+        // only the message is skipped (messageSent: false) for a human to send by hand.
+        // "LEAD_FORM_TEMPLATE_SID": "HX…",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -247,6 +254,21 @@
         // (+447414145403); its SMS inbound webhook already points at the staging URL. NB:
         // UK SMS delivery also needs UK geo-permission on the Twilio account (see PHASE2.md).
         "TWILIO_SMS_FROM": "+447414145403",
+        // Twilio Content SID of the approved WhatsApp template for the Facebook
+        // lead-form automation (non-secret): lead_form_intake, en_GB, approved by Meta
+        // as UTILITY on 31 Aug 2026. Two positional variables — {{1}} first name,
+        // {{2}} upload link — matching what lib/lead-form/intake.ts sends. Unset ⇒ the
+        // intake still captures the lead and mints the link, and only the send is
+        // skipped (messageSent: false). See config/lead-form.ts.
+        //
+        // SET HERE FOR STAGING ONLY. Whether production can use the SAME sid is
+        // UNCONFIRMED: approval records are account-level with no per-WABA breakdown,
+        // and both UK senders are ONLINE under one Twilio account — consistent with a
+        // single WABA covering both, but not proof. Confirm in the Twilio console
+        // before filling in the production block; if it does turn out to be two WABAs,
+        // production needs its own sid and copying this one would send staging's
+        // wording to real subbies.
+        "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a

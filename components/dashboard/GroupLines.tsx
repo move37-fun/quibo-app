@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -11,6 +13,7 @@ import {
 } from "@/config/expense-categories";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
 import { formatPence } from "@/lib/statement-parse/money";
+import { useStatementOpener } from "./StatementOpener";
 
 /**
  * The individual payments behind a merchant group, behind a disclosure.
@@ -28,6 +31,13 @@ import { formatPence } from "@/lib/statement-parse/money";
  * Presentational only. It renders `group.lines`, which the parse step
  * transcribed and `groupMoneyOut` summed; it computes nothing and decides
  * nothing.
+ *
+ * The one thing it reaches for is the AMBIENT statement opener
+ * (`useStatementOpener`), which adds a "Statement" link to each payment when the
+ * page provided one. Taken from context rather than a prop because this component
+ * is mounted at eight call sites across the question flow and the authorisation
+ * summary, none of which are about documents — see StatementOpener.tsx. With no
+ * opener, or a line with no known source file, it renders exactly as before.
  *
  * `category` is REQUIRED, and required for a compliance reason rather than a
  * typing preference. Aaron's 10 Aug 2026 ruling is that the customer must be
@@ -87,40 +97,105 @@ export function GroupLines({
               // biome-ignore lint/suspicious/noArrayIndexKey: no stable id exists; list order is fixed (see comment above).
               key={`${line.date}-${line.moneyOutPence}-${i}`}
               data-slot="group-line"
-              className="flex justify-between gap-4 border-b border-border py-1 last:border-b-0"
+              className="flex flex-col border-b border-border py-1 last:border-b-0"
             >
-              <span className="text-muted-foreground">{line.date}</span>
-              {/* Raw bank narrative — rendered as text, never as markup. `title`
+              {/* The row itself. Wrapped in a column so a failed open can put its
+                  message underneath rather than squeezing into the row. */}
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">{line.date}</span>
+                {/* Raw bank narrative — rendered as text, never as markup. `title`
                   is a no-op on touch (this audience's device), so a long
                   narrative wraps onto a second line via `break-words` instead
                   of being truncated with no way to read the tail; `title`
                   stays for the pointer-device case where hover works. */}
-              <span
-                className="min-w-0 flex-1 break-words"
-                title={line.description}
-              >
-                {line.description}
-              </span>
-              <span data-slot="group-line-amount" className="tabular-nums">
-                {formatPence(line.moneyOutPence)}
-              </span>
-              {/* The classification, on the line rather than implied by the
+                <span
+                  className="min-w-0 flex-1 break-words"
+                  title={line.description}
+                >
+                  {line.description}
+                </span>
+                <span data-slot="group-line-amount" className="tabular-nums">
+                  {formatPence(line.moneyOutPence)}
+                </span>
+                {/* The classification, on the line rather than implied by the
                   surrounding question — this is what makes the total drillable
                   in the sense Aaron requires. An unrecognised id falls back to
                   the same wording as null: we can't name it, so we don't. */}
-              <span
-                data-slot="group-line-category"
-                className="shrink-0 text-muted-foreground"
-              >
-                {category === null
-                  ? "Not yet classified"
-                  : (expenseCategoryById(category)?.label ??
-                    "Not yet classified")}
-              </span>
+                <span
+                  data-slot="group-line-category"
+                  className="shrink-0 text-muted-foreground"
+                >
+                  {category === null
+                    ? "Not yet classified"
+                    : (expenseCategoryById(category)?.label ??
+                      "Not yet classified")}
+                </span>
+                {/* Lets the subbie check our transcription against their own
+                  statement — the document behind the figure, not just the figure. */}
+                <StatementLink fileIndex={line.sourceFileIndex ?? null} />
+              </div>
             </li>
           ))}
         </ul>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/**
+ * "Statement" link on one payment, opening the document it was transcribed from.
+ *
+ * A BUTTON, not an `<a href>`, because there is no URL until one is minted: the bucket
+ * is private, the signed URL lives 60 seconds, and minting it is an audited disclosure.
+ * A link would mean either minting one for every payment on every page load — hundreds
+ * of audit rows for documents nobody opened — or an anchor going nowhere.
+ *
+ * Renders nothing without a source file or an opener: a batch parsed before this
+ * shipped has no `sourceFileIndex`, and a page with no reconciled batch has nothing to
+ * address (see StatementOpener.tsx).
+ *
+ * The ERROR IS LOCAL to the payment that failed. A page-level banner would be wrong
+ * here — nothing the subbie was doing has been lost, only one document did not open,
+ * and the flow they are in is answering questions about their return.
+ */
+function StatementLink({ fileIndex }: { fileIndex: number | null }) {
+  const openStatement = useStatementOpener();
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // `=== null`, never a falsy test: 0 is the FIRST file of the batch and therefore the
+  // commonest value here, so `!fileIndex` would hide the link on most single-file
+  // uploads — the shape almost every subbie sends.
+  if (fileIndex === null || !openStatement) return null;
+
+  return (
+    <span className="shrink-0">
+      <Button
+        type="button"
+        variant="subtle-link"
+        size="xs"
+        disabled={opening}
+        onClick={() => {
+          setError(null);
+          setOpening(true);
+          openStatement(fileIndex)
+            .catch((cause: unknown) => {
+              // Only the opener's own vetted wording is shown. Anything else is a
+              // programming fault, and its message is not written for this audience.
+              setError(
+                cause instanceof Error && cause.message
+                  ? cause.message
+                  : "We couldn't open that statement. Please try again.",
+              );
+            })
+            .finally(() => setOpening(false));
+        }}
+      >
+        {opening ? "Opening…" : "Statement"}
+      </Button>
+      {error ? (
+        <span className="mt-0.5 block text-destructive text-xs">{error}</span>
+      ) : null}
+    </span>
   );
 }

@@ -59,9 +59,27 @@ sends only behind a confirm naming the cost. The guard is in the route, not just
 because curl still works and two tabs are two callers.
 
 **Still not built:** no lock (two tabs can both pass the guard before either writes a
-row), and CIS statement parsing is still unwired. A reconciled batch still feeds no
-return figure in practice: `lib/recompute/` now exists, but nothing mounts it, and its
-turnover input has to come from the CIS side that is not yet wired.
+row), and CIS statement parsing is still unwired.
+
+⚠️ **This paragraph used to continue "a reconciled batch still feeds no return figure in
+practice: `lib/recompute/` now exists, but nothing mounts it, and its turnover input has
+to come from the CIS side that is not yet wired." BOTH HALVES ARE FALSE**, and the second
+half is false in the dangerous direction, so neither should be repeated:
+
+- **`lib/recompute/` IS mounted.** `app/dashboard/questions/page.tsx` renders
+  `AuthorisationFlow` once `buildQuestions` returns empty, and `POST /api/dashboard/authorise`
+  recomputes server-side and snapshots the figures into `return_authorisations`.
+- **Turnover does NOT come from CIS statements, and must not.** Box 9 and box 38 are the
+  customer's own `turnover_declared` answer, read by `recomputeInputFromAnswers` — the only
+  producer of `RecomputeInput`. CIS statements cover CIS work ONLY, so deriving turnover from
+  them would omit any non-CIS income, understating profit and **overstating the refund**. The
+  same warning is stated at length on the answer type in
+  [lib/live-questions/types.ts](../../lib/live-questions/types.ts) and in the recompute
+  section of this file.
+
+The live consequence is that **CIS parsing is not on the critical path for producing a
+return** — it would be corroboration, not a source. Do not let the "still unwired" note above
+imply a return figure is blocked on it.
 
 | Module | Responsibility |
 | --- | --- |

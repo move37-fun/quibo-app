@@ -80,11 +80,32 @@ export interface RecomputeInput {
   taxYear: string;
   region: TaxRegion;
   /**
-   * Box 9. From the RECONCILED CIS statements, never from the calculator's
-   * estimate — `ConfirmedClaim[]` is money OUT only and can never supply this.
+   * Box 9. DECLARED BY THE CUSTOMER — the `turnover_declared` answer, read by
+   * `recomputeInputFromAnswers`, which is the only thing that produces this type.
+   *
+   * ⚠️ This comment used to say "from the RECONCILED CIS statements", which was
+   * both false and false in the dangerous direction. No CIS statement has ever
+   * reached this field: nothing in the app imports `lib/statement-parse/
+   * cis-statement.ts`, and the customer's answer is the sole source. Worse, it
+   * described a design the codebase deliberately rejected — CIS statements cover
+   * CIS work ONLY, so deriving turnover from them would omit any non-CIS income,
+   * understating profit and OVERSTATING the refund, which is the one direction
+   * this product must never err in. See the same warning stated at length on the
+   * `turnover_declared` answer in lib/live-questions/types.ts.
+   *
+   * What is true and worth keeping: `ConfirmedClaim[]` is money OUT only, so it
+   * can never supply this — which is why it is a required input with no default
+   * and nothing stored to fall back on.
    */
   turnoverPence: Pence;
-  /** Box 38. Same source as `turnoverPence`. */
+  /**
+   * Box 38. Same source — the customer's own `turnover_declared` answer, which
+   * carries both figures.
+   *
+   * CIS statements would be the natural CORROBORATION for this one (unlike box 9,
+   * they cover exactly the CIS payments box 38 reports), but they are not its
+   * source and nothing currently reads them.
+   */
   cisDeductedPence: Pence;
   applied: AppliedAnswers;
   /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */

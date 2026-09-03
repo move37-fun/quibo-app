@@ -142,7 +142,11 @@ describe("FilingRouteChoice", () => {
   ])("gives the %s route button real height, not p-0", (_route, name) => {
     setup();
     const cls = screen.getByRole("button", { name }).className;
-    expect(cls).toContain("py-3.5");
+    // h-8, the stock default. This asserted `py-3.5` (from the bespoke `cta` size)
+    // and then `h-9`; both are gone. The POINT is unchanged throughout: these two
+    // buttons PAINT, so they must not be link-shaped — `p-0` on a filled or outlined
+    // variant collapses the control to its text's line box, about 20px.
+    expect(cls).toContain("h-8");
     expect(cls).not.toContain("p-0");
   });
 
