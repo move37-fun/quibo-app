@@ -56,13 +56,27 @@ need one.
 2. **`parsed_statements` is bank-specific by its own column comment** — `batch_id` is
    documented as "The bank_statement_uploads batch this file belongs to".
 3. **There is no admin surface to hang a parse action on.** The bank side drives its parse
-   from a 340-line `components/admin/StatementParseRunner.tsx` on a dedicated
-   `/admin/bank-statements/[batchId]` page. The CIS admin page has neither.
+   from a 340-line `components/admin/StatementParseRunner.tsx` rendered **inline in the
+   Bank statements card on `/admin/leads/[id]`** (line 534), behind
+   `AI_PARSE_ENABLED && parse`. The CIS documents card on the same page has no equivalent.
+
+   ⚠️ **`/admin/bank-statements/[batchId]` is NOT that surface** — it is the line-by-line
+   *categorisation review* screen, reached from a "Review every transaction →" link, and
+   deliberately **not** gated on either AI flag because it only reads stored rows. An
+   earlier draft of this spec had the parse runner living there and proposed a
+   `/admin/cis-documents/[documentId]` page to mirror it. That was wrong in a way that
+   would have built the wrong thing: the mirror of the bank pattern is a runner in the
+   lead page's card, not a new page.
 
 ## 3. Scope
 
 **In:** the admin-triggered parse route, its storage, the transport change, a shared
-per-file runner, and a `/admin/cis-documents/[documentId]` page.
+per-file runner, and that runner rendered in the lead page's CIS documents card.
+
+**No new page.** See §2, finding 3: the bank parse runner lives inline in the lead page's
+Bank statements card, so the mirror is a runner in the CIS card beside it. A
+`/admin/cis-documents/[documentId]` page would be mirroring the categorisation-review
+screen, which is a different thing serving a different purpose.
 
 **Out, deliberately:** the on-upload trigger — the second half of the task's title.
 
@@ -299,13 +313,23 @@ because props would leave the button showing stale work right after a run.
 behaviour-preservation proof for touching UI that currently drives a working bank parse; if
 a test needs changing to pass, the extraction changed behaviour and is wrong.
 
-### 4.7 The page
+### 4.7 Where the runner renders
 
-`app/admin/cis-documents/[documentId]/page.tsx`, mirroring
-`app/admin/bank-statements/[batchId]/page.tsx`: a server component that loads the document
-and its parsed rows, summarises per-file status, and renders the shared runner. Linked from
-the lead detail page's existing CIS documents card, mirroring the bank link at
-`app/admin/leads/[id]/page.tsx:561`.
+In the **CIS documents card** on `app/admin/leads/[id]/page.tsx`, beside the existing
+`FileLink` list, gated `AI_PARSE_ENABLED && parse` exactly as the Bank statements card
+gates its runner at line 534 — a visible control while the transport is off would assert a
+capability the environment lacks.
+
+The lead-detail aggregator (`lib/admin/lead-detail.ts`) gains the CIS parse view on its
+existing `CisDocSummary`, mirroring how `BankBatchParse` reaches the bank card. Note that
+`CisDocSummary.files` is currently built by `listCisFiles` (a bucket listing) and does not
+read the new `files` jsonb; the parse view must resolve its file list the same way the
+route does (§4.5.1) so the card and the route agree on what index means.
+
+There is also a **privacy boundary to mirror**: `lib/admin/bank-parse-view.ts` exists because
+`FileParseStatus`' reconciled variant carries the entire transcription and props cross to
+the browser. The CIS view mapper must narrow the same way — path, name, status kind, recon
+code, detail, and never the statement.
 
 ## 5. Tests
 
