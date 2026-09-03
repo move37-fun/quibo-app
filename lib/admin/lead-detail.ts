@@ -9,11 +9,16 @@
  */
 
 import "server-only";
+import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { listProfiles } from "@/lib/admin/admins";
 import {
   type BankBatchParse,
   toBankParseFiles,
 } from "@/lib/admin/bank-parse-view";
+import {
+  type CisDocumentParse,
+  loadCisDocumentParse,
+} from "@/lib/admin/cis-parse-view";
 import { fetchById, fetchWhere, getAdminSupabase } from "@/lib/admin/data";
 import { profileNameMap } from "@/lib/admin/display-name";
 import { listCisFiles, type StoredFile } from "@/lib/admin/files";
@@ -45,6 +50,15 @@ export interface CisDocSummary {
   utrProvided: boolean;
   niProvided: boolean;
   files: StoredFile[];
+  /**
+   * The AI-parse view for this submission, or null when the transport is off — the card
+   * must not render a control asserting a capability this environment lacks.
+   *
+   * NOTE the file list here and `files` above are resolved DIFFERENTLY on purpose:
+   * `files` is a bucket listing (what FileLink needs), while `parse.files` comes from the
+   * shared resolver the route uses, because an index has to mean the same thing in both.
+   */
+  parse: CisDocumentParse | null;
 }
 
 export interface BankFile {
@@ -286,6 +300,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       utrProvided: d.utr_encrypted != null,
       niProvided: d.ni_encrypted != null,
       files: await listCisFiles(id, String(d.upload_token)),
+      parse: AI_PARSE_ENABLED ? await loadCisDocumentParse(String(d.id)) : null,
     })),
   );
 

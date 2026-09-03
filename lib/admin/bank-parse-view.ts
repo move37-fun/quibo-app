@@ -13,22 +13,14 @@
  */
 
 import type { BankFile } from "@/lib/admin/lead-detail";
+import type { ParseFileView } from "@/lib/admin/parse-view";
 import type { FileParseStatus } from "@/lib/bank-statements/parsed-status";
 
-/** One file as the runner sees it. Never holds a transcription. */
-export interface BankParseFile {
-  /** Null when the stored jsonb entry carries no path — that file cannot be parsed. */
-  path: string | null;
-  name: string;
-  status: FileParseStatus["kind"];
-  reconCode: string | null;
-  /**
-   * Operator-facing diagnostic. MAY name a transcribed balance (a balance-mismatch issue
-   * quotes the printed closing balance) — that is what makes a failure actionable, and
-   * the staff member reading it is already entitled to the source document.
-   */
-  detail: string | null;
-}
+/**
+ * One bank file as the runner sees it. An alias — the shape is shared with the CIS card,
+ * and the privacy note now lives on ParseFileView.
+ */
+export type BankParseFile = ParseFileView;
 
 /** A batch's files, plus whether their state could be read at all. */
 export interface BankBatchParse {
