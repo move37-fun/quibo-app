@@ -19,6 +19,7 @@
 
 import { NextResponse } from "next/server";
 import { normalizeE164 } from "@/lib/admin/phone";
+import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
 import { parseMoney } from "@/lib/format";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
@@ -32,17 +33,6 @@ export const dynamic = "force-dynamic";
 // nothing would greet the subbie with a blank first name in a real WhatsApp send.
 const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
-
-/**
- * Length-safe constant-time string compare (avoids timing oracles on the secret).
- * Copied verbatim from app/api/cis-documents/link/route.ts.
- */
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 function isAuthorised(request: Request): boolean {
   const expected = readEnv("LEAD_FORM_TOKEN");
