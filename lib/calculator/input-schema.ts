@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { annualGrossFromMonthlyNet } from "@/config/tax-rates";
 import { parseMoney } from "@/lib/format";
 
 // Money fields stay strings in the form (users type "42,000", "£8,400"); zod
@@ -20,14 +21,17 @@ const optionalMoney = (message: string) =>
 
 export const inputSchema = z
   .object({
-    total: z
+    // The ONE required question. Monthly, and NET — the money that reaches the
+    // subbie's bank after the contractor's CIS deduction. `annualGrossFromMonthlyNet`
+    // is what turns it into the year-before-CIS figure the engine wants; nothing
+    // downstream should multiply it by hand.
+    monthlyPay: z
       .string()
       .refine((v) => v.trim() !== "" && parseMoney(v) !== null, {
-        message:
-          "Enter the total you were paid before deductions — numbers only.",
+        message: "Enter what you usually get paid in a month — numbers only.",
       })
       .refine((v) => parseMoney(v) === null || (parseMoney(v) as number) > 0, {
-        message: "Total paid must be more than 0.",
+        message: "Monthly pay must be more than 0.",
       }),
     cis: optionalMoney("CIS tax deducted must be a number (e.g. 8,400)."),
     materials: optionalMoney("Materials must be a number (e.g. 5,000)."),
@@ -43,14 +47,22 @@ export const inputSchema = z
     assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
   })
   .superRefine((vals, ctx) => {
-    // CIS only comes off the labour element, so materials can't exceed the total.
-    const total = parseMoney(vals.total);
+    // CIS only comes off the labour element, so materials can't exceed the year's
+    // pay. Compared against the DERIVED annual figure, not the monthly one the
+    // subbie typed: materials are an annual total off their CIS statements, so
+    // testing them against a single month would reject almost every honest entry.
+    const monthly = parseMoney(vals.monthlyPay);
     const materials = parseMoney(vals.materials);
-    if (total !== null && materials !== null && materials > total) {
+    if (
+      monthly !== null &&
+      materials !== null &&
+      materials > annualGrossFromMonthlyNet(monthly)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["materials"],
-        message: "Materials can't be more than the total you were paid.",
+        message:
+          "Materials can't be more than the year's pay we work out from your monthly figure.",
       });
     }
   });

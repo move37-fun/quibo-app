@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
   TAX_YEAR,
   type TaxRegion,
@@ -188,7 +189,7 @@ export function Calculator({
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
     defaultValues: {
-      total: "",
+      monthlyPay: "",
       cis: "",
       materials: "",
       expenses: "",
@@ -254,7 +255,7 @@ export function Calculator({
   useEffect(() => {
     if (!submitted) return;
     writeResumeState({
-      v: 1,
+      v: 2,
       slug: resumeSlug,
       figures: submitted,
       taxYear,
@@ -293,7 +294,7 @@ export function Calculator({
     const _figuresCoverInputs: _FiguresCoverInputs = true;
 
     setSubmitted({
-      total: values.total,
+      monthlyPay: values.monthlyPay,
       cis: values.cis,
       materials: values.materials,
       expenses: values.expenses,
@@ -325,7 +326,11 @@ export function Calculator({
         // Which region was refused — read off the outcome, not the state variable,
         // so it cannot disagree with the decision that produced this screen.
         region: result.region,
-        total: parseMoney(values.total) ?? 0,
+        // The DERIVED annual figure, not the month the subbie typed — `total` means
+        // the same thing in all three calc events (calc_done reads it off the
+        // breakdown), and a month here would silently break every comparison across
+        // them. It also has to be annual to be read against the VAT threshold below.
+        total: annualGrossFromMonthlyNet(parseMoney(values.monthlyPay) ?? 0),
       });
       setStep("region");
       return;
@@ -340,7 +345,11 @@ export function Calculator({
         product: trade.id,
         source: trade.slug,
         town,
-        total: parseMoney(values.total) ?? 0,
+        // Annual and derived, as in the region gate above — and here it has to
+        // be, because the annual figure IS what the £90k threshold was compared
+        // against to produce this screen. Reporting the month would make the
+        // event say a VAT-gated subbie earned £3,000.
+        total: annualGrossFromMonthlyNet(parseMoney(values.monthlyPay) ?? 0),
       });
       setStep("vat");
       return;
@@ -413,8 +422,6 @@ export function Calculator({
           showAdvanced={showAdvanced}
           setShowAdvanced={setShowAdvanced}
           trade={trade}
-          taxYear={taxYear}
-          onTaxYearChange={setTaxYear}
           region={region}
           onRegionChange={setRegion}
         />
@@ -428,7 +435,16 @@ export function Calculator({
           assetsEntered={
             assetPurchases !== undefined || assetDisposals !== undefined
           }
-          onEdit={() => setStep("input")}
+          monthlyPay={submitted?.monthlyPay ?? ""}
+          // "Edit my numbers" is now the ONLY door to the optional refinement
+          // figures — the input step stopped offering a toggle of its own, so that
+          // a subbie arriving from an ad meets one question. Opening them here is
+          // what makes the five fields reachable at all; drop the setShowAdvanced
+          // and they become dead code.
+          onEdit={() => {
+            setShowAdvanced(true);
+            setStep("input");
+          }}
           onWantExact={() => setStep("capture")}
         />
       )}

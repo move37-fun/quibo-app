@@ -147,16 +147,29 @@ describe("POST /api/leads — the WhatsApp permission rides the main consent", (
 });
 
 /**
- * Task 4: taxYearSource distinguishes an answered year from a defaulted one. This
- * endpoint is the calculator's own capture step — the year came off a selector the
- * subbie used — so it must always write 'stated'. The Facebook lead-form path (a
- * later task) is the one that writes 'assumed'.
+ * taxYearSource distinguishes an answered year from a defaulted one.
+ *
+ * ⚠️ THIS FLIPPED ON 2026-09-03 and the flip is the point of the test. It used to
+ * assert 'stated', correctly, because the calculator asked the subbie which year
+ * they were claiming for. That question is gone (Rich: "just assume it's this
+ * year"), so the value now always arrives as the container's default and calling
+ * it 'stated' would record an answer nobody gave. The whole reason the column
+ * exists is to keep those two apart, and its index covers the 'assumed' rows
+ * precisely so they can be found and corrected later — so a regression here is
+ * not cosmetic, it is the loss of that worklist.
  */
-describe("POST /api/leads — the tax year is recorded as stated", () => {
-  it("records a web capture's tax year as stated, not assumed", async () => {
+describe("POST /api/leads — the tax year is recorded as assumed", () => {
+  it("records a web capture's tax year as assumed, now that we do not ask", async () => {
     const res = await POST(post(body({ taxYear: "2025/26" })));
     expect(res.status).toBe(201);
-    expect(saved.leads[0]).toMatchObject({ taxYearSource: "stated" });
+    expect(saved.leads[0]).toMatchObject({ taxYearSource: "assumed" });
+  });
+
+  // The year itself is still REQUIRED and still recorded — removing the question
+  // must not quietly stop populating a NOT NULL column.
+  it("still records the tax year itself", async () => {
+    await POST(post(body({ taxYear: "2025/26" })));
+    expect(saved.leads[0]).toMatchObject({ taxYear: "2025/26" });
   });
 });
 

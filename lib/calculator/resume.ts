@@ -19,6 +19,7 @@
 import { z } from "zod";
 
 import {
+  annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
   isSupportedTaxRegion,
   isTaxRegion,
@@ -31,8 +32,19 @@ import { calculateRefund } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { parseMoney } from "@/lib/format";
 
-/** Versioned so a shape change can't half-restore an older payload. */
-export const RESUME_STORAGE_KEY = "qb_calc_v1";
+/**
+ * Versioned so a shape change can't half-restore an older payload.
+ *
+ * ⚠️ BUMPED v1 → v2 ON 2026-09-03, AND THE BUMP IS THE SAFETY, NOT HOUSEKEEPING.
+ * The primary money field changed meaning: `total` held the year's pay before CIS,
+ * `monthlyPay` holds one month's pay after it. Reusing the old key would have let a
+ * session stored minutes before the deploy be read back under the new meaning and
+ * multiplied by 12 × 1.2 — a refund roughly 14× too big, shown mid-journey to a
+ * subbie who had already seen the right one, with nothing anywhere reporting an
+ * error. Both the key AND the `v` literal move, so a stale v1 payload is never
+ * read: it is simply orphaned and dies with the tab (sessionStorage, not local).
+ */
+export const RESUME_STORAGE_KEY = "qb_calc_v2";
 
 /**
  * The money fields exactly as the input form holds them — strings, because that's
@@ -41,7 +53,9 @@ export const RESUME_STORAGE_KEY = "qb_calc_v1";
  * components/Calculator.tsx.
  */
 const figuresSchema = z.strictObject({
-  total: z.string(),
+  // One month's pay, as received (net of CIS) — NOT the year, and NOT gross. See
+  // the version note on RESUME_STORAGE_KEY for why the rename mattered.
+  monthlyPay: z.string(),
   cis: z.string(),
   materials: z.string(),
   expenses: z.string(),
@@ -50,7 +64,7 @@ const figuresSchema = z.strictObject({
 });
 
 const resumeStateSchema = z.strictObject({
-  v: z.literal(1),
+  v: z.literal(2),
   /** The trade (or trade/town) page that wrote this — see readResumeState. */
   slug: z.string(),
   figures: figuresSchema,
@@ -72,8 +86,10 @@ const resumeStateSchema = z.strictObject({
   // Which income tax regime the subbie picked. OPTIONAL, and that is load-bearing:
   // this schema is a strictObject that CLEARS storage on any parse failure, so a
   // required key would wipe every session written before the region question
-  // existed — mid-journey, on the deploy that shipped it. Optional keeps `v: 1`
-  // valid in both directions, so no version bump is needed. A missing value reads
+  // existed — mid-journey, on the deploy that shipped it. Optional keeps the
+  // version valid in both directions, so it needed no bump of its own (the v1 → v2
+  // bump above is a separate matter, forced by a field CHANGING MEANING rather than
+  // a field being added). A missing value reads
   // as DEFAULT_TAX_REGION, which is what those sessions were estimated against.
   // Validated against the same TAX_REGION_OPTIONS the UI renders, for the reason
   // spelled out on taxYear above.
@@ -178,7 +194,8 @@ export type EstimateOutcome =
   | { kind: "estimate"; estimate: RefundEstimate };
 
 /**
- * Derive the estimate from raw figure strings.
+ * Derive the estimate from raw figure strings, grossing the one monthly answer up
+ * to the annual pre-CIS figure the engine takes.
  *
  * THE single path from figures to an estimate — the live calculate and the
  * post-reload restore both call this, which is what guarantees a restored result
@@ -192,8 +209,14 @@ export function estimateFrom(
   figures: ResumeFigures,
   opts: { trade: string; expenseRate?: number; region?: TaxRegion },
 ): EstimateOutcome {
-  const total = parseMoney(figures.total);
-  if (total === null || total <= 0) return { kind: "none" };
+  const monthly = parseMoney(figures.monthlyPay);
+  if (monthly === null || monthly <= 0) return { kind: "none" };
+
+  // THE ONLY PLACE the one monthly answer becomes the year the engine works on.
+  // Both callers — the live calculate and the post-reload restore — come through
+  // here, which is what stops a restored estimate drifting from the one the subbie
+  // saw. Everything below this line, the VAT gate included, is annual and before CIS.
+  const total = annualGrossFromMonthlyNet(monthly);
 
   // REGION GATE, and it deliberately runs BEFORE the VAT check below.
   //

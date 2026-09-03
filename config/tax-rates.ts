@@ -305,6 +305,44 @@ export const DEFAULT_CIS_RATE = 0.2;
 export const CIS_UNVERIFIED_RATE = 0.3;
 
 /**
+ * Gross-up factor turning the monthly pay a subbie ACTUALLY RECEIVES into the
+ * annual figure before CIS — which is what the engine works on.
+ *
+ * The calculator asks one question, "what do you usually get paid a month?",
+ * because the year's pay before deductions is not a number anyone knows off the
+ * top of their head. What a subbie does know is the money that lands in their
+ * bank, and that is NET of the contractor's CIS deduction, so it has to be
+ * grossed up before it means anything to `calculateRefund`.
+ *
+ * ⚠️ TWO READINGS EXIST AND WE TAKE THE CONSERVATIVE ONE — this figure ends up in
+ * a paid advertisement. CIS is withheld as a percentage OF GROSS, so the
+ * algebraically exact inverse is `net / (1 − rate)`: £3,000 a month is £45,000 a
+ * year. Rich's arithmetic on the 2026-09-02 call adds the rate to the net instead
+ * — `net × (1 + rate)`, giving £43,200 — which understates gross by £1,800 and so
+ * produces the marginally SMALLER refund (≈£3,484 against ≈£3,493 at a plumber's
+ * default expense rate, because the lower gross drops the CIS credit slightly
+ * faster than it drops the tax due). Under-promising is the right direction for an
+ * advertised number, and it is what he asked for, so it is what ships. Getting the
+ * choice confirmed by Aaron is tracked separately; when he rules, this one line is
+ * the only thing that changes.
+ *
+ * Derived from DEFAULT_CIS_RATE rather than written as a literal so the two can
+ * never drift apart — both readings are expressible from that single rate.
+ */
+export const MONTHLY_GROSS_UP_FACTOR = 1 + DEFAULT_CIS_RATE;
+
+/**
+ * Annual pay before CIS, derived from the monthly pay received.
+ *
+ * Rounded to whole pence, because the engine and every figure shown on screen are
+ * money: £3,333.33 a month must not arrive as £47,999.995000000004. Rounding here
+ * rather than at each call site keeps one answer for one input.
+ */
+export function annualGrossFromMonthlyNet(monthlyNet: number): number {
+  return Math.round(monthlyNet * 12 * MONTHLY_GROSS_UP_FACTOR * 100) / 100;
+}
+
+/**
  * Width of the estimate range, as a fraction either side of the central
  * estimate. 0.1 => we show [central − 10%, central + 10%]. This is a crude
  * band for "we are not certain; here is a sensible range".
