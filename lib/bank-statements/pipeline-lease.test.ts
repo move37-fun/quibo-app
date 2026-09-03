@@ -1,24 +1,22 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PIPELINE_LEASE_TTL_MS } from "@/config/auto-pipeline";
 
 const insert = vi.fn();
 const update = vi.fn();
 const select = vi.fn();
 
-// Same mocking style as lib/bank-statements/parsed-store.test.ts and
-// proposal-store.test.ts: mock the whole module so each test controls exactly what
-// the (fake) client returns, with no real network involved. `select` is added
-// beyond the brief's sketch of `insert`/`update` because countPipelineClaims reads
-// via `head: true` counts.
-vi.mock("@/lib/supabase/server", () => ({
-  getServiceSupabase: () => ({
-    from: () => ({
-      insert: (row: unknown) => insert(row),
-      update: (patch: unknown) => update(patch),
-      select: (columns: unknown, opts?: unknown) => select(columns, opts),
-    }),
-  }),
-}));
+// getServiceSupabase is called internally (not injected) by every function in this
+// module, so mock the module to control "unconfigured" (null) vs a fake client per
+// test — SAME pattern as lib/bank-statements/parsed-store.test.ts and
+// proposal-store.test.ts: `vi.fn()` + `vi.mocked`, not a factory that always
+// returns a client. A fixed factory (this file's first draft) made
+// getServiceSupabase() unable to ever return null, so the fail-closed
+// "Supabase not configured" branch of all four exported functions was untestable —
+// see the per-`describe` "when Supabase is unconfigured" cases below.
+vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
+import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   BATCH_WIDE_FILE_INDEX,
   claimPipelineStep,
@@ -27,10 +25,26 @@ import {
   finishPipelineStep,
 } from "./pipeline-lease";
 
+const mockGetClient = vi.mocked(getServiceSupabase);
+
+/** Fake client whose `.from()` delegates to the module-level insert/update/select
+ * spies, so every existing test body configures behaviour exactly as before —
+ * only the wiring from getServiceSupabase() to this object changed. */
+const fakeClient = {
+  from: () => ({
+    insert: (row: unknown) => insert(row),
+    update: (patch: unknown) => update(patch),
+    select: (columns: unknown, opts?: unknown) => select(columns, opts),
+  }),
+} as unknown as SupabaseClient;
+
 beforeEach(() => {
   insert.mockReset();
   update.mockReset();
   select.mockReset();
+  mockGetClient.mockReset();
+  // Configured by default; each "unconfigured" test overrides this to null.
+  mockGetClient.mockReturnValue(fakeClient);
 });
 
 const parseClaim = {
@@ -102,6 +116,15 @@ describe("claimPipelineStep", () => {
     );
     expect(BATCH_WIDE_FILE_INDEX).toBe(-1);
   });
+
+  it("reports unavailable, never claimed, when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(claimPipelineStep(parseClaim)).resolves.toEqual({
+      kind: "unavailable",
+    });
+    expect(insert).not.toHaveBeenCalled();
+  });
 });
 
 describe("finishPipelineStep", () => {
@@ -129,15 +152,32 @@ describe("finishPipelineStep", () => {
       finishPipelineStep("claim-1", "failed", "read_failed"),
     ).resolves.toBe(false);
   });
+
+  it("returns false, never true, when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(
+      finishPipelineStep("claim-1", "succeeded", null),
+    ).resolves.toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
 });
 
 describe("expireStalePipelineClaims", () => {
   it("only expires claims older than the TTL", async () => {
-    const eq2 = vi.fn().mockReturnValue({ lt: async () => ({ error: null }) });
+    // `lt` is a real spy (not a bare arrow returning a fixed result) so we can
+    // assert what column and cutoff it was called with — the previous version of
+    // this test only checked eq1/eq2 and let ANY `.lt(...)` call through, so
+    // dropping the whole clause, inverting it to `.gt`, or filtering on the wrong
+    // column all still passed.
+    const lt = vi.fn().mockResolvedValue({ error: null });
+    const eq2 = vi.fn().mockReturnValue({ lt });
     const eq1 = vi.fn().mockReturnValue({ eq: eq2 });
     update.mockReturnValue({ eq: eq1 });
 
+    const before = Date.now();
     await expireStalePipelineClaims(parseClaim.batchId);
+    const after = Date.now();
 
     // Scoped to this batch AND to live claims AND to rows past the TTL. Dropping
     // any one of the three would expire a lease held by a runner that is still
@@ -147,6 +187,32 @@ describe("expireStalePipelineClaims", () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "expired" }),
     );
+
+    expect(lt).toHaveBeenCalledTimes(1);
+    const [column, cutoffIso] = lt.mock.calls[0] as [string, string];
+    expect(column).toBe("created_at");
+
+    // The cutoff must land EXACTLY at (now - TTL), bounded both directions by the
+    // instant the call ran. Spec §10 requires both: a claim past the TTL must be
+    // takeable, and one still inside it must not.
+    //   - Too RECENT a cutoff (e.g. `Date.now()` with no TTL subtracted, or the
+    //     sign flipped) would catch a brand-new claim too — a row still well
+    //     inside its lease would read as stale and get stolen from a runner that
+    //     is still working. The upper bound below catches that.
+    //   - Too OLD a cutoff (e.g. subtracting the TTL twice) would let a claim
+    //     that has genuinely outlived its TTL keep looking "live" — the lower
+    //     bound below catches that.
+    const cutoffMs = new Date(cutoffIso).getTime();
+    expect(cutoffMs).toBeLessThanOrEqual(after - PIPELINE_LEASE_TTL_MS);
+    expect(cutoffMs).toBeGreaterThanOrEqual(before - PIPELINE_LEASE_TTL_MS);
+  });
+
+  it("does nothing (and never calls update) when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expireStalePipelineClaims(parseClaim.batchId);
+
+    expect(update).not.toHaveBeenCalled();
   });
 });
 
@@ -234,5 +300,14 @@ describe("countPipelineClaims", () => {
       batchesForLeadToday: 1,
       stepsToday: 22,
     });
+  });
+
+  it("returns null, never a zero-filled count, when Supabase is unconfigured", async () => {
+    mockGetClient.mockReturnValue(null);
+
+    await expect(
+      countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).resolves.toBeNull();
+    expect(select).not.toHaveBeenCalled();
   });
 });
