@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+
+/**
+ * Two properties are pinned here, and both are the kind that break silently.
+ *
+ * 1. THE FIGURE IS IN THE SERVER-RENDERED HTML. Rich's one requirement for this page is
+ *    that the subbie sees the money immediately, and the panel is a client component
+ *    only so the figure stays correctable. Moving the `declaredEstimateFrom` call into a
+ *    `useEffect` — the reflexive thing to do to a client component — would still look
+ *    perfect in a browser and on every other test in this file, while shipping a page
+ *    that shows nothing until hydration on the phones this campaign targets. So it is
+ *    asserted through `renderToStaticMarkup`, with no client runtime at all.
+ *
+ * 2. A CORRECTION RECOMPUTES THROUGH THE SAME DOOR. A wrong figure typed into Facebook
+ *    days earlier must be fixable, and the corrected estimate must be the same
+ *    arithmetic as the first paint.
+ */
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import "../../test/dom-stubs";
+import { EstimatePanel } from "@/components/estimate/EstimatePanel";
+import { formatGBP } from "@/lib/format";
+
+afterEach(cleanup);
+
+describe("EstimatePanel", () => {
+  it("puts the range in the markup with no client runtime", () => {
+    const html = renderToStaticMarkup(
+      <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
+    );
+
+    // The derived year (3,000 x 12 x 1.2) is the figure the engine worked on, and it is
+    // stated because a subbie who remembers typing "3,000" reads an unexplained £43,200
+    // as us having got it wrong.
+    expect(html).toContain(formatGBP(43_200));
+    // A real range, not a placeholder, and not an empty shell awaiting hydration.
+    expect(html).toMatch(/£[\d,]+ – £[\d,]+/);
+    expect(html).toContain("Estimate");
+  });
+
+  it("shows the money first and hides the field behind a correction link", () => {
+    render(
+      <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
+    );
+
+    // The field is not the first thing on the page when we already know the figure.
+    expect(screen.queryByLabelText(/what do you usually get paid/i)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /not what I get paid/i }),
+    ).toBeTruthy();
+  });
+
+  it("asks the question when the form never declared a figure", () => {
+    render(<EstimatePanel initialMonthlyPay="" uploadHref="/upload/tok-1" />);
+
+    // NEVER a £0 refund asserted at someone we invited by WhatsApp.
+    expect(screen.queryByText(/£0/)).toBeNull();
+    expect(screen.getByLabelText(/what do you usually get paid/i)).toBeTruthy();
+    // The hint is load-bearing: the whole estimate hangs on this being the money that
+    // LANDS, after CIS. A subbie answering with their gross invoice is grossed up twice.
+    expect(screen.getByText(/after CIS comes off/i)).toBeTruthy();
+  });
+
+  it("recomputes when the subbie corrects the figure", () => {
+    render(<EstimatePanel initialMonthlyPay="" uploadHref="/upload/tok-1" />);
+
+    fireEvent.change(screen.getByLabelText(/what do you usually get paid/i), {
+      target: { value: "3000" },
+    });
+
+    expect(screen.getByText(new RegExp(formatGBP(43_200)))).toBeTruthy();
+  });
+
+  it("shows the VAT refusal, with a way back to the field, above the threshold", () => {
+    // £6,250 a month grosses up to exactly £90,000 — reachable, and that subbie needs
+    // SA103F and a human rather than a self-serve range.
+    render(
+      <EstimatePanel initialMonthlyPay="6250" uploadHref="/upload/tok-1" />,
+    );
+
+    expect(screen.getByText(/needs a human/i)).toBeTruthy();
+    // No refund range alongside the refusal.
+    expect(screen.queryByText(/–\s*£/)).toBeNull();
+
+    // The gate's own button must reveal the field: a refusal caused by a mistyped
+    // figure has to be correctable, or it is a dead end.
+    fireEvent.click(screen.getByRole("button", { name: /edit my numbers/i }));
+    expect(screen.getByLabelText(/what do you usually get paid/i)).toBeTruthy();
+  });
+
+  it("sends the subbie on to the upload page it was given", () => {
+    render(
+      <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
+    );
+
+    // Queried by TEXT, not by the "link" role: shadcn/ui's Base UI `Button` stamps
+    // `role="button"` onto whatever it renders, so this anchor announces as a button
+    // even though it navigates. That is the established pattern at every other call
+    // site (DoneStep does it for /signup), so this page follows it rather than
+    // diverging on its own — but it is why the role query would fail here.
+    const cta = screen.getByText(/send your statements/i);
+    expect(cta.getAttribute("href")).toBe("/upload/tok-1");
+  });
+});

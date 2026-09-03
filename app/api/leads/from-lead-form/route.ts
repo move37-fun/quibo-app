@@ -20,6 +20,7 @@
 import { NextResponse } from "next/server";
 import { normalizeE164 } from "@/lib/admin/phone";
 import { readEnv } from "@/lib/env";
+import { parseMoney } from "@/lib/format";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
@@ -67,6 +68,59 @@ function parsedConsentAt(v: unknown): string | undefined {
   const ms = Date.parse(v.trim());
   if (Number.isNaN(ms)) return undefined;
   return new Date(ms).toISOString();
+}
+
+/**
+ * Parse the declared monthly pay, which the form may not ask at all.
+ *
+ * `undefined` for an absent or blank value — the earnings question is newer than this
+ * route, so every submission from the older form legitimately has none, and the
+ * estimate page asks the question itself in that case.
+ *
+ * A PRESENT BUT UNUSABLE VALUE IS REFUSED, never dropped. Dropping it would capture
+ * the lead, send them a WhatsApp message, and silently say nothing about money — the
+ * entire premise of the campaign — with nothing anywhere reporting it. Refusing is
+ * safe to retry because this runs before any insert, so the operator can fix the sheet
+ * cell and n8n's re-POST is a normal first attempt.
+ *
+ * ⚠️ A JSON NUMBER IS ACCEPTED HERE, WHICH IS THE OPPOSITE OF THE `mobile` RULE ABOVE,
+ * and the asymmetry is deliberate rather than an oversight. A numeric phone cell has
+ * already LOST information in the spreadsheet — Google Sheets parses a leading "+" as
+ * a formula, so `+447911...` arrives as a bare number and the "+" cannot be recovered
+ * — which is why that field refuses a number outright. A money cell formatted as a
+ * number has lost nothing: 3000 and "3,000" are the same figure. Refusing numbers here
+ * would reject the sheet's most natural formatting for the one field it is most likely
+ * to apply it to.
+ *
+ * Non-positive is refused rather than stored: it cannot produce an estimate, and a
+ * stored 0 would be indistinguishable from a real declaration of nothing. No upper
+ * bound, because a large figure is a HANDLED outcome and not an error — from £6,250 a
+ * month the gross-up crosses the £90k VAT threshold and the estimate page shows that
+ * gate, which offers a human.
+ */
+function parsedMonthlyPay(
+  v: unknown,
+): { ok: true; value?: number } | { ok: false; error: string } {
+  if (v === undefined || v === null) return { ok: true };
+  if (typeof v === "string" && v.trim().length === 0) return { ok: true };
+
+  // parseMoney is the single source of truth for what a valid figure is, and it is
+  // what the calculator's own monthly field is read through — so a sheet value and a
+  // typed value can never be judged by two different rules.
+  const parsed =
+    typeof v === "number" ? v : typeof v === "string" ? parseMoney(v) : null;
+
+  if (parsed === null || !Number.isFinite(parsed)) {
+    return {
+      ok: false,
+      error:
+        "monthlyPay must be a money figure — check the sheet cell's formatting.",
+    };
+  }
+  if (parsed <= 0) {
+    return { ok: false, error: "monthlyPay must be more than zero." };
+  }
+  return { ok: true, value: parsed };
 }
 
 export async function POST(request: Request) {
@@ -134,6 +188,16 @@ export async function POST(request: Request) {
     );
   }
 
+  // Validated BEFORE the batch lookup and so before any insert, which is what makes a
+  // refusal here safe for n8n to retry — see parsedMonthlyPay.
+  const monthlyPay = parsedMonthlyPay(body.monthlyPay);
+  if (!monthlyPay.ok) {
+    return NextResponse.json(
+      { ok: false, error: monthlyPay.error },
+      { status: 400 },
+    );
+  }
+
   // Whether WhatsApp may be used is decided by what the FACEBOOK FORM said, which is
   // snapshotted on the batch row — never by the request body, and never hardcoded.
   // Same rule as consentMethod on /api/leads: a caller must not be able to assert a
@@ -189,6 +253,9 @@ export async function POST(request: Request) {
     ref: isNonEmpty(body.ref) ? String(body.ref).trim() : undefined,
     consentAt: parsedConsentAt(body.consentAt),
     whatsappNamedInConsent,
+    // Undefined when the form did not ask — the intake sequence then sends the upload
+    // link rather than an estimate link to a page with no figure to show.
+    declaredMonthlyPay: monthlyPay.value,
   });
 
   if (result.status === "refused") {

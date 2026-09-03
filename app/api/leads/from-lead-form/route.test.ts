@@ -416,3 +416,66 @@ describe("POST /api/leads/from-lead-form — response mapping", () => {
     expect(await res.json()).toEqual({ ok: false, error: "failed" });
   });
 });
+
+describe("POST /api/leads/from-lead-form — declared monthly pay", () => {
+  it("passes a declared figure through to the intake sequence", async () => {
+    const res = await POST(authed(SECRET, validBody({ monthlyPay: "3,000" })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ declaredMonthlyPay: 3000 }),
+    );
+  });
+
+  it("accepts a JSON number, unlike `mobile`", async () => {
+    // A numeric money cell has lost NOTHING (3000 and "3,000" are the same figure),
+    // whereas a numeric phone cell has already lost its leading "+" in the sheet.
+    // That asymmetry is why this field accepts what that one refuses.
+    const res = await POST(authed(SECRET, validBody({ monthlyPay: 3000 })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ declaredMonthlyPay: 3000 }),
+    );
+  });
+
+  it("leaves the figure undefined when the form did not ask", async () => {
+    // The earnings question is newer than this route, so an absent value is normal and
+    // must not block a real lead. Undefined, not 0 — the intake sequence reads it as
+    // "never asked" and sends the upload link.
+    for (const body of [
+      validBody(),
+      validBody({ monthlyPay: "" }),
+      validBody({ monthlyPay: null }),
+    ]) {
+      h.runLeadFormIntake.mockClear();
+      const res = await POST(authed(SECRET, body));
+      expect(res.status).toBe(200);
+      const input = h.runLeadFormIntake.mock.calls[0]?.[0] as {
+        declaredMonthlyPay?: number;
+      };
+      expect(input.declaredMonthlyPay).toBeUndefined();
+    }
+  });
+
+  it("refuses a present-but-unusable figure rather than dropping it", async () => {
+    // Dropping it would capture the lead, message them, and silently say nothing about
+    // money — the entire premise of the campaign — with nothing reporting it. Refusing
+    // is retry-safe because nothing has been inserted at this point.
+    for (const bad of ["not a number", true, {}, "0", "-500", 0, -1]) {
+      h.runLeadFormIntake.mockClear();
+      const res = await POST(authed(SECRET, validBody({ monthlyPay: bad })));
+      expect(res.status).toBe(400);
+      expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not refuse a figure that merely trips the VAT gate", async () => {
+    // £8,000/month grosses past £90k, which is a HANDLED outcome on the estimate page
+    // (it shows the gate and offers a human), not a bad submission. A ceiling here
+    // would throw away a real lead over a figure the product knows what to do with.
+    const res = await POST(authed(SECRET, validBody({ monthlyPay: 8000 })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ declaredMonthlyPay: 8000 }),
+    );
+  });
+});
