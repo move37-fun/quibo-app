@@ -1,5 +1,5 @@
 /**
- * Facebook lead form → account → lead → upload link → WhatsApp, as ONE sequence.
+ * Facebook lead form → account → lead → link → WhatsApp, as ONE sequence.
  *
  * Lives here rather than in the route because the ORDER carries the safety
  * properties, and those deserve unit tests that do not need HTTP:
@@ -9,7 +9,10 @@
  *      leads_consent_evidence_ref_key means this leadgen id was already handled, so
  *      we stop WITHOUT sending. An upsert would swallow that signal and re-message a
  *      real person on every n8n retry.
- *   2. Mint the link.
+ *   2. Mint the token, and pick which of its two pages the link points at — the
+ *      estimate when the form declared a monthly figure, the upload page otherwise.
+ *      ONE token either way; the estimate page is a second door on it, not a second
+ *      credential (see lib/estimate/link.ts).
  *   3. Audit, THEN disclose — fail-closed, matching the three routes that hand out a
  *      credential (file-url, login-link, admin cis-documents/link).
  *   4. Send, unless EITHER consent rule refuses — the form's wording must have named
@@ -28,6 +31,7 @@ import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { estimateLinkFor } from "@/lib/estimate/link";
 import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
 import { getLeadStore } from "@/lib/leads/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -86,6 +90,21 @@ export interface LeadFormIntakeInput {
    * whole batch would be messaged on a consent that never named the channel.
    */
   whatsappNamedInConsent: boolean;
+  /**
+   * Monthly pay the subbie declared on the form, as received (net of CIS). OPTIONAL,
+   * because the earnings question is newer than this sequence.
+   *
+   * It does TWO things. It is stored on the lead, and it DECIDES WHICH LINK IS SENT:
+   * with a figure the subbie gets `/estimate/<token>`, which shows them the money
+   * before asking for anything; without one they get `/upload/<token>` exactly as
+   * before, because an estimate page with no figure to show would be a worse first
+   * impression than the page that at least asks for documents.
+   *
+   * That is why the switch is gated on the figure rather than on a flag: every lead
+   * captured before the form asks the question keeps today's behaviour, and new ones
+   * move over on their own the day the question ships.
+   */
+  declaredMonthlyPay?: number;
 }
 
 export type LeadFormIntakeResult =
@@ -276,6 +295,9 @@ export async function runLeadFormIntake(
     // simply never mentioned WhatsApp must leave this UNDEFINED — writing false would
     // record a withdrawal nobody ever made.
     whatsappOptIn: input.whatsappNamedInConsent ? true : undefined,
+    // The one lead-form answer that is not follow-up metadata: it drives the figure on
+    // the estimate page. Undefined when the form did not ask.
+    declaredMonthlyPay: input.declaredMonthlyPay,
   });
 
   // The duplicate check comes BEFORE the generic failure check, because a duplicate
@@ -313,6 +335,26 @@ export async function runLeadFormIntake(
       retryable: false,
     };
   }
+
+  // WHERE THE LINK LANDS THEM: the estimate when we have a figure to show, the upload
+  // page when we do not. Money before documents — the subbie sees what they may be owed
+  // before being asked for anything (see the campaign-3 design, §3).
+  //
+  // ONE VALUE FOR ALL FIVE USES, computed here rather than at the send call, because it
+  // is also what is reported back to the caller and written into the sheet. A message
+  // link and a sheet link that disagree would send a human following up by hand to a
+  // different page than the automation used.
+  //
+  // BOTH FALLBACKS COLLAPSE TO THE UPLOAD LINK, and neither is a failure: no declared
+  // figure means the form never asked (every lead before the earnings question), and a
+  // null from estimateLinkFor means BASE_URL is unset — which cannot actually happen
+  // here, since createUploadLink above fails first on the same variable. Losing a
+  // captured lead over the second surface's link would be the wrong trade either way.
+  const estimateLink =
+    input.declaredMonthlyPay !== undefined && minted.token
+      ? estimateLinkFor(minted.token)
+      : null;
+  const link = estimateLink ?? minted.link;
 
   // AUDIT, THEN DISCLOSE. The link is a credential: it authorises uploading this
   // subbie's UTR, NI number and identity documents for the whole TTL. metadata carries
@@ -358,7 +400,7 @@ export async function runLeadFormIntake(
     return {
       status: "created",
       leadId: saved.id,
-      link: minted.link,
+      link,
       messageSent: false,
     };
   }
@@ -398,7 +440,7 @@ export async function runLeadFormIntake(
     return {
       status: "created",
       leadId: saved.id,
-      link: minted.link,
+      link,
       messageSent: false,
     };
   }
@@ -434,7 +476,7 @@ export async function runLeadFormIntake(
     return {
       status: "created",
       leadId: saved.id,
-      link: minted.link,
+      link,
       messageSent: false,
     };
   }
@@ -444,7 +486,7 @@ export async function runLeadFormIntake(
   const firstName = input.name.trim().split(/\s+/)[0] || input.name;
   const sent = await sendWhatsAppTemplate(input.mobile, contentSid, {
     "1": firstName,
-    "2": minted.link,
+    "2": link,
   });
   if (!sent.ok) {
     console.error("[lead-form] template send failed", {
@@ -473,7 +515,7 @@ export async function runLeadFormIntake(
   return {
     status: "created",
     leadId: saved.id,
-    link: minted.link,
+    link,
     messageSent: sent.ok,
   };
 }

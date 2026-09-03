@@ -79,6 +79,20 @@ export interface CreateLinkResult {
   ok: boolean;
   /** Full absolute link to send over WhatsApp, e.g. https://quibo.co.uk/upload/<token>. */
   link?: string;
+  /**
+   * The raw token behind `link`, so a caller can build a link to a DIFFERENT surface
+   * on the SAME token — `/estimate/<token>` — instead of minting a second one.
+   *
+   * Reusing the token is the point: nothing dedupes unspent tokens, revocation is
+   * defined as closing every door a token opens, and a separately minted estimate
+   * token would be a door revocation does not close. Set on every `ok: true` return.
+   *
+   * ⚠️ NEVER LOG IT AND NEVER PUT IT IN AUDIT METADATA. The token is the credential —
+   * it authorises uploading this subbie's UTR, NI number and identity documents — so
+   * a trail carrying it becomes a way in rather than a record of one. The audit rows
+   * for a mint deliberately carry the lifetime and the origin and nothing else.
+   */
+  token?: string;
   error?: string;
   /** Machine-readable failure cause. Set on every `ok: false` return. */
   reason?: CreateLinkReason;
@@ -210,7 +224,7 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       leadId,
       token,
     });
-    return { ok: true, link };
+    return { ok: true, link, token };
   }
 
   async resolveToken(token: string): Promise<ResolveTokenResult> {
@@ -346,7 +360,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       };
     }
 
-    return { ok: true, link: `${base}/upload/${token}` };
+    return { ok: true, link: `${base}/upload/${token}`, token };
   }
 
   async resolveToken(token: string): Promise<ResolveTokenResult> {

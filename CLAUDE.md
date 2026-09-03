@@ -192,6 +192,31 @@ Consent *provenance* is recorded too, because `consent = true` alone can't be de
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
 through a script that **refuses to run without the provenance arguments**.
 
+**One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
+2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
+`already_filed`) carries a comment saying it never touches the refund calculation; this one
+drives a customer-facing estimate, so it is the single field on the table where a bad value
+becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
+month** — `annualGrossFromMonthlyNet` multiplies it by 12 × 1.2, so a gross figure stored
+there is grossed up twice (~20% too big) and an annual one is multiplied by 12 again (~14×
+too big), both plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
+takes it as `monthlyPay` (and, unlike `mobile`, **accepts a JSON number** — a numeric money
+cell has lost nothing, whereas a numeric phone cell has already lost its leading `+` to
+Sheets' formula parsing), and `runLeadFormIntake` uses its presence to pick **which page the
+WhatsApp link opens**: `/estimate/<token>` with a figure, `/upload/<token>` without.
+
+⚠️ **A MONEY FIGURE CANNOT GO IN A URL, and `/estimate/[token]` exists because of it.** The
+Meta Pixel reads the full document URL on page load and [/cookie-policy](app/cookie-policy/page.tsx)
+promises Meta "never receives your income, your CIS deductions, or any refund estimate", so
+`?monthly=3000` would silently falsify published copy — see the header of
+[lib/calculator/resume.ts](lib/calculator/resume.ts), and `clampStep`, which refuses cold-load
+deep links anyway. The URL carries an **opaque token** and the figure is resolved server-side.
+It is the **same** token as the upload link (via `findLeadForUnexpiredToken`, which ignores
+`submitted_at`, so it keeps working after they upload): a second minted token would be a door
+revocation does not close. The Pixel is deliberately **not** suppressed on that page — the
+campaign's conversion measurement runs through it, and a token is none of the three things we
+promised Meta would never get.
+
 **WhatsApp is one of the channels named in the main consent statement, not a separate
 opt-in.** An earlier design asked a second, optional checkbox; it was replaced on 26 Aug
 2026 after Gabriel asked whether leads could be forced to tick it — they can't (UK GDPR
