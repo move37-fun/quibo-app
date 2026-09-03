@@ -47,10 +47,10 @@ const events: TrackEvent[] = [];
 
 function stored(overrides: Partial<ResumeState> = {}): ResumeState {
   return {
-    v: 1,
+    v: 2,
     slug: trade.slug,
     figures: {
-      total: "42,000",
+      monthlyPay: "3,000",
       cis: "8,400",
       materials: "",
       expenses: "3,500",
@@ -120,7 +120,7 @@ describe("Calculator resume", () => {
     // inputSchema would otherwise ride along into sessionStorage unnoticed (PII
     // risk, and a corrupt payload that fails resumeStateSchema on the next read).
     await mountAt(`/${trade.slug}`);
-    fireEvent.change(screen.getByPlaceholderText("e.g. 42,000"), {
+    fireEvent.change(screen.getByPlaceholderText("e.g. 3,000"), {
       target: { value: "42,000" },
     });
     await act(async () => {
@@ -137,7 +137,7 @@ describe("Calculator resume", () => {
         "cis",
         "expenses",
         "materials",
-        "total",
+        "monthlyPay",
       ].sort(),
     );
   });
@@ -155,11 +155,11 @@ describe("Calculator resume", () => {
     await mountAt(`/${trade.slug}?step=result`);
     expect(screen.getByText("You could be owed around")).toBeDefined();
     // The income the estimate was built from, proving the figures came back.
-    expect(screen.getByText("£42,000")).toBeDefined();
+    expect(screen.getByText("£43,200")).toBeDefined();
   });
 
   it("resumes the VAT gate for a total at the threshold", async () => {
-    seed(stored({ figures: { ...stored().figures, total: "120000" } }));
+    seed(stored({ figures: { ...stored().figures, monthlyPay: "10,000" } }));
     await mountAt(`/${trade.slug}?step=vat`);
     expect(screen.getByText("This one needs a human")).toBeDefined();
   });
@@ -175,7 +175,7 @@ describe("Calculator resume", () => {
     it("blocks the calculation and records the refusal", async () => {
       seed(stored({ region: "scotland" }));
       await mountAt(`/${trade.slug}`);
-      fireEvent.change(screen.getByPlaceholderText("e.g. 42,000"), {
+      fireEvent.change(screen.getByPlaceholderText("e.g. 3,000"), {
         target: { value: "42,000" },
       });
       await act(async () => {

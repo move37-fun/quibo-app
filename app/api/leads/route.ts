@@ -117,9 +117,20 @@ export async function POST(request: Request) {
     // reaches here. Still never affects the estimate, which is always computed on the
     // signed-off 2025/26 rates.
     taxYear: body.taxYear,
-    // STATED, not assumed: this endpoint is the calculator's capture step, and the
-    // year came off a selector the subbie used. The lead-form path writes "assumed".
-    taxYearSource: "stated",
+    // ASSUMED, not stated — CHANGED 2026-09-03 when the calculator stopped asking.
+    //
+    // This used to say "stated", correctly, because the year came off a selector the
+    // subbie used. That selector is gone (Rich, 2026-09-02: "just assume it's this
+    // year"), so the value now always arrives as the container's default. Leaving
+    // this as "stated" would have kept the insert working and the column green while
+    // recording a claim about the subbie's own answer that nobody ever made — the
+    // whole reason `tax_year_source` exists is to separate those two, and the
+    // 'assumed' rows are partially indexed precisely so they can be found and
+    // corrected later.
+    //
+    // Server-determined and NEVER read from the request body, like consent_method:
+    // provenance a client can assert is not provenance.
+    taxYearSource: "assumed",
     // Which income tax regime the estimate used. Validated against the offered
     // regions rather than trimmed-and-trusted like taxYear: an unrecognised value
     // here would be a claim about which band table produced the figure, so anything

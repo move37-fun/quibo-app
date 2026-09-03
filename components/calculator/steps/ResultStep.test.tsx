@@ -61,6 +61,7 @@ function renderResult(
       estimate={estimateWith(over)}
       trade={trade}
       taxYear={TAX_YEAR}
+      monthlyPay="3,000"
       assetsEntered={false}
       onEdit={() => {}}
       onWantExact={() => {}}
