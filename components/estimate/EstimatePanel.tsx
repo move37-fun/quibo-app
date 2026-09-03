@@ -129,6 +129,32 @@ function EstimatePanel({
           <Button className="mt-6 w-full" render={<a href={uploadHref} />}>
             Send your statements and get the exact figure
           </Button>
+
+          {/* THE ACCOUNT MOMENT (campaign-3 decision 4). Rich's abandonment worry was
+              that nobody ever logs in, so "if I come back will this still be there?"
+              has no answer on screen — and half an hour of uploading is exactly what
+              someone won't risk twice. The account already exists (createCustomerAccount
+              runs at lead-form intake, lib/lead-form/intake.ts), so this TELLS them
+              rather than asking them to sign up.
+
+              EVERY CLAIM HERE IS SCOPED TO SOMETHING DURABLE, and the scoping is the
+              point. The link is real: UPLOAD_TOKEN_TTL_HOURS is 2160h / 90 days
+              (config/uploads.ts). What is NOT durable is a figure corrected on this
+              page — the module doc above is explicit that nothing here persists, since
+              `leads.declared_monthly_pay` is the evidence of what we advertised. So the
+              promise names the link and the documents, never "your progress", which
+              would quietly claim the typed number comes back too.
+
+              IT ALSO DOES NOT MENTION EMAIL. Rich asked for "we've sent you an email
+              with login" (00:40:12), and no email is sent at intake — a magic link
+              minted here would be dead anyway, since mailer_otp_exp is 3600s (CONFIRMED
+              on both projects, 2026-09-03). The junk-folder line belongs where mail is
+              actually sent: NextStepsPanel, after "See my refund". */}
+          <p className="text-muted-foreground mt-4 text-center text-xs">
+            No password needed — your account&rsquo;s already set up, and this
+            link stays live for 90 days. Anything you send us is saved against
+            your claim, so you can stop and pick it up later.
+          </p>
         </div>
       )}
 

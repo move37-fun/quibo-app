@@ -148,6 +148,21 @@ export function NextStepsPanel({
         </li>
       </ol>
 
+      {/* PERSISTENCE, STATED (campaign-3 decision 4). Rich, 00:37:30: "at no point
+          during this entire process has anyone actually had to log into anything. So
+          they might think, 'if I come back will this still be there?'" This panel is
+          where that doubt lands — they have just handed over documents and are being
+          told to wait. The 90 days is real (UPLOAD_TOKEN_TTL_HOURS, 2160h in
+          config/uploads.ts) and the same link returns here, so nothing has to be kept
+          open and nothing has to be sent twice. Said BEFORE the fee, deliberately:
+          this panel names the price next, and reassurance after a price reads as a
+          sales close rather than an answer. */}
+      <p className="text-muted-foreground mt-5 text-sm">
+        Your documents are saved against your claim, and the link we sent you
+        stays live for 90 days — so you can come back any time, with nothing to
+        keep open and nothing to send twice.
+      </p>
+
       {/* Value before price: the fee is named last, with its trigger, so the
           card step later confirms this rather than surprising anyone. Kept in
           step with CardMandateForm's mandate sentence and Terms §3.
@@ -171,7 +186,7 @@ export function NextStepsPanel({
         // exist. Mirrors DoneStep's own fallback for the same flag.
         <p className="text-muted-foreground mt-6 text-sm">
           We&apos;ll be in touch to take you through the rest — keep an eye on
-          your email.
+          your email, and check your junk folder if you don&apos;t see it.
         </p>
       ) : state.kind === "sent" ? (
         <p className="mt-6 text-sm" role="status">

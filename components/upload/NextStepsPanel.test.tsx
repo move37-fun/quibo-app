@@ -82,6 +82,30 @@ describe("NextStepsPanel", () => {
     ).toBeNull();
   });
 
+  // Campaign-3 decision 4. This is the moment Rich's doubt lands: documents handed
+  // over, nothing to do but wait, and no login anywhere in the journey so far.
+  it("tells the subbie their documents are kept and the link lasts 90 days", () => {
+    // Unconditional, like the steps and the fee — true whatever the dashboard state.
+    for (const accountsEnabled of [true, false]) {
+      render(
+        <NextStepsPanel token="tok_1" accountsEnabled={accountsEnabled} />,
+      );
+      expect(screen.getByText(/saved against your claim/i)).toBeTruthy();
+      expect(screen.getByText(/90 days/i)).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("promises no login email before one has been sent", () => {
+    // ⚠️ Rich asked for "we've sent you an email with login" in the WhatsApp
+    // (00:40:12). No email is sent at intake, and a magic link minted then would be
+    // dead regardless — mailer_otp_exp is 3600s on both projects. So the junk-folder
+    // line belongs in the SENT state, after "See my refund" actually sends one, and
+    // must not appear in the idle state where it would be a promise of nothing.
+    render(<NextStepsPanel token="tok_1" accountsEnabled={true} />);
+    expect(screen.queryByText(/junk folder/i)).toBeNull();
+  });
+
   it("shows the three steps and the fee even when accounts are dark", () => {
     // Value-before-price framing is true regardless of dashboard state — only
     // the CTA is gated. See the controller ruling in the fix-round report.
