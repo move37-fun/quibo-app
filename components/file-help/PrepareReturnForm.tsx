@@ -44,13 +44,22 @@ import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
 import {
+  Field,
   FieldDescription,
   FieldError,
   FieldGroup,
+  FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import {
   DECLARATION_STATEMENT_IDS,
@@ -69,7 +78,12 @@ import {
   isRetainedForCustomer,
   RETURN_RECORD_RETENTION_PERIOD,
 } from "@/config/retention";
-import type { TaxRegion } from "@/config/tax-rates";
+import {
+  isSupportedTaxRegion,
+  isTaxRegion,
+  TAX_REGION_OPTIONS,
+  type TaxRegion,
+} from "@/config/tax-rates";
 import { tr2HintFor } from "@/config/tr2-hints";
 import type { PreparePane } from "@/lib/calculator/steps";
 import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
@@ -108,6 +122,11 @@ const isTradingDate = (v: string | undefined): boolean =>
 // optional; everything else is required for a postable return.
 const prepareSchema = z
   .object({
+    // Where HMRC treats them as resident, which SELECTS THE INCOME TAX BAND TABLE.
+    // `z.string()` + a superRefine below rather than a field-level refinement, for the
+    // same reason as 5Q/6Q and the TR2 questions: a `.refine` narrows the inferred type
+    // to the region union, which the deliberately-unanswered default cannot satisfy.
+    region: z.string(),
     fullName: z.string().trim().min(1, "Please enter your full name."),
     utr: z.string().trim().refine(isValidUtr, {
       message: "That UTR doesn't look right — it should be 10 digits.",
@@ -174,6 +193,29 @@ const prepareSchema = z
     accountNumber: z.string().trim().optional(),
   })
   .superRefine((v, ctx) => {
+    // REGION FIRST, and it is the one question here that can end the flow rather than
+    // just fail validation. Two distinct refusals, deliberately worded apart:
+    //   · unanswered → ask. A default would be us choosing a band table on a return
+    //     the subbie signs, which is the whole reason this moved off the calculator.
+    //   · answered, but a region we hold no signed-off bands for (Scotland today) →
+    //     we cannot prepare it at all. Computing it on rest-of-UK bands would produce
+    //     a return that reconciles against every other box on the form and is wrong.
+    // app/api/prepared-return re-checks both; this exists so the subbie is told before
+    // filling in a long form, not after a 400.
+    if (!isTaxRegion(v.region)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["region"],
+        message: "Please tell us where your main home is.",
+      });
+    } else if (!isSupportedTaxRegion(v.region)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["region"],
+        message:
+          "We can't prepare a return for Scotland yet — Scotland sets its own income tax rates.",
+      });
+    }
     // All nine TR2 questions must be answered. HMRC requires an X in Yes or No against every
     // one of them, and — the reason this form asks at all — a default here is a statement the
     // subbie never made on a return they sign. What a "Yes" MEANS is not decided here: the
@@ -317,11 +359,21 @@ export function PrepareReturnForm({
   /** Tax year the return is for — chosen upstream on the input step; shown, not re-asked. */
   taxYear: string;
   /**
-   * Income tax regime, chosen upstream on the input step — like taxYear it is
-   * carried, not re-asked. The route rejects a missing or unrecognised value
-   * rather than defaulting, so this must be threaded through.
+   * Income tax regime, WHEN IT IS ALREADY KNOWN — supply it and the question is not
+   * asked; omit it and this form asks.
+   *
+   * ⚠️ OPTIONAL SINCE 2026-09-03, and which caller passes it is the whole point.
+   * The DASHBOARD route passes one: there the region is evidence-backed, the
+   * authorised figures were computed on it, and re-asking would let a customer
+   * contradict what they already authorised. The CALCULATOR route passes nothing,
+   * because the question came off the estimate form (one input) and nobody has been
+   * asked — so defaulting here would put a band table the subbie never confirmed
+   * onto a return they sign and post.
+   *
+   * The route still rejects a missing or unsupported value rather than defaulting, so
+   * an unanswered question fails closed either way.
    */
-  region: TaxRegion;
+  region?: TaxRegion;
   /** Default for SA103S box 1, from the calculator's trade. Editable — see the field below. */
   businessDescription: string;
   /** Return to the FileHelpIntro step. */
@@ -353,6 +405,10 @@ export function PrepareReturnForm({
     shouldFocusError: false,
     resolver: zodResolver(prepareSchema),
     defaultValues: {
+      // Pre-filled from the prop when the caller knows it (dashboard), otherwise
+      // UNANSWERED — never rest-of-UK. Reusing CHOICE_UNANSWERED rather than "" so the
+      // sentinel has one definition across every unanswered question on this form.
+      region: region ?? CHOICE_UNANSWERED,
       fullName: "",
       utr: "",
       nino: "",
@@ -391,6 +447,24 @@ export function PrepareReturnForm({
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const { isDirty } = form.formState;
+
+  // ── the region question ────────────────────────────────────────────────────
+  // Asked only when the caller did not supply one; see the `region` prop.
+  const asksRegion = region === undefined;
+  const regionAnswer = form.watch("region");
+  // The label for the closed trigger, resolved here rather than left to
+  // <SelectValue/>'s own lookup. Base UI resolves that against Select.Root's `items`
+  // and prints the RAW VALUE without it — which is how "rest_of_uk" once shipped to a
+  // subbie (see .claude/rules/design-system.md). Rendering the label explicitly cannot
+  // regress that way, and doubles as the "please choose" state.
+  const regionLabel = TAX_REGION_OPTIONS.find(
+    (option) => option.value === regionAnswer,
+  )?.label;
+  // A real region we hold no signed-off band table for. Distinct from "unanswered":
+  // this one is a dead end rather than a prompt, so it blocks submission outright
+  // instead of waiting for a failed validation pass.
+  const regionRefused =
+    isTaxRegion(regionAnswer) && !isSupportedTaxRegion(regionAnswer);
 
   // Tell the parent when there is typed work to protect, so it can cancel a Back
   // that would leave the step. Reported rather than acted on here: the parent
@@ -457,7 +531,11 @@ export function PrepareReturnForm({
         businessPostcode: values.businessPostcode,
         businessDescription: values.businessDescription,
         taxYear,
-        region,
+        // The ANSWER, not the prop: identical when the caller supplied one (it seeds
+        // the field), and the subbie's own answer when it did not. The schema has
+        // already rejected anything unanswered or unsupported, so this is a real,
+        // supported region by the time it is sent.
+        region: values.region as TaxRegion,
         // SA103S 5Q/6Q. The schema guarantees each is "yes" or "no" here, and that a "yes"
         // carries a valid in-year date; a date typed then switched back to "no" is dropped
         // rather than sent, so it can never reach box 5 / box 6.
@@ -690,6 +768,81 @@ export function PrepareReturnForm({
           from your figures. Once they're ready, you choose how to file — we
           don't file on your behalf.
         </p>
+
+        {/* ASKED BEFORE ANY PII, and the order is the point. This question can end the
+            flow — we hold no signed-off Scottish bands — so asking it after the UTR,
+            National Insurance number, date of birth and address would collect a page of
+            identity data we then refuse to use. Data minimisation aside, it is simply
+            unkind: the subbie fills in the longest form in the product to be told no.
+
+            It lives here rather than on the calculator because THIS form produces a
+            return the subbie signs and posts. The estimate can default to rest-of-UK
+            and stay honest as an estimate; a return cannot. See the note in InputStep.
+
+            A <Select> rather than SegmentedRadio: the options spell "Northern Ireland"
+            out in full, because in a tax product "NI" reads as National Insurance, and
+            that does not fit two side-by-side segments. NOTHING is pre-selected — same
+            rule as the nine TR2 questions, because a defaulted answer here is a
+            statement the subbie never made on a signed return. */}
+        {asksRegion && (
+          <Field className="mt-6">
+            <FieldLabel htmlFor="sa100-region">
+              Where&apos;s your main home?
+            </FieldLabel>
+            <Select
+              value={regionAnswer}
+              items={TAX_REGION_OPTIONS}
+              onValueChange={(value) => {
+                // Base UI hands back null when a selection is cleared. Write the
+                // sentinel rather than null so the field stays a string and the
+                // schema's "please answer" branch catches it.
+                form.setValue("region", value ?? CHOICE_UNANSWERED, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                });
+              }}
+            >
+              <SelectTrigger id="sa100-region" className="w-full">
+                <SelectValue>{regionLabel ?? "Please choose"}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {TAX_REGION_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>
+              This decides which income tax rates your return is worked out on.
+              It&apos;s about where you live, not where you work.
+            </FieldDescription>
+            {/* The refusal, shown the moment it is chosen rather than on submit. The
+                submit button is disabled alongside it, and app/api/prepared-return
+                refuses the same region server-side — three layers, because the failure
+                this prevents is a wrong tax return that looks perfectly filled in.
+
+                No route to a human here, deliberately, matching RegionGateStep: there
+                is no accountant who will vouch for the Scottish bands, so a contact
+                link would generate a lead nobody can serve. */}
+            {regionRefused && (
+              <div className="border-destructive/40 bg-destructive/5 mt-2 rounded-2xl border p-4 text-sm">
+                <p className="font-semibold">
+                  We can&apos;t prepare a Scottish return yet
+                </p>
+                <p className="text-muted-foreground mt-2">
+                  Scotland sets its own income tax rates, and we don&apos;t yet
+                  have those signed off by our accountant. We&apos;d rather tell
+                  you that than hand you a return worked out on the wrong rates.
+                </p>
+                <p className="text-muted-foreground mt-2">
+                  Your estimate is still yours to keep, and you can file for
+                  free at gov.uk.
+                </p>
+              </div>
+            )}
+          </Field>
+        )}
 
         {/* ART. 13 AT THE POINT OF COLLECTION — on the screen itself, not behind a link.
             This is where the UTR and National Insurance number are handed over, and a
@@ -1009,7 +1162,10 @@ export function PrepareReturnForm({
             pending state on the control they just activated, which is the point. */}
         <Button
           type="submit"
-          disabled={form.formState.isSubmitting}
+          // `regionRefused` as well as the in-flight guard: the schema rejects it too,
+          // but a disabled button says no BEFORE the subbie fills the rest of the form,
+          // which is the difference between a refusal and a wasted ten minutes.
+          disabled={form.formState.isSubmitting || regionRefused}
           className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (

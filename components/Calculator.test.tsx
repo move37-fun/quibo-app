@@ -358,6 +358,21 @@ describe("Calculator — filing_route_chosen", () => {
    * going back out to "file_help" and back in mounts a genuinely new, blank form.
    */
   async function fillAndSubmitPrepareReturnForm() {
+    // The region question, which THIS route has to answer because the calculator no
+    // longer asks it upstream (2026-09-03). The dashboard route supplies it as a prop
+    // and is not asked. Base UI's select needs the full pointer sequence in jsdom — a
+    // bare click opens nothing, and a bare click on an option selects nothing.
+    const regionTrigger = screen.getByRole("combobox", { name: /main home/i });
+    fireEvent.pointerDown(regionTrigger);
+    fireEvent.pointerUp(regionTrigger);
+    fireEvent.click(regionTrigger);
+    const regionOption = await screen.findByRole("option", {
+      name: "England, Wales or Northern Ireland",
+    });
+    fireEvent.pointerDown(regionOption);
+    fireEvent.pointerUp(regionOption);
+    fireEvent.click(regionOption);
+
     for (const [label, value] of [
       ["Full name", "Dave Smith"],
       ["Unique Taxpayer Reference (UTR)", "1234567890"],
