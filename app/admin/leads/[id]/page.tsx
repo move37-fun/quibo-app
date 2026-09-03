@@ -21,6 +21,7 @@ import {
   User,
   Waypoints,
 } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { CategoriseButton } from "@/components/admin/CategoriseButton";
@@ -30,6 +31,7 @@ import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
+import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
@@ -43,6 +45,7 @@ import {
 } from "@/lib/admin/lead-detail";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
+import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
 
@@ -78,31 +81,6 @@ function YesNo({ value }: { value: unknown }) {
   return (
     <Badge variant={value ? "default" : "secondary"}>
       {value ? "Yes" : "No"}
-    </Badge>
-  );
-}
-
-/**
- * Three-state opt-in badge. Deliberately NOT `YesNo`, which renders null as "No" — the
- * distinction between "never asked" and "declined" is the entire point of the column,
- * and collapsing it here would tell an operator that 33 legacy leads refused us.
- *
- * "Never asked" still holds under the folded-in consent model, for BOTH populations
- * behind a null: pre-bump web leads were never asked about WhatsApp specifically (their
- * consent predates the wording naming it), and imported leads were never shown
- * WEB_CONSENT_STATEMENT at all — they agreed to a Meta lead-ads form's own wording
- * instead. Neither is "one tick away from agreeing" the way the earlier "Not yet
- * agreed" label implied, and an operator acts on both identically (no permission on
- * record ⇒ the send guard allows), so one honest label covers both rather than
- * threading `consent_method`/`import_batch_id` into this component to split them.
- */
-function OptInBadge({ value }: { value: unknown }) {
-  if (value === null || value === undefined) {
-    return <Badge variant="outline">Never asked</Badge>;
-  }
-  return (
-    <Badge variant={value ? "default" : "destructive"}>
-      {value ? "Opted in" : "Declined"}
     </Badge>
   );
 }
@@ -285,7 +263,16 @@ export default async function LeadDetailPage({
               />
               <Field
                 label="WhatsApp"
-                value={<OptInBadge value={lead.whatsapp_opt_in} />}
+                value={
+                  <WhatsAppOptInControl
+                    leadId={String(lead.id)}
+                    value={
+                      typeof lead.whatsapp_opt_in === "boolean"
+                        ? lead.whatsapp_opt_in
+                        : null
+                    }
+                  />
+                }
               />
             </dl>
 
@@ -564,6 +551,17 @@ export default async function LeadDetailPage({
                         alreadyCategorised={parse.alreadyCategorised}
                       />
                     ) : null}
+                    {/* The way in to the line-by-line review. Deliberately NOT gated
+                        on either AI flag: the page reads stored rows and sends
+                        nothing anywhere, and a batch parsed while a flag was on must
+                        stay readable after it is turned off. It handles its own
+                        not-ready and unreadable states. */}
+                    <Link
+                      className="text-sm underline underline-offset-4"
+                      href={`/admin/bank-statements/${b.id}`}
+                    >
+                      Review every transaction &rarr;
+                    </Link>
                   </div>
                 );
               })
@@ -634,6 +632,13 @@ export default async function LeadDetailPage({
                 // header itself is gated on `contact` being non-null, which is
                 // false for every lead with no WhatsApp thread — the common case.
                 windowOpen={waWindowOpen}
+                // Without this the prop defaults to false, so `canSendOnChannel` was
+                // false for SMS and the channel picker had nothing to fall back to —
+                // the composer offered WhatsApp only and refused it out of window,
+                // leaving no way to reach the subbie at all. /admin/whatsapp has always
+                // passed it; this page simply never did. TWILIO_SMS_FROM is set in both
+                // environments, so this is the whole fix.
+                smsConfigured={isSmsConfigured()}
                 canReply={Boolean(waContact)}
                 initialMessages={messages.map((m) => ({
                   id: String(m.id),

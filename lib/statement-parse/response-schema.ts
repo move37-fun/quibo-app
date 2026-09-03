@@ -41,6 +41,50 @@ function closeObjects(node: unknown): void {
 }
 
 /**
+ * Rewrite `{ type: ["string", "null"] }` into `{ anyOf: [{type:"string"},{type:"null"}] }`.
+ *
+ * ⚠️ NOT COSMETIC. An array-valued `type` is on Anthropic's published list of
+ * constructs structured outputs do NOT support, while `anyOf` is supported — so the
+ * array form is not a stylistic variant, it is a request the API rejects. zod emitted
+ * the `anyOf` form through 4.4.x and switched to the array form in 4.5, which turned
+ * a dependency bump into a silently broken parse: the schema still typechecks, still
+ * says string-or-null, and every unit test that only asks "is this field a number?"
+ * still passes. All eight nullable fields here would have gone out in the rejected
+ * shape.
+ *
+ * Applied here, after generation, for the same reason as closeObjects: the wire
+ * format we ASK the model for is ours to own, and inheriting it from whatever the
+ * emitter currently prefers is what let this change through in the first place.
+ *
+ * THROWS on a type array carrying sibling keywords rather than guessing where they
+ * belong — `properties`/`items` are per-type and would have to move into the matching
+ * branch, while an annotation like `description` would stay outside. Nothing in
+ * bankResponseSchema produces that today (all eight are bare nullable strings), so
+ * the case is refused loudly instead of half-implemented.
+ */
+function expandTypeArrays(node: unknown): void {
+  if (typeof node !== "object" || node === null) return;
+  if (Array.isArray(node)) {
+    for (const item of node) expandTypeArrays(item);
+    return;
+  }
+  const obj = node as Record<string, unknown>;
+  const type = obj.type;
+  if (Array.isArray(type)) {
+    const siblings = Object.keys(obj).filter((key) => key !== "type");
+    if (siblings.length > 0) {
+      throw new Error(
+        `Cannot expand type array ${JSON.stringify(type)}: it carries sibling ` +
+          `keywords ${JSON.stringify(siblings)}, whose branch is ambiguous.`,
+      );
+    }
+    delete obj.type;
+    obj.anyOf = type.map((member) => ({ type: member }));
+  }
+  for (const value of Object.values(obj)) expandTypeArrays(value);
+}
+
+/**
  * Recursively freeze every object and array node, depth-first.
  *
  * `Object.freeze` is shallow: freezing only the root would still let a caller write
@@ -76,6 +120,9 @@ function buildSchema(): Record<string, unknown> {
   // the API and an unrecognised top-level keyword may be rejected outright, so drop it.
   delete schema.$schema;
 
+  // Before closeObjects, so it walks the final tree: an expansion can introduce a new
+  // `{ type: "object" }` branch that still needs additionalProperties: false.
+  expandTypeArrays(schema);
   closeObjects(schema);
   deepFreeze(schema);
   return schema;

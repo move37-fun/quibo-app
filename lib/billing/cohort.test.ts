@@ -44,14 +44,17 @@ describe("resolveCohortForLead", () => {
     expect(h.leadStore.assignCohortIfUnset).not.toHaveBeenCalled();
   });
 
-  it("assigns the launch cohort while fewer than the allowance have been served", async () => {
-    h.authStore.servedClientCount.mockResolvedValue(
-      LAUNCH_COHORT_ALLOWANCE - 1,
-    );
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
+  // THE CASE THAT ENDS THE £10, and the one worth stating as a scenario rather than
+  // as arithmetic: the launch offer closed on 29 Aug 2026 with only ONE client ever
+  // served, far short of the original 20. So the bug this pins is specifically a NEW
+  // lead arriving at a LOW served count and still being handed the £10 — which is
+  // what happened while the allowance was 20 and the promotion gate shut.
+  it("assigns the paid cohort to a new lead at today's served count, not the £10", async () => {
+    h.authStore.servedClientCount.mockResolvedValue(1);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(PAID_COHORT);
     expect(h.leadStore.assignCohortIfUnset).toHaveBeenCalledWith(
       "lead_1",
-      LAUNCH_COHORT,
+      PAID_COHORT,
     );
   });
 
@@ -83,9 +86,13 @@ describe("resolveCohortForLead", () => {
     }
   });
 
-  it("assigns the launch cohort on an empty ledger — nobody served means nobody pays the bands", async () => {
+  // ⚠️ INVERTED 29 AUG 2026. Previously "assigns the launch cohort on an empty ledger
+  // — nobody served means nobody pays the bands", which is the assumption the £10
+  // rested on. Closing the launch offer severs price from the ledger entirely: an
+  // empty ledger is no longer a reason to discount, it is just a count of nobody.
+  it("assigns the paid cohort on an empty ledger — the ledger no longer sets the price", async () => {
     h.authStore.servedClientCount.mockResolvedValue(0);
-    await expect(resolveCohortForLead("lead_1")).resolves.toBe(LAUNCH_COHORT);
+    await expect(resolveCohortForLead("lead_1")).resolves.toBe(PAID_COHORT);
   });
 
   // A concurrent request may have assigned first. The store's write is

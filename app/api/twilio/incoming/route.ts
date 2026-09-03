@@ -13,17 +13,31 @@
  *
  * Idempotent: upsert on twilio_sid, so Twilio retries and any overlap with a
  * later backfill never duplicate a row.
+ *
+ * IT ALSO HONOURS AN OPT-OUT. A customer replying STOP (or START) is the obvious way to
+ * withdraw the WhatsApp permission recorded at capture, and until this existed the reply
+ * was recorded and then ignored — we honoured a refusal given at capture but not the same
+ * refusal given a day later, which is the asymmetry that made it a WhatsApp Business
+ * Policy and PECR problem rather than a nicety. No Messaging Service is in use (sends go
+ * against a bare `From`), so Twilio intercepts none of this: if this route does not act
+ * on a STOP, nothing does.
  */
 
 import { NextResponse } from "next/server";
 import { getAdminSupabase } from "@/lib/admin/data";
 import { normalizeE164 } from "@/lib/admin/phone";
 import { readEnv } from "@/lib/env";
+import { applyOptOutKeyword } from "@/lib/whatsapp/apply-opt-out";
 import {
   inboundCustomerNumber,
   mapInboundMessage,
   validateTwilioSignature,
 } from "@/lib/whatsapp/incoming";
+import {
+  classifyOptOutKeyword,
+  type OptOutKeyword,
+} from "@/lib/whatsapp/opt-out";
+import { senderE164, sendWhatsAppMessage } from "@/lib/whatsapp/send";
 import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
 
 // Never prerender / cache — this mutates.
@@ -111,5 +125,85 @@ export async function POST(request: Request): Promise<NextResponse> {
     return reply(500);
   }
 
+  // ---- Opt-out handling -------------------------------------------------
+  //
+  // Runs AFTER the upsert above, deliberately: whatever else happens, the message the
+  // customer sent is in the thread. A STOP that vanished because a later step failed
+  // would be invisible to staff as well as unhonoured.
+  //
+  // WHATSAPP ONLY. leads.whatsapp_opt_in governs WhatsApp, and the main consent
+  // statement separately covers phone, text and email — so treating an SMS "STOP" as a
+  // WhatsApp withdrawal would withdraw a permission the subbie never withdrew, and
+  // treating it as an SMS withdrawal is a thing this column cannot express. A STOP over
+  // SMS is therefore NOT honoured yet; that gap is tracked separately, and it is a real
+  // one, not an oversight.
+  const keyword =
+    row.channel === "whatsapp" ? classifyOptOutKeyword(row.body) : null;
+  if (!keyword || !custE164) return reply(200);
+
+  const applied = await applyOptOutKeyword(
+    supabase,
+    keyword,
+    custE164,
+    row.twilio_sid,
+  );
+  if (applied.writeFailed) {
+    // 500 → Twilio retries. The writes are idempotent, and a lost STOP is the one
+    // outcome worth retrying for.
+    console.error("[twilio] opt-out write failed", { keyword });
+    return reply(500);
+  }
+
+  await acknowledgeOptOut(supabase, keyword, custE164, leadId);
   return reply(200);
+}
+
+/**
+ * Confirm a STOP or START back to the sender, and record the reply in the thread.
+ *
+ * WHY SENDING TO SOMEONE WHO JUST SAID STOP IS RIGHT. Two reasons. The customer messaged
+ * us moments ago, so the 24-hour customer-service window is open by definition and this
+ * needs no approved template; and one final confirmation is the accepted convention on
+ * every messaging channel — silently absorbing an opt-out leaves the person with no way
+ * to tell whether it worked, so they either keep sending STOP or assume we ignored them.
+ *
+ * BEST-EFFORT ON PURPOSE. It runs after the permission is already written, and a failure
+ * here is logged rather than surfaced: retrying the webhook to recover an acknowledgement
+ * would risk sending a SECOND message to someone who has just asked us to stop.
+ */
+async function acknowledgeOptOut(
+  supabase: ReturnType<typeof getAdminSupabase>,
+  keyword: OptOutKeyword,
+  contact: string,
+  leadId: string | null,
+): Promise<void> {
+  const body =
+    keyword === "stop"
+      ? "You're unsubscribed from Quibo WhatsApp messages. We won't message you here again. Reply START if you change your mind, or email hello@quibo.co.uk."
+      : "You're subscribed to Quibo WhatsApp messages again. Reply STOP at any time.";
+
+  const result = await sendWhatsAppMessage(contact, body);
+  if (!result.ok) {
+    console.error("[twilio] opt-out acknowledgement failed", result.error);
+    return;
+  }
+
+  // Store it like any other outbound so the admin thread shows what the customer saw.
+  const { error } = await supabase.from("whatsapp_messages").insert({
+    direction: "outbound",
+    channel: "whatsapp",
+    from_number: senderE164(),
+    to_number: contact,
+    body: result.body ?? body,
+    twilio_sid: result.sid,
+    status: result.status ?? "queued",
+    lead_id: leadId,
+    sent_at: new Date().toISOString(),
+  });
+  if (error) {
+    console.error(
+      "[twilio] opt-out acknowledgement not recorded",
+      error.message,
+    );
+  }
 }

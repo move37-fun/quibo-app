@@ -96,7 +96,7 @@ export function FilingRouteChoice({
           <ItemFooter>
             {/* `cta`, not `block`: this is a filled action, and `block`'s `p-0` would
                 collapse it to the height of its own text. See the size's comment. */}
-            <Button type="button" size="cta" onClick={onFileOnline}>
+            <Button type="button" className="w-full" onClick={onFileOnline}>
               Show me my figures
             </Button>
           </ItemFooter>
@@ -127,7 +127,7 @@ export function FilingRouteChoice({
             <Button
               type="button"
               variant="outline"
-              size="cta"
+              className="w-full"
               onClick={onDownloadPdf}
               disabled={downloading}
             >
@@ -156,9 +156,8 @@ export function FilingRouteChoice({
         <Button
           type="button"
           variant="subtle-link"
-          size="block"
           onClick={onBack}
-          className="mt-3"
+          className="w-full mt-3"
         >
           Back
         </Button>

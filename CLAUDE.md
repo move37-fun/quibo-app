@@ -212,8 +212,38 @@ The lookup resolves every row matching **either** the supplied `leadId` **or** t
 normalised phone number, and **a recorded decline on any matched row wins** over an
 ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
 visible, escalatable blocked message, while wrongly sending to someone who declined is an
-unrecoverable breach. Still NOT built: **STOP/opt-out handling** — nothing in the inbound
-webhook honours a later "no", which is a WhatsApp Business Policy gap, not merely a nicety.
+unrecoverable breach.
+
+✅ **STOP/opt-out handling IS NOW BUILT** (1 Sep 2026) — this used to read "nothing in the
+inbound webhook honours a later no", and that is no longer true. `POST /api/twilio/incoming`
+classifies the body through [lib/whatsapp/opt-out.ts](lib/whatsapp/opt-out.ts) and applies it
+via [lib/whatsapp/apply-opt-out.ts](lib/whatsapp/apply-opt-out.ts): STOP writes `false` to
+**every** lead row matching the number (duplicates are normal, and the send guard's
+decline-wins rule is why one row is not enough), START lifts an explicit `false`, and the
+sender gets one confirmation — free-form, needing no template, because they just messaged us
+so the 24h window is open by definition. `whatsapp_consent_events` is the append-only
+history. Four things worth knowing before changing any of it:
+- **The match is the WHOLE message, never a substring.** "stop by tomorrow with the forms"
+  must not unsubscribe anyone. `YES` is deliberately absent from the START words, though
+  Twilio's canonical list includes it: a "yes" to an unrelated question would manufacture a
+  consent record on a row nobody ever asked.
+- **START never promotes a `null` row to `true`.** `true` means "agreed to
+  `WEB_CONSENT_STATEMENT`", and someone typing START has never seen that wording. `null`
+  already permits sending, so the promotion buys nothing and costs the column its honesty.
+- **`whatsapp_consent_events` is the SUPPRESSION record too**, read by number in
+  `whatsAppOptInFor`, so a STOP from a number with **no lead row** still refuses a send —
+  without it that case resolves to `undefined`, which allows. It is `retain` in the erasure
+  map for the same reason: deleting it would forget the refusal and the next import would
+  message them again, so the erasure itself would cause the breach.
+- **Scope is WhatsApp only, and a STOP over SMS is STILL not honoured.** The SMS send path
+  has no opt-out check at all. That is a real remaining gap, deliberately left rather than
+  overlooked — `leads.whatsapp_opt_in` governs one channel, and treating an SMS STOP as a
+  WhatsApp withdrawal would withdraw a permission the subbie never withdrew.
+
+Staff can change a recorded value too, via `PATCH /api/admin/leads/[id]/whatsapp-opt-in` and
+the control on the lead detail page (audited as `whatsapp_opt_in_changed`). It takes a strict
+boolean: there is **no route back to `null`**, because "never asked" is a fact about the past
+and cannot be restored by picking it from a menu.
 
 **Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
 deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
@@ -326,26 +356,54 @@ returned £10 for *every* cohort and discarded the band it had just computed, wh
 whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
 0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
 
-**What stops a charge now — and the net of two changes that landed the same day, pointing opposite ways.** Pricing
-the launch cohort made money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out
-on a row count. Hold both, because each alone reads misleadingly:
+⛔ **AND THE £10 IS NOW CLOSED TOO — 29 Aug 2026. A NEW LEAD PAYS THE BANDS.** Rich ended the launch price in
+the Gmail thread **"Update"** (he put £10-vs-£50 to Gabriel and floated a half-price-off-£99 discount; Gabriel's
+reply ended the £10, skipped the discount, and kept the published £49/£99 — Rich commented inline on the rest of
+that email and **not** on pricing, so it is decided, not pending). The table above still describes both prices
+correctly; what changed is **which cohort a new lead is assigned**, and therefore that `test-2` — not
+`first-20` — is the row that applies to anyone arriving today.
 
-- **£10 is the only price currently reachable.** `PAID_COHORT_ASSIGNMENT_ENABLED` is **`false`**, and
-  `resolveCohortForLead` — the one door — passes it into `cohortForServedCount`, so **crossing 20 promotes nobody**
-  and every lead resolves to `first-20`. The £49/£99 bands are unreachable until someone flips that line in a PR.
-- **But that flag is NOT what stops a charge.** The launch cohort it keeps assigning is chargeable at £10, so
-  "nothing can be charged yet" is false. What is left: `isBillingEligible` refusing unpriced cohorts (NULL and
-  `INTERNAL_COHORT` included), `INTRODUCTORY_PRICING_ACTIVE` as the one-line rollback to a free first-20, and the
-  absence of a saved mandate. ⚠️ **NOT the 28 July leads, though** — they were moved to `first-20-free` on
-  19 Aug 2026 and are unchargeable, so the "~28 live `first-20` leads are chargeable" line this bullet used to
-  carry is false. **No live lead is chargeable right now**: the census is 28 `first-20-free` + 5 `internal`
-  (33 rows — two more rehearsal leads were relabelled `internal` by PR #397, up from the 3 below), both refused.
-  The exposure is the NEXT NEW lead, which is assigned `first-20` and saves a card at £10 — which
-  is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it rather than after.
-- Why the promotion is a flag and not a counter, all documented on the flag: the served count is an
-  **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the money-back
-  wording is still **not built**. It fails toward lost revenue — a lead assigned the launch price while the gate is
-  shut keeps it for good, since the cohort is write-once.
+**It took TWO lines, and each alone is a trap:**
+
+- `LAUNCH_COHORT_ALLOWANCE` 20 → **`0`** — no launch places remain. An offer *withdrawn*, not a count that ran
+  out: **one** client had ever been served.
+- `PAID_COHORT_ASSIGNMENT_ENABLED` → **`true`**. Alone it does nothing, because `cohortForServedCount` also
+  needs `served >= LAUNCH_COHORT_ALLOWANCE`, which failed at 1 of 20.
+- ⚠️ **`INTRODUCTORY_PRICING_ACTIVE` STAYS `true` — it is NOT the way to end the £10.** It governs whether
+  `LAUNCH_COHORT` is chargeable *at all*, so flipping it makes that cohort **free**, not banded. Deliberate:
+  ending the introductory phase must never silently charge a testimonial customer full price.
+- ⚠️ **To reopen the launch offer, raise the allowance too.** Reverting `PAID_COHORT_ASSIGNMENT_ENABLED` alone
+  puts every new lead back on `first-20` and reintroduces the £10 by the back door.
+
+**Nobody was repriced, and the live check inverted an assumption worth keeping.** All three uncohorted/launch
+rows on quibo-live were Gabriel's own rehearsals (`gabriel+subcontractor3-4@move37.fun`, "John Doe" / "Jane
+Doe", 28 Aug), including the one holding a saved £10 mandate — so **no real customer had ever been assigned a
+cohort or charged**, and write-once protected nobody because there was nobody to protect. Census at the close:
+28 `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`; `payments` two £10 rows, both rehearsals. ✅ **The
+three 28 Aug rows were relabelled `internal` on 1 Sep 2026** (docs/stripe-go-live.md §8 — a hand-run write,
+since `supabase-live` is read-only), so the census now reads **28 `first-20-free` + 8 `internal` = 36, with
+0 `first-20`, 0 `test-2` and nothing NULL**: every live lead sits in an unchargeable cohort, and no row can be
+assigned a price on first use. `test-2` goes to 1 with the first real lead after this ships.
+⚠️ **`payments` is no longer 0 rows on quibo-live** (2, both rehearsals), so do not repeat that line from the
+paragraph below. **Re-count rather than trusting this one** — same §8.
+
+**The one customer-facing surface that had to move with it:** [components/upload/NextStepsPanel.tsx](components/upload/NextStepsPanel.tsx)
+is the only page naming a price, and it read the £10 from config unconditionally — its own header comment said
+*"never mention the £49/£99 bands here"*. Shipping the config change alone would have quoted £10 to a subbie
+then charged £49 or £99. It now names both bands and the inclusive £999 boundary, from config.
+
+**What used to stop a charge, kept because the reasoning is still load-bearing.** Pricing the launch cohort made
+money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out on a row count. Both
+sides of that are now spent — the flag is open and the cohort it used to protect is closed — but:
+
+- What still refuses a charge: `isBillingEligible` rejecting unpriced cohorts (NULL, `INTERNAL_COHORT`,
+  `LEGACY_FREE_COHORT`), and the absence of a saved mandate. ⚠️ **NOT the 28 July leads** — moved to
+  `first-20-free` on 19 Aug 2026 and unchargeable. The exposure is the NEXT NEW lead, which now saves a card at
+  **£49 or £99**, not £10 — which is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it.
+- Why the promotion was a flag and not a counter, and why that argument no longer decides anything: the served
+  count is an **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the
+  money-back wording is still **not built**. None of those were resolved — the pricing decision took the
+  promotion out of the counter's hands entirely. The money-back gap in particular is **still open**.
 
 Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
 `CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
@@ -368,6 +426,12 @@ that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering t
 save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
 is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
 is the only record. **Re-count rather than trusting this paragraph** — same §8.
+
+⚠️ **HISTORY — read the £10-closure block above first; the "chargeable today" claim below is SPENT.** This
+paragraph explains why `first-20` and `first-20-free` are separate strings, which is still true and still
+load-bearing. What is no longer true is its conclusion that a new lead is assigned `first-20` at £10: since
+29 Aug 2026 a new lead is assigned `test-2` at £49/£99. Keep it for the split's reasoning, not for the census
+or the price.
 
 ⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
 `resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly

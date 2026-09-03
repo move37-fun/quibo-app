@@ -81,10 +81,12 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
   });
 
   it("expresses nullable amounts as anyOf[string, null], not as a number", () => {
-    // Verified against zod 4.4.3: `.nullish()` emits
-    // { anyOf: [{ type: "string" }, { type: "null" }] }. Pinning it here means a zod
-    // upgrade that changed the emission to a bare `type` — or worse, coerced a
-    // numeric type — fails loudly instead of silently widening the wire format.
+    // Pinning the emitted shape means a zod upgrade that changes it — or worse,
+    // coerces a numeric type — fails loudly instead of silently widening the wire
+    // format. THIS TRIPWIRE HAS ALREADY EARNED ITS KEEP: zod emitted this anyOf form
+    // through 4.4.x and switched to `{ type: ["string", "null"] }` in 4.5, which
+    // Anthropic rejects (see the next test). The shape is now normalised by
+    // expandTypeArrays rather than inherited, so this asserts OUR format.
     const props = BANK_RESPONSE_JSON_SCHEMA.properties as Record<
       string,
       unknown
@@ -92,6 +94,20 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     expect(props.openingBalance).toEqual({
       anyOf: [{ type: "string" }, { type: "null" }],
     });
+  });
+
+  it("never types a node as an ARRAY of types, anywhere", () => {
+    // The rule the test above is one instance of, checked where the API actually
+    // applies it. `{"type": ["string", "null"]}` is on Anthropic's published list of
+    // UNSUPPORTED structured-output constructs, so a single such node rejects the
+    // whole request — and it would surface as a failed parse of a real customer's
+    // statement, not as a test failure. zod 4.5 produced eight of them here; asserting
+    // only openingBalance would have found one and left seven.
+    const arrayTyped: string[] = [];
+    walk(BANK_RESPONSE_JSON_SCHEMA, (key, value) => {
+      if (Array.isArray(value.type)) arrayTyped.push(key);
+    });
+    expect(arrayTyped).toEqual([]);
   });
 
   it("never leaks the reconciliation rule through a field description", () => {

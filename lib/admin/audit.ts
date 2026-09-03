@@ -93,7 +93,44 @@ export type AuditAction =
    * step; this row records which admin vouched for it, which is what makes that
    * judgement auditable rather than invisible.
    */
-  | "customer_mfa_unenrolled";
+  | "customer_mfa_unenrolled"
+  /**
+   * An admin revoked every live upload link for a lead (POST
+   * /api/admin/cis-documents/revoke). The counterpart to `upload_link_generated`:
+   * it withdraws the same capability that action created. Unlike every other
+   * fail-closed disclosure here, THIS route is deliberately NOT fail-closed on
+   * this row — see the route header for why withholding a revocation would be
+   * the harm, not the safeguard.
+   */
+  | "upload_link_revoked"
+  /**
+   * An admin corrected a category the model proposed
+   * (POST /api/admin/bank-statements/[batchId]/proposals).
+   *
+   * Recorded because it changes WHAT A CUSTOMER IS ASKED about their own tax return.
+   * It is not a disclosure — nothing leaves the system — so unlike statements_parsed
+   * and categorise_proposed this route is NOT fail-closed on the row: the provenance
+   * that matters travels with the data itself, in `categorise_proposals.proposed_by`,
+   * written in the same insert.
+   *
+   * ⚠️ It amends the PROPOSAL, never the claim. The customer still confirms it, which
+   * is what keeps a staff member's judgement off a return they did not sign.
+   */
+  | "categorise_overridden"
+  /**
+   * An admin recorded or restored a lead's WhatsApp permission (PATCH
+   * /api/admin/leads/[id]/whatsapp-opt-in). Recorded because it is a decision about a
+   * real person's consent taken on their behalf: afterwards either we are messaging
+   * someone whose row said no, or we have stopped messaging someone who never asked us
+   * to. Neither should be attributable to nobody.
+   *
+   * The CUSTOMER-initiated half of the same change — replying STOP or START, handled in
+   * app/api/twilio/incoming — is deliberately NOT logged here. This table is the admin
+   * action trail, and a row whose actor is a customer would make "who did this"
+   * ambiguous for every reader. Both halves land in public.whatsapp_consent_events,
+   * which is the consent history proper and carries `source` to tell them apart.
+   */
+  | "whatsapp_opt_in_changed";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

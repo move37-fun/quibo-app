@@ -10,6 +10,7 @@ import {
   planImport,
   stripPhoneTag,
   toUtcIso,
+  validateCreateBatchArgs,
 } from "./cohort-import";
 
 /** A row shaped like the real connector export (values taken from its actual format). */
@@ -262,5 +263,138 @@ describe("assertAdoptOnly", () => {
     const plans = planImport(many, new Set(), new Map());
     expect(() => assertAdoptOnly(plans)).toThrow(/8 row\(s\)/);
     expect(() => assertAdoptOnly(plans)).toThrow(/…/);
+  });
+});
+
+describe("validateCreateBatchArgs", () => {
+  // A fully valid set of `--create-batch` arguments, as scripts/import-lead-cohort.ts'
+  // parseArgs would produce them from the command line.
+  const valid = {
+    csv: undefined,
+    cohort: "fb-lead-form-sep-2026",
+    platform: "meta_lead_ads",
+    importedBy: "gabriel@move37.fun",
+    consentStatementFile: "./fb-form-consent.txt",
+    consentStatementSource: "meta_form_definition",
+    whatsappNamedInConsent: "true",
+  } as const;
+
+  // This is the safety property the whole n8n integration rests on: minting a batch
+  // with no recorded provenance would defeat the reason `--create-batch` exists (no
+  // batch means no recorded wording means no leads flow). Proved here with no database
+  // connection, because that refusal must hold regardless of what Supabase project is
+  // configured.
+  it("accepts a fully-provenanced set of arguments", () => {
+    expect(validateCreateBatchArgs(valid)).toEqual({
+      cohort: "fb-lead-form-sep-2026",
+      platform: "meta_lead_ads",
+      importedBy: "gabriel@move37.fun",
+      consentStatementFile: "./fb-form-consent.txt",
+      consentStatementSource: "meta_form_definition",
+      whatsappNamedInConsent: true,
+    });
+  });
+
+  // THE REFUSAL IS THE FEATURE: no declaration, no batch, no leads. It replaced two
+  // generations of regex that tried to read this off the wording and failed in both
+  // directions — a false positive there is an unlawful send, a false negative a silently
+  // unmessaged campaign. A human reads the form and says so, once per campaign.
+  it("REFUSES to mint a batch without --whatsapp-named-in-consent", () => {
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: undefined }),
+    ).toThrow(/--whatsapp-named-in-consent/);
+  });
+
+  it("REFUSES a bare --whatsapp-named-in-consent flag with no value", () => {
+    // parseArgs gives `true` for a valueless flag. Reading that as "yes" would let a
+    // typo grant a channel, so it counts as not provided.
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: true }),
+    ).toThrow(/--whatsapp-named-in-consent/);
+  });
+
+  it("REFUSES anything but exactly true or false — no truthiness", () => {
+    for (const value of ["yes", "y", "1", "TRUE", "no", "0"]) {
+      expect(() =>
+        validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: value }),
+      ).toThrow(/must be exactly "true" or "false"/);
+    }
+  });
+
+  it("records an explicit false as false, not as absent", () => {
+    // Three-state discipline: the operator read the wording and it does not name
+    // WhatsApp. That is a decision, and it must not look like "never asked".
+    expect(
+      validateCreateBatchArgs({ ...valid, whatsappNamedInConsent: "false" }),
+    ).toMatchObject({ whatsappNamedInConsent: false });
+  });
+
+  it("rejects --csv, naming why", () => {
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, csv: "some-export.csv" }),
+    ).toThrow(/mints a provenance row only.*imports nobody/s);
+  });
+
+  it("rejects a lone --create-batch --cohort x, naming every missing argument", () => {
+    expect(() =>
+      validateCreateBatchArgs({
+        csv: undefined,
+        cohort: "x",
+        platform: undefined,
+        importedBy: undefined,
+        consentStatementFile: undefined,
+        consentStatementSource: undefined,
+        whatsappNamedInConsent: undefined,
+      }),
+    ).toThrow(CohortImportError);
+    expect(() =>
+      validateCreateBatchArgs({
+        csv: undefined,
+        cohort: "x",
+        platform: undefined,
+        importedBy: undefined,
+        consentStatementFile: undefined,
+        consentStatementSource: undefined,
+        whatsappNamedInConsent: undefined,
+      }),
+    ).toThrow(
+      /--platform.*--imported-by.*--consent-statement-file.*--consent-statement-source.*--whatsapp-named-in-consent/s,
+    );
+  });
+
+  // parseArgs sets a bare flag (no value, or followed by another --flag) to `true`
+  // rather than omitting it — that must be treated as "not provided", not as a truthy
+  // value that happens to satisfy the check.
+  it("treats a bare flag with no value as missing", () => {
+    expect(() => validateCreateBatchArgs({ ...valid, cohort: true })).toThrow(
+      /--cohort/,
+    );
+  });
+
+  it("treats a whitespace-only value as missing", () => {
+    expect(() =>
+      validateCreateBatchArgs({ ...valid, importedBy: "   " }),
+    ).toThrow(/--imported-by/);
+  });
+
+  it("rejects a consent-statement-source outside the accepted vocabulary", () => {
+    expect(() =>
+      validateCreateBatchArgs({
+        ...valid,
+        consentStatementSource: "operator_guess",
+      }),
+    ).toThrow(/must be one of: meta_form_definition, operator_attestation/);
+  });
+
+  // 'not_captured' is a legitimate DB value (the historical First-20 batch uses it) but
+  // is deliberately not offered to a batch minted now — there is no excuse for not
+  // knowing what a form being wired up today actually said.
+  it("rejects 'not_captured' even though the database allows it", () => {
+    expect(() =>
+      validateCreateBatchArgs({
+        ...valid,
+        consentStatementSource: "not_captured",
+      }),
+    ).toThrow(CohortImportError);
   });
 });

@@ -379,25 +379,39 @@ export type ChargeableCohort = typeof LAUNCH_COHORT | typeof PAID_COHORT;
 
 /**
  * How many clients get the launch price before the published bands apply.
- * Gabriel, 12 Aug 2026: "we only charge once we've surpassed the first 20 clients."
  *
- * ⚠️ RENAMED FROM `FREE_CLIENT_ALLOWANCE`, and its meaning narrowed with it: this
- * is no longer an allowance of FREE clients, it is the size of the £10 cohort.
- * Surpassing it changes the price from £10 to £49/£99, not from nothing to
- * something.
+ * ⚠️ **ZERO SINCE 29 AUG 2026 — THE LAUNCH OFFER IS CLOSED, and this is one of the
+ * two lines that closed it** (the other is `PAID_COHORT_ASSIGNMENT_ENABLED`). It was
+ * `20`, from Gabriel on 12 Aug 2026: "we only charge once we've surpassed the first
+ * 20 clients." Rich ended the £10 in the Gmail thread "Update" before the allowance
+ * was anywhere near spent — ONE client had been served — so this is not a count that
+ * ran out, it is an offer that was withdrawn. Zero says exactly that: no launch
+ * places remain, so `cohortForServedCount` hands every new lead the published bands
+ * whatever the ledger says.
+ *
+ * WHY ZERO RATHER THAN A THIRD FLAG. Opening `PAID_COHORT_ASSIGNMENT_ENABLED` alone
+ * does nothing here: the promotion also needs `served >= LAUNCH_COHORT_ALLOWANCE`,
+ * and served is 1. A `LAUNCH_COHORT_OPEN` flag would have kept the historical `20`
+ * readable, at the cost of a third interacting boolean in money code — so the number
+ * carries the meaning instead, and `cohortForServedCount` stays untouched and pure.
+ *
+ * ⚠️ THIS DOES NOT RE-PRICE ANYONE ALREADY ASSIGNED. Cohorts are write-once
+ * (`resolveCohortForLead`), so a lead holding `first-20` keeps the £10, and
+ * `INTRODUCTORY_PRICING_ACTIVE` must stay `true` for that to remain chargeable
+ * rather than free. Nobody real is in that position: every `first-20` row on
+ * quibo-live at the close was a rehearsal (see `INTERNAL_COHORT`).
  *
  * "Served" is counted as CLIENTS WITH AN AUTHORISED RETURN — distinct `lead_id` in
  * `return_authorisations`, the moment we hand a return over, which is also the
- * moment Rich's charge trigger fires. That is an interpretation, and the one place
- * to change if it is wrong; see lib/billing/cohort.ts. It fails in the cheap
- * direction: undercounting hands out more £10 places, never a £99 charge to
- * someone owed the discount.
+ * moment Rich's charge trigger fires. That interpretation now decides nothing while
+ * this is zero, but it is load-bearing again the moment anyone reopens the offer by
+ * raising this number; see lib/billing/cohort.ts.
  *
- * ⚠️ Known undercount: `return_authorisations` did not exist when the first
- * Facebook client (Andrew Bain) was served, so he is not in the ledger and does not
- * count toward the 20. The effect is one extra discounted client.
+ * ⚠️ Known undercount, kept for whoever reopens it: `return_authorisations` did not
+ * exist when the first Facebook client (Andrew Bain) was served, so he is not in the
+ * ledger. While the allowance was 20 the effect was one extra discounted client.
  */
-export const LAUNCH_COHORT_ALLOWANCE = 20;
+export const LAUNCH_COHORT_ALLOWANCE = 0;
 
 /**
  * Whether the paid cohort may be handed out at all. While `false`, crossing
@@ -447,11 +461,32 @@ export const LAUNCH_COHORT_ALLOWANCE = 20;
  * subbie who believed the check was free costs trust and invites a chargeback
  * against an unrecognisable descriptor; not charging one costs £10.
  *
- * TO OPEN IT: confirm the served count against quibo-live by hand rather than
- * trusting this comment (docs/stripe-go-live.md §8), then flip this line in a PR —
- * so the day Quibo started charging is a reviewable commit and not a row count.
+ * ✅ **OPENED 29 AUG 2026 — and NOT because the count crossed anything.** Rich ended
+ * the £10 launch price in the Gmail thread "Update"; Gabriel's reply kept the
+ * published £49/£99 bands and committed to switching the £10 off before campaign 3.
+ * The served count was 1. So the three objections above were never overcome by
+ * evidence — they were made moot by a pricing decision that removed the promotion
+ * from the counter's hands entirely. Opening this flag alone would still have
+ * changed nothing (`served >= LAUNCH_COHORT_ALLOWANCE` fails at 1 of 20); the
+ * allowance going to 0 is the other half, and neither works without the other.
+ *
+ * WHAT IT NOW MEANS, precisely: the paid cohort may be handed out. With the
+ * allowance at 0 it always is, so this has stopped being a gate on a row count and
+ * become a plain statement that the bands are live. Reverting it to `false` would
+ * put every new lead back on `LAUNCH_COHORT` — which, with the allowance at 0, is a
+ * cohort nobody is meant to be in any more. **To reopen the launch offer, raise the
+ * allowance too**; flipping this line by itself is the half-change that reintroduces
+ * the £10 by the back door.
+ *
+ * The live-data check that used to be the precondition was done and is worth
+ * recording, because it inverted an assumption: at the close, quibo-live held 28
+ * `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`, and ALL THREE of the
+ * uncohorted/launch rows were Gabriel's own rehearsals (John Doe / Jane Doe,
+ * gabriel+subcontractor3-4@move37.fun). No real customer had ever been assigned a
+ * cohort or charged, so opening the bands repriced nobody. Re-count before trusting
+ * this paragraph — docs/stripe-go-live.md §8.
  */
-export const PAID_COHORT_ASSIGNMENT_ENABLED = false;
+export const PAID_COHORT_ASSIGNMENT_ENABLED = true;
 
 /**
  * The cohort a NEW lead should get, given how many clients we have already served

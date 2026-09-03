@@ -82,16 +82,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Map the branch to its wrangler env, Supabase project ref, and deploy script.
+      # Map the branch to its wrangler env, Supabase project ref, deploy script, and
+      # Meta Pixel ID.
+      #
+      # THE PIXEL ID IS PRODUCTION-ONLY, and deliberately resolved HERE rather than
+      # left to a staging-scoped GitHub Environment variable. Both would work — an
+      # environment variable overrides a repo-level one of the same name — but
+      # that split would live only in GitHub settings, invisible in the diff and
+      # ungreppable from the repo. This repo has been bitten twice by config whose
+      # only record was a console: a non-interactive `wrangler secret put` that
+      # uploaded an empty string while printing success, and the hand-run cohort SQL
+      # whose sole record is docs/stripe-go-live.md section 8. Mapping it next to
+      # supabase_ref follows this step's own convention for per-environment values.
+      #
+      # Staging resolves to the EMPTY STRING, not to a second pixel:
+      # components/consent/MetaPixel.tsx returns null on a falsy id, so staging loads
+      # no facebook script and fires no event at all. That stops staging traffic
+      # polluting the live dataset, which it had been doing since 2 Jul 2026 — both
+      # environments baked in the same id.
+      #
+      # Giving staging its own throwaway dataset later needs no code change: set
+      # pixel_id from a staging-scoped variable in the else branch.
       - name: Resolve deploy target
         id: target
         run: |
           if [ "${{ github.ref_name }}" = "main" ]; then
             echo "supabase_ref=${{ vars.SUPABASE_LIVE_PROJECT_REF }}" >> "$GITHUB_OUTPUT"
             echo "deploy_script=deploy:production" >> "$GITHUB_OUTPUT"
+            echo "pixel_id=${{ vars.NEXT_PUBLIC_META_PIXEL_ID }}" >> "$GITHUB_OUTPUT"
           else
             echo "supabase_ref=${{ vars.SUPABASE_TEST_PROJECT_REF }}" >> "$GITHUB_OUTPUT"
             echo "deploy_script=deploy:staging" >> "$GITHUB_OUTPUT"
+            echo "pixel_id=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Supabase CLI
@@ -130,9 +152,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # Meta Pixel ID — public, client-inlined by `next build` (inside
           # `opennextjs-cloudflare build`), so it MUST be present at build time,
-          # not as a wrangler runtime var. Repo-level Actions variable → both the
-          # staging and production deploys bake it in. Not a secret: this ID is
-          # visible in every visitor's browser. The pixel still only fires after
-          # the user grants analytics/ads consent (see components/consent).
-          NEXT_PUBLIC_META_PIXEL_ID: ${{ vars.NEXT_PUBLIC_META_PIXEL_ID }}
+          # not as a wrangler runtime var. Not a secret: this ID is visible in every
+          # visitor's browser. The pixel still only fires after the user grants
+          # analytics/ads consent (see components/consent).
+          #
+          # Resolved per-environment by the target step above, and EMPTY on staging.
+          # Read that step's comment before changing this back to a bare `vars.`
+          # reference, which would resume baking the live pixel into staging.
+          NEXT_PUBLIC_META_PIXEL_ID: ${{ steps.target.outputs.pixel_id }}
         run: npm run ${{ steps.target.outputs.deploy_script }}

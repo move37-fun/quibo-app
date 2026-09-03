@@ -93,7 +93,6 @@ function FormErrorSummary({
             <Button
               type="button"
               variant="subtle-link"
-              size="block"
               className="w-auto text-destructive"
               onClick={() => setFocus(names[0])}
             >

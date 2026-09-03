@@ -42,12 +42,13 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
 } from "@/config/uploads";
-import { validateStatementFiles } from "@/lib/uploads/files";
+import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 // Account label and period are optional (a subbie may not know exact dates); consent is
 // required. The server re-validates and is authoritative.
@@ -106,34 +107,20 @@ export function StatementUploadForm({
       consent: false,
     },
   });
-  const [files, setFiles] = useState<File[]>([]);
-  const [fileError, setFileError] = useState<string | null>(null);
+  // The selection, its dedupe rule and its cap all live in the shared hook — the
+  // CIS form uses the same one, so "add in batches", "remove one", "remove all" and
+  // the file cap cannot drift between the two forms.
+  const selected = useSelectedFiles(MAX_BANK_STATEMENT_FILES);
+  const files = selected.files;
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const consentGiven = form.watch("consent");
 
-  function onFilesChange(list: FileList | null) {
-    const picked = list ? Array.from(list) : [];
-    setFiles(picked);
-    setFileError(
-      validateStatementFiles(
-        picked.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-        MAX_BANK_STATEMENT_FILES,
-      ),
-    );
-  }
-
   async function onSubmit(values: UploadValues) {
     setServerError(null);
 
-    const filesProblem = validateStatementFiles(
-      files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-      MAX_BANK_STATEMENT_FILES,
-    );
-    if (filesProblem) {
-      setFileError(filesProblem);
-      return;
-    }
+    // The one place an empty selection IS an error — see the hook's `validate`.
+    if (selected.validate()) return;
 
     // The proof and the endpoint come from the SAME value, so a session payload can
     // never be posted at the token door or vice versa.
@@ -192,8 +179,7 @@ export function StatementUploadForm({
       periodEnd: "",
       consent: false,
     });
-    setFiles([]);
-    setFileError(null);
+    selected.clear();
     setServerError(null);
     setSent(false);
   }
@@ -216,7 +202,6 @@ export function StatementUploadForm({
             type="button"
             variant="outline"
             onClick={addAnother}
-            size="cta"
             className="w-auto"
           >
             Add another account
@@ -224,12 +209,7 @@ export function StatementUploadForm({
           {/* Only where the host HAS a next step — on the tokenised page the upload
               is the whole errand, so a "Continue" button would lead nowhere. */}
           {onDone && (
-            <Button
-              type="button"
-              onClick={onDone}
-              size="cta"
-              className="w-auto"
-            >
+            <Button type="button" onClick={onDone} className="w-auto">
               Continue →
             </Button>
           )}
@@ -265,7 +245,6 @@ export function StatementUploadForm({
                   <Input
                     placeholder="e.g. Barclays current account"
                     autoComplete="off"
-                    size="lg"
                     {...field}
                   />
                 </FormControl>
@@ -329,25 +308,66 @@ export function StatementUploadForm({
                 {MAX_STATEMENT_FILE_MB}MB each)
               </span>
             </FormLabel>
+            <p
+              id="statement-upload-hint"
+              className="text-muted-foreground -mt-1 text-xs leading-relaxed"
+            >
+              Send all {MAX_BANK_STATEMENT_FILES} monthly statements for the
+              year in one go, for this account. You can add them in batches —
+              they build up in the list below. Then set{" "}
+              <strong className="font-semibold">Period from</strong> to the
+              start date on your{" "}
+              <strong className="font-semibold">first</strong> statement, and{" "}
+              <strong className="font-semibold">to</strong> the end date on your{" "}
+              <strong className="font-semibold">last</strong> one, so the dates
+              cover the whole set.
+            </p>
             <FormControl>
               <Input
                 type="file"
                 multiple
                 accept={ACCEPT}
-                size="lg"
-                className="cursor-pointer pt-2.5"
-                onChange={(e) => onFilesChange(e.target.files)}
+                // `py-0 file:align-middle`, NOT the `pt-2.5` this replaces. The stock
+                // Input is `h-8` with `py-1`, leaving a 22px content box — but the
+                // file-selector button is `file:h-6` (24px), so it never fitted, and
+                // `pt-2.5` pushed it down another 10px on top of that. The old value
+                // was compensating for a taller input that no longer exists (the
+                // component went to shadcn's stock sizes). Dropping the vertical
+                // padding gives the button the full 30px box, and `align-middle`
+                // centres it there instead of sitting it on the text baseline.
+                //
+                // Applied HERE and not in components/ui/input.tsx on purpose: that file
+                // is deliberately stock, and a text input must keep its `py-1`.
+                className="cursor-pointer py-0 file:align-middle"
+                disabled={selected.atLimit}
+                aria-describedby="statement-upload-hint"
+                onChange={(e) => {
+                  selected.add(e.target.files);
+                  // Clear the native value so the SAME file can be picked again
+                  // after being removed. Without this the input still holds it,
+                  // the change event never fires, and re-adding looks broken.
+                  e.target.value = "";
+                }}
               />
             </FormControl>
-            {files.length > 0 && !fileError && (
+            {selected.atLimit && (
               <p className="text-muted-foreground mt-1 text-xs">
-                {files.length} file{files.length === 1 ? "" : "s"} ready to
-                send.
+                That&apos;s the maximum of {MAX_BANK_STATEMENT_FILES}. Remove
+                one to swap it for another.
               </p>
             )}
-            {fileError && (
-              <FieldError className="mt-1 font-medium">{fileError}</FieldError>
+            {selected.error && (
+              <FieldError className="mt-1 font-medium">
+                {selected.error}
+              </FieldError>
             )}
+
+            <SelectedFiles
+              files={files}
+              maxFiles={MAX_BANK_STATEMENT_FILES}
+              onRemove={selected.remove}
+              onClear={selected.clear}
+            />
           </FormItem>
         </div>
 
@@ -381,7 +401,7 @@ export function StatementUploadForm({
           <Button
             type="submit"
             disabled={form.formState.isSubmitting || !consentGiven}
-            size="cta"
+            className="w-full"
           >
             {form.formState.isSubmitting ? (
               <>
@@ -397,7 +417,7 @@ export function StatementUploadForm({
             <Button
               type="button"
               variant="subtle-link"
-              size="block"
+              className="w-full"
               onClick={onSkip}
             >
               I&apos;ll do this later

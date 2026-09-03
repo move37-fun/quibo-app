@@ -35,6 +35,28 @@ export interface CandidateLine {
   description: string;
   /** Money out, unsigned, exact pence. */
   moneyOutPence: Pence;
+  /**
+   * Which file of the batch this line was transcribed from, as an INDEX into that
+   * batch's own file list, when the caller supplied a resolver. Lets a reviewer — or
+   * the subbie — open the source document behind a figure.
+   *
+   * AN INDEX RATHER THAN A STORAGE PATH, and that is what makes one field serve both
+   * audiences. `POST /api/dashboard/documents/file-url` deliberately REFUSES a path
+   * from the body, because a customer may read only their own file: it takes a group
+   * and an index and resolves the path server-side from rows already proven to belong
+   * to that session. A path here would therefore have been admin-only by construction,
+   * and the customer link would have had to either weaken that route or borrow the
+   * admin one — which authorises by staff role.
+   *
+   * OPTIONAL, and NOT part of what reaches the model. `buildCategoriseGroupsBlock`
+   * sends only the merchant key, one example narrative and a line COUNT, so adding a
+   * field here changes no prompt — keep it that way.
+   *
+   * It is also deliberately NOT stored. `parsed_statements.parsed` holds transcribed
+   * content only; persisting a position into a file list that lives in another table
+   * would be a second copy of that list's order, free to drift from the first.
+   */
+  sourceFileIndex?: number | null;
 }
 
 /**

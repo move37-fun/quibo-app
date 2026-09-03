@@ -1,0 +1,410 @@
+{
+  "name": "Quibo — Import Facebook Leads",
+  "nodes": [
+    {
+      "id": "aa9a619e-f0bf-40a3-99dd-7664855c5e9a",
+      "name": "Google Sheets Trigger — Facebook Lead Row Added",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [-400, 0],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "862730116",
+          "cachedResultName": "facebook_leads"
+        },
+        "event": "rowAdded",
+        "options": {
+          "valueRender": "UNFORMATTED_VALUE",
+          "dateTimeRenderOption": "FORMATTED_STRING"
+        }
+      }
+    },
+    {
+      "id": "28c42865-f82c-4c98-afa6-86aa5b239dad",
+      "name": "HTTP — Create Quibo Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [-128, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "https://staging.quibo.co.uk/api/leads/from-lead-form",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "leadgenId",
+              "value": "={{ String($json.id ?? '') }}"
+            },
+            {
+              "name": "name",
+              "value": "={{ String($json.full_name ?? '') }}"
+            },
+            {
+              "name": "mobile",
+              "value": "={{ String($json.phone_number ?? '') }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ String($json.email ?? '') }}"
+            },
+            {
+              "name": "consentAt",
+              "value": "={{ String($json.consent_at ?? '') }}"
+            },
+            {
+              "name": "campaign",
+              "value": "={{ String($json.campaign_name ?? '') }}"
+            },
+            {
+              "name": "batchId",
+              "value": "a0445213-7972-4090-9abe-3977ee78e5f9"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ffbfb7ea-be3a-49c8-aad1-32ce052f4c00",
+      "name": "Lead Captured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [160, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok-is-true",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2074ce8f-73e8-4bb8-8b22-4b8aa831d2d3",
+      "name": "Google Sheets — Mark Lead Captured",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [448, -144],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "862730116",
+          "cachedResultName": "facebook_leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["id"],
+          "value": {
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
+            "intake_status": "={{ $json.status }}",
+            "lead_id": "={{ $json.leadId }}",
+            "upload_link": "={{ $json.link }}",
+            "message_sent": "={{ $json.messageSent }}",
+            "intake_error": ""
+          },
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intake_status",
+              "displayName": "intake_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "upload_link",
+              "displayName": "upload_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "message_sent",
+              "displayName": "message_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "intake_error",
+              "displayName": "intake_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2ccccca2-b54b-4d82-b515-7ae1917d39a8",
+      "name": "Google Sheets — Mark Lead For Manual Send",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [448, 48],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "862730116",
+          "cachedResultName": "facebook_leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["id"],
+          "value": {
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
+            "intake_status": "needs_manual",
+            "intake_error": "={{ $json.error }}"
+          },
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intake_status",
+              "displayName": "intake_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "intake_error",
+              "displayName": "intake_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "eea70bcc-38fc-4faa-9fb0-a9203514d0bc",
+      "name": "Google Sheets — Mark Lead Failed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [160, 224],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "862730116",
+          "cachedResultName": "facebook_leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["id"],
+          "value": {
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
+            "intake_status": "failed",
+            "intake_error": "={{ $json.error?.message ?? \"request failed\" }}"
+          },
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intake_status",
+              "displayName": "intake_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "intake_error",
+              "displayName": "intake_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "82e52801-2e04-4620-8be9-a2e36c0ac29c",
+      "name": "Sticky Note ca85330a",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-528, -240],
+      "parameters": {
+        "content": "## Staging only — not ready for real leads\n\nOutstanding:\n- **Custom Auth (templated) credential** on \"HTTP — Create Quibo Lead\". Auth template: `{\"headers\":{\"Authorization\":\"Bearer {{token}}\"}}` — then put the RAW token in the `token` field, with NO `Bearer ` prefix (the template adds it).\n\nBefore ANY real lead:\n1. The batchId below is `fb-lead-form-staging-test`, whose consent wording is a DRAFT nobody was ever shown (see its notes column). Mint a fresh batch from the live Facebook form's verbatim wording and replace it.\n2. Point the URL at production, with its OWN token — never staging's.\n3. Confirm /privacy on production names n8n as a sub-processor.\n\nAlready handled: the sheet's `id` column (the idempotency key), `consent_at` read as FORMATTED_STRING so it cannot arrive as a serial number, and the Sheets credentials.",
+        "color": 3,
+        "width": 580,
+        "height": 200
+      }
+    },
+    {
+      "id": "440b28b5-4983-44ad-abc9-cf8694edbeca",
+      "name": "Sticky Note be2c426c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [96, -400],
+      "parameters": {
+        "content": "## Why ok:false is NOT retried\n\nRetries fire only on thrown (non-2xx) responses. The endpoint answers 200 {ok:false} for every state a retry cannot heal -- the lead row already exists, and only the link mint, the audit row or a duplicate re-read failed.\n\nRetrying those would re-POST the same leadgenId, hit the duplicate branch, get a 200 and record the run as SUCCEEDED while nobody was ever messaged. Those land in intake_status = needs_manual for a human to finish.",
+        "color": 4,
+        "width": 580,
+        "height": 380
+      }
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger — Facebook Lead Row Added": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Create Quibo Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Create Quibo Lead": {
+      "main": [
+        [
+          {
+            "node": "Lead Captured?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets — Mark Lead Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Captured?": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets — Mark Lead Captured",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets — Mark Lead For Manual Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

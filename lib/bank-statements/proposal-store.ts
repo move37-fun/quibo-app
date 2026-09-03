@@ -41,6 +41,16 @@ export interface ProposalRow {
   matched: string | null;
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
+  /**
+   * Email of the admin who overrode this proposal, or null when the MODEL produced
+   * it — which is every row the categorise route writes.
+   *
+   * ⚠️ An override amends the PROPOSAL, never the claim. The customer still confirms
+   * it: `Confirmed` is unconstructible outside the live-questions step, which is what
+   * stops any suggested category — a model's or a staff member's — reaching a return
+   * unconfirmed. Optional here so the categorise route's own inserts are unchanged.
+   */
+  proposedBy?: string | null;
 }
 
 /** Map the domain shape to the table's columns. Pure, so the mapping is testable. */
@@ -57,6 +67,9 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     matched: row.matched,
     model: row.model,
     usage: row.usage,
+    // Undefined and null both mean "the model proposed this", and both must land as
+    // NULL: the column's whole point is that a human edit is distinguishable.
+    proposed_by: row.proposedBy ?? null,
   };
 }
 
@@ -110,6 +123,8 @@ export async function recordProposals(
 export interface ProposalRecord extends ProposalRow {
   /** Needed to pick the LATEST row per merchant when a re-run has appended. */
   proposedAt: string;
+  /** Always present on a read, unlike the write shape. Null = the model. */
+  proposedBy: string | null;
 }
 
 /**
@@ -144,7 +159,7 @@ export async function getProposalsForBatch(
     const { data, error } = await svc
       .from("categorise_proposals")
       .select(
-        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at",
+        "batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, matched, model, usage, proposed_at, proposed_by",
       )
       .eq("batch_id", batchId)
       .order("proposed_at", { ascending: true });
@@ -170,6 +185,8 @@ export async function getProposalsForBatch(
       model: row.model,
       usage: row.usage as { inputTokens: number; outputTokens: number } | null,
       proposedAt: row.proposed_at,
+      // Null = the model proposed it. An email = that admin overrode it.
+      proposedBy: row.proposed_by ?? null,
     }));
   } catch (err) {
     console.error(

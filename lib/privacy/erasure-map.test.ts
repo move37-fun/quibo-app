@@ -30,6 +30,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "bank_feed_connections",
   "whatsapp_messages",
   "events",
+  "auth.users",
   "parsed_statements",
   "categorise_proposals",
   "live_question_answers",
@@ -40,6 +41,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "admin_audit_log",
   "payments",
   "leads",
+  "whatsapp_consent_events",
 ] as const;
 
 describe("the erasure map", () => {
@@ -65,26 +67,44 @@ describe("the erasure map", () => {
     }
   });
 
-  // THE TWO ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If
-  // either flips to a deleting disposition, this fails — deleting them destroys
+  // Pre-created accounts mean an auth user exists for every Facebook lead. If
+  // the map does not name it, an erasure run reports success and leaves the
+  // account behind — the exact class of failure this map was written to make
+  // impossible.
+  it("declares auth users as a store holding lead data, requiring explicit deletion", () => {
+    const store = ERASURE_TARGETS.find((t) => t.name === "auth.users");
+    expect(store).toBeDefined();
+    expect(store?.disposition).toBe("explicit");
+  });
+
+  // THE THREE ENTRIES A NAIVE IMPLEMENTATION GETS WRONG, pinned by name. If any
+  // flips to a deleting disposition, this fails — deleting them destroys
   // evidence rather than honouring a right.
-  it("RETAINS the audit log and payments", () => {
+  //
+  // The list is EXHAUSTIVE on purpose, so adding a `retain` is a deliberate act that
+  // has to be argued for here too. whatsapp_consent_events was the third, added with
+  // STOP handling: it is the suppression record, and deleting it would forget that
+  // someone withdrew consent, so the next import would message them again — the one
+  // case where honouring erasure literally causes the breach.
+  it("RETAINS the audit log, payments and the consent suppression record", () => {
     expect(
       retainedTargets()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["admin_audit_log", "payments"]);
+    ).toEqual(["admin_audit_log", "payments", "whatsapp_consent_events"]);
   });
 
-  // The three verified gaps: these survive `delete from leads` untouched, and
+  // The four verified gaps: these survive `delete from leads` untouched, and
   // are the reason "just delete the row" reports success while leaving data.
-  it.each(["parsed_statements", "whatsapp_messages", "cis-statements"])(
-    "requires explicit action for %s, which no cascade removes",
-    (name) => {
-      const names = targetsNeedingExplicitDeletion().map((t) => t.name);
-      expect(names).toContain(name);
-    },
-  );
+  it.each([
+    "parsed_statements",
+    "whatsapp_messages",
+    "cis-statements",
+    "auth.users",
+  ])("requires explicit action for %s, which no cascade removes", (name) => {
+    const names = targetsNeedingExplicitDeletion().map((t) => t.name);
+    expect(names).toContain(name);
+  });
 
   it("never marks a Storage bucket as cascading", () => {
     // Objects are referenced by path. No row delete has ever removed a file,
