@@ -18,7 +18,7 @@ vi.mock("@/lib/whatsapp/send", () => ({
   sendSmsMessage: (...args: unknown[]) => h.send.sendSmsMessage(...args),
 }));
 
-import { notifyOpsDocumentsReceived } from "./notify";
+import { notifyOpsDocumentsReceived, notifyOpsPipelineStalled } from "./notify";
 
 beforeEach(() => {
   h.env = { OPS_ALERT_NUMBER: "+447911123456" };
@@ -74,5 +74,89 @@ describe("notifyOpsDocumentsReceived", () => {
     for (const arg of loggedArgs) {
       expect(JSON.stringify(arg)).not.toContain("+447911123456");
     }
+  });
+});
+
+/**
+ * notifyOpsPipelineStalled — the same three properties, plus the one that is specific
+ * to it: the alert must name a reason an operator can act on WITHOUT naming anything
+ * about the customer's money.
+ */
+describe("notifyOpsPipelineStalled", () => {
+  it("does nothing when no ops number is configured", async () => {
+    // Unset ⇒ alerts off, not an error. Same reasoning as its sibling: local dev and
+    // preview have no number, and the pipeline must behave identically there.
+    h.env.OPS_ALERT_NUMBER = undefined;
+    await notifyOpsPipelineStalled({
+      batchId: "batch-1",
+      leadId: "lead-1",
+      reason: "batch_unchained",
+    });
+    expect(h.send.sendSmsMessage).not.toHaveBeenCalled();
+  });
+
+  it("never throws when the send rejects", async () => {
+    // It runs inside ctx.waitUntil with no request left to fail, so an unhandled
+    // rejection here would be an unattributable crash in background work.
+    h.send.sendSmsMessage.mockRejectedValue(new Error("twilio down"));
+    await expect(
+      notifyOpsPipelineStalled({
+        batchId: "batch-1",
+        leadId: "lead-1",
+        reason: "parse_failed",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("logs rather than throwing when sendSmsMessage reports ok:false", async () => {
+    // The ok:false channel is how a misconfigured TWILIO_SMS_FROM or a Twilio 4xx
+    // arrives — a try/catch alone would miss it and the alert would stop working with
+    // nobody the wiser.
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.send.sendSmsMessage.mockResolvedValue({
+      ok: false,
+      error: "SMS sending is not configured.",
+    });
+    await expect(
+      notifyOpsPipelineStalled({
+        batchId: "batch-1",
+        leadId: "lead-1",
+        reason: "cap_exceeded",
+        cap: "batch_steps",
+      }),
+    ).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+    for (const arg of errorSpy.mock.calls.flat()) {
+      expect(JSON.stringify(arg)).not.toContain("+447911123456");
+    }
+  });
+
+  it("carries the two ids, the reason and the cap — and nothing else", async () => {
+    await notifyOpsPipelineStalled({
+      batchId: "batch-9",
+      leadId: "lead-9",
+      reason: "cap_exceeded",
+      cap: "steps_today",
+    });
+    const [to, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(to).toBe("+447911123456");
+    expect(body).toContain("lead-9");
+    expect(body).toContain("batch-9");
+    expect(body).toContain("cap_exceeded");
+    expect(body).toContain("steps_today");
+  });
+
+  it("says 'unknown' rather than dropping the lead when the batch has none", async () => {
+    // bank_statement_uploads.lead_id is nullable, and an alert that silently omits
+    // the field reads as a formatting bug rather than as "we could not attribute
+    // this batch".
+    await notifyOpsPipelineStalled({
+      batchId: "batch-2",
+      leadId: null,
+      reason: "batch_missing",
+    });
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toContain("unknown");
+    expect(body).toContain("batch-2");
   });
 });

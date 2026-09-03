@@ -33,6 +33,21 @@ export const AUTO_PIPELINE_ENABLED =
   readEnv("AUTO_PIPELINE_ENABLED") === "true";
 
 /**
+ * The internal endpoint each pipeline hop POSTs to.
+ *
+ * IT LIVES HERE, IN A LEAF MODULE, ON PURPOSE. Both the runner (dispatching hop N+1)
+ * and the upload store's kickoff (dispatching hop 0) need it, and the runner imports
+ * the statement store to read a batch — so exporting it from the runner would make
+ * store → kickoff → runner → store a genuine import cycle. config/auto-pipeline.ts is
+ * already the one module every part of the pipeline imports and it depends on nothing
+ * but readEnv, so it is the only place all callers can reach without one.
+ *
+ * A CONSTANT, not a literal typed twice: the route directory and the dispatcher must
+ * agree, and a typo would look exactly like a chain that silently stops after hop 0.
+ */
+export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
+
+/**
  * Steps one batch may ever claim: every file parsed, then categorise, plus two
  * spare.
  *
