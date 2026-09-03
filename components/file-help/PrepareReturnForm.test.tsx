@@ -727,6 +727,87 @@ describe("PrepareReturnForm — the filing route choice", () => {
   });
 });
 
+/**
+ * The region question, which MOVED here from the calculator's input step on 2026-09-03.
+ *
+ * It is asked on this form and not on the estimate because this form produces a return
+ * the subbie signs and posts: an estimate computed on rest-of-UK bands is an estimate,
+ * but a Scottish RETURN computed on them reconciles against every other box on the form
+ * and is simply wrong. `PaneHost` supplies a region by default (the dashboard's
+ * behaviour), so tests here pass `region={undefined}` to get the asked path.
+ */
+describe("PrepareReturnForm — where's your main home?", () => {
+  /** Base UI's select needs the full pointer sequence in jsdom; a bare click opens nothing. */
+  async function chooseRegion(label: string) {
+    const trigger = screen.getByRole("combobox", { name: /main home/i });
+    fireEvent.pointerDown(trigger);
+    fireEvent.pointerUp(trigger);
+    fireEvent.click(trigger);
+    const option = await screen.findByRole("option", { name: label });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    return trigger;
+  }
+
+  it("asks when the caller supplies no region", () => {
+    renderForm({ region: undefined });
+    expect(screen.getByRole("combobox", { name: /main home/i })).toBeTruthy();
+  });
+
+  // The dashboard route passes one, because there the region is evidence-backed and the
+  // authorised figures were computed on it — re-asking would let a customer contradict
+  // what they already authorised.
+  it("does not ask when the caller already knows the region", () => {
+    renderForm({ region: "rest_of_uk" });
+    expect(screen.queryByRole("combobox", { name: /main home/i })).toBe(null);
+  });
+
+  // Nothing pre-selected, same rule as the nine TR2 questions: a defaulted answer here
+  // is a statement the subbie never made on a signed return.
+  it("pre-selects nothing", () => {
+    renderForm({ region: undefined });
+    const trigger = screen.getByRole("combobox", { name: /main home/i });
+    expect(trigger.textContent).toContain("Please choose");
+    expect(trigger.textContent).not.toContain("England");
+  });
+
+  // The regression this inherited from InputStep.test.tsx: Base UI's <Select.Value>
+  // prints the RAW VALUE unless it can resolve a label, which is how "rest_of_uk" once
+  // shipped to a subbie. Asserted on the CLOSED trigger, the only place it shows.
+  it("shows the region's label, not its raw value", async () => {
+    renderForm({ region: undefined });
+    const trigger = await chooseRegion("England, Wales or Northern Ireland");
+    expect(trigger.textContent).toContain("England, Wales or Northern Ireland");
+    expect(trigger.textContent).not.toContain("rest_of_uk");
+  });
+
+  it("refuses Scotland and blocks the submit before any PII is asked for", async () => {
+    renderForm({ region: undefined });
+    await chooseRegion("Scotland");
+
+    expect(
+      screen.getByText(/can't prepare a Scottish return yet/i),
+    ).toBeTruthy();
+    // Disabled rather than left to fail validation: the refusal has to arrive before the
+    // subbie types a UTR and NI number we would then refuse to use.
+    expect(
+      screen.getByRole("button", { name: /prepare my return/i }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  // No route to a human, matching RegionGateStep: there is no accountant who will vouch
+  // for the Scottish bands, so a contact link would generate a lead nobody can serve.
+  it("offers no contact route on the refusal", async () => {
+    renderForm({ region: undefined });
+    await chooseRegion("Scotland");
+    const panel = screen
+      .getByText(/can't prepare a Scottish return yet/i)
+      .closest("div") as HTMLElement;
+    expect(panel.querySelector("a")).toBe(null);
+  });
+});
+
 describe("PrepareReturnForm — the unsaved-work guard", () => {
   it("reports nothing to protect until something is typed", () => {
     const onDirtyChange = vi.fn();

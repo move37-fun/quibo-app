@@ -94,10 +94,17 @@ export function Calculator({
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
-  // Which income tax regime applies. UNLIKE taxYear this DOES feed the engine —
-  // Scotland's income tax is devolved — so it has to be in the estimate's
-  // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
-  // exactly as it did before the question existed.
+  // Which income tax regime the ESTIMATE is computed on. Still feeds the engine —
+  // Scotland's income tax is devolved — so it stays in the estimate's dependency
+  // list below.
+  //
+  // ⚠️ NOTHING IN THE CALCULATOR SETS THIS ANY MORE (2026-09-03). The question moved
+  // to the SA100 form, so this is DEFAULT_TAX_REGION for every subbie and the
+  // estimate is always on rest-of-UK bands — Gabriel's decision, and defensible for
+  // an estimate. The setter survives for one caller: the resume restore below, which
+  // still rehydrates a region stored by a session from before the question moved.
+  // Do not re-point a new question at it without reading the note in InputStep —
+  // the reason it moved is that the SA100 is signed and posted, not estimated.
   const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
   // Which filing routes have already fired filing_route_chosen THIS CALCULATOR SESSION.
   // Task 7b's Back button gave the choice screen its first repeatable path — without
@@ -422,8 +429,6 @@ export function Calculator({
           showAdvanced={showAdvanced}
           setShowAdvanced={setShowAdvanced}
           trade={trade}
-          region={region}
-          onRegionChange={setRegion}
         />
       )}
 
@@ -638,9 +643,14 @@ export function Calculator({
             // return we cannot prepare is a qualified lead, not a dead end.
             // Null when they reached here without capturing, which is allowed.
             leadId={leadId ?? undefined}
-            // Read off the breakdown rather than the state variable, so the return is
-            // prepared against the same bands that produced the estimate on screen.
-            region={estimate.breakdown.region}
+            // NO region prop, deliberately, since 2026-09-03. This used to read the
+            // estimate's breakdown so the return matched the bands on screen — sound
+            // while the subbie CHOSE the region, but that question is gone from this
+            // form, so the breakdown now says rest-of-UK for everyone. Passing it
+            // would put a band table nobody confirmed onto a return they sign and
+            // post. Omitting it makes PrepareReturnForm ask. The DASHBOARD route
+            // still passes a region — there it is evidence-backed and re-asking
+            // would let a customer contradict the figures they authorised.
             // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
             // by contract, so capitalise it for the form; the field stays editable because the
             // generic "other" trade would otherwise describe everyone as "Subcontractor".

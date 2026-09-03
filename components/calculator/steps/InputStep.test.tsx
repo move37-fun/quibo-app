@@ -21,7 +21,6 @@ import { useForm } from "react-hook-form";
 import { afterEach, describe, expect, it } from "vitest";
 import "../../../test/dom-stubs";
 import { InputStep } from "@/components/calculator/steps/InputStep";
-import { DEFAULT_TAX_REGION, type TaxRegion } from "@/config/tax-rates";
 import { getTradeById, type Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
@@ -48,7 +47,6 @@ function Harness({ advanced = false }: { advanced?: boolean } = {}) {
     },
   });
   const [showAdvanced, setShowAdvanced] = useState(advanced);
-  const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
   return (
     <InputStep
       form={form}
@@ -56,8 +54,6 @@ function Harness({ advanced = false }: { advanced?: boolean } = {}) {
       showAdvanced={showAdvanced}
       setShowAdvanced={setShowAdvanced}
       trade={trade}
-      region={region}
-      onRegionChange={setRegion}
     />
   );
 }
@@ -126,15 +122,19 @@ describe("InputStep", () => {
     ).toBeTruthy();
   });
 
-  // Base UI's <Select.Value> renders the raw item VALUE unless Select.Root is given
-  // an `items` mapping — so without it the closed trigger read "rest_of_uk" to the
-  // subbie. The tax-year select above never showed the fault because its value and
-  // its label are the same string.
-  it("shows the region's label, not its raw value, on the closed trigger", () => {
+  // The region question MOVED to the SA100 form (PrepareReturnForm) on 2026-09-03;
+  // it was not simply dropped. The estimate is computed on rest-of-UK bands for
+  // everyone, which is honest for an estimate — but a return the subbie signs and
+  // posts cannot inherit a default nobody confirmed, so the question is asked there,
+  // before any PII, and refuses Scotland. Its own tests live in
+  // PrepareReturnForm.test.tsx, including the raw-value regression this used to hold.
+  //
+  // Guarded as an ABSENCE here because re-adding it would look like a small
+  // correctness win and would quietly put the calculator back to two questions.
+  it("does not ask where the subbie's main home is", () => {
     render(<Harness />);
-    const trigger = screen.getByLabelText(/where's your main home/i);
-    expect(trigger.textContent).toContain("England, Wales or Northern Ireland");
-    expect(trigger.textContent).not.toContain("rest_of_uk");
+    expect(screen.queryByText(/main home/i)).toBe(null);
+    expect(screen.queryByRole("combobox")).toBe(null);
   });
 
   it("gives every money field the stock Input, hero included", () => {

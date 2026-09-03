@@ -4,22 +4,12 @@ import type { useForm } from "react-hook-form";
 import { MoneyField } from "@/components/calculator/fields/MoneyField";
 import { Button } from "@/components/ui/button";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { TAX_REGION_OPTIONS, type TaxRegion } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
@@ -40,8 +30,6 @@ function InputStep({
   showAdvanced,
   setShowAdvanced,
   trade,
-  region,
-  onRegionChange,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
@@ -53,9 +41,6 @@ function InputStep({
   showAdvanced: boolean;
   setShowAdvanced: (v: boolean) => void;
   trade: Trade;
-  /** Chosen income tax regime. This DOES change the estimate — Scotland's bands. */
-  region: TaxRegion;
-  onRegionChange: (region: TaxRegion) => void;
 }) {
   return (
     <Form {...form}>
@@ -100,48 +85,29 @@ function InputStep({
             assumed year as stated would have been a false provenance record, not a
             cosmetic inaccuracy. */}
 
-        {/* Income tax regime. Unlike the tax-year selector above, this one DOES move
-            the estimate — Scotland sets its own income tax bands — so the container
-            keeps it in the estimate's dependency list. Same lifted-state, outside-RHF
-            treatment as tax year, hence the explicit htmlFor.
+        {/* THE REGION QUESTION IS GONE TOO — and unlike the tax year, this one had to
+            move rather than simply default, because it changes a real tax computation.
 
-            A <Select> rather than the SegmentedRadio primitive, deliberately: the
-            options have to spell "Northern Ireland" out in full, because in a tax
-            product "NI" reads as National Insurance, and that much text doesn't fit
-            two side-by-side segments. Defaulting to rest-of-UK is right HERE (an
-            estimate must work without asking, and the default is the larger
-            population) even though SegmentedRadio's own note argues against
-            pre-selection — that note is about signed declarations, not estimates. */}
-        <Field className="mt-4">
-          <FieldLabel htmlFor="tax-region">Where's your main home?</FieldLabel>
-          <Select
-            value={region}
-            // Base UI resolves <SelectValue/> against `items`; without it the closed
-            // trigger renders the raw item value, so the subbie read "rest_of_uk".
-            // The tax-year select above needs none because its value IS its label.
-            items={TAX_REGION_OPTIONS}
-            onValueChange={(value) => {
-              // Base UI hands back `null` when a selection is cleared; ignore that
-              // rather than widening the state to accept it — there is always a region.
-              if (value) onRegionChange(value as TaxRegion);
-            }}
-          >
-            <SelectTrigger id="tax-region" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TAX_REGION_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Scotland sets its own income tax rates. This is about where you
-            live, not where you work.
-          </FieldDescription>
-        </Field>
+            Gabriel, 2026-09-03: the calculator asks ONE question, and "by default we
+            will set the user's home to England, Wales or Northern Ireland. Users can
+            live somewhere else, but that should not be on the main calculator form
+            because Scotland has its own income tax rates."
+
+            So the ESTIMATE is computed on rest-of-UK bands for everyone, which is
+            defensible — it is an estimate, the default is the larger population by far,
+            and the ad targeting is England-first. What is NOT defensible is carrying
+            that default into the SA100, which the subbie signs and posts: a Scottish
+            return computed on rUK bands reconciles against every other box on the form
+            and is simply wrong. So PrepareReturnForm now asks the question itself,
+            before it collects any PII, and refuses rather than preparing a return we
+            cannot compute. See `isSupportedTaxRegion`.
+
+            Consequence worth knowing: `calc_region_gate` can no longer fire from the
+            estimate, so Scottish demand stops showing up in the calculator's events and
+            surfaces at the SA100 step instead. `RegionGateStep` and the "region" step
+            are KEPT, not deleted — `estimateFrom` still returns `kind: "region"` for an
+            unsupported region, and `clampStep` still floors a stale token to it, so the
+            guard relights the moment anything passes a region again. */}
 
         {/* THE OPTIONAL FIGURES ARE NOW REFINEMENT, REACHED ONLY AFTER THE RESULT.
             There is no "Know your numbers? Add them" toggle on the first view any
