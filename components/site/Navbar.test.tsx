@@ -54,7 +54,7 @@ describe("Navbar", () => {
   it("offers a way into an account when the customer dashboard is lit", () => {
     flags.customerDashboard = true;
     render(<Navbar />);
-    const link = screen.getByRole("button", { name: /sign in/i });
+    const link = screen.getByRole("link", { name: /sign in/i });
     // /signup, not /login: a signed-out visitor is the case this navbar serves
     // on every page, and /login cannot create an account for a first-time one.
     expect(link.getAttribute("href")).toBe("/signup");
@@ -65,7 +65,7 @@ describe("Navbar", () => {
     // off, which is no use to a subbie — and the route is gated anyway.
     flags.customerDashboard = false;
     render(<Navbar />);
-    expect(screen.queryByRole("button", { name: /sign in/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
   });
 
   it("keeps the refund CTA in both states", () => {
@@ -75,7 +75,7 @@ describe("Navbar", () => {
       flags.customerDashboard = lit;
       render(<Navbar />);
       expect(
-        screen.getByRole("button", { name: /check your refund/i }),
+        screen.getByRole("link", { name: /check your refund/i }),
       ).toBeTruthy();
       cleanup();
     }
@@ -93,7 +93,7 @@ describe("Navbar", () => {
     for (const configured of [true, false]) {
       flags.supabaseConfigured = configured;
       render(<Navbar />);
-      const link = screen.getByRole("button", { name: /sign in/i });
+      const link = screen.getByRole("link", { name: /sign in/i });
       expect(link.getAttribute("href")).toBe("/signup");
       cleanup();
     }

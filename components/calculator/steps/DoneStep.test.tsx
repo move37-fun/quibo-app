@@ -22,7 +22,7 @@ describe("DoneStep", () => {
     render(
       <DoneStep trade={trade} onFileHelp={vi.fn()} accountsEnabled={true} />,
     );
-    const link = screen.getByRole("button", { name: /create an account/i });
+    const link = screen.getByRole("link", { name: /create an account/i });
     expect(link.getAttribute("href")).toBe("/signup");
   });
 
@@ -32,7 +32,7 @@ describe("DoneStep", () => {
     // touch reads as the product being broken.
     render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
     expect(
-      screen.queryByRole("button", { name: /create an account/i }),
+      screen.queryByRole("link", { name: /create an account/i }),
     ).toBeNull();
   });
 
