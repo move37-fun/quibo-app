@@ -1,0 +1,472 @@
+import type { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The gate, the flag, the env reader, the audit writer, the transport, the persistence
+ * layer, the file resolver, the summariser and the parse/reconcile library are all
+ * mocked. What is left under test is the route's OWN ordering and fail-closed contract,
+ * the index-selects-one-file contract, and the re-transmission guard.
+ */
+const state = vi.hoisted(() => ({
+  gateOk: true,
+  aiParseEnabled: true,
+  apiKey: "sk-ant-test" as string | undefined,
+  recorded: true,
+}));
+
+const PROFILE = { id: "u-1", email: "gabriel@move37.fun", role: "admin" };
+
+vi.mock("@/lib/admin/api-guard", () => ({
+  requireAdminApi: async () =>
+    state.gateOk
+      ? { ok: true, session: { userId: PROFILE.id, profile: PROFILE } }
+      : { ok: false, response: new Response("forbidden", { status: 403 }) },
+}));
+
+vi.mock("@/config/ai-parse", () => ({
+  get AI_PARSE_ENABLED() {
+    return state.aiParseEnabled;
+  },
+}));
+
+vi.mock("@/lib/env", () => ({
+  readEnv: (key: string) =>
+    key === "ANTHROPIC_API_KEY" ? state.apiKey : undefined,
+}));
+
+const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
+vi.mock("@/lib/admin/audit", () => ({
+  logAdminAction: (entry: unknown) => logAdminAction(entry),
+}));
+
+const sendCisStatementForParse = vi.fn();
+vi.mock("@/lib/anthropic/parse-statement", () => ({
+  PARSE_MODEL: "claude-opus-5-test",
+  sendCisStatementForParse: (input: unknown) => sendCisStatementForParse(input),
+}));
+
+const recordParsedCisStatement = vi.fn(async (_row: unknown) => true);
+const ROWS_FIXTURE = [{ sentinel: "rows-fixture" }] as unknown[];
+const getParsedCisStatementsForDocument = vi.fn(
+  async (_id: string) => ROWS_FIXTURE,
+);
+vi.mock("@/lib/cis-documents/parsed-store", () => ({
+  recordParsedCisStatement: (row: unknown) => recordParsedCisStatement(row),
+  getParsedCisStatementsForDocument: (id: string) =>
+    getParsedCisStatementsForDocument(id),
+}));
+
+const getCisParseTarget = vi.fn();
+vi.mock("@/lib/cis-documents/parse-target", () => ({
+  getCisParseTarget: (id: string) => getCisParseTarget(id),
+}));
+
+const createSignedUrl = vi.fn();
+vi.mock("@/lib/admin/files", () => ({
+  createSignedUrl: (bucket: string, path: string) =>
+    createSignedUrl(bucket, path),
+}));
+
+const summariseFiles = vi.fn((_p?: unknown, _r?: unknown, _f?: unknown) => [
+  { kind: "unparsed" },
+]);
+vi.mock("@/lib/statement-parse/file-status", () => ({
+  summariseFiles: (p: unknown, r: unknown, f: unknown) =>
+    summariseFiles(p as never, r as never, f as never),
+}));
+
+const parseCisStatementResponse = vi.fn();
+const reconcileCisStatement = vi.fn();
+vi.mock("@/lib/statement-parse/cis-statement", () => ({
+  parseCisStatementResponse: (raw: string) => parseCisStatementResponse(raw),
+  reconcileCisStatement: (s: unknown) => reconcileCisStatement(s),
+}));
+
+import { POST } from "@/app/api/admin/cis-documents/[documentId]/parse/route";
+
+function target(files: { path: string; name: string; type: string }[]) {
+  return {
+    ok: true,
+    target: {
+      documentId: "doc-1",
+      leadId: "lead-1",
+      uploadToken: "tok",
+      files,
+    },
+  };
+}
+
+const PDF = {
+  path: "lead-1/tok/march.pdf",
+  name: "march.pdf",
+  type: "application/pdf",
+};
+
+function callPostRaw(body: string | undefined, documentId = "doc-1") {
+  const req = new Request(
+    `http://localhost/api/admin/cis-documents/${documentId}/parse`,
+    { method: "POST", body },
+  ) as unknown as NextRequest;
+  return POST(req, {
+    params: Promise.resolve({ documentId }),
+  }) as unknown as Promise<Response>;
+}
+
+const callPost = (index: number) => callPostRaw(JSON.stringify({ index }));
+
+function stubFetch(
+  byUrl: Record<string, Uint8Array>,
+  contentType = "application/pdf",
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const bytes = byUrl[url];
+      if (!bytes) return { ok: false } as unknown as Response;
+      return {
+        ok: true,
+        headers: new Headers({ "content-type": contentType }),
+        arrayBuffer: async () => bytes.buffer,
+      } as unknown as Response;
+    }),
+  );
+}
+
+beforeEach(() => {
+  state.gateOk = true;
+  state.aiParseEnabled = true;
+  state.apiKey = "sk-ant-test";
+  state.recorded = true;
+
+  logAdminAction.mockClear();
+  logAdminAction.mockImplementation(async () => state.recorded);
+  sendCisStatementForParse.mockReset();
+  recordParsedCisStatement.mockClear();
+  recordParsedCisStatement.mockImplementation(async () => true);
+  getCisParseTarget.mockReset();
+  getCisParseTarget.mockResolvedValue(target([PDF]));
+  getParsedCisStatementsForDocument.mockReset();
+  getParsedCisStatementsForDocument.mockImplementation(
+    async () => ROWS_FIXTURE,
+  );
+  summariseFiles.mockReset();
+  summariseFiles.mockReturnValue([{ kind: "unparsed" }]);
+  parseCisStatementResponse.mockReset();
+  reconcileCisStatement.mockReset();
+  createSignedUrl.mockReset();
+  createSignedUrl.mockResolvedValue("https://signed/march.pdf");
+});
+
+// vi.stubGlobal is not auto-restored between tests, so a `fetch` stub set by one test
+// (e.g. the force-resend case below) would otherwise bleed into the next and let it
+// reach transmission with no real byte source. Mirrors the bank route test's own
+// afterEach for the same reason.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("POST /api/admin/cis-documents/[documentId]/parse — guards", () => {
+  it("defers to the admin gate", async () => {
+    state.gateOk = false;
+    expect((await callPost(0)).status).toBe(403);
+  });
+
+  it("404s while AI_PARSE_ENABLED is off, transmitting nothing", async () => {
+    state.aiParseEnabled = false;
+    expect((await callPost(0)).status).toBe(404);
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("400s on malformed JSON", async () => {
+    const res = await callPostRaw("not json");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_body" });
+  });
+
+  it.each([
+    ["missing", JSON.stringify({})],
+    ["not a number", JSON.stringify({ index: "0" })],
+    ["not an integer", JSON.stringify({ index: 1.5 })],
+    ["negative", JSON.stringify({ index: -1 })],
+  ])("400s when index is %s", async (_label, body) => {
+    expect((await callPostRaw(body)).status).toBe(400);
+  });
+
+  it("400s on a non-boolean force, never coercing a truthy string", async () => {
+    // A typo must not become a fresh, irreversible disclosure.
+    const res = await callPostRaw(JSON.stringify({ index: 0, force: "yes" }));
+    expect(res.status).toBe(400);
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("503s when ANTHROPIC_API_KEY is empty", async () => {
+    state.apiKey = "";
+    const res = await callPost(0);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "not_configured" });
+  });
+
+  it("404s for an unknown document", async () => {
+    getCisParseTarget.mockResolvedValue({ ok: false, reason: "not_found" });
+    expect((await callPost(0)).status).toBe(404);
+  });
+
+  it("503s — not 404s — when the document read fails", async () => {
+    getCisParseTarget.mockResolvedValue({ ok: false, reason: "read_failed" });
+    const res = await callPost(0);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "read_failed" });
+  });
+
+  it("400s for an index past the end of the file list", async () => {
+    expect((await callPost(1)).status).toBe(400);
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("400s when the submission has no parseable files at all", async () => {
+    getCisParseTarget.mockResolvedValue(target([]));
+    expect((await callPost(0)).status).toBe(400);
+  });
+});
+
+describe("the re-transmission guard", () => {
+  it("503s when the parsed rows cannot be read", async () => {
+    // A refusal costs a retry; a wrong transmission cannot be recalled.
+    getParsedCisStatementsForDocument.mockResolvedValue(null as never);
+    const res = await callPost(0);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "read_failed" });
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("409s rather than re-sending a file that already reconciled", async () => {
+    summariseFiles.mockReturnValue([
+      { kind: "reconciled", statement: {} },
+    ] as never);
+    const res = await callPost(0);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already_reconciled" });
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "denied" }),
+    );
+  });
+
+  it("re-sends a reconciled file when force is explicitly true", async () => {
+    summariseFiles.mockReturnValue([
+      { kind: "reconciled", statement: {} },
+    ] as never);
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+
+    const res = await callPostRaw(JSON.stringify({ index: 0, force: true }));
+    expect(res.status).toBe(200);
+    expect(sendCisStatementForParse).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards the rows it read, not an array it invented", async () => {
+    // Only the summariser's OWN arguments are under test here; the rest of the request
+    // just needs to complete without hitting a real network call, since summariseFiles
+    // runs unconditionally before the reconciled-file branch.
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
+    sendCisStatementForParse.mockResolvedValue({ ok: false, error: "n/a" });
+    await callPost(0);
+    expect(summariseFiles).toHaveBeenCalledWith(
+      [PDF.path],
+      ROWS_FIXTURE,
+      expect.any(Function),
+    );
+  });
+});
+
+describe("audit before transmission", () => {
+  it("withholds the transmission when the audit row cannot be written", async () => {
+    state.recorded = false;
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
+    const res = await callPost(0);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "audit_unavailable" });
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("names the CIS bucket in the subject and carries no figure", async () => {
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+
+    await callPost(0);
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "statements_parsed",
+        subjectType: "file",
+        subjectId: `cis-statements/${PDF.path}`,
+        leadId: "lead-1",
+        metadata: { mime: "application/pdf", model: "claude-opus-5-test" },
+      }),
+    );
+  });
+});
+
+describe("outcomes", () => {
+  beforeEach(() => {
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) });
+  });
+
+  it("records file_unavailable when the stored file cannot be read", async () => {
+    createSignedUrl.mockResolvedValue(null);
+    const res = await callPost(0);
+    expect(await res.json()).toMatchObject({
+      outcome: "failed",
+      reconCode: "file_unavailable",
+    });
+    expect(sendCisStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("records transport_failed with the transport's diagnostic", async () => {
+    sendCisStatementForParse.mockResolvedValue({ ok: false, error: "boom" });
+    const res = await callPost(0);
+    expect(await res.json()).toMatchObject({
+      outcome: "failed",
+      reconCode: "transport_failed",
+      detail: "boom",
+    });
+  });
+
+  it("records invalid_response when validation rejects the model's shape", async () => {
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    parseCisStatementResponse.mockReturnValue({
+      ok: false,
+      error: "grossAmountPaid was not a valid amount",
+    });
+    const res = await callPost(0);
+    expect(await res.json()).toMatchObject({
+      outcome: "failed",
+      reconCode: "invalid_response",
+    });
+  });
+
+  it("stores the first issue when reconciliation fails, and still reports the parse", async () => {
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 3, outputTokens: 4 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "unreconciled",
+      statement: { a: 1 },
+      issues: [
+        {
+          code: "liable_mismatch",
+          detail: "liable ≠ gross − materials",
+          discrepancyPence: 100,
+        },
+      ],
+    });
+
+    const res = await callPost(0);
+    expect(await res.json()).toMatchObject({
+      outcome: "failed",
+      reconCode: "liable_mismatch",
+      stored: true,
+    });
+    // A failed reconciliation is a finding, not an absence — the statement is stored.
+    expect(recordParsedCisStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        reconCode: "liable_mismatch",
+        parsed: { a: 1 },
+        usage: { inputTokens: 3, outputTokens: 4 },
+      }),
+    );
+  });
+
+  it("stores and reports a reconciled statement", async () => {
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+
+    const res = await callPost(0);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      path: PDF.path,
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      stored: true,
+    });
+  });
+
+  it("reports stored:false when the row could not be written", async () => {
+    // The document WAS transmitted; saying "reconciled" with no row behind it would be
+    // a success claim the next reload contradicts.
+    recordParsedCisStatement.mockResolvedValue(false);
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+    expect(await (await callPost(0)).json()).toMatchObject({ stored: false });
+  });
+
+  it("takes the MIME from the response when the stored entry has none", async () => {
+    // The bucket-listing fallback path: StoredFile carries no type.
+    getCisParseTarget.mockResolvedValue(
+      target([{ path: PDF.path, name: PDF.name, type: "" }]),
+    );
+    stubFetch({ "https://signed/march.pdf": new Uint8Array([1]) }, "image/png");
+    sendCisStatementForParse.mockResolvedValue({
+      ok: true,
+      text: "{}",
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    parseCisStatementResponse.mockReturnValue({ ok: true, value: { a: 1 } });
+    reconcileCisStatement.mockReturnValue({
+      status: "reconciled",
+      statement: { a: 1 },
+      issues: [],
+    });
+
+    await callPost(0);
+    expect(sendCisStatementForParse).toHaveBeenCalledWith(
+      expect.objectContaining({ mime: "image/png" }),
+    );
+  });
+});
