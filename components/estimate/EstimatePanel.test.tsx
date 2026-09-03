@@ -90,6 +90,33 @@ describe("EstimatePanel", () => {
     expect(screen.getByLabelText(/what do you usually get paid/i)).toBeTruthy();
   });
 
+  // Campaign-3 decision 4 — the account moment. This is the page Rich's flow puts it
+  // on, and the claims have to be the durable ones only.
+  it("tells the subbie their account exists and the link lasts 90 days", () => {
+    render(
+      <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok_1" />,
+    );
+    expect(screen.getByText(/account.s already set up/i)).toBeTruthy();
+    expect(screen.getByText(/90 days/i)).toBeTruthy();
+    expect(screen.getByText(/no password needed/i)).toBeTruthy();
+  });
+
+  it("does not claim the corrected figure is saved, or promise a login email", () => {
+    // ⚠️ BOTH HALVES ARE PROMISES THIS PAGE CANNOT KEEP.
+    // A figure corrected here lives in component state and nowhere else — the module
+    // doc is explicit that nothing persists, since `leads.declared_monthly_pay` is the
+    // evidence of what we advertised. So the reassurance names the link and the
+    // documents, never "your progress", which would claim the typed number comes back.
+    // And no email is sent at lead-form intake, so "we've emailed you a login" (Rich,
+    // 00:40:12) would promise mail that never arrives — worse than saying nothing,
+    // because Outlook junks our auth mail and they would go looking for it.
+    render(
+      <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok_1" />,
+    );
+    expect(screen.queryByText(/progress is saved/i)).toBeNull();
+    expect(screen.queryByText(/email/i)).toBeNull();
+  });
+
   it("sends the subbie on to the upload page it was given", () => {
     render(
       <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
