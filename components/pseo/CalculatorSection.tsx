@@ -28,7 +28,7 @@ export function CalculatorSection({
   return (
     <section
       id="calculator"
-      className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pt-8"
+      className="mx-auto w-full max-w-3xl scroll-mt-6 px-5 pt-6"
     >
       {RATES_SIGNED_OFF ? (
         <Calculator

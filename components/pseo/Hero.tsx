@@ -2,6 +2,7 @@
  *  h1 from the trade's hero_headline with `{town}` interpolated; subhead. The
  *  signature brand glow sits behind it. */
 
+import { TypicalRefundPill } from "@/components/site/TypicalRefundPill";
 import { Badge } from "@/components/ui/badge";
 import { interpolateTown } from "./interpolate";
 
@@ -35,6 +36,17 @@ export function Hero({
         </Badge>
 
         <h1 className="mt-5 text-4xl font-bold sm:text-5xl">{h1}</h1>
+
+        {/* THE FIGURE SITS BETWEEN THE HEADLINE AND THE SUBHEAD, not after both.
+            Every published hero_headline is of the form "[Trade] in {town}: that
+            20% isn't your tax bill" and every subhead ends "Check what you're owed
+            in 60 seconds — free": not one of the six mentions a figure, which is
+            exactly what Rich objected to. Putting it here means the page names
+            money immediately after the headline WITHOUT waiting on new copy —
+            headline and subhead are Supabase content and drop in without a deploy,
+            so this component is the half that had to be built. */}
+        <TypicalRefundPill className="mt-5" />
+
         <p className="text-muted-foreground mt-4 max-w-xl text-lg">{subhead}</p>
       </div>
     </section>
