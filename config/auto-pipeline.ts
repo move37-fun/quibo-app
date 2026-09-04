@@ -59,9 +59,16 @@ export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
 export const MAX_PIPELINE_STEPS_PER_BATCH = MAX_BANK_STATEMENT_FILES + 3;
 
 /**
- * Batches per lead per day. A subbie re-uploading repeatedly must not re-run the
- * pipeline unboundedly — re-uploading is a normal response to "that didn't work",
- * so this is an expected path rather than an abusive one.
+ * Batches per lead per day, THIS ONE INCLUDED. A subbie re-uploading repeatedly must
+ * not re-run the pipeline unboundedly — re-uploading is a normal response to "that
+ * didn't work", so this is an expected path rather than an abusive one.
+ *
+ * It is counted against `batchesForLeadToday`, which EXCLUDES the batch currently
+ * running (see `countPipelineClaims`), so three full batches a day complete and the
+ * fourth is refused at its first hop, before anything is claimed or transmitted.
+ * Counting the running batch instead would let the third one parse exactly one file
+ * and then strand itself mid-batch — a stall only an admin click could clear, on the
+ * very path this ceiling calls expected.
  */
 export const MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY = 3;
 
@@ -75,16 +82,21 @@ export const MAX_PIPELINE_STEPS_PER_DAY = 300;
 /**
  * How long a claimed step may be held before another runner may take it over.
  *
- * A crashed runner would otherwise hold a step forever — including against the
- * admin fallback, which is the thing meant to rescue it. Ten minutes is well above
- * the ~90-second model call it guards, so a slow-but-alive parse is never stolen.
+ * A crashed runner would otherwise hold a step forever against every later AUTOMATIC
+ * attempt at it. It is not what rescues a stalled batch for a human — the admin
+ * routes take no lease and are never blocked by one. Ten minutes is well above the
+ * ~90-second model call it guards, so a slow-but-alive parse is never stolen.
  */
 export const PIPELINE_LEASE_TTL_MS = 600_000;
 
 export interface PipelineCapCounts {
   /** Claim rows already recorded for this batch, at any outcome. */
   stepsForBatch: number;
-  /** Distinct batches of this lead that have claimed a step in the last 24h. */
+  /**
+   * Distinct OTHER batches of this lead that have claimed a step in the last 24h —
+   * the batch being advanced right now is excluded, so this reads as "how many
+   * batches has this lead already put through today".
+   */
   batchesForLeadToday: number;
   /** Claim rows recorded across all leads in the last 24h. */
   stepsToday: number;

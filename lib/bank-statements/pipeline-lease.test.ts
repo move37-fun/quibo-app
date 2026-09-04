@@ -310,4 +310,57 @@ describe("countPipelineClaims", () => {
     ).resolves.toBeNull();
     expect(select).not.toHaveBeenCalled();
   });
+
+  it("EXCLUDES the batch being advanced from batchesForLeadToday", async () => {
+    // Off by one in the direction that strands a customer. The lead's rows include
+    // this batch's own claims the moment its first hop lands, so counting them made
+    // the third batch of a day parse exactly ONE file and then stop with
+    // cap_exceeded — half-parsed, and only an admin click could finish it, on a
+    // re-upload MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY's own comment calls expected.
+    // Two OTHER batches here, so batch three is admitted for its whole run.
+    select
+      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
+      .mockReturnValueOnce(
+        doubleFilterResult({
+          data: [
+            { batch_id: "batch-a" },
+            { batch_id: parseClaim.batchId },
+            { batch_id: "batch-b" },
+            { batch_id: parseClaim.batchId },
+          ],
+          error: null,
+        }),
+      )
+      .mockReturnValueOnce(singleFilterResult({ count: 9, error: null }));
+
+    await expect(
+      countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).resolves.toEqual({
+      stepsForBatch: 1,
+      batchesForLeadToday: 2,
+      stepsToday: 9,
+    });
+  });
+
+  it("counts zero other batches when only this one has claimed today", async () => {
+    // The first hop of a lead's first batch: its own claim row is already there, and
+    // must not read as "this lead has run a batch today".
+    select
+      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
+      .mockReturnValueOnce(
+        doubleFilterResult({
+          data: [{ batch_id: parseClaim.batchId }],
+          error: null,
+        }),
+      )
+      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }));
+
+    await expect(
+      countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+    ).resolves.toEqual({
+      stepsForBatch: 1,
+      batchesForLeadToday: 0,
+      stepsToday: 1,
+    });
+  });
 });

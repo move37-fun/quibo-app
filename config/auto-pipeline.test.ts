@@ -40,6 +40,20 @@ describe("pipeline caps", () => {
     ).toEqual({ kind: "exceeded", cap: "batch_steps" });
   });
 
+  it("admits a lead's LAST permitted batch of the day", () => {
+    // The boundary nothing named until now, which is how an off-by-one in
+    // countPipelineClaims survived: `batchesForLeadToday` excludes the batch being
+    // advanced, so on batch 3 of a day this reads 2 and every one of its hops must
+    // be admitted. Counting the running batch made it read 3 from the second hop
+    // onwards and stranded the batch half-parsed.
+    expect(
+      isWithinPipelineCaps({
+        ...within,
+        batchesForLeadToday: MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY - 1,
+      }),
+    ).toEqual({ kind: "within" });
+  });
+
   it("refuses a lead that has already run today's batches", () => {
     expect(
       isWithinPipelineCaps({

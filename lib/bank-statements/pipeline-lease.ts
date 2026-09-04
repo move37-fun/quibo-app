@@ -4,8 +4,23 @@
  * `claimPipelineStep` INSERTS BEFORE THE WORK RUNS. The partial unique index in
  * migration 20260903120001 means at most one live claim exists per (batch, step,
  * file), so a conflicting insert is not an error to report but the lock working: the
- * caller stops. Because the admin routes go through the same claim, a racing human
- * click and a running pipeline are mutually exclusive.
+ * caller stops.
+ *
+ * ⚠️ WHAT IT SERIALISES: AUTOMATIC RUNS AGAINST EACH OTHER, AND NOTHING ELSE. This
+ * used to claim that "because the admin routes go through the same claim, a racing
+ * human click and a running pipeline are mutually exclusive". They do not, and they
+ * are not. `claimPipelineStep` has exactly ONE non-test caller — `advancePipeline`
+ * (lib/bank-statements/pipeline-runner.ts) — so what the index rules out is two hops
+ * of the self-invoking trampoline transmitting the same file. The admin routes call
+ * `runParseFile`/`runCategorise` DIRECTLY and take no lease, so:
+ *   - the pre-existing read-then-decide race between two admin tabs is UNCHANGED by
+ *     this table (both can still pass `already_reconciled`/`already_categorised` and
+ *     both can still transmit — see the KNOWN LIMIT note on `runCategorise`), and
+ *   - an admin clicking parse DURING an automatic run is NOT excluded.
+ * That is deliberate, not an oversight: the admin click is the human fallback this
+ * whole design leans on, and making it claim a lease would change it. The design doc's
+ * §5 asserted the stronger property; §13 records why the build's narrower one is the
+ * right choice.
  *
  * FAIL-CLOSED throughout this module. `claimPipelineStep` returns "already_claimed"
  * ONLY on a Postgres unique-violation (23505); every other failure is "unavailable",
@@ -107,9 +122,10 @@ export async function claimPipelineStep(
  * Release a claimed step so a retry (or the next hop) can act on the result.
  *
  * Never throws: this typically runs inside `waitUntil` with no request left to
- * fail. A lease left "claimed" after a failed release blocks a retry until
- * PIPELINE_LEASE_TTL_MS passes (or the admin fallback claims over it), so a write
- * failure here is logged loudly rather than swallowed quietly.
+ * fail. A lease left "claimed" after a failed release blocks any further AUTOMATIC
+ * attempt at that step until PIPELINE_LEASE_TTL_MS passes, so a write failure here is
+ * logged loudly rather than swallowed quietly. (It does not block the admin fallback,
+ * which takes no lease — see this module's header.)
  */
 export async function finishPipelineStep(
   id: string,
@@ -148,13 +164,16 @@ export async function finishPipelineStep(
  * Expire any claim for this batch held past PIPELINE_LEASE_TTL_MS.
  *
  * Call this immediately before a claim attempt, so a crashed runner cannot hold a
- * step forever — including against the admin fallback that exists to rescue it.
+ * step forever against a LATER AUTOMATIC ATTEMPT at it — a re-dispatched hop, or a
+ * future automatic run over the same batch. It is not what rescues a stalled batch
+ * for a human: the admin fallback takes no lease and was never blocked by one.
  * The retried insert is still protected by the unique index, so at most one racer
  * ever wins the freed slot.
  *
  * Never throws, and never returns a value to inspect: a failure here just means the
  * next claim attempt races against a claim that will look "still held" — logged, not
- * escalated, because the TTL and the admin fallback are both still there as backstops.
+ * escalated, because the TTL comes round again and the (lease-free) admin fallback is
+ * available throughout.
  */
 export async function expireStalePipelineClaims(
   batchId: string,
@@ -196,7 +215,11 @@ export async function expireStalePipelineClaims(
  * disable every ceiling exactly when the database is unhealthy — the moment a
  * runaway loop is most likely to be happening.
  *
- * `batchesForLeadToday` needs a DISTINCT count of batch_id, which PostgREST's
+ * `batchesForLeadToday` counts the lead's OTHER batches — `batchId` itself is filtered
+ * out, so the ceiling reads as "batches this lead has already put through today" and
+ * a batch is never refused part-way through on account of its own claims.
+ *
+ * It needs a DISTINCT count of batch_id, which PostgREST's
  * `count: "exact", head: true` cannot express (it counts matching rows, not
  * distinct values of a column). Rather than approximate it with a raw row count —
  * which would over-count a single multi-file batch as several "batches" and wrongly
@@ -245,11 +268,19 @@ export async function countPipelineClaims(
       return null;
     }
 
+    // EXCLUDES the batch being advanced right now. Counting it made the ceiling
+    // off by one in the direction that strands a customer: batch 3 of a day passed
+    // its first hop (2 other batches), its own claim then made 3, and its SECOND hop
+    // stopped with cap_exceeded — leaving a half-parsed batch that only an admin
+    // click could finish, on a re-upload the cap's own comment calls expected. With
+    // the running batch excluded, "3 per lead per day" means three batches that
+    // actually complete, and the fourth is refused at its first hop having claimed
+    // and transmitted nothing.
     const batchesForLeadToday = leadId
       ? new Set(
-          ((leadRes.data ?? []) as Array<{ batch_id: string }>).map(
-            (row) => row.batch_id,
-          ),
+          ((leadRes.data ?? []) as Array<{ batch_id: string }>)
+            .map((row) => row.batch_id)
+            .filter((id) => id !== batchId),
         ).size
       : 0;
 
