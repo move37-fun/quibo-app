@@ -39,7 +39,7 @@ function ResultStep({
    *
    * Shown because "Income used" below is a number they never entered — we derived
    * it by grossing this up to a year (see `annualGrossFromMonthlyNet`). An
-   * unexplained £43,200 against a remembered "£3,000" reads as us having got it
+   * unexplained £45,000 against a remembered "£3,000" reads as us having got it
    * wrong, and quietly showing a derived figure as though it were theirs is the
    * kind of thing that costs trust on the one screen where trust is the product.
    */

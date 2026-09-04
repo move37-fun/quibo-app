@@ -178,9 +178,9 @@ export interface Lead {
    * question but keeps its answer in sessionStorage, never on the lead.
    *
    * ⚠️ AS RECEIVED — NET OF CIS, AND FOR ONE MONTH. `annualGrossFromMonthlyNet`
-   * multiplies it by 12 and by 1 + DEFAULT_CIS_RATE. A gross figure here is grossed
-   * up twice (~20% too big) and an annual one is multiplied by 12 again (~14x too
-   * big); both look plausible on screen and neither errors, which is why the
+   * multiplies it by 12 and divides by 1 − DEFAULT_CIS_RATE. A gross figure here is
+   * grossed up twice (~25% too big) and an annual one is multiplied by 12 again (~15x
+   * too big); both look plausible on screen and neither errors, which is why the
    * calculator's storage key was renamed AND version-bumped rather than reused.
    *
    * Unlike every other lead-form answer we store (cis_status, income_band,

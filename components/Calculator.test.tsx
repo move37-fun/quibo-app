@@ -155,7 +155,7 @@ describe("Calculator resume", () => {
     await mountAt(`/${trade.slug}?step=result`);
     expect(screen.getByText("You could be owed around")).toBeDefined();
     // The income the estimate was built from, proving the figures came back.
-    expect(screen.getByText("£43,200")).toBeDefined();
+    expect(screen.getByText("£45,000")).toBeDefined();
   });
 
   it("resumes the VAT gate for a total at the threshold", async () => {

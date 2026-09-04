@@ -111,7 +111,7 @@ function EstimatePanel({
 
           {/* THE DERIVED YEAR, STATED. The engine works on the year's pay before CIS,
               which is a figure the subbie never gave us — we grossed their monthly
-              take-home up to it. An unexplained £43,200 against a remembered "£3,000"
+              take-home up to it. An unexplained £45,000 against a remembered "£3,000"
               reads as us having got it wrong, and this page's entire job is to be
               believed. ResultStep shows it for the same reason. */}
           <p className="text-muted-foreground mt-4 text-xs">
@@ -160,7 +160,7 @@ function EstimatePanel({
 
       {/* Reused verbatim, not re-authored: this is a regulated refusal that offers a
           human, and it must read identically wherever the threshold is crossed. It is
-          reachable here — £6,250 a month grosses up past the £90k threshold. */}
+          reachable here — £6,000 a month grosses up to the £90k threshold. */}
       {outcome.kind === "vat" && <VatGateStep onEdit={revealField} />}
 
       {/* UNREACHABLE TODAY AND HANDLED ANYWAY. No region is asked on the estimate

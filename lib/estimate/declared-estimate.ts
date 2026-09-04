@@ -44,7 +44,7 @@ export const NO_TRADE_DECLARED = "unknown";
  *
  * Every outcome the union carries is reachable here and the caller must render all
  * of them — in particular `kind: "vat"`, which is NOT theoretical. The £90k
- * threshold is crossed at £6,250 of monthly pay (90,000 / (12 x 1.2)), well inside
+ * threshold is crossed at £6,000 of monthly pay (90,000 x 0.8 / 12), well inside
  * what a gang leader might declare, and that subbie needs SA103F and a human rather
  * than a self-serve figure. `kind: "region"` is unreachable while no region is asked
  * (the estimate treats everyone as rest-of-UK, per decision 2) — handle it anyway,

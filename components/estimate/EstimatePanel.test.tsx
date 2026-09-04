@@ -31,10 +31,10 @@ describe("EstimatePanel", () => {
       <EstimatePanel initialMonthlyPay="3000" uploadHref="/upload/tok-1" />,
     );
 
-    // The derived year (3,000 x 12 x 1.2) is the figure the engine worked on, and it is
-    // stated because a subbie who remembers typing "3,000" reads an unexplained £43,200
+    // The derived year (3,000 x 12 / 0.8) is the figure the engine worked on, and it is
+    // stated because a subbie who remembers typing "3,000" reads an unexplained £45,000
     // as us having got it wrong.
-    expect(html).toContain(formatGBP(43_200));
+    expect(html).toContain(formatGBP(45_000));
     // A real range, not a placeholder, and not an empty shell awaiting hydration.
     expect(html).toMatch(/£[\d,]+ – £[\d,]+/);
     expect(html).toContain("Estimate");
@@ -70,14 +70,15 @@ describe("EstimatePanel", () => {
       target: { value: "3000" },
     });
 
-    expect(screen.getByText(new RegExp(formatGBP(43_200)))).toBeTruthy();
+    expect(screen.getByText(new RegExp(formatGBP(45_000)))).toBeTruthy();
   });
 
   it("shows the VAT refusal, with a way back to the field, above the threshold", () => {
-    // £6,250 a month grosses up to exactly £90,000 — reachable, and that subbie needs
-    // SA103F and a human rather than a self-serve range.
+    // £6,000 a month grosses up to exactly £90,000 — reachable, and that subbie needs
+    // SA103F and a human rather than a self-serve range. (It was £6,250 before Aaron's
+    // 4 Sep 2026 ruling moved the gross-up to ÷ 0.8.)
     render(
-      <EstimatePanel initialMonthlyPay="6250" uploadHref="/upload/tok-1" />,
+      <EstimatePanel initialMonthlyPay="6000" uploadHref="/upload/tok-1" />,
     );
 
     expect(screen.getByText(/needs a human/i)).toBeTruthy();

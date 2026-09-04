@@ -23,8 +23,8 @@ describe("declaredEstimateFrom", () => {
 
     expect(outcome.kind).toBe("estimate");
     if (outcome.kind !== "estimate") return;
-    // 3,000 x 12 x 1.2 (one month, as received, to a year before CIS came off).
-    expect(outcome.estimate.breakdown.totalPaidBeforeDeductions).toBe(43_200);
+    // 3,000 x 12 / 0.8 (one month, as received, to a year before CIS came off).
+    expect(outcome.estimate.breakdown.totalPaidBeforeDeductions).toBe(45_000);
   });
 
   it("prices a lead who never chose a trade at the default expense rate", () => {
@@ -34,7 +34,7 @@ describe("declaredEstimateFrom", () => {
     if (outcome.kind !== "estimate") return;
     // 25% of the year's pay, materials being nil — never a real trade's average.
     expect(outcome.estimate.breakdown.expenses).toBe(
-      43_200 * DEFAULT_EXPENSE_RATE,
+      45_000 * DEFAULT_EXPENSE_RATE,
     );
     expect(outcome.estimate.expensesWereDefaulted).toBe(true);
   });
@@ -49,13 +49,16 @@ describe("declaredEstimateFrom", () => {
   });
 
   it("returns the VAT gate from the monthly pay that crosses the threshold", () => {
-    // 6,250 x 12 x 1.2 = exactly the £90,000 registration threshold, so this is the
+    // 6,000 x 12 / 0.8 = exactly the £90,000 registration threshold, so this is the
     // boundary and it is REACHABLE — a subbie can declare it. That subbie needs
     // SA103F and a human, not a self-serve range.
-    expect(6250 * 12 * 1.2).toBe(VAT_REGISTRATION_THRESHOLD);
-    expect(declaredEstimateFrom("6250").kind).toBe("vat");
+    //
+    // The boundary was £6,250 until Aaron's 4 Sep 2026 ruling moved the gross-up to
+    // ÷ 0.8; £6,000 is the same £90,000 threshold read through the new factor.
+    expect((6000 * 12) / 0.8).toBe(VAT_REGISTRATION_THRESHOLD);
+    expect(declaredEstimateFrom("6000").kind).toBe("vat");
     // One pound under still estimates: the gate is at or above, not near.
-    expect(declaredEstimateFrom("6249").kind).toBe("estimate");
+    expect(declaredEstimateFrom("5999").kind).toBe("estimate");
   });
 
   it("reads a blank, junk or non-positive figure as nothing to estimate on", () => {
@@ -72,7 +75,7 @@ describe("declaredEstimateFrom", () => {
       const outcome = declaredEstimateFrom(raw);
       expect(outcome.kind).toBe("estimate");
       if (outcome.kind !== "estimate") continue;
-      expect(outcome.estimate.breakdown.totalPaidBeforeDeductions).toBe(43_200);
+      expect(outcome.estimate.breakdown.totalPaidBeforeDeductions).toBe(45_000);
     }
   });
 });

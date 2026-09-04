@@ -94,7 +94,7 @@ function parsedConsentAt(v: unknown): string | undefined {
  *
  * Non-positive is refused rather than stored: it cannot produce an estimate, and a
  * stored 0 would be indistinguishable from a real declaration of nothing. No upper
- * bound, because a large figure is a HANDLED outcome and not an error — from £6,250 a
+ * bound, because a large figure is a HANDLED outcome and not an error — from £6,000 a
  * month the gross-up crosses the £90k VAT threshold and the estimate page shows that
  * gate, which offers a human.
  */
