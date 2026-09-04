@@ -24,10 +24,20 @@ paths:
 
 Beyond lead capture, two upload paths let a subcontractor hand over source documents, and they store **files + metadata only** at the point of upload. Parsing and categorisation are separate, flag-gated steps downstream of that upload (see the pipeline table in [CLAUDE.md](../../CLAUDE.md) and the two sections below) — neither feeds back into the calculator estimate, which is computed in one pass before any document is read. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
 
-- **Bank-statement upload** — **TWO doors, one store**, because the ownership proof differs and neither can satisfy the other's check. [components/bank-statements/StatementUploadForm.tsx](../../components/bank-statements/StatementUploadForm.tsx) serves both, taking a **discriminated `ownership` prop** rather than two optional ids, and deriving its endpoint from the same value so proof and door cannot drift apart.
+- **Bank-statement upload** — **THREE doors, one store** (corrected 2026-09-04: this used
+  to say two and enumerate only the first two below, which was stale the moment the
+  dashboard door shipped), because the ownership proof differs across doors and none can
+  satisfy another's check. [components/bank-statements/StatementUploadForm.tsx](../../components/bank-statements/StatementUploadForm.tsx) serves the first two, taking a **discriminated `ownership` prop** rather than two optional ids, and deriving its endpoint from the same value so proof and door cannot drift apart.
   - **Session door** — the optional `"upload"` step inside [components/Calculator.tsx](../../components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](../../app/api/bank-statements/submit/route.ts), which validates the lead+session binding.
   - **Token door** — the bank-statement section on the tokenised `/upload/[token]` page, POSTing (token, period, files) to [app/api/bank-statements/submit-by-token/route.ts](../../app/api/bank-statements/submit-by-token/route.ts). **The body carries no lead id and must never be given one**: the token resolves to a lead server-side via `CisDocumentStore.findLeadForUnexpiredToken`, so this door discloses strictly less than the session one, whose client already holds its leadId.
-  - Both write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL is the marker of the token door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
+  - **Dashboard door** — `POST /api/dashboard/bank-statements/submit`, the signed-in
+    customer's own door for a returning subbie who has neither an anonymous calculator
+    session nor a staff-minted link. Its ownership proof is `findAdoptableCases(profile.email)`
+    — the session's own verified email, re-checked server-side against the request body's
+    `leadId` before anything is stored, exactly as `POST /api/dashboard/answers` does. It is
+    the **strongest** of the three proofs (a verified, signed-in identity, not a bearer token
+    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`.
+  - All three write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
   - **Why the token door exists — reach, not strength.** On live, 28 of 31 leads are Meta/cohort imports with no `session_id`, so the session door rejected ~90% of the real customer base **in the store**, not merely in the UI, and the table held **zero rows**. It reuses the CIS flow's existing link rather than minting a parallel one because 46 of 47 minted links expired unused: a second web journey for this cohort would multiply the drop-off rather than fix the gap.
 - **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](../../app/upload/%5Btoken%5D/page.tsx). Links are minted two ways, both calling the same `createUploadLink()`: normally from the **admin lead detail page** (the CIS documents card → `POST /api/admin/cis-documents/link`, session-gated and audited `upload_link_generated`, fail-closed — see CLAUDE.md's *Upload links* bullet), or by an ops caller via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`), which stays as the break-glass path for when the dashboard is dark. The page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket: `cis-statements`.
 
@@ -58,8 +68,44 @@ file with `409 already_reconciled` unless the body carries `force: true` — whi
 sends only behind a confirm naming the cost. The guard is in the route, not just the UI,
 because curl still works and two tabs are two callers.
 
-**Still not built:** no lock (two tabs can both pass the guard before either writes a
-row), and CIS statement parsing is still unwired.
+**AUTOMATIC runs are now locked against each other. THE ADMIN RACE IS UNCHANGED, and
+CIS statement parsing is still unwired.** `bank_statement_pipeline_steps` has a partial
+unique index on `(batch_id, step, file_index) WHERE outcome = 'claimed'` (migration
+[20260903120001](../../supabase/migrations/20260903120001_bank_statement_pipeline_steps.sql)),
+claimed by INSERT before any transmission runs, so a conflicting claim means another
+runner already holds that step rather than something having gone wrong. It is scoped to
+LIVE claims deliberately — a plain, non-partial unique constraint would make each step
+claimable exactly once per batch lifetime, which would break the very re-sends this
+section already documents (a failed file re-parsed, a reconciled one re-run under
+`force: true`).
+
+⚠️ **Be precise about what that covers, because an earlier version of this paragraph
+was not.** It said the index made the existing read-then-decide 409s
+(`already_reconciled`, `already_categorised`) "race-safe". **It does not.**
+`claimPipelineStep` has exactly ONE non-test caller,
+[lib/bank-statements/pipeline-runner.ts](../../lib/bank-statements/pipeline-runner.ts)'s
+`advancePipeline`; the admin parse and categorise routes call `runParseFile` /
+`runCategorise` **directly and take no lease**. So:
+
+- **What IS true:** two hops of the self-invoking automatic chain can never both
+  transmit the same file, and the ceilings counted off those claim rows bound the spend.
+- **What is NOT true:** the pre-existing race between two admin tabs is closed (it is
+  not — both can still pass a 409 guard and both transmit, exactly as before this
+  branch), or that an admin clicking parse during an automatic run is excluded (it is
+  not). Those 409s remain good error messages on their own terms, and nothing more.
+  `runCategorise`'s own "KNOWN LIMIT" comment says so and is the statement to trust.
+
+That gap is deliberate rather than overlooked: the admin click is the human fallback the
+whole automatic design leans on, and making it claim a lease would change that fallback.
+The design doc claimed the stronger property in §5 and records the correction in §13.
+
+The lock also has an expiry (`PIPELINE_LEASE_TTL_MS`, ten minutes), so a crashed runner
+cannot hold a step forever against a **later automatic attempt** at it — not against the
+admin fallback, which was never lease-gated. **What is still not built: automatic
+retry.** A dropped or failed automatic step ends that run — an admin can pick it up by
+hand, but nothing retries it on its own. See [CLAUDE.md](../../CLAUDE.md)'s Document
+Intake pipeline table for how this lock is used by the automatic trigger, and the design
+doc's §11 for why automatic retry is deferred rather than missed.
 
 ⚠️ **This paragraph used to continue "a reconciled batch still feeds no return figure in
 practice: `lib/recompute/` now exists, but nothing mounts it, and its turnover input has

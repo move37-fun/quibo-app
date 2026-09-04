@@ -149,10 +149,32 @@ export type AuditSubjectType =
  */
 export type AuditOutcome = "success" | "denied" | "failed";
 
+/**
+ * The denormalised `actor_email` label written for an automatic run — never a real
+ * profile. `actor_id` stays null for one of these rows, same as a genuinely
+ * unresolved actor; this string is what tells the two apart on /admin/audit, which
+ * reads actor_email as its display fallback.
+ */
+export const SYSTEM_ACTOR_EMAIL = "system:auto-pipeline";
+
 export interface AuditEntry {
   action: AuditAction;
-  /** The acting admin. Null only when identity couldn't be resolved. */
+  /**
+   * The acting admin. Null in TWO cases, which the row must not conflate: identity
+   * couldn't be resolved, or there was no human at all — a deliberate automatic run,
+   * which pairs this null with `systemActor: true` (below) and is the only thing that
+   * tells the two apart on /admin/audit.
+   */
   actor: Profile | null;
+  /**
+   * Set by an automatic (no-operator) run to record it against the named system
+   * actor rather than as a bare null. Deliberately NOT a `Profile` — there is no
+   * such profile, and minting a fake one (with `Profile.id` typed `string`) could
+   * not even express the null `actor_id` the column needs. `actor` must stay
+   * `null` alongside this; the flag is what changes `actor_email` from "identity
+   * couldn't be resolved" to "this really was the pipeline".
+   */
+  systemActor?: true;
   subjectType?: AuditSubjectType;
   subjectId?: string | null;
   /** The lead concerned, when there is one. Must be a uuid — guard with isUuid first. */
@@ -189,8 +211,14 @@ export async function logAdminAction(entry: AuditEntry): Promise<boolean> {
     }
 
     const { error } = await svc.from("admin_audit_log").insert({
+      // actor_id stays null for a system run too — there is no profile row for it,
+      // and the column has no FK to satisfy anyway. Only actor_email changes: a
+      // bare `null` already means "identity couldn't be resolved", so a system run
+      // would otherwise be indistinguishable from a broken one.
       actor_id: entry.actor?.id ?? null,
-      actor_email: entry.actor?.email ?? null,
+      actor_email: entry.systemActor
+        ? SYSTEM_ACTOR_EMAIL
+        : (entry.actor?.email ?? null),
       action: entry.action,
       subject_type: entry.subjectType ?? null,
       subject_id: entry.subjectId ?? null,

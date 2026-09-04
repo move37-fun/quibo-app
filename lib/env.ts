@@ -246,6 +246,26 @@ export interface AppEnv {
    * and preview have no number, and an upload must behave identically there.
    */
   OPS_ALERT_NUMBER?: string;
+
+  /**
+   * Whether a customer's upload automatically drives parse and categorise
+   * (config/auto-pipeline.ts). Unset ⇒ OFF, and the admin click remains the only
+   * trigger. Deliberately SEPARATE from AI_PARSE_ENABLED and
+   * EXPENSE_CATEGORISE_ENABLED, both of which are already set in production: killing
+   * automation must not kill the human fallback that rescues a stalled batch.
+   */
+  AUTO_PIPELINE_ENABLED?: string;
+
+  /**
+   * Bearer secret for POST /api/internal/statement-pipeline/step, the trampoline the
+   * pipeline hops through. Its OWN secret, never LEAD_FORM_TOKEN or CIS_OPS_TOKEN —
+   * revoking one door must never close another. Unset ⇒ locked, not open, and the
+   * kickoff becomes a silent no-op.
+   *
+   * ⚠️ Set it in a REAL terminal. With no TTY, `wrangler secret put` reads the value
+   * from stdin, uploads an EMPTY STRING and still prints success.
+   */
+  PIPELINE_TOKEN?: string;
 }
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */

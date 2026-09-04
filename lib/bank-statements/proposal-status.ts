@@ -57,6 +57,23 @@ export interface BatchProposalSummary {
   attempted: boolean;
 }
 
+/**
+ * Whether ANY row exists for this batch — exactly "has a proposal attempt
+ * happened", independent of whether the rows rebuild into something usable.
+ *
+ * Extracted so there is ONE definition: the background runner (pipeline-runner.ts)
+ * needs this same predicate but must not call `summariseProposals`, which would
+ * force it to rebuild the batch's `MerchantGroup[]` — regrouping every reconciled
+ * statement — to answer a question that provably does not depend on them. A second,
+ * inline copy of `rows.length > 0` would drift from this one silently; if `attempted`
+ * ever narrowed (e.g. to "some row produced a usable outcome"), a stale inline copy
+ * would read `true` where this reads `false`, and `nextStep` would report `done`
+ * and stop the batch before categorising — the pipeline's one silent exit path.
+ */
+export function proposalsAttempted(rows: readonly ProposalRecord[]): boolean {
+  return rows.length > 0;
+}
+
 /** Rebuild a stored row's outcome, or null when its fields cannot form one. */
 function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
   if (row.outcome === "proposed") {
@@ -163,5 +180,9 @@ export function summariseProposals(
     proposals.push(asProposal({ group, outcome }));
   }
 
-  return { proposals, missingMerchantKeys, attempted: rows.length > 0 };
+  return {
+    proposals,
+    missingMerchantKeys,
+    attempted: proposalsAttempted(rows),
+  };
 }

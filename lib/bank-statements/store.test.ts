@@ -1,7 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
+
+// Both side effects `writeBatch` fires are mocked here so the door-coverage tests
+// below can assert on them directly, rather than on the real ops SMS / pipeline
+// dispatch (which are already covered by lib/ops/notify.test.ts and
+// lib/bank-statements/pipeline-kickoff.test.ts). Plain vi.mock is enough — unlike
+// AUTO_PIPELINE_ENABLED, these are functions, not module-level consts evaluated
+// once at import.
+vi.mock("@/lib/ops/notify", () => ({
+  notifyOpsDocumentsReceived: vi.fn(async () => undefined),
+}));
+vi.mock("./pipeline-kickoff", () => ({
+  kickOffStatementPipeline: vi.fn(async () => undefined),
+}));
+
+import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
+import { kickOffStatementPipeline } from "./pipeline-kickoff";
 import {
   memoryBankStatementStore,
   type SubmitStatementsInput,
@@ -524,5 +540,112 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
     const store = new SupabaseBankStatementStore(erroringClient);
 
     expect(await store.getBatch("batch-1")).toBeNull();
+  });
+});
+
+/**
+ * Fake client serving all THREE doors at once: a `leads` lookup for the session
+ * door, a `cis_documents` lookup for the token door, and no lookup at all for the
+ * case door (its proof is the caller's already-verified session) — plus the shared
+ * `bank_statement_uploads` insert every door writes to.
+ */
+function doorFakeClient(): SupabaseClient {
+  return {
+    from(table: string) {
+      if (table === "leads") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: "lead-123", session_id: "sess-abc" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "cis_documents") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { lead_id: "lead-1", token_expires_at: FUTURE },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: (row: { id: string }) => ({
+          select: () => ({
+            single: async () => ({ data: { id: row.id }, error: null }),
+          }),
+        }),
+      };
+    },
+    storage: {
+      from: () => ({ upload: async () => ({ error: null }) }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("writeBatch — both side effects fire from every door", () => {
+  const notify = vi.mocked(notifyOpsDocumentsReceived);
+  const kickoff = vi.mocked(kickOffStatementPipeline);
+
+  beforeEach(() => {
+    notify.mockReset().mockResolvedValue(undefined);
+    kickoff.mockReset().mockResolvedValue(undefined);
+  });
+
+  const callSessionDoor = () =>
+    new SupabaseBankStatementStore(doorFakeClient()).submitStatements(input());
+
+  const callTokenDoor = () =>
+    new SupabaseBankStatementStore(doorFakeClient()).submitStatementsByToken(
+      tokenInput(),
+    );
+
+  const callCaseDoor = () =>
+    new SupabaseBankStatementStore(
+      doorFakeClient(),
+    ).submitStatementsForVerifiedCase({
+      leadId: "lead-123",
+      consent: true,
+      consentAt: "2026-08-12T00:00:00.000Z",
+      files: [pdf()],
+    });
+
+  it.each([
+    ["submitStatements", callSessionDoor],
+    ["submitStatementsByToken", callTokenDoor],
+    ["submitStatementsForVerifiedCase", callCaseDoor],
+  ])(
+    "triggers the pipeline and the ops alert from the %s door",
+    async (_l, call) => {
+      // notifyOpsDocumentsReceived was called from only TWO of the three doors, so
+      // the shipped alert was silent for a signed-in customer uploading from their
+      // own dashboard — the main self-serve path. Hooking writeBatch is what stops
+      // that recurring, and this test is what proves the hook is where the doors
+      // converge.
+      const res = await call();
+
+      expect(res.ok).toBe(true);
+      expect(kickoff).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("still reports a successful upload when the trigger throws", async () => {
+    kickoff.mockRejectedValue(new Error("boom"));
+
+    await expect(callTokenDoor()).resolves.toMatchObject({ ok: true });
+  });
+
+  it("still reports a successful upload when the ops alert throws", async () => {
+    notify.mockRejectedValue(new Error("twilio down"));
+
+    await expect(callTokenDoor()).resolves.toMatchObject({ ok: true });
   });
 });

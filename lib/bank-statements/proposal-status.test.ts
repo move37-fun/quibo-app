@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
-import { summariseProposals } from "./proposal-status";
+import { proposalsAttempted, summariseProposals } from "./proposal-status";
 import type { ProposalRecord } from "./proposal-store";
 
 function group(merchantKey: string, totalPence = 10_000): MerchantGroup {
@@ -269,5 +269,23 @@ describe("summariseProposals", () => {
 
     expect(summary.proposals).toEqual([]);
     expect(summary.missingMerchantKeys).toEqual(["netflix com dd"]);
+  });
+});
+
+describe("proposalsAttempted", () => {
+  // The runner (pipeline-runner.ts) calls this directly rather than
+  // summariseProposals, so it must not need a batch's MerchantGroup[] at all.
+  it("is exactly 'does any row exist for this batch', with no groups needed", () => {
+    expect(proposalsAttempted([])).toBe(false);
+    expect(proposalsAttempted([row("a")])).toBe(true);
+  });
+
+  it("agrees with summariseProposals().attempted on the same rows", () => {
+    // One definition read two ways: this pins that the runner's shortcut and the
+    // full summary can never disagree about whether a batch was attempted.
+    const rows = [row("a", { category: null })];
+    expect(proposalsAttempted(rows)).toBe(
+      summariseProposals([group("a")], rows).attempted,
+    );
   });
 });

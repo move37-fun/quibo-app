@@ -1,0 +1,871 @@
+/**
+ * The shared orchestrations behind the admin bank-statement AI routes: `runParseFile`
+ * (transcribe ONE file from a batch) and `runCategorise` (classify ONE batch's
+ * money-out lines into Aaron's HMRC expense categories).
+ *
+ * Both were extracted from their admin routes so a background runner can perform
+ * EXACTLY the work the route performs. Two implementations of "transmit a customer's
+ * financial data to a third-party model" would drift, and one of them would eventually
+ * lose a guard — so there is one of each, and each route keeps only what is genuinely
+ * about being an admin request (`requireAdminApi()` and body validation).
+ *
+ * Each takes an `actor: Profile | null` and does NOT know how identity was
+ * established. That is what lets a background caller pass a system actor without
+ * either function gaining a second notion of who is allowed to run it.
+ *
+ * ⚠️ THE ARGUMENT FOR A FUNCTION'S ORDERING, REFUSALS AND AUDIT DISCIPLINE LIVES ON
+ * THAT FUNCTION'S OWN DOC COMMENT, never here — including what must never be logged,
+ * which is a DIFFERENT list for each of the two disclosures (file contents and
+ * transcribed figures for the parse; a merchant key, narrative or amount for the
+ * categorise). Read the one you are about to change.
+ */
+
+import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import { logAdminAction } from "@/lib/admin/audit";
+import { fetchById } from "@/lib/admin/data";
+import type { FileReport } from "@/lib/admin/parse-view";
+import type { Profile } from "@/lib/admin/session";
+import {
+  CATEGORISE_MODEL,
+  sendGroupsForCategorise,
+} from "@/lib/anthropic/categorise-groups";
+import {
+  PARSE_MODEL,
+  sendStatementForParse,
+} from "@/lib/anthropic/parse-statement";
+import {
+  assessBatchForGrouping,
+  summariseParsedFiles,
+} from "@/lib/bank-statements/parsed-status";
+import {
+  getParsedStatementsForBatch,
+  recordParsedStatement,
+} from "@/lib/bank-statements/parsed-store";
+import { summariseProposals } from "@/lib/bank-statements/proposal-status";
+import {
+  getProposalsForBatch,
+  type ProposalRow,
+  recordProposals,
+} from "@/lib/bank-statements/proposal-store";
+import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { readEnv } from "@/lib/env";
+import { categoriseGroups } from "@/lib/expense-categorise/categorise";
+import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import {
+  parseBankStatementResponse,
+  reconcileBankStatement,
+} from "@/lib/statement-parse/bank-statement";
+
+/**
+ * `FileReport` is NOT declared here. It lives in `@/lib/admin/parse-view` (#476), the
+ * single, client-safe home shared by both parse routes and `ParseRunner`, so the
+ * producer and the three consumers cannot silently disagree about the shape. This
+ * module produces one; it does not get to define one.
+ */
+
+/**
+ * Why a parse did not run. A stable discriminant, never the human prose — the admin
+ * UI's `messageFor` branches on these, and prose gets reworded.
+ */
+export type ParseRefusalCode =
+  | "disabled"
+  | "not_configured"
+  | "not_found"
+  | "index_out_of_range"
+  | "read_failed"
+  | "already_reconciled"
+  | "audit_unavailable";
+
+export interface ParseFileInput {
+  batchId: string;
+  /**
+   * Which file of the batch to transcribe. A NON-NEGATIVE INTEGER — checked rather
+   * than assumed, because `batch.files[index]` yields `undefined` for anything else
+   * and would throw a TypeError instead of refusing.
+   */
+  index: number;
+  /** Re-send a file that already reconciled. Never inferred — see the header. */
+  force: boolean;
+  /**
+   * Who is running this. Null when identity could not be resolved, which is what
+   * AuditEntry already allows; this function never decides whether the actor is
+   * ENTITLED to run — that stays with the caller's own gate.
+   */
+  actor: Profile | null;
+  /**
+   * Set by the background runner to attribute an automatic run to the named system
+   * actor rather than a bare null. Passed straight through to logAdminAction —
+   * this function does not interpret it, only relays it. `actor` stays null
+   * alongside it; see AuditEntry.systemActor for why.
+   */
+  systemActor?: true;
+}
+
+export type ParseFileResult =
+  | { kind: "ok"; report: FileReport }
+  /**
+   * `status` travels with the code so the admin route stays a pure mapping: the HTTP
+   * meaning of each refusal is decided once, here, next to the reasoning for it.
+   */
+  | {
+      kind: "refused";
+      code: ParseRefusalCode;
+      status: number;
+      /** Human detail, when there is something a code cannot carry (a bad index). */
+      message?: string;
+    };
+
+/**
+ * Transcribe the file at `index` in `batchId`, or refuse.
+ *
+ * Order is the contract: re-send guard → signed URL → fetch bytes → audit → transmit.
+ * Every one of those positions is argued for below.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY ONE FILE PER CALL, NOT A WHOLE BATCH
+ * ---------------------------------------------------------------------------
+ * MAX_BANK_STATEMENT_FILES is 12 — a full tax year, so a 12-file batch is the DESIGN
+ * CASE, not an edge case. The admin route used to loop over every file in a batch
+ * inside one request: twelve sequential Opus 5 calls at `effort: "high"` with thinking
+ * on cannot finish inside Cloudflare's ~100s origin Worker timeout. The old header
+ * argued that timeout is why a *customer* cannot run this synchronously — the edge does
+ * not care who is calling, so a full admin batch 524'd for exactly the same reason.
+ *
+ * On a mid-loop 524 the rows already written PERSISTED, the admin got no report at
+ * all, and a naive retry re-sent EVERY already-parsed file to a third-party processor,
+ * because recordParsedStatement appends unconditionally. Splitting the work per file
+ * removes all three problems at once: one file per call cannot itself exceed the
+ * timeout the way twelve in sequence could, a failure here reports on exactly the one
+ * file it concerns, and a caller only ever needs to retry the specific index that
+ * didn't land — see the sibling `POST .../chain` route, which reports which files still
+ * have no row so a driving loop knows what's left.
+ *
+ * The batch-wide chain check (each statement's closing balance joining the next one's
+ * opening balance) lives entirely in that sibling route — it is meaningless over
+ * anything less than the complete set, so it has no place in a per-file call.
+ *
+ * ---------------------------------------------------------------------------
+ * THE AUDIT ORDER INVERTS app/api/admin/file-url/route.ts, ON PURPOSE.
+ * ---------------------------------------------------------------------------
+ * That route mints, then logs, then discloses, reasoning that a signed URL it
+ * withholds cost nothing — so logging first would risk a row asserting a disclosure
+ * that never happened.
+ *
+ * Here the transmission IS the disclosure, and it cannot be recalled: once a
+ * customer's bank statement has reached a third-party processor there is no
+ * withholding it. So this logs BEFORE it transmits, and records a follow-up
+ * `failed` row if the send then fails. A trail that occasionally over-reports an
+ * attempt is the right trade when the alternative is a silent, irreversible
+ * disclosure.
+ *
+ * It is fail-closed for the same reason as the three credential routes: no audit
+ * row, no transmission. The case is stronger here — file-url logs a staff member
+ * reading a document they are entitled to read; this logs financial data leaving
+ * the system boundary entirely.
+ *
+ * ---------------------------------------------------------------------------
+ * IT REFUSES TO RE-SEND A FILE THAT ALREADY RECONCILED.
+ * ---------------------------------------------------------------------------
+ * Retrying a failure is the obvious intent of a driving loop. Re-sending a statement
+ * that already reconciled is a fresh, irreversible disclosure with nothing to gain, so
+ * it takes an explicit `force: true` — which the admin UI only sends behind a confirm
+ * that names the cost. The guard is HERE rather than in the UI because the UI is one
+ * caller among several (curl still works, two browser tabs are two callers, and a
+ * background runner is another), and what it would bypass is a customer's financial
+ * data leaving the system boundary.
+ *
+ * IMPORTANT: never log file contents or any transcribed figure.
+ */
+export async function runParseFile(
+  input: ParseFileInput,
+): Promise<ParseFileResult> {
+  const { batchId, index, force, actor, systemActor } = input;
+
+  // The transport's own gate, separate from the dashboard's. While off, no document can
+  // be transmitted however this is reached — including by a background runner, which is
+  // why it is read here and not left to the admin route alone. That route also reads it
+  // before parsing the body, so the endpoint effectively does not exist while off; this
+  // check is what makes the same true of every non-HTTP caller.
+  if (!AI_PARSE_ENABLED) {
+    return { kind: "refused", code: "disabled", status: 404 };
+  }
+
+  const apiKey = readEnv("ANTHROPIC_API_KEY");
+  if (!apiKey) {
+    return { kind: "refused", code: "not_configured", status: 503 };
+  }
+
+  const store = getBankStatementStore();
+  const batch = await store.getBatch(batchId);
+  if (!batch) {
+    return { kind: "refused", code: "not_found", status: 404 };
+  }
+
+  // A NEGATIVE OR FRACTIONAL INDEX CANNOT SELECT A FILE, and has to refuse rather
+  // than reach `batch.files[index]` below — which yields `undefined` and throws a
+  // TypeError at the first `file.path`, after the batch has already been read. The
+  // admin route's `readIndex` rejects these before they ever get here, so that caller
+  // is belt-and-braces; a background caller is not, because this module is the shared
+  // entry point and `ParseFileInput.index` is only a documented precondition until
+  // something checks it. Same code as out-of-range: both mean "that index does not
+  // name a file in this batch", and a second code would give the admin UI's
+  // `messageFor` a branch with nothing different to say.
+  if (!Number.isInteger(index) || index < 0) {
+    return {
+      kind: "refused",
+      code: "index_out_of_range",
+      status: 400,
+      message: `index ${index} is not a file position`,
+    };
+  }
+
+  if (index >= batch.files.length) {
+    return {
+      kind: "refused",
+      code: "index_out_of_range",
+      status: 400,
+      message: `index ${index} is out of range for a ${batch.files.length}-file batch`,
+    };
+  }
+
+  const file = batch.files[index];
+
+  // ---------------------------------------------------------------------------
+  // DO NOT RE-SEND A FILE THAT ALREADY RECONCILED.
+  // ---------------------------------------------------------------------------
+  // This runs BEFORE the signed URL, the audit row and the transmission, because the
+  // thing being prevented is an irreversible disclosure. The rule lives in the shared
+  // summariser, so this function, the chain route and the admin UI reach the same verdict.
+  const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    // A read FAILURE, distinct from "no rows yet". Treating the two alike would let a
+    // transient DB blip authorise re-transmitting a file that already parsed. This does
+    // block a FIRST parse during an outage — the right direction: a refusal costs a
+    // retry, a wrong transmission cannot be recalled.
+    return { kind: "refused", code: "read_failed", status: 503 };
+  }
+  const statuses = summariseParsedFiles(
+    batch.files.map((f) => f.path ?? null),
+    rows,
+  );
+  if (statuses[index]?.kind === "reconciled" && !force) {
+    // Best-effort, deliberately NOT fail-closed: a refusal discloses nothing, so
+    // withholding it protects nothing. The transmission path below still fails closed.
+    await logAdminAction({
+      action: "statements_parsed",
+      actor,
+      systemActor,
+      subjectType: "file",
+      subjectId: `bank-statements/${file.path}`,
+      leadId: batch.leadId,
+      outcome: "denied",
+      metadata: { model: PARSE_MODEL },
+    });
+    return { kind: "refused", code: "already_reconciled", status: 409 };
+  }
+
+  // One URL for the one file being sent — see BankStatementStore.createSignedUrl for why
+  // this takes an index rather than a path.
+  const url = await store.createSignedUrl(batchId, index);
+
+  /** Record and report a failure for the requested file. */
+  const fail = async (
+    reconCode: string,
+    detail: string,
+  ): Promise<FileReport> => {
+    const stored = await recordParsedStatement({
+      batchId,
+      leadId: batch.leadId,
+      filePath: file.path,
+      outcome: "failed",
+      reconCode,
+      detail,
+      parsed: null,
+      model: PARSE_MODEL,
+      usage: null,
+    });
+    return { path: file.path, outcome: "failed", reconCode, detail, stored };
+  };
+
+  if (!url) {
+    return {
+      kind: "ok",
+      report: await fail("file_unavailable", "Could not read the stored file."),
+    };
+  }
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    return {
+      kind: "ok",
+      report: await fail("file_unavailable", "Could not read the stored file."),
+    };
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+
+  // Log BEFORE transmitting, and fail closed. See the header.
+  const recorded = await logAdminAction({
+    action: "statements_parsed",
+    actor,
+    systemActor,
+    subjectType: "file",
+    subjectId: `bank-statements/${file.path}`,
+    leadId: batch.leadId,
+    // Metadata: size, type, model. NEVER contents or a transcribed figure.
+    metadata: { bytes: file.size, mime: file.type, model: PARSE_MODEL },
+  });
+  if (!recorded) {
+    console.error(
+      "[audit] statement parse withheld — audit row could not be written",
+      { actor: actor?.email ?? null, path: file.path },
+    );
+    return { kind: "refused", code: "audit_unavailable", status: 503 };
+  }
+
+  const sent = await sendStatementForParse({
+    bytes,
+    mime: file.type,
+    apiKey,
+  });
+  if (!sent.ok) {
+    await logAdminAction({
+      action: "statements_parsed",
+      actor,
+      systemActor,
+      subjectType: "file",
+      subjectId: `bank-statements/${file.path}`,
+      leadId: batch.leadId,
+      outcome: "failed",
+      metadata: { model: PARSE_MODEL },
+    });
+    return { kind: "ok", report: await fail("transport_failed", sent.error) };
+  }
+
+  const parsed = parseBankStatementResponse(sent.text);
+  if (!parsed.ok) {
+    return { kind: "ok", report: await fail("invalid_response", parsed.error) };
+  }
+
+  const outcome = reconcileBankStatement(parsed.value);
+  if (outcome.status === "unreconciled") {
+    const first = outcome.issues[0];
+    const reconCode = first?.code ?? null;
+    const detail = first?.detail ?? null;
+    const stored = await recordParsedStatement({
+      batchId,
+      leadId: batch.leadId,
+      filePath: file.path,
+      outcome: "failed",
+      reconCode,
+      detail,
+      parsed: outcome.statement,
+      model: PARSE_MODEL,
+      usage: sent.usage,
+    });
+    return {
+      kind: "ok",
+      report: {
+        path: file.path,
+        outcome: "failed",
+        reconCode,
+        detail,
+        stored,
+      },
+    };
+  }
+
+  const stored = await recordParsedStatement({
+    batchId,
+    leadId: batch.leadId,
+    filePath: file.path,
+    outcome: "reconciled",
+    reconCode: null,
+    detail: null,
+    parsed: outcome.statement,
+    model: PARSE_MODEL,
+    usage: sent.usage,
+  });
+
+  return {
+    kind: "ok",
+    report: {
+      path: file.path,
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      stored,
+    },
+  };
+}
+
+/** Report handed back on a successful categorise run. */
+export interface CategoriseReport {
+  batchId: string;
+  merchants: number;
+  proposed: number;
+  /**
+   * Merchants the classifier read as private or household spending. Reviewed
+   * against the first real batch: this is the number that says whether the
+   * classifier is reaching for the exclusion sensibly or over-eagerly.
+   */
+  personal: number;
+  unplaceable: number;
+  neverAllowable: number;
+  /**
+   * Whether the proposal rows were actually written — see recordProposals.
+   * False means the work happened — and the narratives WERE transmitted — but
+   * nothing persisted. Reporting the outcome without this would be a success
+   * claim with no row behind it.
+   */
+  stored: boolean;
+}
+
+/**
+ * Why a categorise did not run. A stable discriminant, never the human prose — an
+ * ops alert names these, and prose gets reworded.
+ */
+export type CategoriseRefusalCode =
+  | "disabled"
+  | "not_configured"
+  | "not_found"
+  | "lead_missing_tax_year"
+  | "batches_read_failed"
+  | "batch_superseded"
+  | "lead_read_failed"
+  | "read_failed"
+  | "batch_incomplete"
+  | "batch_unchained"
+  | "batch_period_unreadable"
+  | "no_money_out"
+  | "proposals_read_failed"
+  | "already_categorised"
+  | "audit_unavailable"
+  | "transport_failed"
+  | "invalid_response";
+
+export interface CategoriseInput {
+  batchId: string;
+  /** Re-send a batch that was already categorised. Never inferred. */
+  force: boolean;
+  /**
+   * Who is running this. Null when identity could not be resolved, which is what
+   * AuditEntry already allows; this function never decides whether the actor is
+   * ENTITLED to run — that stays with the caller's own gate.
+   */
+  actor: Profile | null;
+  /**
+   * Set by the background runner to attribute an automatic run to the named system
+   * actor rather than a bare null. Passed straight through to logAdminAction —
+   * this function does not interpret it, only relays it. `actor` stays null
+   * alongside it; see AuditEntry.systemActor for why.
+   */
+  systemActor?: true;
+}
+
+export type CategoriseResult =
+  | { kind: "ok"; report: CategoriseReport }
+  /**
+   * `status` travels with the code so the admin route stays a pure mapping: the HTTP
+   * meaning of each refusal is decided once, here, next to the reasoning for it.
+   */
+  | {
+      kind: "refused";
+      code: CategoriseRefusalCode;
+      status: number;
+      /**
+       * Extra fields the code cannot carry, spread into the route's error body. Only
+       * `batch_incomplete` uses one today (`reconciled`/`files`, which tell an
+       * operator whether to chase a missing statement or a failed parse). Never a
+       * merchant key, a narrative or an amount.
+       */
+      detail?: Record<string, unknown>;
+    };
+
+/**
+ * Classify one batch's money-out lines into Aaron's HMRC expense categories, or refuse.
+ *
+ * The numbered steps below are the contract. Steps 1 and 3 — the admin gate and body
+ * validation — stay in the route; the numbering is KEPT rather than closed up, so each
+ * comment still matches the argument it was written for.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY ONE REQUEST PER BATCH, THE OPPOSITE OF THE PARSE PATH.
+ * ---------------------------------------------------------------------------
+ * Parse splits per file because twelve sequential Opus calls cannot finish inside
+ * Cloudflare's ~100s origin timeout. Categorise is ONE call over the merged group
+ * list for the whole year, so it both fits comfortably and is the only granularity
+ * at which grouping is correct: a merchant's spend is spread across statements, so
+ * grouping per file would split one merchant into twelve unrelated questions.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A PARTIAL BATCH IS REFUSED (409 batch_incomplete), NOT PROCESSED — AND WHY
+ * "EVERY FILE RECONCILED" IS NOT THE SAME QUESTION (409 batch_unchained).
+ * ---------------------------------------------------------------------------
+ * Grouping money-out is only meaningful over the whole year: categorising against
+ * an incomplete set of statements produces a box 20 total quietly missing months,
+ * reconciling against nothing that would reveal it. A read FAILURE on the way to
+ * that check is 503 read_failed — distinct from "no rows yet", because collapsing
+ * the two would let a transient blip authorise re-transmitting data already stored.
+ *
+ * Per-file reconciliation alone does NOT establish that. A subbie who uploads
+ * April–June and August–March passes every individual gate, and the same statement
+ * uploaded twice under two filenames reconciles twice — so the batch CHAIN
+ * (`reconcileBankBatch`, reached through `assessBatchForGrouping`) is what catches
+ * the missing month and the double count. Both are refused as 409 batch_unchained,
+ * because a hole under-claims and an overlap over-claims, and neither leaves
+ * anything on screen looking wrong.
+ *
+ * A batch of ONE whose period dates could not be read takes its own code, 409
+ * batch_period_unreadable: it is refused for the same conservative reason (nothing
+ * proves that statement covers the year), but no join failed and none could, so
+ * the missing-month message would be a false lead.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A SUPERSEDED BATCH IS REFUSED (409 batch_superseded).
+ * ---------------------------------------------------------------------------
+ * The customer-facing read takes the NEWEST batch only (`loadCaseProposals`), so
+ * categorising an older one transmits every merchant narrative to Anthropic —
+ * irreversibly, audited and chargeable — for a set of proposals no screen will
+ * ever read. The admin sees a success report while the customer's dashboard says
+ * "we're still reading your statements" forever, and that spend is then never
+ * asked about: an invisible under-claim behind two healthy-looking surfaces. The
+ * refusal lives HERE and not only in the UI because curl works and a stale tab is
+ * a second caller.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY THE AUDIT ROW IS WRITTEN BEFORE THE TRANSMISSION, AND FAILS CLOSED.
+ * ---------------------------------------------------------------------------
+ * Same reasoning as the parse path: the transmission IS the disclosure and cannot
+ * be recalled, so no audit row means no transmission. This one is a NARRATIVE
+ * disclosure (customer transaction descriptions), a separate action
+ * (categorise_proposed) from statements_parsed's document disclosure — enabling
+ * one flag must never imply the other is safe to transmit under.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY A MISSING TAX YEAR IS A REFUSAL (409 lead_missing_tax_year), NEVER A DEFAULT.
+ * ---------------------------------------------------------------------------
+ * A subbie can claim four years back and the UI never displays the year, so a
+ * guessed year would be an invisible misattribution on every proposal row this
+ * batch produces. This refuses rather than guessing.
+ *
+ * That gap is now closed at the source — `leads.tax_year` is NOT NULL as of
+ * 20260812120000, mandatory at capture, and backfilled for the historical
+ * cohort/Meta-import rows that lacked one. The refusal is KEPT anyway, and not as
+ * dead code: this reads the year through `fetchById` (untyped
+ * `Record<string, unknown>`), so nothing between the column and here re-checks it,
+ * and a batch whose `leadId` is null still has no year to read. Belt and braces on
+ * a value that decides which year's rules a proposal was made under.
+ *
+ * DEVIATION FROM THE PLAN: the plan/brief named `getLeadStore` (from
+ * lib/leads/store.ts) as the way to read the lead's tax year. That store exposes
+ * only `save()` — it is the CUSTOMER capture seam (POST /api/leads), deliberately
+ * narrow so every capture call site never branches on Supabase-vs-stub. Widening
+ * it to serve an internal admin reader would give every capture call site a
+ * method it has no use for. Every other admin surface reads `leads` through
+ * `lib/admin/data.ts` (see lib/admin/lead-detail.ts:129's `fetchById("leads", id,
+ * "*")`), so this does the same. `fetchById` THROWS on a Supabase error
+ * rather than distinguishing "not found" from "read failed" the way
+ * getParsedStatementsForBatch/getProposalsForBatch do, so it is wrapped below and
+ * given its own discriminant (503 lead_read_failed) rather than surfacing as an
+ * unhandled 500 among a set of otherwise deliberate error codes.
+ *
+ * KNOWN LIMIT: the step-9 "already attempted" guard is unlocked, same as the
+ * parse path's equivalent (see .claude/rules/document-intake.md). Two admin
+ * tabs can both pass it before either has written a row, and both will
+ * transmit. Recorded as a known limit rather than fixed here.
+ *
+ * IMPORTANT: never log a merchant key, a transaction narrative, or an amount.
+ */
+export async function runCategorise(
+  input: CategoriseInput,
+): Promise<CategoriseResult> {
+  const { batchId, force, actor, systemActor } = input;
+
+  // Step 2: the transport's own gate, separate from the dashboard's AND from
+  // AI_PARSE_ENABLED — enabling parse must never silently enable this second,
+  // distinct disclosure. Then the taxonomy sign-off: every proposal is expressed
+  // in Aaron's categories, so proposing against an unsigned taxonomy would
+  // generate regulated assertions we cannot stand behind (matches the questions
+  // page's own gate).
+  //
+  // Both read HERE and not left to the admin route alone, so a background runner
+  // inherits them rather than having to remember them. They share ONE refusal code
+  // because they share one meaning to a caller — "this does not run here" — and the
+  // route maps it to the same bare 404 either way; which of the two is shut is an
+  // operator question answered by the config, never by the response.
+  if (!EXPENSE_CATEGORISE_ENABLED) {
+    return { kind: "refused", code: "disabled", status: 404 };
+  }
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) {
+    return { kind: "refused", code: "disabled", status: 404 };
+  }
+
+  // Step 4: the transport's credential.
+  const apiKey = readEnv("ANTHROPIC_API_KEY");
+  if (!apiKey) {
+    return { kind: "refused", code: "not_configured", status: 503 };
+  }
+
+  // Step 5: the batch itself.
+  const store = getBankStatementStore();
+  const batch = await store.getBatch(batchId);
+  if (!batch) {
+    return { kind: "refused", code: "not_found", status: 404 };
+  }
+
+  // Step 6: the lead's tax year, never defaulted. A batch with no lead cannot
+  // have a tax year, so it takes the same refusal — no separate code, and no
+  // fetchById call with a null id.
+  if (!batch.leadId) {
+    return { kind: "refused", code: "lead_missing_tax_year", status: 409 };
+  }
+  // Step 6b: this batch must be the lead's CURRENT one. listBatchIdsForLead is
+  // newest-first and returns null (never []) on a read failure, so a transient
+  // blip is 503 rather than a confident refusal — the same null-vs-empty rule the
+  // parsed and proposal reads follow, and for the same reason: the wrong answer
+  // here either blocks a legitimate run or authorises a pointless disclosure.
+  const batchIds = await store.listBatchIdsForLead(batch.leadId);
+  if (batchIds === null) {
+    return { kind: "refused", code: "batches_read_failed", status: 503 };
+  }
+  if (batchIds[0] !== batchId) {
+    return { kind: "refused", code: "batch_superseded", status: 409 };
+  }
+
+  let leadRow: Record<string, unknown> | null;
+  try {
+    leadRow = await fetchById("leads", batch.leadId, "tax_year");
+  } catch {
+    // fetchById throws on a Supabase error; caught here so this keeps one
+    // error vocabulary instead of an unhandled 500. Message deliberately not
+    // surfaced — it can name the table and the query.
+    return { kind: "refused", code: "lead_read_failed", status: 503 };
+  }
+  const taxYear = (leadRow?.tax_year as string | null | undefined) ?? null;
+  if (!taxYear) {
+    return { kind: "refused", code: "lead_missing_tax_year", status: 409 };
+  }
+
+  // Step 7: EVERY file must be reconciled AND the batch must chain. Both live in
+  // `assessBatchForGrouping` (lib/bank-statements/parsed-status.ts), shared with
+  // `loadCaseProposals` and `categoriseDisabledReason` so the three cannot disagree
+  // about whether a customer's spend figures are complete. It RE-DERIVES
+  // reconciliation rather than trusting the stored `outcome` column, and a
+  // zero-file batch is reported `incomplete` rather than passing vacuously.
+  const rows = await getParsedStatementsForBatch(batchId);
+  if (rows === null) {
+    return { kind: "refused", code: "read_failed", status: 503 };
+  }
+  const statuses = summariseParsedFiles(
+    batch.files.map((f) => f.path ?? null),
+    rows,
+  );
+  const verdict = assessBatchForGrouping(statuses);
+  if (verdict.kind === "incomplete") {
+    return {
+      kind: "refused",
+      code: "batch_incomplete",
+      status: 409,
+      detail: { reconciled: verdict.reconciled, files: verdict.files },
+    };
+  }
+  if (verdict.kind === "unchained") {
+    // No detail: a chain issue's `detail` quotes a closing balance and its
+    // `discrepancyPence` is a figure, and this function's vocabulary is
+    // closed-set codes throughout. The admin batch-chain route is where an
+    // operator reads which files do not join up.
+    //
+    // Two codes, because they mean different work. `batch_period_unreadable` is a
+    // lone statement whose period line we could not read — there is no join to
+    // fail, so telling an operator the statements do not join up sends them
+    // hunting a missing month that does not exist. Still a refusal: without the
+    // period we cannot prove the statement covers the year.
+    return {
+      kind: "refused",
+      code:
+        verdict.reason === "period_unreadable"
+          ? "batch_period_unreadable"
+          : "batch_unchained",
+      status: 409,
+    };
+  }
+
+  // Step 8: group every money-out line across the whole batch.
+  const groups = groupMoneyOut(verdict.statements);
+  if (groups.length === 0) {
+    return { kind: "refused", code: "no_money_out", status: 409 };
+  }
+
+  // Step 9: already attempted, and not forced? Refuse — with a best-effort
+  // (NOT fail-closed) denied audit row, matching the parse path's own
+  // already-reconciled guard: a refusal discloses nothing, so withholding it
+  // protects nothing.
+  const proposalRows = await getProposalsForBatch(batchId);
+  if (proposalRows === null) {
+    // Same "read failure, never []" contract as getParsedStatementsForBatch.
+    // Not named in the brief, but required for correctness: without this
+    // branch a read failure here would crash summariseProposals rather than
+    // refuse, and — worse — a transient blip would fall through as "never
+    // attempted" and authorise a fresh transmission.
+    return { kind: "refused", code: "proposals_read_failed", status: 503 };
+  }
+  const summary = summariseProposals(groups, proposalRows);
+  if (summary.attempted && !force) {
+    // subjectId is `batch.leadId` (proven non-null above), NOT a fallback to
+    // batchId — that fallback was dead code. batchId instead goes in metadata
+    // on every row this function writes: a lead can have several batches, and
+    // a denied/failed row has no categorise_proposals rows to correlate
+    // against, so batchId is what makes THIS disclosure attempt identifiable.
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor,
+      systemActor,
+      subjectType: "lead",
+      subjectId: batch.leadId,
+      leadId: batch.leadId,
+      outcome: "denied",
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+    });
+    return { kind: "refused", code: "already_categorised", status: 409 };
+  }
+
+  // Step 10: audit BEFORE transmitting, and fail closed. See the doc comment.
+  const recorded = await logAdminAction({
+    action: "categorise_proposed",
+    actor,
+    systemActor,
+    subjectType: "lead",
+    subjectId: batch.leadId,
+    leadId: batch.leadId,
+    // Metadata: the group count, the model, and the batch id (a uuid — never
+    // a merchantKey, never a narrative, never an amount). batchId is what
+    // lets this row be matched to a specific disclosure when a lead has more
+    // than one batch.
+    metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+  });
+  if (!recorded) {
+    console.error(
+      "[audit] categorise withheld — audit row could not be written",
+      { actor: actor?.email ?? null, batchId },
+    );
+    return { kind: "refused", code: "audit_unavailable", status: 503 };
+  }
+
+  const sent = await sendGroupsForCategorise({ groups, apiKey });
+  if (!sent.ok) {
+    // The transmission already happened (or was attempted) by the time this
+    // branch runs, so the audit row above stands; this second row records that
+    // the attempt failed, mirroring the parse path's failed-transport logging.
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor,
+      systemActor,
+      subjectType: "lead",
+      subjectId: batch.leadId,
+      leadId: batch.leadId,
+      outcome: "failed",
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+    });
+    // sent.error is deliberately DISCARDED here, not surfaced to the client or
+    // logged: the transport's error strings are operator diagnostics, not
+    // proven narrative-free by contract in the way a merchantKey is, and this
+    // function's error vocabulary is closed-set codes throughout. An operator
+    // who needs to tell a token-ceiling truncation from a network blip should
+    // read the Worker's own request logs, not this response.
+    return { kind: "refused", code: "transport_failed", status: 502 };
+  }
+
+  // Step 11: validate the model's response against the groups it was asked
+  // about. A structural failure here means the model was not answering the
+  // question asked, so it fails the whole batch rather than persisting a
+  // partial answer.
+  const parsed = categoriseGroups(groups, sent.text);
+  if (!parsed.ok) {
+    await logAdminAction({
+      action: "categorise_proposed",
+      actor,
+      systemActor,
+      subjectType: "lead",
+      subjectId: batch.leadId,
+      leadId: batch.leadId,
+      outcome: "failed",
+      metadata: { merchants: groups.length, model: CATEGORISE_MODEL, batchId },
+    });
+    return { kind: "refused", code: "invalid_response", status: 502 };
+  }
+  const proposals = parsed.value;
+
+  // Step 12: persist one row per merchant, then report the counts.
+  const rowsToStore: ProposalRow[] = proposals.map((proposal) => {
+    const { group, outcome } = proposal;
+    const common = {
+      batchId,
+      leadId: batch.leadId,
+      taxYear,
+      merchantKey: group.merchantKey,
+      model: CATEGORISE_MODEL,
+      usage: sent.usage,
+    };
+    if (outcome.kind === "proposed") {
+      return {
+        ...common,
+        outcome: "proposed" as const,
+        category: outcome.category,
+        confidence: outcome.confidence,
+        reason: outcome.reason,
+        matched: null,
+      };
+    }
+    if (outcome.kind === "unplaceable") {
+      return {
+        ...common,
+        outcome: "unplaceable" as const,
+        category: null,
+        confidence: null,
+        reason: outcome.reason,
+        matched: null,
+      };
+    }
+    if (outcome.kind === "personal") {
+      return {
+        ...common,
+        outcome: "personal" as const,
+        // No category: `personal` is deliberately not an ExpenseCategoryId.
+        category: null,
+        confidence: outcome.confidence,
+        reason: outcome.reason,
+        // No deny-list entry fired — this is the classifier's reading, and the
+        // customer confirms it. `matched` belongs to never_allowable alone.
+        matched: null,
+      };
+    }
+    return {
+      ...common,
+      outcome: "never_allowable" as const,
+      category: null,
+      confidence: null,
+      reason: null,
+      matched: outcome.matched,
+    };
+  });
+
+  const stored = await recordProposals(rowsToStore);
+
+  return {
+    kind: "ok",
+    report: {
+      batchId,
+      merchants: groups.length,
+      proposed: proposals.filter((p) => p.outcome.kind === "proposed").length,
+      personal: proposals.filter((p) => p.outcome.kind === "personal").length,
+      unplaceable: proposals.filter((p) => p.outcome.kind === "unplaceable")
+        .length,
+      neverAllowable: proposals.filter(
+        (p) => p.outcome.kind === "never_allowable",
+      ).length,
+      stored,
+    },
+  };
+}
