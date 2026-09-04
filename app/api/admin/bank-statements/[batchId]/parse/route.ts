@@ -60,6 +60,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
+import type { FileReport } from "@/lib/admin/parse-view";
 import {
   PARSE_MODEL,
   sendStatementForParse,
@@ -77,21 +78,6 @@ import {
 } from "@/lib/statement-parse/bank-statement";
 
 export const dynamic = "force-dynamic";
-
-/** Outcome of parsing the one requested file. */
-export interface FileReport {
-  path: string;
-  outcome: "reconciled" | "failed";
-  reconCode: string | null;
-  detail: string | null;
-  /**
-   * Whether the parsed_statements row was actually written. False means the work
-   * happened — and the document WAS transmitted — but nothing persisted, so a reload
-   * will show this file as outstanding. Reporting the outcome without this would be a
-   * success claim with no row behind it.
-   */
-  stored: boolean;
-}
 
 /**
  * Validate the request body's `index` field.

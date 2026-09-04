@@ -111,7 +111,14 @@ export function buildCisStatementPrompt(): string {
 
 /* ─────────────────────────────── response parse ─────────────────────────────── */
 
-const cisResponseSchema = z.object({
+/**
+ * The response shape we ask the model for and then validate.
+ *
+ * Exported because lib/statement-parse/response-schema.ts DERIVES the structured-output
+ * JSON Schema from it — so the two documents can never disagree, and the
+ * amounts-are-strings rule holds by construction rather than by someone remembering it.
+ */
+export const cisResponseSchema = z.object({
   contractorName: z.string().nullish(),
   employerRef: z.string().nullish(),
   periodEnd: z.string().nullish(),

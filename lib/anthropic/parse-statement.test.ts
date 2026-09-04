@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type MessageCreator,
   PARSE_MODEL,
+  sendCisStatementForParse,
   sendStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 
@@ -222,5 +223,87 @@ describe("sendStatementForParse", () => {
     expect(result.error).toContain("upstream 500");
     expect(result.error).not.toContain(sensitiveRequestBody);
     expect(result.error).not.toContain(sensitiveHeader);
+  });
+});
+
+describe("sendCisStatementForParse", () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+
+  /** Capture the request the transport would send, and return a usable final message. */
+  function capturingClient() {
+    const seen: Record<string, unknown>[] = [];
+    const client = async (params: unknown) => {
+      seen.push(params as Record<string, unknown>);
+      return {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: "{}" }],
+        usage: { input_tokens: 1, output_tokens: 2 },
+      };
+    };
+    return { seen, client };
+  }
+
+  it("sends the CIS prompt and the CIS schema, not the bank ones", async () => {
+    const { seen, client } = capturingClient();
+    const result = await sendCisStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(result.ok).toBe(true);
+
+    const body = JSON.stringify(seen[0]);
+    // The CIS prompt's own words — a bank prompt carries none of these.
+    expect(body).toContain("CIS payment and deduction statement");
+    expect(body).toContain("costOfMaterials");
+    // And never a transaction list, which only the bank shape asks for.
+    expect(body).not.toContain("transactions");
+  });
+
+  it("forbids transcribing the subcontractor's identity", async () => {
+    // The one instruction whose regression is a materially larger disclosure than a
+    // wrong figure — and unlike a wrong figure, nothing downstream would notice. We
+    // already hold UTR and NI as pgcrypto ciphertext, so re-deriving them buys nothing
+    // (UK GDPR Art. 5(1)(c)).
+    const { seen, client } = capturingClient();
+    await sendCisStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    const body = JSON.stringify(seen[0]);
+    expect(body).toContain(
+      "DO NOT transcribe the subcontractor's Unique Taxpayer Reference",
+    );
+  });
+
+  it("sends no sampling parameter", async () => {
+    const { seen, client } = capturingClient();
+    await sendCisStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(seen[0]).not.toHaveProperty("temperature");
+    expect(seen[0]).not.toHaveProperty("top_p");
+    expect(seen[0]).not.toHaveProperty("top_k");
+  });
+
+  it("refuses an unsupported file type without calling the model", async () => {
+    const { seen, client } = capturingClient();
+    const result = await sendCisStatementForParse({
+      bytes,
+      mime: "text/csv",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: "Unsupported file type: text/csv",
+    });
+    expect(seen).toHaveLength(0);
   });
 });
