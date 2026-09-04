@@ -638,6 +638,27 @@ describe("runParseFile", () => {
     );
   });
 
+  it("passes systemActor straight through, for the background runner's automatic runs", async () => {
+    // This function does not interpret systemActor — it only relays it to
+    // logAdminAction, which is what turns it into the named system actor on the
+    // audit row rather than a bare null.
+    await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: false,
+      actor: null,
+      systemActor: true,
+    });
+
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "statements_parsed",
+        actor: null,
+        systemActor: true,
+      }),
+    );
+  });
+
   it("never puts file contents or a transcribed figure in the audit metadata", async () => {
     await runParseFile({ batchId: BATCH, index: 0, force: false, actor: null });
 
@@ -1155,6 +1176,25 @@ describe("runCategorise", () => {
 
     expect(logAdminAction).toHaveBeenCalledWith(
       expect.objectContaining({ action: "categorise_proposed", actor }),
+    );
+  });
+
+  it("passes systemActor straight through, for the background runner's automatic runs", async () => {
+    // Same relay-only behaviour as runParseFile's equivalent test — this function
+    // does not interpret systemActor, only forwards it to logAdminAction.
+    await runCategorise({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      systemActor: true,
+    });
+
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "categorise_proposed",
+        actor: null,
+        systemActor: true,
+      }),
     );
   });
 });

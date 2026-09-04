@@ -255,9 +255,12 @@ describe("advancePipeline — what it refuses to do", () => {
     );
   });
 
-  it("stops when the counts cannot be read, rather than assuming zero", async () => {
+  it("stops and alerts when the counts cannot be read, rather than assuming zero", async () => {
     // Counting a failed read as zero would disable every ceiling exactly when the
-    // database is unhealthy — the moment a loop is most likely.
+    // database is unhealthy — the moment a loop is most likely. And with the
+    // operator click removed, a customer stalled here has nobody told unless this
+    // alerts — the reason code was already named in lib/ops/notify.ts's header for
+    // a call that was never made until now.
     h.countPipelineClaims.mockResolvedValue(null);
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
@@ -265,6 +268,9 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
     expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "counts_unavailable", leadId: LEAD }),
+    );
   });
 
   it("stops when the batch cannot be read", async () => {
@@ -284,9 +290,11 @@ describe("advancePipeline — what it refuses to do", () => {
   it.each([
     ["the parsed statements", () => h.getParsedStatementsForBatch],
     ["the proposals", () => h.getProposalsForBatch],
-  ])("stops when %s cannot be read", async (_label, pick) => {
+  ])("stops and alerts when %s cannot be read", async (_label, pick) => {
     // null is NEVER the empty array: collapsing a transient read failure into "this
-    // batch has nothing" would re-transmit files that were already stored.
+    // batch has nothing" would re-transmit files that were already stored. And a
+    // silent stop here leaves nobody told the batch stalled — the same argument as
+    // its "counts cannot be read" sibling above.
     pick().mockResolvedValue(null);
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
@@ -294,6 +302,9 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.nextStep).not.toHaveBeenCalled();
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "state_unreadable", leadId: LEAD }),
+    );
   });
 
   it("stops silently when another runner holds the step", async () => {
@@ -370,6 +381,19 @@ describe("advancePipeline — the lease and the hop", () => {
     expect(JSON.parse(init.body)).toEqual({ batchId: BATCH, hop: 3 });
   });
 
+  it("names the resolved lead, not 'unknown', when dispatching the next hop fails", async () => {
+    // advancePipeline already has the batch's lead by this point — a dispatch_failed
+    // alert naming "unknown" here would be throwing away information it holds, not
+    // a real inability to attribute the batch.
+    h.fetch.mockResolvedValue({ ok: false, status: 503 });
+
+    await advancePipeline({ batchId: BATCH, hop: 2 });
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "dispatch_failed", leadId: LEAD }),
+    );
+  });
+
   it("releases the lease and does NOT dispatch when the step refuses", async () => {
     // A held lease after a refusal would block the admin fallback until the TTL.
     h.runParseFile.mockResolvedValue({
@@ -437,16 +461,18 @@ describe("advancePipeline — the lease and the hop", () => {
       hop: 6,
     });
     // force:false — a loop must never re-send a file that already reconciled, which
-    // is a fresh irreversible disclosure. actor:null until task 9's system actor.
+    // is a fresh irreversible disclosure. systemActor:true is what attributes this
+    // automatic run on /admin/audit rather than reading as a broken lookup.
     expect(h.runParseFile).toHaveBeenCalledWith({
       batchId: BATCH,
       index: 4,
       force: false,
       actor: null,
+      systemActor: true,
     });
   });
 
-  it("claims categorise batch-wide and runs it with no actor", async () => {
+  it("claims categorise batch-wide and runs it against the named system actor", async () => {
     h.nextStep.mockReturnValue({ kind: "run", step: { kind: "categorise" } });
 
     await advancePipeline({ batchId: BATCH, hop: 3 });
@@ -462,6 +488,7 @@ describe("advancePipeline — the lease and the hop", () => {
       batchId: BATCH,
       force: false,
       actor: null,
+      systemActor: true,
     });
     expect(h.runParseFile).not.toHaveBeenCalled();
   });
@@ -520,7 +547,23 @@ describe("dispatchNextHop", () => {
     ).resolves.toBeUndefined();
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
-      expect.objectContaining({ batchId: BATCH, reason: "dispatch_failed" }),
+      expect.objectContaining({
+        batchId: BATCH,
+        reason: "dispatch_failed",
+        // No caller-supplied lead — falls back to null, which
+        // notifyOpsPipelineStalled itself renders as "unknown".
+        leadId: null,
+      }),
+    );
+  });
+
+  it("names the caller's lead id, when it gave one, in the alert", async () => {
+    h.fetch.mockResolvedValue({ ok: false, status: 503 });
+
+    await dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD });
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "dispatch_failed", leadId: LEAD }),
     );
   });
 

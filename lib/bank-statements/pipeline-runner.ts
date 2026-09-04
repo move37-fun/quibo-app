@@ -53,6 +53,7 @@ import {
   finishPipelineStep,
 } from "./pipeline-lease";
 import { nextStep } from "./pipeline-steps";
+import { proposalsAttempted } from "./proposal-status";
 import { getProposalsForBatch } from "./proposal-store";
 import { getBankStatementStore } from "./store";
 
@@ -77,6 +78,13 @@ import { getBankStatementStore } from "./store";
 export async function dispatchNextHop(input: {
   batchId: string;
   hop: number;
+  /**
+   * The batch's lead, when the caller has already resolved it — `advancePipeline`
+   * always has, so the "unknown" fallback below is now reserved for a caller with
+   * none to give. Optional rather than required so a future non-`advancePipeline`
+   * caller compiles without inventing one.
+   */
+  leadId?: string | null;
 }): Promise<void> {
   const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
   const token = readEnv("PIPELINE_TOKEN");
@@ -102,8 +110,9 @@ export async function dispatchNextHop(input: {
     if (!response.ok) {
       // ALERTED, not merely logged: a step has already succeeded, so the batch is
       // part-way through and the chain has died where nothing else is watching —
-      // exactly the silent stall this alert exists for. The lead id is not known
-      // here; the batch id is what an operator looks up in /admin.
+      // exactly the silent stall this alert exists for. `input.leadId` names it
+      // when the caller has one (advancePipeline always does); the "unknown"
+      // fallback inside notifyOpsPipelineStalled is now for a caller with none.
       console.error("[pipeline] next hop refused", {
         batchId: input.batchId,
         hop: input.hop,
@@ -111,7 +120,7 @@ export async function dispatchNextHop(input: {
       });
       await notifyOpsPipelineStalled({
         batchId: input.batchId,
-        leadId: null,
+        leadId: input.leadId ?? null,
         reason: "dispatch_failed",
       });
     }
@@ -123,7 +132,7 @@ export async function dispatchNextHop(input: {
     });
     await notifyOpsPipelineStalled({
       batchId: input.batchId,
-      leadId: null,
+      leadId: input.leadId ?? null,
       reason: "dispatch_failed",
     });
   }
@@ -186,12 +195,20 @@ export async function advancePipeline(input: {
     const counts = await countPipelineClaims(batchId, leadId);
     if (!counts) {
       // FAIL-CLOSED. Zero-filling a failed read would disable every ceiling exactly
-      // when the database is unhealthy — the moment a loop is most likely. No ops
-      // alert: countPipelineClaims has already logged the cause, getBatch has just
-      // succeeded so this is a transient partial failure, and the upload's own
-      // documents-received alert already told someone the batch is waiting.
+      // when the database is unhealthy — the moment a loop is most likely.
+      //
+      // ALERTED, not merely logged: this is a silent stop like `state_unreadable`
+      // below, and the same argument applies — with the operator click removed, a
+      // customer stuck here has nobody told unless this alert exists. (The reason
+      // code was already named in lib/ops/notify.ts's header, for a call that was
+      // never made — this is that call.)
       console.error("[pipeline] claim counts unavailable; stopping", {
         batchId,
+      });
+      await notifyOpsPipelineStalled({
+        batchId,
+        leadId,
+        reason: "counts_unavailable",
       });
       return;
     }
@@ -218,7 +235,16 @@ export async function advancePipeline(input: {
       // null is never the empty array: collapsing a transient read failure into "this
       // batch has nothing yet" would drive a re-parse of files already stored, and a
       // re-transmission with it.
+      //
+      // ALERTED, not merely logged — the same reasoning as every other stop in this
+      // function: with the operator click removed, a customer stalled here has
+      // nobody told unless this fires.
       console.error("[pipeline] batch state unreadable; stopping", { batchId });
+      await notifyOpsPipelineStalled({
+        batchId,
+        leadId,
+        reason: "state_unreadable",
+      });
       return;
     }
 
@@ -229,12 +255,15 @@ export async function advancePipeline(input: {
       batch.files.map((f) => f.path ?? null),
       parsedRows,
     );
-    // `attempted` is the whole of BatchProposalSummary that nextStep asks for, and it
-    // is exactly "does any row exist for this batch" — so this deliberately does NOT
-    // call summariseProposals, which would need the batch's merchant groups rebuilt
-    // to answer a question that does not depend on them.
+    // `attempted` is the whole of BatchProposalSummary that nextStep asks for, and
+    // `proposalsAttempted` (lib/bank-statements/proposal-status.ts) is its one
+    // definition — shared with `summariseProposals` rather than re-typed here, so
+    // the two can never disagree about whether a batch was attempted. This still
+    // deliberately does NOT call `summariseProposals` itself, which would need the
+    // batch's merchant groups rebuilt to answer a question that does not depend on
+    // them.
     const decision = nextStep(statuses, {
-      attempted: proposalRows.length > 0,
+      attempted: proposalsAttempted(proposalRows),
     });
 
     if (decision.kind === "done") return;
@@ -268,12 +297,11 @@ export async function advancePipeline(input: {
     }
     claimId = claim.id;
 
-    // `actor: null` is a PLACEHOLDER that task 9 replaces with a named system actor
-    // and the audit plumbing for it. It is not a bare null shrugged at: `null`
-    // already means "identity could not be resolved", so until that lands an
-    // automatic run is indistinguishable in the audit trail from a failed lookup.
-    // Safe in the interim only because AUTO_PIPELINE_ENABLED is off in code and in
-    // both environments, so no automatic run can occur before task 9.
+    // `actor: null, systemActor: true` — this run has no human operator, and
+    // `systemActor` is what tells the audit trail that apart from "identity could
+    // not be resolved" (a bare `actor: null` on its own). Without it this row
+    // would be indistinguishable on /admin/audit from a broken lookup. See
+    // AuditEntry.systemActor (lib/admin/audit.ts) for the full reasoning.
     const result =
       step.kind === "parse"
         ? await runParseFile({
@@ -284,8 +312,14 @@ export async function advancePipeline(input: {
             // irreversible disclosure with nothing to gain.
             force: false,
             actor: null,
+            systemActor: true,
           })
-        : await runCategorise({ batchId, force: false, actor: null });
+        : await runCategorise({
+            batchId,
+            force: false,
+            actor: null,
+            systemActor: true,
+          });
 
     const ok = result.kind === "ok";
     // Released on BOTH outcomes, before anything else: a lease held after a refusal
@@ -303,8 +337,9 @@ export async function advancePipeline(input: {
     }
 
     // ON SUCCESS ONLY. A dispatch after a terminal decision or a refusal is the loop
-    // this whole module is arranged to prevent.
-    await dispatchNextHop({ batchId, hop: hop + 1 });
+    // this whole module is arranged to prevent. `leadId` is already resolved here,
+    // so a `dispatch_failed` alert can name it instead of "unknown".
+    await dispatchNextHop({ batchId, hop: hop + 1, leadId });
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but it runs
     // inside waitUntil, where a rejection is an unattributable background crash AND

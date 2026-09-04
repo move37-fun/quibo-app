@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   send: { sendSmsMessage: vi.fn() },
+  autoPipelineEnabled: false,
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -18,11 +19,25 @@ vi.mock("@/lib/whatsapp/send", () => ({
   sendSmsMessage: (...args: unknown[]) => h.send.sendSmsMessage(...args),
 }));
 
-import { notifyOpsDocumentsReceived, notifyOpsPipelineStalled } from "./notify";
+// AUTO_PIPELINE_ENABLED is a module-level const evaluated once at import, so
+// vi.mocked(readEnv) cannot drive it — a getter over hoisted state, mirroring
+// pipeline-runner.test.ts and pipeline.test.ts, is what lets each test flip it.
+vi.mock("@/config/auto-pipeline", () => ({
+  get AUTO_PIPELINE_ENABLED() {
+    return h.autoPipelineEnabled;
+  },
+}));
+
+import {
+  nextStepFor,
+  notifyOpsDocumentsReceived,
+  notifyOpsPipelineStalled,
+} from "./notify";
 
 beforeEach(() => {
   h.env = { OPS_ALERT_NUMBER: "+447911123456" };
   h.send.sendSmsMessage.mockReset().mockResolvedValue({ ok: true, sid: "SM1" });
+  h.autoPipelineEnabled = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -56,6 +71,28 @@ describe("notifyOpsDocumentsReceived", () => {
     expect(to).toBe("+447911123456");
   });
 
+  // The wording must stay correct with the flag OFF too — that is how this ships
+  // and how every environment starts. Telling an operator to stand down while
+  // automation is off would strand exactly the customer this build exists to
+  // unblock.
+  it("tells the operator to run it themselves while AUTO_PIPELINE_ENABLED is off", async () => {
+    h.autoPipelineEnabled = false;
+    await notifyOpsDocumentsReceived("lead_4", "bank");
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toContain(
+      "Run parse + categorise so they can be asked their questions.",
+    );
+    expect(body).not.toMatch(/running automatically/i);
+  });
+
+  it("tells the operator it is automatic while AUTO_PIPELINE_ENABLED is on", async () => {
+    h.autoPipelineEnabled = true;
+    await notifyOpsDocumentsReceived("lead_5", "bank");
+    const [, body] = h.send.sendSmsMessage.mock.calls[0];
+    expect(body).toContain("Parse and categorise are running automatically.");
+    expect(body).not.toMatch(/Run parse \+ categorise/i);
+  });
+
   it("logs (without the phone number) when sendSmsMessage reports ok:false rather than throwing", async () => {
     // sendSmsMessage signals a misconfigured TWILIO_SMS_FROM/TWILIO_ACCOUNT_SID, or a
     // Twilio 4xx, by RETURNING { ok: false, error } rather than rejecting — a plain
@@ -74,6 +111,19 @@ describe("notifyOpsDocumentsReceived", () => {
     for (const arg of loggedArgs) {
       expect(JSON.stringify(arg)).not.toContain("+447911123456");
     }
+  });
+});
+
+describe("nextStepFor", () => {
+  it("mirrors AUTO_PIPELINE_ENABLED, on and off", () => {
+    h.autoPipelineEnabled = false;
+    expect(nextStepFor()).toBe(
+      "Run parse + categorise so they can be asked their questions.",
+    );
+    h.autoPipelineEnabled = true;
+    expect(nextStepFor()).toBe(
+      "Parse and categorise are running automatically.",
+    );
   });
 });
 

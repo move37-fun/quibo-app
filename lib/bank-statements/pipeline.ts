@@ -101,6 +101,13 @@ export interface ParseFileInput {
    * ENTITLED to run — that stays with the caller's own gate.
    */
   actor: Profile | null;
+  /**
+   * Set by the background runner to attribute an automatic run to the named system
+   * actor rather than a bare null. Passed straight through to logAdminAction —
+   * this function does not interpret it, only relays it. `actor` stays null
+   * alongside it; see AuditEntry.systemActor for why.
+   */
+  systemActor?: true;
 }
 
 export type ParseFileResult =
@@ -181,7 +188,7 @@ export type ParseFileResult =
 export async function runParseFile(
   input: ParseFileInput,
 ): Promise<ParseFileResult> {
-  const { batchId, index, force, actor } = input;
+  const { batchId, index, force, actor, systemActor } = input;
 
   // The transport's own gate, separate from the dashboard's. While off, no document can
   // be transmitted however this is reached — including by a background runner, which is
@@ -256,6 +263,7 @@ export async function runParseFile(
     await logAdminAction({
       action: "statements_parsed",
       actor,
+      systemActor,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
@@ -308,6 +316,7 @@ export async function runParseFile(
   const recorded = await logAdminAction({
     action: "statements_parsed",
     actor,
+    systemActor,
     subjectType: "file",
     subjectId: `bank-statements/${file.path}`,
     leadId: batch.leadId,
@@ -331,6 +340,7 @@ export async function runParseFile(
     await logAdminAction({
       action: "statements_parsed",
       actor,
+      systemActor,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
@@ -452,6 +462,13 @@ export interface CategoriseInput {
    * ENTITLED to run — that stays with the caller's own gate.
    */
   actor: Profile | null;
+  /**
+   * Set by the background runner to attribute an automatic run to the named system
+   * actor rather than a bare null. Passed straight through to logAdminAction —
+   * this function does not interpret it, only relays it. `actor` stays null
+   * alongside it; see AuditEntry.systemActor for why.
+   */
+  systemActor?: true;
 }
 
 export type CategoriseResult =
@@ -571,7 +588,7 @@ export type CategoriseResult =
 export async function runCategorise(
   input: CategoriseInput,
 ): Promise<CategoriseResult> {
-  const { batchId, force, actor } = input;
+  const { batchId, force, actor, systemActor } = input;
 
   // Step 2: the transport's own gate, separate from the dashboard's AND from
   // AI_PARSE_ENABLED — enabling parse must never silently enable this second,
@@ -663,9 +680,9 @@ export async function runCategorise(
   }
   if (verdict.kind === "unchained") {
     // No detail: a chain issue's `detail` quotes a closing balance and its
-    // `discrepancyPence` is a figure, and this vocabulary is closed-set codes
-    // throughout. The admin batch-chain route is where an operator reads which
-    // files do not join up.
+    // `discrepancyPence` is a figure, and this function's vocabulary is
+    // closed-set codes throughout. The admin batch-chain route is where an
+    // operator reads which files do not join up.
     //
     // Two codes, because they mean different work. `batch_period_unreadable` is a
     // lone statement whose period line we could not read — there is no join to
@@ -705,12 +722,13 @@ export async function runCategorise(
   if (summary.attempted && !force) {
     // subjectId is `batch.leadId` (proven non-null above), NOT a fallback to
     // batchId — that fallback was dead code. batchId instead goes in metadata
-    // on every row this writes: a lead can have several batches, and a
-    // denied/failed row has no categorise_proposals rows to correlate
+    // on every row this function writes: a lead can have several batches, and
+    // a denied/failed row has no categorise_proposals rows to correlate
     // against, so batchId is what makes THIS disclosure attempt identifiable.
     await logAdminAction({
       action: "categorise_proposed",
       actor,
+      systemActor,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -724,6 +742,7 @@ export async function runCategorise(
   const recorded = await logAdminAction({
     action: "categorise_proposed",
     actor,
+    systemActor,
     subjectType: "lead",
     subjectId: batch.leadId,
     leadId: batch.leadId,
@@ -749,6 +768,7 @@ export async function runCategorise(
     await logAdminAction({
       action: "categorise_proposed",
       actor,
+      systemActor,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -758,9 +778,9 @@ export async function runCategorise(
     // sent.error is deliberately DISCARDED here, not surfaced to the client or
     // logged: the transport's error strings are operator diagnostics, not
     // proven narrative-free by contract in the way a merchantKey is, and this
-    // error vocabulary is closed-set codes throughout. An operator who
-    // needs to tell a token-ceiling truncation from a network blip should read
-    // the Worker's own request logs, not this response.
+    // function's error vocabulary is closed-set codes throughout. An operator
+    // who needs to tell a token-ceiling truncation from a network blip should
+    // read the Worker's own request logs, not this response.
     return { kind: "refused", code: "transport_failed", status: 502 };
   }
 
@@ -773,6 +793,7 @@ export async function runCategorise(
     await logAdminAction({
       action: "categorise_proposed",
       actor,
+      systemActor,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,

@@ -17,18 +17,27 @@
  * request left to fail at all (background work inside ctx.waitUntil), so a failed
  * alert must never surface as a failed operation.
  */
+import { AUTO_PIPELINE_ENABLED } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { sendSmsMessage } from "@/lib/whatsapp/send";
 
 /**
  * Tell whoever is on duty that a subbie's documents have arrived.
  *
- * WHY THIS EXISTS. Parse and categorise are admin-triggered by choice (the
- * auto-trigger, Ms9HbPrPEdxzNvthNek7fi, is parked in Someday). That click is what lets
- * a customer reach their questions, their figure, and the card step — so until someone
- * presses it, a subbie who has done everything we asked can go no further. Before this,
- * nothing announced that the wait had started, and with ads running and leads arriving
- * outside UK hours, that is where the journey stalled silently.
+ * WHY THIS EXISTS. Parse and categorise used to be admin-triggered by choice, and
+ * that click was what let a customer reach their questions, their figure, and the
+ * card step — so until someone pressed it, a subbie who had done everything we
+ * asked could go no further. Before this alert existed, nothing announced that the
+ * wait had started, and with ads running and leads arriving outside UK hours, that
+ * is where the journey stalled silently.
+ *
+ * AUTOMATION NOW EXISTS (`AUTO_PIPELINE_ENABLED`), but it SHIPS OFF and every
+ * environment starts that way — so the alert's wording is DERIVED from the flag
+ * rather than asserting either state unconditionally. Telling an operator "run
+ * parse + categorise" while the flag is on would waste a click on work already
+ * running; telling them "this is automatic" while it is off would tell them to
+ * stand down on exactly the customer this whole build exists to unblock. See
+ * `nextStepFor` for the two wordings.
  *
  * The alert carries a lead id and which kind of document arrived — nothing more.
  *
@@ -36,6 +45,18 @@ import { sendSmsMessage } from "@/lib/whatsapp/send";
  * SUCCEEDED: the subbie's documents are safely stored, and an alert failure must never
  * be reported to them as a failed upload.
  */
+
+/**
+ * The one line that changes with the flag. Exported so a test can assert both
+ * branches without sending an SMS — the wording is what this alert exists to get
+ * right, and it must stay correct in whichever state the flag actually ships in.
+ */
+export function nextStepFor(): string {
+  return AUTO_PIPELINE_ENABLED
+    ? "Parse and categorise are running automatically."
+    : "Run parse + categorise so they can be asked their questions.";
+}
+
 export async function notifyOpsDocumentsReceived(
   leadId: string,
   kind: "cis" | "bank",
@@ -49,7 +70,7 @@ export async function notifyOpsDocumentsReceived(
   try {
     const result = await sendSmsMessage(
       to,
-      `Quibo: ${what} received for lead ${leadId}. Run parse + categorise so they can be asked their questions.`,
+      `Quibo: ${what} received for lead ${leadId}. ${nextStepFor()}`,
     );
     // sendSmsMessage signals a configuration problem or a Twilio 4xx by RETURNING
     // { ok: false, error } rather than throwing (e.g. TWILIO_SMS_FROM/TWILIO_ACCOUNT_SID
@@ -85,8 +106,8 @@ export async function notifyOpsDocumentsReceived(
  *
  * `reason` is a STABLE CODE, never prose — a PipelineStopReason, a refusal code from
  * runParseFile/runCategorise, or one of the runner's own ("cap_exceeded",
- * "batch_missing", "counts_unavailable"). `cap` names which ceiling, when that is the
- * reason, so one SMS points at one query.
+ * "batch_missing", "counts_unavailable", "state_unreadable"). `cap` names which
+ * ceiling, when that is the reason, so one SMS points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be
