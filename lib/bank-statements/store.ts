@@ -14,7 +14,7 @@
  * Use `getBankStatementStore()` (server-side) to get the right implementation. Files hold
  * financial data — this module must run server-side only and must NEVER log file contents.
  *
- * NOTE (security): there are TWO ownership proofs, and a batch must satisfy exactly one.
+ * NOTE (security): there are THREE ownership proofs, and a batch must satisfy exactly one.
  *
  *  1. SESSION (`submitStatements`) — the unguessable `leadId` (UUIDv4, returned only to
  *     the capturing browser) plus the `qb_sid` session id, which must match the value
@@ -61,12 +61,14 @@ import {
   memoryCisDocumentStore,
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
+import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   sanitiseFilename,
   type UploadFile,
   validateStatementFiles,
 } from "@/lib/uploads/files";
+import { kickOffStatementPipeline } from "./pipeline-kickoff";
 
 const BUCKET = "bank-statements";
 
@@ -573,6 +575,29 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         ok: false,
         error: "Could not save your upload. Please try again.",
       };
+    }
+
+    // Both side effects live HERE, at the one point all three doors converge, and not
+    // on the routes. Per-route wiring has already produced exactly this bug once:
+    // notifyOpsDocumentsReceived was called from the token and CIS doors only, so it
+    // was silent for a signed-in customer uploading from their own dashboard — the
+    // main self-serve path. Awaited and self-swallowing: the upload has already
+    // succeeded and must be reported as such regardless.
+    try {
+      await notifyOpsDocumentsReceived(leadId, "bank");
+    } catch (err) {
+      console.error(
+        "[bank-statements] ops alert failed",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    try {
+      await kickOffStatementPipeline(String(row.id));
+    } catch (err) {
+      console.error(
+        "[bank-statements] pipeline kickoff failed",
+        err instanceof Error ? err.message : String(err),
+      );
     }
 
     return { ok: true, id: String(row.id) };
