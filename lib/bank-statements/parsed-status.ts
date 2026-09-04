@@ -1,18 +1,9 @@
 /**
- * The single definition of "what state is this file in", derived from the append-only
- * `parsed_statements` rows.
- *
- * Pure: no database, no network. Three callers share it — the batch-chain route, the
- * admin lead-detail page, and the parse route's already-reconciled guard — so that they
- * agree by construction rather than by three matching comments. A second surface with
- * its own copy of these rules would drift, and the thing it would drift about is whether
- * to re-send a customer's bank statement to a third-party processor.
- *
- * ⚠️ Reconciliation is RE-DERIVED, never read off the stored `outcome` column. Only
- * `reconcileBankStatement` can mint a `Reconciled<ParsedBankStatement>`, and that brand
- * cannot survive a round trip through jsonb — a stored `outcome` is a snapshot from
- * whenever the row was written, not a live guarantee. The gate's logic may have changed
- * since, or the row may simply be wrong.
+ * Bank-specific parse-status helpers. The per-file summariser itself now lives in
+ * lib/statement-parse/file-status.ts, shared with the CIS side — see that module's doc
+ * for the full rationale (re-derivation, the two-map dedup, the `no_file` index guard).
+ * `assessBatchForGrouping` below stays bank-specific: it reads balances and periods,
+ * which have no CIS meaning.
  */
 
 import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
@@ -20,77 +11,28 @@ import {
   reconcileBankBatch,
   reconcileBankStatement,
 } from "@/lib/statement-parse/bank-statement";
+import {
+  type FileParseStatus as GenericFileParseStatus,
+  summariseFiles,
+} from "@/lib/statement-parse/file-status";
 import type {
   ParsedBankStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 
-/** One file's state. `no_file` is a batch row whose jsonb entry carries no path. */
-export type FileParseStatus =
-  | { kind: "no_file" }
-  | { kind: "unparsed" }
-  | { kind: "reconciled"; statement: Reconciled<ParsedBankStatement> }
-  | { kind: "failed"; reconCode: string | null; detail: string | null };
-
 /**
- * Summarise every file in a batch, index-aligned with `filePaths`.
- *
- * `filePaths` accepts null entries because `BankFile.path` is optional in the stored
- * jsonb. Such a file can never be signed or transmitted, so it gets its own `no_file`
- * kind rather than being dropped — dropping it would shift every later index and pair a
- * file's index with a different file's path, which in the parse route means transmitting
- * the WRONG document under the right path.
+ * One bank file's state. An alias of the generic form — the shared summariser now lives in
+ * lib/statement-parse/file-status.ts so the CIS side can use the same rules rather than a
+ * second copy of them.
  */
+export type FileParseStatus = GenericFileParseStatus<ParsedBankStatement>;
+
+/** Summarise every file in a batch, index-aligned with `filePaths`. */
 export function summariseParsedFiles(
   filePaths: readonly (string | null)[],
   rows: readonly ParsedStatementRecord[],
 ): FileParseStatus[] {
-  // Self-sufficient rather than trusting the caller's ORDER BY: parsedAt is on the
-  // record for exactly this decision (the same fix proposal-status.ts carries). ISO-8601
-  // UTC from timestamptz, so lexicographic ordering is chronological.
-  // getParsedStatementsForBatch already sorts oldest-first, but that sort living in a
-  // sibling file is not a guarantee this function can rely on — if it were ever flipped,
-  // an OLDER transcription would win for every file, and the spend figures two new
-  // consumers group from it would be silently stale with no test catching it.
-  //
-  // The two maps are deliberately separate: `latestRow` answers "was this attempted at
-  // all", while `latestParsed` answers "what is the newest actual transcription". A
-  // single map would let a later parsed-null failure erase an earlier good attempt, and
-  // the file would then count as neither reconciled nor unparsed — silently vanishing.
-  const latestRow = new Map<string, ParsedStatementRecord>();
-  const latestParsed = new Map<string, ParsedBankStatement>();
-  for (const row of [...rows].sort((a, b) =>
-    a.parsedAt.localeCompare(b.parsedAt),
-  )) {
-    latestRow.set(row.filePath, row);
-    if (row.parsed) latestParsed.set(row.filePath, row.parsed);
-  }
-
-  return filePaths.map((path) => {
-    if (!path) return { kind: "no_file" };
-
-    const parsed = latestParsed.get(path);
-    if (parsed) {
-      const outcome = reconcileBankStatement(parsed);
-      if (outcome.status === "reconciled") {
-        return { kind: "reconciled", statement: outcome.statement };
-      }
-      // Prefer the LIVE issue over the stored code, for the same reason the status is
-      // re-derived at all: the stored one describes an older run of the gate.
-      const first = outcome.issues[0];
-      return {
-        kind: "failed",
-        reconCode: first?.code ?? null,
-        detail: first?.detail ?? null,
-      };
-    }
-
-    const row = latestRow.get(path);
-    if (!row) return { kind: "unparsed" };
-    // Attempted, but nothing ever transcribed (transport failure, unreadable file,
-    // invalid response). The stored row is the only record of what went wrong.
-    return { kind: "failed", reconCode: row.reconCode, detail: row.detail };
-  });
+  return summariseFiles(filePaths, rows, reconcileBankStatement);
 }
 
 /**

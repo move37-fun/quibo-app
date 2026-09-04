@@ -94,6 +94,7 @@ function Button({
   size = "default",
   render,
   nativeButton,
+  role,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
   // Base UI's Button assumes a native <button> (nativeButton defaults true). When
@@ -103,6 +104,31 @@ function Button({
   // while still honouring an explicit `nativeButton` from the caller.
   const resolvedNativeButton =
     nativeButton ?? (!isValidElement(render) || render.type === "button");
+
+  // A LINK STYLED AS A BUTTON IS STILL A LINK, AND MUST SAY SO.
+  //
+  // Having decided the element is not a native button, Base UI stamps `role="button"`
+  // and `tabIndex={0}` on it so that a <div> or <span> still announces and focuses as a
+  // control. That is exactly right for those, and wrong for an <a href>: it is already
+  // focusable, and it already has an interactive role — one that tells the user the
+  // thing NAVIGATES rather than acts. Before this, 18 call sites (DoneStep, Navbar,
+  // CaseOverview, the admin shell, the estimate page's one CTA…) shipped links that a
+  // screen reader called buttons, and the only visible symptom was `getByRole("link")`
+  // failing in a test.
+  //
+  // `href` IS THE SIGNAL, NOT THE TAG NAME. An element carrying one either is an anchor
+  // or renders one — next/link always does, and its own type tells us nothing, so no
+  // tag check could cover the commonest case here. An element without one has no link
+  // semantics to preserve, so Base UI's role stands and the <span> keeps working.
+  //
+  // Read off `render.props`, never the outer props: `Button` accepts no `href` of its
+  // own (it is a type error), so the render element is the only place one can be.
+  const renderedHref =
+    isValidElement<{ href?: unknown }>(render) && render.props.href;
+  // An explicit `role` from the caller still wins — a link inside a menu is a
+  // `menuitem` first.
+  const resolvedRole = role ?? (renderedHref ? "link" : undefined);
+
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -110,6 +136,11 @@ function Button({
       nativeButton={resolvedNativeButton}
       render={render}
       {...props}
+      // SPREAD CONDITIONALLY, not as `role={resolvedRole}`. An explicit `role={undefined}`
+      // is still an own property, and it would override Base UI's internal `role="button"`
+      // with nothing — turning every <span>-rendered control into unlabelled text. Absent
+      // means "leave Base UI's default alone"; present means "we know better".
+      {...(resolvedRole ? { role: resolvedRole } : {})}
     />
   );
 }

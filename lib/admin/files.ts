@@ -3,9 +3,13 @@
  * the service-role client (server-only). The two buckets are private (no public
  * access); a signed URL is the only way to read an object, and we keep it short.
  *
- * CIS files: bucket `cis-statements`, pathed `lead_id/token/filename` — enumerated
- * by listing storage (the cis_documents table has no file list). Bank files:
- * bucket `bank-statements`, paths carried in bank_statement_uploads.files jsonb.
+ * CIS files: bucket `cis-statements`, pathed `lead_id/token/filename`. Since 1 Sep 2026
+ * `cis_documents` carries a `files` jsonb of its own (same shape as
+ * bank_statement_uploads.files), so listing storage below remains the source of truth
+ * only for rows written before that column — an empty array marks those; see
+ * lib/cis-documents/parse-target.ts for the resolver that prefers the jsonb and falls
+ * back to this listing. Bank files: bucket `bank-statements`, paths carried in
+ * bank_statement_uploads.files jsonb.
  */
 
 import "server-only";

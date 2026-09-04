@@ -23,8 +23,10 @@ import { runParseFile } from "@/lib/bank-statements/pipeline";
 
 export const dynamic = "force-dynamic";
 
-// Re-exported so existing consumers of the route's response shape keep one import.
-export type { FileReport } from "@/lib/bank-statements/pipeline";
+// No `FileReport` re-export here. #476 made lib/admin/parse-view the one home for that
+// shape — shared by this route, the CIS parse route and ParseRunner, and deliberately
+// client-safe (no `server-only`). Re-exporting it from here as well would give the type
+// two import paths and invite exactly the drift that module exists to prevent.
 
 /**
  * Validate the request body's `index` field.

@@ -277,8 +277,8 @@ every store holding lead data and what must happen to each. **It deletes nothing
 policy the eventual mechanism has to implement, and it exists because the obvious implementation (delete
 the `leads` row, let the cascades run) **reports success while leaving data behind**: three tables are
 `ON DELETE SET NULL` so their rows survive orphaned (including `whatsapp_messages`' free-text bodies),
-five carry `lead_id` with **no FK at all** (including `parsed_statements`, the full parsed transaction
-set), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
+six carry `lead_id` with **no FK at all** (including `parsed_statements`, the full parsed transaction
+set, and `parsed_cis_statements`, the same position for a CIS submission's figures), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
 statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
 `payments` **must survive** under Art. 17(3)(b)/(e).
 

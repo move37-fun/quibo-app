@@ -60,6 +60,31 @@ function DoneStep({
         you don&apos;t hear from us, check your spam folder.
       </p>
 
+      {/* PERSISTENCE, STATED (campaign-3 decision 4) — and deliberately WEAKER than
+          the same promise on the estimate and upload pages, because this surface has
+          less to promise.
+
+          ⚠️ THIS PATH HAS NO ACCOUNT YET, so it must not say the account already
+          exists. `createCustomerAccount` has exactly ONE call site —
+          lib/lead-form/intake.ts, the Facebook lead-form path — so the spec's "the
+          account already exists, this is a matter of telling the subbie" is true of a
+          WhatsApp lead and FALSE here: a cold web visitor who captured through the
+          calculator has a `leads` row and nothing more. Telling them their account is
+          ready would send them to /signup to create the account we just said they had.
+
+          NOR IS THERE A 90-DAY LINK HERE. The upload token is minted at lead-form
+          intake, not at web capture, so the durable thing this visitor actually has is
+          their details on file — which is what the sentence claims, and no more. What
+          brings them back is the account link below.
+
+          The calculator's own step/figure state is NOT durable either: resume.ts keeps
+          it in sessionStorage, "gone when the tab closes", so "your progress is saved"
+          would be plainly false about the thing this screen is the end of. */}
+      <p className="text-muted-foreground mt-2 text-sm">
+        Your details are safe with us — you won&apos;t need to fill any of that
+        in again.
+      </p>
+
       {/*
         The hand-off from an anonymous estimate to an account — the start of the
         self-serve journey, and previously missing entirely: nothing on this

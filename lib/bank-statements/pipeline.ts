@@ -25,6 +25,7 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
+import type { FileReport } from "@/lib/admin/parse-view";
 import type { Profile } from "@/lib/admin/session";
 import {
   CATEGORISE_MODEL,
@@ -57,20 +58,12 @@ import {
   reconcileBankStatement,
 } from "@/lib/statement-parse/bank-statement";
 
-/** Outcome of parsing the one requested file. */
-export interface FileReport {
-  path: string;
-  outcome: "reconciled" | "failed";
-  reconCode: string | null;
-  detail: string | null;
-  /**
-   * Whether the parsed_statements row was actually written. False means the work
-   * happened — and the document WAS transmitted — but nothing persisted, so a reload
-   * will show this file as outstanding. Reporting the outcome without this would be a
-   * success claim with no row behind it.
-   */
-  stored: boolean;
-}
+/**
+ * `FileReport` is NOT declared here. It lives in `@/lib/admin/parse-view` (#476), the
+ * single, client-safe home shared by both parse routes and `ParseRunner`, so the
+ * producer and the three consumers cannot silently disagree about the shape. This
+ * module produces one; it does not get to define one.
+ */
 
 /**
  * Why a parse did not run. A stable discriminant, never the human prose — the admin
