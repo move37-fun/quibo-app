@@ -2091,6 +2091,6 @@ The body must state plainly that **`AUTO_PIPELINE_ENABLED` is off everywhere**, 
 Not part of the plan's tasks; it is a decision, not a build.
 
 1. Set `AUTO_PIPELINE_ENABLED="true"` in `wrangler.jsonc`'s **preview** env only, and `PIPELINE_TOKEN` via `wrangler secret put --env preview` **in a real terminal**.
-2. Upload a specimen batch on staging (`scripts/gen-statements.mjs` — they reconcile exactly; AI-generated ones land `unreconciled` with no visible error). Watch `bank_statement_pipeline_steps` fill, then `parsed_statements`, then `categorise_proposals`.
+2. Upload a **TWO-FILE** specimen batch on staging (`scripts/gen-statements.mjs` — they reconcile exactly; AI-generated ones land `unreconciled` with no visible error). Watch `bank_statement_pipeline_steps` fill, then `parsed_statements`, then `categorise_proposals`. **Two files, never one** — a one-file batch's chain terminates at hop 1 whether or not `waitUntil` survives, so it cannot tell a healthy pipeline from a dropped one. **A two-file batch that stops at exactly one parsed file with no ops alert is a dropped `waitUntil` and nothing else** — do not go on to production. The design doc's §10 "Enablement" subsection states the full pass/fail.
 3. Confirm the audit trail shows the system actor, and that `/dashboard/questions` reaches `answer_questions` with no admin click.
 4. Only then consider production, and re-probe the key's environment separately — `npm run probe:anthropic-key` proves length per environment and a staging pass transfers nothing.

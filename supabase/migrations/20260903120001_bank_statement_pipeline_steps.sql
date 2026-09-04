@@ -1,10 +1,21 @@
 -- One row per attempt at one pipeline step, and the LOCK that serialises them.
 --
--- WHY A LEASE AND NOT A RE-READ. The parse and categorise routes each guard against
--- running twice by reading state and deciding, and both guards are documented as
--- UNLOCKED: two admin tabs can pass either before one has written a row, and both
--- will transmit a customer's bank statement to a third-party model. Automating the
--- trigger makes that race routine rather than theoretical, so the fix is a lock.
+-- WHY A LEASE AND NOT A RE-READ. The automatic trigger is a SELF-INVOKING chain, so a
+-- duplicated or replayed hop selecting the same step is routine rather than
+-- theoretical, and a read-then-decide guard would let both hops transmit a customer's
+-- bank statement to a third-party model. The lock is what makes the automatic path
+-- safe against itself.
+--
+-- ⚠️ IT DOES NOT COVER THE ADMIN ROUTES, AND THAT IS DELIBERATE. Only the automatic
+-- runner claims a row: lib/bank-statements/pipeline-runner.ts is the ONE caller of
+-- claimPipelineStep. The admin parse and categorise routes call runParseFile /
+-- runCategorise directly and take no lease, so their read-then-decide guards
+-- (already_reconciled, already_categorised) stay exactly as UNLOCKED as they were
+-- before this table existed — two admin tabs can still both pass one and both
+-- transmit — and an admin clicking parse during an automatic run is NOT excluded.
+-- The admin click is the human fallback the whole automatic design leans on; making
+-- it take a lease would change that fallback, and was out of scope here. An earlier
+-- version of this header (and the design doc's §5) claimed the stronger property.
 --
 -- WHY THE UNIQUE INDEX IS PARTIAL. A plain unique (batch_id, step, file_index) would
 -- make each step claimable exactly ONCE PER BATCH LIFETIME, which silently breaks two
@@ -16,8 +27,9 @@
 -- categorise_proposals. Those record a disclosure that cannot be recalled; forgetting
 -- a row would forget that a customer's document was transmitted. A lease is
 -- OPERATIONAL STATE — who holds a step right now — and it must be releasable or a
--- crashed runner holds a step forever, including against the admin fallback meant to
--- rescue it. The disclosure record is untouched: admin_audit_log, parsed_statements
+-- crashed runner holds a step forever against every later automatic attempt at it
+-- (never against the admin fallback, which takes no lease — see above).
+-- The disclosure record is untouched: admin_audit_log, parsed_statements
 -- and categorise_proposals all stay append-only and all still log before transmitting.
 --
 -- So DELETE is blocked outright and UPDATE is permitted on outcome / detail /

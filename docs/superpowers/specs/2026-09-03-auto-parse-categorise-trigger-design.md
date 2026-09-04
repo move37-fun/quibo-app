@@ -169,8 +169,20 @@ This is the design's most load-bearing choice, and it is chosen because it **clo
 finding 5 rather than adding a second unlocked guard.** The existing 409s
 (`already_reconciled`, `already_categorised`) are read-then-decide and stay exactly as
 they are — they are good error messages. The index is what makes concurrency safe, and
-because both the automatic path and the admin fallback go through the same claim, a
-racing human click and a running pipeline become mutually exclusive for free.
+~~because both the automatic path and the admin fallback go through the same claim, a
+racing human click and a running pipeline become mutually exclusive for free.~~
+
+⛔ **THE STRUCK SENTENCE IS FALSE, AND IT WAS FALSE HERE BEFORE IT WAS ANYWHERE ELSE —
+see §13.4.** The admin path does **not** go through the claim: `claimPipelineStep` has
+one non-test caller, `advancePipeline`, while both admin routes call
+`runParseFile`/`runCategorise` directly and take no lease. **What the lock actually
+serialises is automatic runs against each other** — two hops of the self-invoking chain
+can never both transmit the same file, and the caps in §6 are counted off those same
+claim rows. **What it does not do:** close the pre-existing two-admin-tabs race (that is
+unchanged by this build), or exclude a human clicking parse during an automatic run.
+The rest of this section stands. The expiry paragraph below inherits the same
+correction: a stale lease was never blocking the admin fallback, only a later automatic
+attempt at the step.
 
 ⚠️ **The index must be PARTIAL, and this is the subtle part.** A plain
 `UNIQUE (batch_id, step, file_index)` would make each step claimable exactly **once per
@@ -339,11 +351,47 @@ Unset ⇒ locked, not open.
 
 **What no test can prove:** that `waitUntil` behaves on the real runtime. `npm run
 preview` is the check (it runs the worker on the Cloudflare runtime locally), and
-staging is the proof. Note also that `ANTHROPIC_API_KEY` is proven **non-empty** in
+staging is the proof — see the criterion below, which is the whole reason that staging
+step is not a formality. Note also that `ANTHROPIC_API_KEY` is proven **non-empty** in
 both environments but has never been exercised against a real parse in production —
 quibo-live has run zero parses. **The first real customer upload is still the first
 proof the key works**, and it will now happen with no operator watching, which is why
 §8's alert is part of this build rather than a follow-up.
+
+### Enablement — the staging proof, and its exact pass/fail
+
+Enablement is a decision, not a build task; the ordered steps live at the foot of the
+plan (`docs/superpowers/plans/2026-09-03-auto-parse-categorise-trigger.md`). One of them
+carries a criterion sharp enough to belong here, because getting it wrong means shipping
+the one defect this design cannot detect from the inside.
+
+**The first thing staging actually runs is a TWO-FILE specimen batch** (step 2 of that
+list, after setting the flag and the token) (`scripts/gen-statements.mjs` — its
+statements reconcile exactly; AI-generated ones land `unreconciled` with no visible
+error). Two files, never one.
+
+- **PASS:** both files appear in `parsed_statements`, then categorise runs, then
+  `/dashboard/questions` reaches `answer_questions` — with no admin click anywhere.
+- **⛔ FAIL — and this is the shape to watch for: the batch stops at EXACTLY ONE parsed
+  file, with NO ops alert.** That is `waitUntil` being accepted by the platform and then
+  dropped, and it is the only thing that produces that signature. Hop 0 ran (it is the
+  awaited kickoff fetch), it parsed file 1 and dispatched hop 1, hop 1 answered 202 —
+  and its scheduled work never ran. Silence is the diagnostic half: every *refused* hop
+  already alerts (`dispatch_failed`, `kickoff_failed`), and a hop that answers 202
+  without scheduling alerts too (`hop_not_scheduled`, from the `scheduled` field the
+  step route echoes). A stop with **no** alert at all means the hop was accepted,
+  reported as scheduled, and still did not run. Do not enable production on it; the
+  answer is Cloudflare Queues (§4/§12), not a retry.
+- **A ONE-FILE BATCH PROVES NOTHING** and must not be used. Its chain terminates at hop
+  1 either way: with `waitUntil` working, hop 1 finds nothing left to parse and moves to
+  categorise; with `waitUntil` dropped, hop 1 never runs. A healthy single-parse result
+  is indistinguishable from the failure. Two files is the smallest batch where a second
+  parse must happen, so the second file is the observation.
+
+Everything else at enablement is per-environment configuration, and the two traps there
+are already in CLAUDE.md's corrections list: `wrangler secret put` with no TTY uploads
+an empty string and still prints success, and a secret takes ~60–90s to propagate, so
+probe repeatedly and require a consistent answer.
 
 ## 11. Risks
 
@@ -434,3 +482,45 @@ where "what actually shipped, and why it moved" lives instead.
    modules' own headers record this reasoning (`pipeline-kickoff.ts`'s "Deliberately
    NOT the same function as `dispatchNextHop`" note, and `config/auto-pipeline.ts`'s
    "IT LIVES HERE, IN A LEAF MODULE, ON PURPOSE" comment on the constant itself).
+
+4. **⛔ THE LEASE DOES NOT SERIALISE A HUMAN CLICK AGAINST AN AUTOMATIC RUN. §5 SAID IT
+   DID, AND THAT WAS WRONG IN THE SPEC BEFORE IT WAS WRONG ANYWHERE ELSE.** This is not
+   a build deviation like the three above — the code is right and the design was not,
+   which is why it is recorded here rather than fixed in the code. §5 asserted that
+   "because both the automatic path and the admin fallback go through the same claim, a
+   racing human click and a running pipeline become mutually exclusive for free". They
+   do not. As built, `claimPipelineStep` (`lib/bank-statements/pipeline-lease.ts`) has
+   exactly ONE non-test caller — `advancePipeline`
+   (`lib/bank-statements/pipeline-runner.ts`) — and both admin routes call
+   `runParseFile` / `runCategorise` **directly, taking no lease**. So the lock
+   serialises **automatic runs against each other and nothing else**: two hops of the
+   self-invoking chain cannot both transmit the same file, and the §6 caps are counted
+   off the same rows. The two-admin-tabs race the design set out to close is
+   **unchanged** by this branch, and an admin clicking parse during an automatic run is
+   **not** excluded.
+
+   **The build's choice is right anyway, and reverting to the design would be the
+   mistake.** The admin click is the human fallback everything else here leans on — the
+   ops alert's own copy ends "Run parse + categorise from /admin", and §11's answer to a
+   dropped hop is that route. Making it claim a lease changes that fallback into
+   something that can be refused: a stale claim, a Supabase blip returning
+   `unavailable`, or a lease held by a runner that has already died would each turn a
+   rescue click into a silent no-op, on the exact path a customer is stuck on. It would
+   also mean the admin routes could no longer be described as "everything a background
+   runner needs, plus admin auth" — they would gain a distributed-lock dependency that
+   exists for automation's sake. The correct scope for a lock introduced by the
+   automatic trigger is the automatic trigger.
+
+   **What was actually deferred is the ORIGINAL race** — two admin tabs both passing
+   `already_reconciled` / `already_categorised` and both transmitting. It predates this
+   branch, is unchanged by it, and stays recorded as a KNOWN LIMIT on `runCategorise`'s
+   own doc comment and in `.claude/rules/document-intake.md`. Closing it means making
+   the admin routes claim too, which is a decision about the fallback and belongs to
+   whoever takes that on — not a side effect of shipping automation.
+
+   Corrected in four places on 2026-09-04 (Task 11): this section, `pipeline-lease.ts`'s
+   header, the migration header, and the intake rule. The lease TTL's stated purpose
+   travelled with the same false premise ("so a crashed runner cannot hold a step
+   against the admin fallback") and was corrected alongside it in
+   `config/auto-pipeline.ts`, `pipeline-lease.ts`, `pipeline-runner.ts`, the migration
+   and the rule — a stale lease blocks a **later automatic attempt**, never a human.

@@ -159,7 +159,12 @@ export const SYSTEM_ACTOR_EMAIL = "system:auto-pipeline";
 
 export interface AuditEntry {
   action: AuditAction;
-  /** The acting admin. Null only when identity couldn't be resolved. */
+  /**
+   * The acting admin. Null in TWO cases, which the row must not conflate: identity
+   * couldn't be resolved, or there was no human at all — a deliberate automatic run,
+   * which pairs this null with `systemActor: true` (below) and is the only thing that
+   * tells the two apart on /admin/audit.
+   */
   actor: Profile | null;
   /**
    * Set by an automatic (no-operator) run to record it against the named system

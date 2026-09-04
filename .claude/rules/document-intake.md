@@ -68,26 +68,44 @@ file with `409 already_reconciled` unless the body carries `force: true` — whi
 sends only behind a confirm naming the cost. The guard is in the route, not just the UI,
 because curl still works and two tabs are two callers.
 
-**Concurrency is now locked, and CIS statement parsing is still unwired.** This used to
-read "no lock (two tabs can both pass the guard before either writes a row)" — that race
-is closed by `bank_statement_pipeline_steps`' partial unique index on
-`(batch_id, step, file_index) WHERE outcome = 'claimed'` (migration
+**AUTOMATIC runs are now locked against each other. THE ADMIN RACE IS UNCHANGED, and
+CIS statement parsing is still unwired.** `bank_statement_pipeline_steps` has a partial
+unique index on `(batch_id, step, file_index) WHERE outcome = 'claimed'` (migration
 [20260903120001](../../supabase/migrations/20260903120001_bank_statement_pipeline_steps.sql)),
-claimed by INSERT before any transmission runs, so a conflicting claim means someone
-else already holds that step rather than something having gone wrong. It is scoped to
+claimed by INSERT before any transmission runs, so a conflicting claim means another
+runner already holds that step rather than something having gone wrong. It is scoped to
 LIVE claims deliberately — a plain, non-partial unique constraint would make each step
 claimable exactly once per batch lifetime, which would break the very re-sends this
 section already documents (a failed file re-parsed, a reconciled one re-run under
-`force: true`): those existing read-then-decide 409s (`already_reconciled`,
-`already_categorised`) are unchanged and remain good error messages in their own right —
-the index is what makes them race-safe, not a replacement for them. The lock also has an
-expiry (`PIPELINE_LEASE_TTL_MS`, ten minutes): a crashed runner cannot hold a step
-forever, including against the admin fallback that exists to rescue it. **What is still
-not built: automatic retry.** A dropped or failed automatic step ends that run — the
-lease is freed so the admin fallback can pick it up by hand, but nothing retries it on
-its own. See [CLAUDE.md](../../CLAUDE.md)'s Document Intake pipeline table for how this
-lock is used by the automatic trigger, and the design doc's §11 for why automatic retry
-is deferred rather than missed.
+`force: true`).
+
+⚠️ **Be precise about what that covers, because an earlier version of this paragraph
+was not.** It said the index made the existing read-then-decide 409s
+(`already_reconciled`, `already_categorised`) "race-safe". **It does not.**
+`claimPipelineStep` has exactly ONE non-test caller,
+[lib/bank-statements/pipeline-runner.ts](../../lib/bank-statements/pipeline-runner.ts)'s
+`advancePipeline`; the admin parse and categorise routes call `runParseFile` /
+`runCategorise` **directly and take no lease**. So:
+
+- **What IS true:** two hops of the self-invoking automatic chain can never both
+  transmit the same file, and the ceilings counted off those claim rows bound the spend.
+- **What is NOT true:** the pre-existing race between two admin tabs is closed (it is
+  not — both can still pass a 409 guard and both transmit, exactly as before this
+  branch), or that an admin clicking parse during an automatic run is excluded (it is
+  not). Those 409s remain good error messages on their own terms, and nothing more.
+  `runCategorise`'s own "KNOWN LIMIT" comment says so and is the statement to trust.
+
+That gap is deliberate rather than overlooked: the admin click is the human fallback the
+whole automatic design leans on, and making it claim a lease would change that fallback.
+The design doc claimed the stronger property in §5 and records the correction in §13.
+
+The lock also has an expiry (`PIPELINE_LEASE_TTL_MS`, ten minutes), so a crashed runner
+cannot hold a step forever against a **later automatic attempt** at it — not against the
+admin fallback, which was never lease-gated. **What is still not built: automatic
+retry.** A dropped or failed automatic step ends that run — an admin can pick it up by
+hand, but nothing retries it on its own. See [CLAUDE.md](../../CLAUDE.md)'s Document
+Intake pipeline table for how this lock is used by the automatic trigger, and the design
+doc's §11 for why automatic retry is deferred rather than missed.
 
 ⚠️ **This paragraph used to continue "a reconciled batch still feeds no return figure in
 practice: `lib/recompute/` now exists, but nothing mounts it, and its turnover input has
