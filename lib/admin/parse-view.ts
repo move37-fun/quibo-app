@@ -22,3 +22,28 @@ export interface ParseFileView {
    */
   detail: string | null;
 }
+
+/**
+ * Outcome of parsing the one requested file, as BOTH parse routes respond and
+ * `ParseRunner` consumes.
+ *
+ * The single source of truth for this shape — the bank and CIS routes each `satisfies`
+ * it on their return, and the runner types its fetch response against it, so the three
+ * cannot silently disagree (a renamed field on one route would otherwise still
+ * typecheck everywhere else, with the mismatch only surfacing as `undefined` at
+ * runtime). Kept here rather than in either route, because this file is already the
+ * shared, client-safe home for `ParseFileView` and deliberately carries no
+ * `server-only` import.
+ */
+export interface FileReport {
+  path: string;
+  outcome: "reconciled" | "failed";
+  reconCode: string | null;
+  detail: string | null;
+  /**
+   * Whether the row was actually written. False means the document WAS transmitted but
+   * nothing persisted, so a reload will show this file as outstanding. Reporting an
+   * outcome without this flag would be a success claim with no row behind it.
+   */
+  stored: boolean;
+}

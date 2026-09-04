@@ -32,6 +32,16 @@
  * there is. A listed object has no MIME, so this route resolves it from the signed-URL
  * response's content-type and lets buildStatementBlock refuse anything unsupported.
  *
+ * ---------------------------------------------------------------------------
+ * TWO FURTHER PLACES THIS DELIBERATELY DIFFERS FROM THE BANK ROUTE.
+ * ---------------------------------------------------------------------------
+ * `read_failed` stays distinct from `not_found` here (503 vs 404): the bank route's
+ * `!batch` conflates a database read failure with a missing batch and always answers
+ * 404, but a 404 during a database blip is a confident lie about a submission that
+ * exists. And the file-path mapping below uses `|| null`, not `??`: `CisParseFileTarget.path`
+ * is a non-nullable `string` that a malformed stored entry can still set to `""`, which
+ * `??` would let through as a real summariser key instead of `no_file`.
+ *
  * IMPORTANT: never log file contents or any transcribed figure.
  */
 
@@ -40,6 +50,7 @@ import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl } from "@/lib/admin/files";
+import type { FileReport } from "@/lib/admin/parse-view";
 import {
   PARSE_MODEL,
   sendCisStatementForParse,
@@ -57,18 +68,6 @@ import {
 import { summariseFiles } from "@/lib/statement-parse/file-status";
 
 export const dynamic = "force-dynamic";
-
-/** Outcome of parsing the one requested file. Mirrors the bank route's FileReport so one
- * client component can drive both. */
-export interface FileReport {
-  path: string;
-  outcome: "reconciled" | "failed";
-  reconCode: string | null;
-  detail: string | null;
-  /** Whether the row was actually written. False means the document WAS transmitted but
-   * nothing persisted, so a reload will show this file as outstanding. */
-  stored: boolean;
-}
 
 /** Validate `index`. Missing, non-integer and negative fail identically, before any read. */
 function readIndex(
@@ -235,9 +234,12 @@ export async function POST(
     subjectType: "file",
     subjectId: `cis-statements/${file.path}`,
     leadId: target.leadId,
-    // Metadata: type and model. NEVER contents or a transcribed figure. No size here —
-    // the listing fallback has none, and a sometimes-absent field reads as a bug.
-    metadata: { mime, model: PARSE_MODEL },
+    // Metadata: size, MIME and model. NEVER contents or a transcribed figure. `bytes` is
+    // `bytes.byteLength`, not a stored file size — this runs AFTER the fetch above, so the
+    // length actually transmitted is always in hand on both the jsonb path and the listing
+    // fallback (which has no stored size to fall back on), and it is a better figure than a
+    // stored size in any case: it is what the transmission actually carried.
+    metadata: { bytes: bytes.byteLength, mime, model: PARSE_MODEL },
   });
   if (!recorded) {
     console.error(

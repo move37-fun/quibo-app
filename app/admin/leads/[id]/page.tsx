@@ -469,8 +469,13 @@ export default async function LeadDetailPage({
                       route 404s when AI_PARSE_ENABLED is unset, so a visible control
                       would assert a capability this environment lacks. Same gate as the
                       Bank statements card above — one flag, one disclosure decision, now
-                      two routes. */}
-                  {AI_PARSE_ENABLED && d.parse ? (
+                      two routes. ALSO requires something to show: a minted-but-unclaimed
+                      upload link has files: [] and readFailed: false, which is 46 of 47
+                      cis_documents rows on quibo-live — rendering the runner's border,
+                      divider and "AI parse" label there is noise on nearly every real row. */}
+                  {AI_PARSE_ENABLED &&
+                  d.parse &&
+                  (d.parse.files.length > 0 || d.parse.readFailed) ? (
                     <ParseRunner
                       endpoint={`/api/admin/cis-documents/${d.id}/parse`}
                       files={d.parse.files}

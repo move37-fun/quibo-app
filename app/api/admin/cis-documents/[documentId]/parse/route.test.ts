@@ -396,7 +396,14 @@ describe("audit before transmission", () => {
         subjectType: "file",
         subjectId: `cis-statements/${PDF.path}`,
         leadId: "lead-1",
-        metadata: { mime: "application/pdf", model: "claude-opus-5-test" },
+        // Deep equality on purpose (see the "AUDIT ORDER" note in the route header) —
+        // this is what catches an ADDED field, not just a wrong one. The fixture's stub
+        // fetch response is `new Uint8Array([1])`, so byteLength is 1.
+        metadata: {
+          bytes: 1,
+          mime: "application/pdf",
+          model: "claude-opus-5-test",
+        },
       }),
     );
   });

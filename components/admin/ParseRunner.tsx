@@ -7,12 +7,15 @@
  * ---------------------------------------------------------------------------
  * ONE FILE AT A TIME. NEVER FAN OUT.
  * ---------------------------------------------------------------------------
- * MAX_BANK_STATEMENT_FILES is 12 (a full tax year), and twelve sequential Opus calls
- * cannot finish inside Cloudflare's ~100s origin timeout — which is why the route parses
- * ONE file per request. This loop awaits each file before starting the next. Sequential
- * rather than concurrent is also what makes Stop meaningful (one file in flight) and what
- * keeps the model's rate limits out of the picture; the bottleneck is the model, so
- * concurrency buys little and costs both.
+ * MAX_BANK_STATEMENT_FILES is 12 (a full tax year) for the bank door;
+ * MAX_STATEMENT_FILES is 24 for the CIS door — and the reasoning is STRONGER for CIS,
+ * not weaker: 24 sequential Opus-5 calls at `effort: "high"` is a genuinely long run
+ * with the tab open. Either way, sequential requests can exceed Cloudflare's ~100s
+ * origin timeout if fanned out in one — which is why each route parses ONE file per
+ * request. This loop awaits each file before starting the next. Sequential rather than
+ * concurrent is also what makes Stop meaningful (one file in flight) and what keeps the
+ * model's rate limits out of the picture; the bottleneck is the model, so concurrency
+ * buys little and costs both.
  *
  * ---------------------------------------------------------------------------
  * IT SKIPS WHAT ALREADY RECONCILED — AND SO DOES THE ROUTE.
@@ -26,24 +29,16 @@
  *
  * Stop halts the loop AFTER the file in flight, never mid-request: a request already sent
  * cannot be unsent. Closing the tab does the same thing, and no beforeunload warning is
- * shown — every completed file is already durable in parsed_statements, so pressing Parse
- * again simply resumes on what is left.
+ * shown — every completed file is already durable in the relevant parsed table
+ * (parsed_statements for bank, parsed_cis_statements for CIS), so pressing Parse again
+ * simply resumes on what is left.
  */
 
 import { Sparkles, Square } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import type { ParseFileView } from "@/lib/admin/parse-view";
-
-/** What the parse route returns for one file. Mirrors its exported FileReport. */
-interface FileReport {
-  path: string;
-  outcome: "reconciled" | "failed";
-  reconCode: string | null;
-  detail: string | null;
-  stored: boolean;
-}
+import type { FileReport, ParseFileView } from "@/lib/admin/parse-view";
 
 /** Live state for one file, layered over the server-rendered status. */
 type LiveState =
@@ -62,9 +57,18 @@ function messageFor(code: string | undefined, status: number): string {
     case "not_configured":
       return "ANTHROPIC_API_KEY isn't set";
     case "read_failed":
-      return "Can't check what's already parsed — retry";
+      // True of either read the CIS route can fail on (the document itself, or its
+      // parsed rows) as well as the bank route's one — never named more specifically,
+      // since the caller can't tell which read failed from the code alone.
+      return "Can't check this file's parse state — retry";
     case "already_reconciled":
       return "Already parsed (another tab got there first)";
+    case "not_found":
+      // Both routes 404 this way for an unknown document/batch id, distinct from the
+      // flag-off 404 the default branch below assumes. Falling through to "Parsing is
+      // off in this environment" here would be a confidently wrong diagnosis: the
+      // transport IS on, the id just doesn't resolve to anything.
+      return "This document no longer exists";
     default:
       return status === 404
         ? "Parsing is off in this environment"
