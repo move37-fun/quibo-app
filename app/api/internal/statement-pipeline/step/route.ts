@@ -125,14 +125,23 @@ export async function POST(request: Request) {
   const scheduled = scheduleBackground(() => advancePipeline({ batchId, hop }));
   if (!scheduled) {
     // No Cloudflare ctx (local dev, or a Node host). Still a 202, because the caller
-    // has nothing to do differently — but said plainly, so nobody debugs a chain that
-    // was never going to run.
+    // has nothing to do differently about THIS request — but said plainly, so nobody
+    // debugs a chain that was never going to run. It is also reported in the body
+    // below, which is what lets the caller alert instead of assuming the hop ran.
     console.error("[pipeline] no background context; this hop will not run", {
       batchId,
       hop,
     });
   }
 
-  // Echoes back only what was validated, so a curl can see which hop was accepted.
-  return NextResponse.json({ ok: true, batchId, hop }, { status: 202 });
+  // Echoes back only what was validated, so a curl can see which hop was accepted —
+  // plus `scheduled`, which is the ONE thing a 202 cannot otherwise convey. The caller
+  // has no other way to tell an accepted-and-running hop from an accepted-and-dropped
+  // one, and a dropped hop kills the chain silently, mid-batch, with a customer
+  // waiting; `dispatchNextHop` alerts ops on `scheduled: false`. It carries no
+  // customer data — a batch uuid, an integer and a boolean.
+  return NextResponse.json(
+    { ok: true, batchId, hop, scheduled },
+    { status: 202 },
+  );
 }

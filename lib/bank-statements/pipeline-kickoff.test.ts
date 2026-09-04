@@ -16,6 +16,12 @@ const h = vi.hoisted(() => ({
   autoEnabled: true,
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
+  notifyOpsPipelineStalled: vi.fn(),
+}));
+
+vi.mock("@/lib/ops/notify", () => ({
+  notifyOpsPipelineStalled: (input: unknown) =>
+    h.notifyOpsPipelineStalled(input),
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -41,6 +47,7 @@ beforeEach(() => {
   };
   h.fetch.mockReset();
   h.fetch.mockResolvedValue({ ok: true, status: 202 });
+  h.notifyOpsPipelineStalled.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", h.fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -68,11 +75,37 @@ describe("kickOffStatementPipeline", () => {
     await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
   });
 
-  it("swallows a non-2xx dispatch but logs it", async () => {
+  it("swallows a non-2xx dispatch, but LOGS AND ALERTS it", async () => {
+    // Hop 0 is the dispatch most likely to fail on enablement day — a wrong
+    // PIPELINE_TOKEN (401) or the flag set in one environment only (404) — and it
+    // used to be the one hop that failed silently, every later one already alerting
+    // through dispatchNextHop. Silent here means the whole automatic journey never
+    // starts while every screen tells the subbie their upload succeeded.
     h.fetch.mockResolvedValue({ ok: false, status: 503 });
 
     await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
     expect(console.error).toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
+      batchId: BATCH,
+      leadId: null,
+      reason: "kickoff_failed",
+    });
+  });
+
+  it("does not alert on a hop 0 the route accepted", async () => {
+    await kickOffStatementPipeline(BATCH);
+
+    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
+  });
+
+  it("does not alert when it never dispatched at all", async () => {
+    // Flag off / unconfigured is "automation is not running here", not a stall —
+    // alerting on it would page someone for every upload in local dev and preview.
+    h.autoEnabled = false;
+
+    await kickOffStatementPipeline(BATCH);
+
+    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
   });
 
   it("POSTs hop 0 to the configured pipeline step path, bearer-authenticated", async () => {

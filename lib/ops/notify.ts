@@ -105,9 +105,12 @@ export async function notifyOpsDocumentsReceived(
  * one step short of paying.
  *
  * `reason` is a STABLE CODE, never prose — a PipelineStopReason, a refusal code from
- * runParseFile/runCategorise, or one of the runner's own ("cap_exceeded",
- * "batch_missing", "counts_unavailable", "state_unreadable"). `cap` names which
- * ceiling, when that is the reason, so one SMS points at one query.
+ * runParseFile/runCategorise, or one the pipeline mints itself: "hop_ceiling",
+ * "cap_exceeded", "batch_missing", "counts_unavailable", "state_unreadable",
+ * "persist_failed" (the work ran and the row did not save), "runner_threw",
+ * "kickoff_failed" (hop 0 was refused, so nothing ever started), "dispatch_failed" and
+ * "hop_not_scheduled" (a hop answered 202 but was never going to run). `cap` names
+ * which ceiling, when that is the reason, so one SMS points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be

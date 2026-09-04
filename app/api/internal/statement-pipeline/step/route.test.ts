@@ -109,6 +109,28 @@ describe("POST /api/internal/statement-pipeline/step", () => {
     expect(errorSpy).toHaveBeenCalled();
   });
 
+  it.each([
+    ["true when the work was scheduled", true],
+    ["false when it was not", false],
+  ])("reports `scheduled: %s` in the 202 body", async (_label, scheduled) => {
+    // THE ONLY DETECTOR THE CALLER HAS. The route answers before doing any work, so
+    // status alone cannot distinguish a hop that will run from one that was dropped —
+    // and a dropped hop kills the chain silently, mid-batch, with a customer waiting.
+    // dispatchNextHop alerts ops on `false`, so this field is load-bearing rather
+    // than diagnostic decoration.
+    h.scheduleBackground.mockReturnValue(scheduled);
+
+    const response = await POST(authorisedRequest({ batchId: BATCH, hop: 4 }));
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toEqual({
+      ok: true,
+      batchId: BATCH,
+      hop: 4,
+      scheduled,
+    });
+  });
+
   it("404s when the flag is off", async () => {
     // 404 rather than 403: while automation is off the endpoint effectively does not
     // exist, which is how AI_PARSE_ENABLED gates its route too.

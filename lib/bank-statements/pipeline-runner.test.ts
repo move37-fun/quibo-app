@@ -138,7 +138,16 @@ beforeEach(() => {
 
   // The happy path: a one-file batch with nothing parsed yet, so nextStep selects
   // file 0 and the claim succeeds.
-  h.fetch.mockResolvedValue({ ok: true, status: 202 });
+  //
+  // The step route's 202 body carries `scheduled`, and dispatchNextHop reads it —
+  // a hop that answered 202 but was never going to run is the one failure no
+  // in-process test can otherwise see. `json` must therefore exist on every stubbed
+  // response, or the healthy path would alert.
+  h.fetch.mockResolvedValue({
+    ok: true,
+    status: 202,
+    json: async () => ({ ok: true, scheduled: true }),
+  });
   h.getBatch.mockResolvedValue({
     id: BATCH,
     leadId: LEAD,
@@ -415,6 +424,71 @@ describe("advancePipeline — the lease and the hop", () => {
     );
   });
 
+  it.each([
+    [
+      "a parse",
+      () =>
+        h.runParseFile.mockResolvedValue({
+          kind: "ok",
+          report: {
+            path: "l/1/jan.pdf",
+            outcome: "reconciled",
+            reconCode: null,
+            detail: null,
+            // The document WAS transmitted; recordParsedStatement could not write
+            // the row (insert error, no service client, or a throw).
+            stored: false,
+          },
+        }),
+    ],
+    [
+      "a categorise",
+      () => {
+        h.nextStep.mockReturnValue({
+          kind: "run",
+          step: { kind: "categorise" },
+        });
+        h.runCategorise.mockResolvedValue({
+          kind: "ok",
+          report: {
+            batchId: BATCH,
+            merchants: 3,
+            proposed: 3,
+            personal: 0,
+            unplaceable: 0,
+            neverAllowable: 0,
+            // The narratives WERE transmitted; recordProposals could not write.
+            stored: false,
+          },
+        });
+      },
+    ],
+  ])(
+    "STOPS when %s reports ok but did not persist, rather than re-transmitting",
+    async (_label, arrange) => {
+      // THE RE-TRANSMISSION TRAP. `kind: "ok"` with `stored: false` means the work ran
+      // — the customer's document (or their narratives) already went to a third-party
+      // model — and nothing was written. Dispatching on it would send the next hop to
+      // re-derive state from parsed_statements / categorise_proposals, find the row
+      // ABSENT, select the very same step, and transmit again: once per hop up to the
+      // ceiling, every one of them an irreversible disclosure and a fresh bill, with
+      // no human involved. So it is a stop, released `failed` and alerted.
+      arrange();
+
+      await advancePipeline({ batchId: BATCH, hop: 2 });
+
+      expect(h.finishPipelineStep).toHaveBeenCalledWith(
+        "claim-1",
+        "failed",
+        "persist_failed",
+      );
+      expect(h.fetch).not.toHaveBeenCalled();
+      expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "persist_failed", leadId: LEAD }),
+      );
+    },
+  );
+
   it("releases the lease and alerts when the step throws unexpectedly", async () => {
     // It runs inside ctx.waitUntil, so a throw is an unattributable background crash
     // AND a lease held for the full TTL. Neither is acceptable.
@@ -564,6 +638,70 @@ describe("dispatchNextHop", () => {
 
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "dispatch_failed", leadId: LEAD }),
+    );
+  });
+
+  it.each([
+    [
+      "the route says it was not scheduled",
+      {
+        ok: true,
+        status: 202,
+        json: async () => ({ ok: true, scheduled: false }),
+      },
+    ],
+    [
+      "the body omits `scheduled` altogether",
+      { ok: true, status: 202, json: async () => ({ ok: true }) },
+    ],
+    [
+      "the body is not readable as JSON",
+      {
+        ok: true,
+        status: 202,
+        json: async () => {
+          throw new Error("not json");
+        },
+      },
+    ],
+  ])(
+    "alerts on an accepted hop that will never run, when %s",
+    async (_label, response) => {
+      // A hop that answers 202 and then never runs its work is the one production
+      // risk nothing in-process can observe — whether a self-fetch re-invokes the
+      // Worker, and whether ctx.waitUntil survives there. An unreadable or
+      // field-less body is read as NOT scheduled: "we could not tell" and "it did
+      // not run" cost the same thing, and only one of them is safe to assume.
+      h.fetch.mockResolvedValue(response);
+
+      await expect(
+        dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD }),
+      ).resolves.toBeUndefined();
+
+      expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "hop_not_scheduled", leadId: LEAD }),
+      );
+    },
+  );
+
+  it("stays silent on a hop the route confirms it scheduled", async () => {
+    await expect(
+      dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD }),
+    ).resolves.toBeUndefined();
+
+    expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
+  });
+
+  it("alerts once — dispatch_failed, not also hop_not_scheduled — on a refusal", async () => {
+    // A non-2xx has no body worth reading and is already named by its own reason;
+    // two SMSs for one failure would make the alert channel noise.
+    h.fetch.mockResolvedValue({ ok: false, status: 503 });
+
+    await dispatchNextHop({ batchId: BATCH, hop: 2, leadId: LEAD });
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledTimes(1);
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "dispatch_failed" }),
     );
   });
 

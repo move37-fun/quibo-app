@@ -10,7 +10,9 @@
  * ⚠️ IT MUST NEVER FAIL AN UPLOAD. By the time this runs, the files are in the bucket
  * and the row is inserted. Every missing ingredient — flag off, no token, no
  * BASE_URL — is a silent no-op, so tests and local dev behave exactly like
- * production-with-automation-off.
+ * production-with-automation-off. A hop 0 that is DISPATCHED and REFUSED is different:
+ * automation was meant to run and did not, so that one alerts ops (fail-soft) rather
+ * than only logging. See the non-ok branch below.
  *
  * Deliberately NOT the same function as `dispatchNextHop` (lib/bank-statements/
  * pipeline-runner.ts), even though the request they send is identical apart from
@@ -24,6 +26,7 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 
 export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   // Off by default in every environment — see AUTO_PIPELINE_ENABLED's own doc.
@@ -45,11 +48,26 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
       body: JSON.stringify({ batchId, hop: 0 }),
     });
     if (!response.ok) {
-      // Logged only — never surfaced to the upload response. An operator can still
-      // run parse + categorise by hand from /admin.
+      // ALERTED as well as logged, and never surfaced to the upload response.
+      //
+      // Hop 0 is the dispatch most likely to fail on enablement day — a wrong
+      // PIPELINE_TOKEN (401), or the flag set in one environment and not the other
+      // (404) — and it was the ONLY hop that failed silently: every later one already
+      // alerts through `dispatchNextHop`. A silent hop 0 means the whole automatic
+      // journey never starts for that customer while every screen says their upload
+      // succeeded, which is precisely the stall these alerts exist for.
+      //
+      // No lead id: this function is deliberately given only a batch id (see the
+      // header), and `notifyOpsPipelineStalled` renders that as "unknown" rather than
+      // omitting the field. Fail-soft like everything else on this path.
       console.error("[pipeline] kickoff dispatch refused", {
         batchId,
         status: response.status,
+      });
+      await notifyOpsPipelineStalled({
+        batchId,
+        leadId: null,
+        reason: "kickoff_failed",
       });
     }
   } catch (err) {

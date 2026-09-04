@@ -23,9 +23,11 @@
  * different directions, so both are here.
  *
  * IT STOPS RATHER THAN RETRYING — `nextStep`'s rule, inherited. A failed parse, an
- * unusable file and an unchained batch each end the run and hand over to the admin
- * fallback, because re-sending is a fresh disclosure of a customer's document to a
- * third-party processor and that is a human decision.
+ * unusable file, an unchained batch, and a step whose result did NOT PERSIST
+ * (`report.stored === false`) each end the run and hand over to the admin fallback,
+ * because re-sending is a fresh disclosure of a customer's document to a third-party
+ * processor and that is a human decision. The last of those is the one that looks like
+ * a success — see the two-kinds-of-stop comment below.
  *
  * NO ENTITLEMENT CHECK LIVES HERE OR BELOW. `runParseFile`/`runCategorise` inherit
  * their flag, credential and re-send guards to any caller but deliberately do NOT
@@ -65,11 +67,13 @@ import { getBankStatementStore } from "./store";
  * before doing any work. A bare fire-and-forget fetch inside `waitUntil` can be
  * discarded before it is even dispatched, which would end the chain silently.
  *
- * ⚠️ IT AWAITS RESPONSE HEADERS, NOT THE WORK. That is the whole mechanism: if the
+ * ⚠️ IT AWAITS THE RESPONSE, NOT THE WORK. That is the whole mechanism: if the
  * step route ever performed its work before responding, every hop would nest inside
  * its predecessor and a twelve-file batch would collapse back into one ~100-second
  * edge budget — the 524 the per-file parse split exists to fix. See the route's
- * ordering test.
+ * ordering test. Reading the small JSON body (for `scheduled`, below) does NOT change
+ * this: the route writes it before scheduling anything, so it arrives with the 202 and
+ * waits on no work.
  *
  * Unset BASE_URL or PIPELINE_TOKEN ⇒ the chain stops, logged. Never an
  * unauthenticated POST, and never a relative URL guessed at: nothing has been
@@ -123,6 +127,35 @@ export async function dispatchNextHop(input: {
         leadId: input.leadId ?? null,
         reason: "dispatch_failed",
       });
+      return;
+    }
+
+    // ⚠️ A 202 IS NOT YET PROOF THE HOP WILL RUN. The route answers before doing any
+    // work, so an accepted-but-unscheduled hop — no Cloudflare `ctx`, or a runtime
+    // that drops `waitUntil` — is indistinguishable from a healthy one at the status
+    // line. That is the single unproven production risk in this design, and a chain
+    // that dies this way dies SILENTLY, mid-batch, with a customer waiting. The route
+    // therefore echoes `scheduled`, and anything other than a definite `true` is
+    // alerted: a body that will not parse, or one missing the field, is read as NOT
+    // scheduled, because "we could not tell" and "it did not run" cost the same thing
+    // here and only one of them is safe to assume.
+    let scheduled = false;
+    try {
+      const body = (await response.json()) as { scheduled?: unknown };
+      scheduled = body?.scheduled === true;
+    } catch {
+      scheduled = false;
+    }
+    if (!scheduled) {
+      console.error("[pipeline] next hop accepted but not scheduled", {
+        batchId: input.batchId,
+        hop: input.hop,
+      });
+      await notifyOpsPipelineStalled({
+        batchId: input.batchId,
+        leadId: input.leadId ?? null,
+        reason: "hop_not_scheduled",
+      });
     }
   } catch (err) {
     console.error("[pipeline] next hop threw", {
@@ -153,7 +186,8 @@ export async function advancePipeline(input: {
 
   // Held so the catch below can release a lease this function claimed, and alert
   // against the lead it had resolved. A lease left "claimed" after a throw would
-  // block the admin fallback for the whole TTL.
+  // block any later automatic attempt at that step for the whole TTL. (Not the admin
+  // fallback — that takes no lease; see pipeline-lease.ts's header.)
   let claimId: string | null = null;
   let leadId: string | null = null;
 
@@ -226,7 +260,7 @@ export async function advancePipeline(input: {
     }
 
     // Immediately before the claim, so a crashed runner cannot hold a step past the
-    // TTL — including against the admin fallback that exists to rescue it.
+    // TTL against a later automatic attempt at it.
     await expireStalePipelineClaims(batchId);
 
     const parsedRows = await getParsedStatementsForBatch(batchId);
@@ -290,9 +324,11 @@ export async function advancePipeline(input: {
       hop,
     });
     if (claim.kind !== "claimed") {
-      // SILENT on both. "already_claimed" is the lock working — a racing admin click
-      // or a duplicated hop — and "unavailable" has already been logged by the lease.
-      // Neither is a stall to wake someone for, and neither holds a lease to release.
+      // SILENT on both. "already_claimed" is the lock working — another AUTOMATIC hop
+      // holds this step (a duplicated or replayed dispatch); it is never a racing
+      // admin click, because the admin routes take no lease. "unavailable" has already
+      // been logged by the lease. Neither is a stall to wake someone for, and neither
+      // holds a lease to release.
       return;
     }
     claimId = claim.id;
@@ -321,18 +357,43 @@ export async function advancePipeline(input: {
             systemActor: true,
           });
 
+    // TWO KINDS OF STOP, and the second one is the subtle one.
+    //
+    // A refusal (`kind: "refused"`) is the obvious one and names its own code.
+    //
+    // ⚠️ `kind: "ok"` WITH `report.stored === false` IS ALSO A STOP. It means the work
+    // RAN — the customer's document, or their transaction narratives, were transmitted
+    // — and the row did not persist (`recordParsedStatement`/`recordProposals`
+    // returning false: an insert error, no service client, or a throw). Treating that
+    // as success and dispatching is the worst bug this module can have: the next hop
+    // re-derives its state from `parsed_statements` / `categorise_proposals`, where the
+    // row is ABSENT, so `nextStep` selects the SAME file again and it is transmitted
+    // again — once per hop, up to MAX_PIPELINE_STEPS_PER_BATCH, each one a fresh
+    // irreversible disclosure of one customer's bank statement and a fresh bill, with
+    // no human involved. It also violates this function's own rule: IT STOPS RATHER
+    // THAN RETRYING, because re-sending is a human decision.
+    //
+    // So the lease is released `failed` with a `persist_failed` detail and ops is
+    // alerted — the admin fallback (which takes no lease) is how it gets picked up.
     const ok = result.kind === "ok";
-    // Released on BOTH outcomes, before anything else: a lease held after a refusal
-    // blocks the admin fallback until the TTL expires.
+    let stopReason: string | null = null;
+    if (!ok) {
+      stopReason = result.code;
+    } else if (!result.report.stored) {
+      stopReason = "persist_failed";
+    }
+
+    // Released on EVERY outcome, before anything else: a lease held after a stop
+    // blocks any later automatic attempt at that step until the TTL expires.
     await finishPipelineStep(
       claimId,
-      ok ? "succeeded" : "failed",
-      ok ? null : result.code,
+      stopReason ? "failed" : "succeeded",
+      stopReason,
     );
     claimId = null;
 
-    if (!ok) {
-      await notifyOpsPipelineStalled({ batchId, leadId, reason: result.code });
+    if (stopReason) {
+      await notifyOpsPipelineStalled({ batchId, leadId, reason: stopReason });
       return;
     }
 
