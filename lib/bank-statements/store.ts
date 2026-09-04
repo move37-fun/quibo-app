@@ -267,7 +267,7 @@ const INVALID_TOKEN_ERROR =
   "This link has expired. Ask Quibo for a fresh one and we'll sort it.";
 
 /**
- * The payload rules BOTH doors share — what is being uploaded, as opposed to who is
+ * The payload rules ALL THREE doors share — what is being uploaded, as opposed to who is
  * allowed to. Kept separate from the ownership checks so adding a door can never
  * accidentally skip the consent or file limits: every entry point calls this.
  */
@@ -503,8 +503,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
   }
 
   /**
-   * Store the files and record the batch. Shared by BOTH doors, deliberately: the
-   * ownership proof differs above, but what gets written must not, or the two would
+   * Store the files and record the batch. Shared by ALL THREE doors, deliberately: the
+   * ownership proof differs above, but what gets written must not, or the three would
    * drift about consent, path layout or file metadata.
    *
    * Takes an already-PROVEN leadId — it performs no ownership check of its own, so it
