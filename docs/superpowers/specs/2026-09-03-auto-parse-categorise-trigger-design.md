@@ -180,9 +180,7 @@ serialises is automatic runs against each other** — two hops of the self-invok
 can never both transmit the same file, and the caps in §6 are counted off those same
 claim rows. **What it does not do:** close the pre-existing two-admin-tabs race (that is
 unchanged by this build), or exclude a human clicking parse during an automatic run.
-The rest of this section stands. The expiry paragraph below inherits the same
-correction: a stale lease was never blocking the admin fallback, only a later automatic
-attempt at the step.
+The rest of this section stands.
 
 ⚠️ **The index must be PARTIAL, and this is the subtle part.** A plain
 `UNIQUE (batch_id, step, file_index)` would make each step claimable exactly **once per
@@ -191,11 +189,10 @@ refuses only *reconciled* files precisely so a **failed** one can be re-sent, an
 `force: true` exists to re-run a reconciled one. Scoping uniqueness to live claims
 keeps the lock while leaving retries possible.
 
-⚠️ **A lease needs an expiry or a crashed runner blocks the step forever** — including
-for the admin fallback, which is the thing meant to rescue it. A row left at `claimed`
-for longer than `PIPELINE_LEASE_TTL_MS` (10 minutes, well above the ~90-second model
-call it guards) is treated as expired and taken over, the takeover recorded as its own
-row.
+⚠️ **A lease needs an expiry, or a crashed runner holds a step indefinitely, blocking
+later automatic attempts at it.** A row left at `claimed` for longer than
+`PIPELINE_LEASE_TTL_MS` (10 minutes, well above the ~90-second model call it guards)
+is treated as expired and taken over, the takeover recorded as its own row.
 
 **This table is therefore NOT append-only, unlike its two siblings, and the difference
 is deliberate.** `parsed_statements` and `categorise_proposals` are records of a
