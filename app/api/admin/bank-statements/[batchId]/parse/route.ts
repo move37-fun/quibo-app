@@ -186,7 +186,14 @@ export async function POST(
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
   }
   const statuses = summariseParsedFiles(
-    batch.files.map((f) => f.path ?? null),
+    // `BatchRow.files` is TYPED as all-strings but is a raw jsonb cast with no
+    // validation (`(data.files ?? []) as BatchRow["files"]`), so the type is a claim,
+    // not a guarantee. `?? null` catches only undefined — a "" or non-string path
+    // would survive as a live summariser key and pair one file's parse status with
+    // another's bytes. Normalise to null, which the summariser reads as "no_file".
+    batch.files.map((f) =>
+      typeof f.path === "string" && f.path.length > 0 ? f.path : null,
+    ),
     rows,
   );
   if (statuses[index]?.kind === "reconciled" && !force) {

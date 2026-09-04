@@ -446,6 +446,40 @@ describe("re-transmission guard and reporting", () => {
     );
   });
 
+  it("passes null for a file whose stored path is unusable, never the raw value", async () => {
+    // bank_statement_uploads.files is a raw jsonb cast, so BatchRow's `path: string`
+    // is a claim rather than a guarantee. A "" or non-string path reaching the
+    // summariser would become a live key and pair one file's parse status with
+    // another's bytes — a misattribution the index contract exists to prevent.
+    const good = makeFile("lead-1/batch-1/a.pdf");
+    getBatch.mockResolvedValue({
+      id: "batch-1",
+      leadId: "lead-1",
+      files: [
+        good,
+        { ...makeFile("lead-1/batch-1/b.pdf"), path: "" },
+        { ...makeFile("lead-1/batch-1/c.pdf"), path: 42 },
+      ],
+    });
+    // Index 0 reconciled, so the request stops at the 409 and transmits nothing —
+    // this test is about the guard's INPUT, not the transmit path.
+    summariseParsedFiles.mockReturnValue([
+      { kind: "reconciled" },
+      { kind: "unparsed" },
+      { kind: "unparsed" },
+    ] as never);
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(409);
+    // Slots stay index-aligned: an unusable path becomes null in place, never dropped.
+    expect(summariseParsedFiles).toHaveBeenCalledWith(
+      [good.path, null, null],
+      ROWS_FIXTURE,
+    );
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
   it("records the refusal as a denied audit entry", async () => {
     const file = makeFile("lead-1/batch-1/a.pdf");
     getBatch.mockResolvedValue({
