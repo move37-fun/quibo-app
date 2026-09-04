@@ -378,3 +378,59 @@ proof the key works**, and it will now happen with no operator watching, which i
   refuses a superseded one, so a later batch supersedes rather than races.
 - **Making "We'll let you know" true.** No transactional email path exists in the
   application at all, which is why item 11 of the parent spec is the designated slip.
+
+## 13. Deviations from this design, as built
+
+Recorded on 2026-09-04 (Task 10), after all nine build tasks landed. Each is a
+departure from what §§4–9 above describe, not a bug — the design's own words are kept
+above unedited so the reasoning that led to them stays visible, and this section is
+where "what actually shipped, and why it moved" lives instead.
+
+1. **There is no `chain` step, though §5 sketched one.** §5 says `file_index` is `-1`
+   for "the batch-scoped steps (`chain`, `categorise`)", and §6's caps table prices a
+   batch at "12 files + chain + categorise, plus two spare" (`MAX_BANK_STATEMENT_FILES
+   + 4` = 16). As built, `PipelineStepName` (`lib/bank-statements/pipeline-lease.ts`)
+   is only `"parse" | "categorise"` — there is no third value, no third claim, and no
+   HTTP hop for it. The `POST /api/admin/bank-statements/[batchId]/chain` route stays
+   exactly as it was: **read-only**, writing no row and taking no audit entry, because
+   what it reports is `assessBatchForGrouping` (`lib/bank-statements/parsed-status.ts`)
+   — a pure function over already-stored `parsed_statements` rows, not a transmission.
+   The automatic trampoline calls that same function **in process**, inside
+   `advancePipeline` (`lib/bank-statements/pipeline-runner.ts`), to decide whether the
+   batch is ready for categorise — there is nothing left for a dedicated step to claim
+   or dispatch. So both a batch-wide HTTP hop and a lease claim for it disappeared, and
+   the per-batch cap actually shipped as `MAX_BANK_STATEMENT_FILES + 3` = 15
+   (`config/auto-pipeline.ts`), not `+ 4` = 16 — the "two spare" headroom for a manual
+   admin retry or a lease takeover is unchanged; only the chain step's own claim is
+   gone, since it was never claimable to begin with.
+
+2. **The step route's body is `{ batchId, hop }`, not `{ batchId, step, fileIndex,
+   hop }`.** §4's mechanism diagram sketches the first hop as `POST
+   /api/internal/statement-pipeline/step { batchId, step:"parse", fileIndex:0, hop:0
+   }`. As built (`app/api/internal/statement-pipeline/step/route.ts`), the body is
+   validated to carry only a uuid `batchId` and a non-negative integer `hop` —
+   `readStepBody` rejects anything else, and the route's own header states the reason
+   in caps: **"THE BODY CANNOT NAME THE STEP."** `nextStep` derives the step and file
+   index server-side from the batch's own persisted state (`summariseParsedFiles` +
+   `proposalsAttempted`), the same derivation `advancePipeline` already needs to decide
+   what to run. Letting a caller name the step instead would let a forged or replayed
+   request choose **which customer document to re-transmit** — the request is
+   bearer-authenticated (`PIPELINE_TOKEN`), not tied to a specific document, so a
+   captured or replayed token would otherwise be a way to pick a target rather than
+   merely restart a known one.
+
+3. **`PIPELINE_STEP_PATH` lives in `config/auto-pipeline.ts`, not beside
+   `dispatchNextHop`.** The design does not fix where the constant lives; placing it in
+   `lib/bank-statements/pipeline-runner.ts` next to the function that uses it most
+   (`dispatchNextHop`) reads as the natural home and was tried first. It creates a real
+   import cycle: `lib/bank-statements/store.ts` imports `kickOffStatementPipeline`
+   (`pipeline-kickoff.ts`) to fire hop 0, `pipeline-kickoff.ts` needs the path constant,
+   and `pipeline-runner.ts` — the obvious place to put it — already imports
+   `lib/bank-statements/store.ts` to read a batch inside `advancePipeline`. That closes
+   the loop: store → kickoff → runner → store. `config/auto-pipeline.ts` is a leaf
+   module (it imports only `readEnv` and `MAX_BANK_STATEMENT_FILES`), already imported
+   by every part of the pipeline for the gate and the caps, so it is the one place both
+   the kickoff and the runner can read the path from without creating a cycle. Both
+   modules' own headers record this reasoning (`pipeline-kickoff.ts`'s "Deliberately
+   NOT the same function as `dispatchNextHop`" note, and `config/auto-pipeline.ts`'s
+   "IT LIVES HERE, IN A LEAF MODULE, ON PURPOSE" comment on the constant itself).
