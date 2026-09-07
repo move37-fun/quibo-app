@@ -1,0 +1,182 @@
+---
+paths:
+  - "lib/expense-categorise/**"
+  - "lib/live-questions/**"
+  - "config/expense-categorise.ts"
+  - "config/expense-categories.ts"
+  - "app/api/dashboard/answers/**"
+  # The categorise route lives beside the parse route; document-intake.md also claims this prefix.
+  - "app/api/admin/bank-statements/**"
+---
+
+# The expense pipeline — categorise the spend, then ask the customer
+
+> Split out of document-intake.md on 7 Sep 2026, which had grown to 77,512 chars — past the size at
+> which a single loaded memory file warns. The pipeline is now three files by stage:
+> [document-intake.md](document-intake.md) (upload doors, storage, declarations, statement parsing),
+> [expense-pipeline.md](expense-pipeline.md) (categorise + ask), and
+> [recompute.md](recompute.md) (recompute, capital allowances, disposal, second-check).
+> The invariants that join them stay in [CLAUDE.md](../../CLAUDE.md): an unreconciled statement cannot
+> reach categorisation (`Reconciled<T>`), and categorisation emits `Proposal`, never `Confirmed`.
+
+## Expense categorisation — wired behind EXPENSE_CATEGORISE_ENABLED
+
+[lib/expense-categorise/](../../lib/expense-categorise/) proposes an HMRC trade-expense category for each merchant a subcontractor paid, from the money-out lines of a reconciled bank statement. The library itself keeps the same posture as statement parsing: **pure**, no network, no secrets. Unlike when this heading said UNWIRED, it is no longer unimported — the transport lives in [lib/anthropic/categorise-groups.ts](../../lib/anthropic/categorise-groups.ts), reached through the admin route `POST /api/admin/bank-statements/[batchId]/categorise`, gated by `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](../../config/expense-categorise.ts)), which is unset (off) by default and deliberately separate from `AI_PARSE_ENABLED` — enabling parse must never silently enable this second, distinct disclosure. Proposals land in the append-only `categorise_proposals` table via [lib/bank-statements/proposal-store.ts](../../lib/bank-statements/proposal-store.ts). Two things hold unchanged from when this library sent nothing anywhere: `Reconciled<T>` still makes an unreconciled statement a compile error before it can reach `groupMoneyOut`, and `Proposal` is still never a claim — only the live-questions step (below) can mint a `Confirmed`.
+
+### The route's wiring — five things worth knowing before running it
+
+- **Two gates, only one of them currently closed.** `EXPENSE_CATEGORISE_ENABLED` gates the transport and `EXPENSE_TAXONOMY_SIGNED_OFF` gates the taxonomy it proposes against; either false 404s the route, and neither substitutes for the other — one says "we are permitted to transmit", the other says "the categories we'd transmit against are sound". `EXPENSE_TAXONOMY_SIGNED_OFF` has been `true` since 5 Aug 2026, so in practice `EXPENSE_CATEGORISE_ENABLED` — unset (off) by default — is the gate actually holding this route closed.
+- **Audit BEFORE transmission, fail-closed.** Same posture as the parse route: the transmission is the disclosure and cannot be recalled, so `logAdminAction` is called and checked *before* `sendGroupsForCategorise` runs — a failed audit write returns `503 audit_unavailable` and nothing is sent. The narrower "already categorised, no `force`" refusal at step 9 is the opposite deliberately: that audit write is best-effort, because a refusal discloses nothing and withholding it would protect nothing.
+- **The whole batch or nothing, and "whole" means CHAINED as well as complete.** Every file the batch holds must be `reconciled` (re-derived via `summariseParsedFiles`, never trusted off a stored `outcome`) or the route 409s `batch_incomplete`. That alone is NOT "not a partial year" — an earlier version of this bullet claimed it was, and a batch with a hole is exactly a partial year that passed it. So the verdict comes from `assessBatchForGrouping` ([lib/bank-statements/parsed-status.ts](../../lib/bank-statements/parsed-status.ts)), which additionally runs `reconcileBankBatch`: April–June plus August–March passes every individual file's gate while understating a year (**under-claim**), and the same statement under two filenames reconciles twice while `groupMoneyOut` has no dedup (**over-claim**). Both are `409 batch_unchained`. A **lone** statement whose period dates could not be read is refused too — nothing then proves it covers the year — but under its own code, `409 batch_period_unreadable`, because with one statement there is no pair that could fail to join and "these statements don't join up" sent operators hunting a month that was never missing. The verdict carries that distinction as `{ kind: "unchained", reason }`; `period_unreadable` is deliberately limited to a batch of ONE, since with two or more an unreadable period also means an adjacent pair went unchecked, which is the missing-month case again. That one function is shared by all three surfaces that ask the question — this route, `loadCaseProposals` for the customer read, and `categoriseDisabledReason` for the button — rather than re-implemented, for the same reason `summariseParsedFiles` is shared: what a second copy would drift about is whether a customer's spend figures are complete.
+- **A SUPERSEDED batch is refused (`409 batch_superseded`).** `loadCaseProposals` takes the newest batch only, so categorising an older one is an irreversible, audited, chargeable disclosure of every merchant narrative for proposals no screen will ever read — the admin sees a success report while the customer's dashboard says "we're still reading your statements", and that spend is then never asked about. The route compares the batch id against `listBatchIdsForLead(leadId)[0]`; a `null` read there is `503 batches_read_failed`, never a guess in either direction. The refusal is in the route, not only in the disabled button, because curl works and a stale tab is a second caller.
+- **A lead with no tax year is REFUSED, not defaulted.** A subbie can claim four years back with no year ever shown on screen, so guessing one would be an invisible misattribution on every proposal row the batch produces. The route returns `409 lead_missing_tax_year` rather than stalling. **The gap that used to make this reachable is closed at the source**: `leads.tax_year` is NOT NULL and mandatory at capture since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), and the historical cohort/Meta-import rows (the plausible First-20 case this warned about) were backfilled. Keep the refusal anyway and don't read it as dead code — the year arrives here via `fetchById`'s untyped `Record<string, unknown>` with nothing in between re-checking it, and a batch whose `leadId` is null still has no year to read, taking the same 409.
+
+| Module | Responsibility |
+| --- | --- |
+| [types.ts](../../lib/expense-categorise/types.ts) | Domain types; the `Proposal`/`Confirmed` brands |
+| [merchant.ts](../../lib/expense-categorise/merchant.ts) | `normaliseNarrative` + `groupMoneyOut` — deterministic, model-free grouping |
+| [protocol.ts](../../lib/expense-categorise/protocol.ts) | Prompt contract (the cacheable-prefix/variable-batch split), leak markers, response JSON schema |
+| [categorise.ts](../../lib/expense-categorise/categorise.ts) | Response validation, deny-list enforcement, proposal assembly |
+
+**Three stages.** `groupMoneyOut` takes `Reconciled<ParsedBankStatement>[]` — so an unreconciled statement cannot reach this library, a compile error rather than a convention — and deterministically buckets every money-out line by normalised merchant key, largest spend first; no model involved. `buildCategorisePrompt`/`renderGroupsForPrompt` then ask a model which of the nine `config/expense-categories.ts` kinds each merchant represents, sending only the merchant key, one example narrative and a transaction count — never an amount, and never Aaron's allowability wording (that lives in each category's `rule` field, explicitly kept out of the prompt; the model sees only `hint`). `categoriseGroups` validates the response and applies `NEVER_ALLOWABLE` **before** honouring the model's answer, so no confidence level can talk spend past the deny list.
+
+**A fourth outcome: `personal`.** The classifier can say a merchant is private or
+household spending, which is neither a category nor an admission that it could not
+tell. It exists because the first real run (14 Aug 2026) returned `NETFLIX.COM DD`
+and `PUREGYM LEEDS CITY` as `other` — an allowable category — with reasons arguing
+the opposite: the model knew what they were and had nowhere to put them, since
+`unknown` means "I cannot tell what this sells" and every other option is a kind of
+business cost. `personal` is deliberately **not** an `ExpenseCategoryId`, so
+`expenseCategoryById` cannot resolve it and it cannot be filed into box 20. It is a
+proposal to EXCLUDE that the customer confirms (the `personal_spend` question,
+which defaults to leaving the spend out), never a ruling — contrast
+`never_allowable`, which is Aaron's signed-off deny list, is stated rather than
+asked, and still runs first. A `low`-confidence personal call degrades to
+`unplaceable` so the model's weakest judgements are asked about properly.
+
+**`Proposal`, never a claim.** Mirrors `Reconciled<T>`: `asProposal` is the only function that can produce a `Proposal`, and `Confirmed` — a proposal the customer has approved — is declared in `types.ts` but **unconstructible in this library**; nothing here returns one. Only the live-questions step (below) owns that constructor. That is what makes "no AI-suggested category reaches a return unconfirmed" a compile-time guarantee rather than a rule someone has to remember.
+
+> ⛔ **`NEVER_ALLOWABLE` is filled but deliberately NARROW — know what it does not catch.** Aaron confirmed the list on 5 Aug 2026 ("Never allowable list is correct") and [config/expense-categories.ts](../../config/expense-categories.ts) now carries it, with `EXPENSE_TAXONOMY_SIGNED_OFF` **`true`**. It covers fines and penalties, the trader's own drawings or wages, and their personal tax and NI. Entries are matched with `text.includes`, so they are specific multi-word strings chosen for **precision over coverage** — a bare `"fine"` would deny "Fine Foods", a bare `"drawings"` would deny the draughtsman supplier a subbie genuinely pays, and `"congestion charge"` would deny the base charge, which *is* allowable travel. A false positive here under-claims: the safe direction, but still a wrong return.
+>
+> **Three of Aaron's seven items are not reachable this way, and the gap is named rather than papered over.** *Client entertaining* has **no machine-checkable backstop at all** — a restaurant line is entertaining or subsistence depending on who was at the table, and Aaron confirmed on 7 Aug 2026 that it stays a confirmation question ("2. Agreed with it being a confirmation") rather than something the classifier decides. *Ordinary non-protective clothing* and *non-business food* are judgements about what the spend was for, so they rely on the customer-confirmation step instead. *Capital items* are absent for a different reason, and it is no longer that they route elsewhere: Aaron chose the **cash basis for everyone** on 7 Aug 2026, so a tool or item of plant **is** an ordinary allowable expense in the year it is paid — classified as `tools_and_equipment` and confirmed like any other cost. There is nothing to deny and nothing to set aside, which is why the `capital_item` outcome (and its question kind, its answer shape and its screen) was **deleted** rather than left declared-and-unconstructible. The classifier stays amount-blind, and under the cash basis no outcome turns on the amount, so it needs none. The single survivor of capital treatment is a car claimed on actual costs, whose allowances go in SA103S box **24.1 or 25** — built in [config/capital-allowances.ts](../../config/capital-allowances.ts) and [lib/recompute/capital-allowance.ts](../../lib/recompute/capital-allowance.ts). Which of the two is decided by one predicate, `allowanceTreatment`: box 24.1 takes the 100% first-year allowance on a **new, unused zero-emission** car, box 25 the writing-down allowances — including a second-hand electric car, which drops to the main pool at 18% (Aaron, 18 Aug 2026). `computeSa103sBoxes` implements the form's real `box 28 = box 21 − box 24.1 − box 25` sum rather than the old `box 28 = box 21` shortcut, and every other term in the box-28 formula stays structurally empty — see the box-28 trap in [filing.md](filing.md).
+>
+> **Use-of-home: the method AND the figures are both signed off.** Aaron confirmed the *method* on 5 Aug 2026 (HMRC's hours-banded simplified rate, not the "£6p/w" employee allowance he first quoted, which is the employee working-from-home allowance rather than the sole-trader simplified rate), and the *figures* on 7 Aug 2026 ("1. Agreed") — see the provenance comment on `USE_OF_HOME_FLAT_RATE_BANDS` in [config/expense-categories.ts](../../config/expense-categories.ts), which is the authority here. The bands carry £10/£18/£26 with the gov.uk URL and retrieval date, and a 25-hour monthly minimum below which `useOfHomeMonthlyRate` returns `null` — the bands are not a continuous function, and reading them as one would over-claim for a mostly-on-site subbie.
+
+**Bank statements only.** CIS statements are out of scope for this library — it consumes `ParsedBankStatement`, not `ParsedCisStatement`. This used to be followed by a **possible double-count** warning and an instruction not to build overlap detection until Aaron settled the framing. **He settled it on 2026-08-13, and there is nothing to de-duplicate**, so that instruction is retired rather than left standing as an open question:
+
+> "We shouldn't pull the expense of the materials from the CIS statements. In practice some subbies say there is materials on the cis so tax isn't stopped at source, it doesn't always mean there was materials. Also the client should have proof of any expense claim, the cis voucher isn't proof the builders merchant invoices/payments are. So we shouldn't take this figure as being a cost."
+
+**The point is evidential, not arithmetic.** A materials line on a CIS voucher is not evidence a cost was incurred — a contractor may show materials purely to keep tax off that slice of the payment — so the figure is not a cost *input at all*, whether or not merchant spend also exists. There is therefore no overlap to detect: the subbie's own merchant spend is an ordinary expense, and the CIS materials element is **turnover** (Aaron, same ruling, question 5), which is the framing this rule previously guessed at and correctly declined to build on.
+
+Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/calculator.ts` and `materialsAlreadyClaimed` from `RefundInput`. The figure survives for its two legitimate uses — `labourBase = total − materials` sets the default CIS deduction and the labour-only trade-average expense rate — and `total` stays inclusive of it. Note the direction: removing the deduction **raises** profit and so **lowers** the estimated refund for anyone entering a materials figure, which is the conservative direction and not a regression.
+
+**Still not built, and now a genuinely separate question:** Aaron's second addition — a warning when the materials cost a subbie declares disagrees with the figure on their CIS statements. His wording ("a warning as in part 1 if the materials cost is less than what was stated in part 1") is ambiguous and should be confirmed before it is built; anything part-1-shaped also inherits the second-check gate, which is still closed for want of thresholds. Each `Proposal` retains its group's underlying transaction lines, so a comparison has what it needs when the reading is settled.
+
+## Live questions — the customer-facing screen and its answer route, BUILT
+
+[lib/live-questions/](../../lib/live-questions/) turns a categoriser `Proposal[]` plus whatever the customer has answered so far into three buckets — confirmed claims, excluded groups, and the still-outstanding questions — via a pure, fully-tested pipeline with no rendering and no I/O of its own:
+
+| Module | Responsibility |
+| --- | --- |
+| [types.ts](../../lib/live-questions/types.ts) | `Question`/`Answer` (eighteen kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
+| [questions.ts](../../lib/live-questions/questions.ts) | `buildQuestions` — the outstanding set, a pure function of `(proposals, answers, locks, knownVehicles)` |
+| [apply.ts](../../lib/live-questions/apply.ts) | `applyAnswers` — confirmed / excluded / outstanding, the three-bucket split that keeps "declined" distinct from "not asked yet" |
+| [cash.ts](../../lib/live-questions/cash.ts) | `isCashWithdrawal` — an amount-blind categoriser can't tell an ATM line from a merchant, so this gets its own question kind |
+| [method-lock.ts](../../lib/live-questions/method-lock.ts) | The mileage-vs-actuals choice, keyed on the **VEHICLE** per HMRC's published rule, and never switchable for that vehicle once made |
+| [adopt.ts](../../lib/live-questions/adopt.ts) | `findAdoptableCases` — binds a signed-in customer's verified email to their `leads` rows; see its module doc for the enumeration risk every caller must guard against |
+| [store.ts](../../lib/live-questions/store.ts) | Append-only persistence for answers and the per-vehicle method locks, plus the (non-append-only, non-deletable) `vehicles` roster |
+| [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins a lead's newest bank-statement batch to its categorise proposals for the questions page; `unavailable` on any read failure, never folded into `none` |
+
+**The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
+
+**The method lock is keyed on the VEHICLE, not the person** (`expense_method_locks.vehicle_id`, added 2026-08-12). Aaron ruled on 2026-08-10 that HMRC's published rule governs rather than the broader one previously recorded from him: *"hmrc one is correct, mine was more broad. If it's easy to build the split per hmrc then I think we do that."* From gov.uk: *"Once you use the flat rates for a vehicle, you must continue to do so as long as you use that vehicle for your business"* and *"You do not have to use flat rates for all your vehicles."* Four consequences worth knowing before touching this code:
+
+1. **A `vehicles` roster exists**, keyed on the profile, with a customer-supplied label ("White Transit") and never a registration number. Ids are **minted server-side** — the lock hangs off them, so a client-supplied id would record a regulated choice against a stranger's vehicle. The table is the one here that is **not** append-only (a label is a correctable human handle) but it **cannot be deleted from**, because a lock points at it.
+2. **The method question is asked EVERY year, even when locked.** The method is settled; that year's mileage is not, and nothing carries miles forward. The screen states the locked method instead of offering it, and **`POST /api/dashboard/answers` 409s `method_locked`** on a contradicting method — under the per-person key the lock was enforced by silence (never re-asking), which is no longer available.
+3. **Claims are decided by this year's `motor_method` ANSWERS, never by the locks.** A van sold two years ago keeps its lock forever (locks are evidence) but must not vote on this year's fuel — `methodsFromAnswers` documents the split.
+4. **Mixed methods raise a `vehicle_attribution` question per motor merchant group, and only then.** No bank line says which van a Shell transaction was for, so when one vehicle is on mileage and another on actuals the customer is the only one who can say; `motorDisposition` returns a three-valued `claim | drop | unattributed` so unattributed spend stays outstanding rather than defaulting either way. When every vehicle shares a method the question is never asked — a single-vehicle subbie sees exactly what they saw before.
+
+**One figure here is an assumption, not a sign-off.** `computeExpenseComponents` **totals business miles across vehicles and applies HMRC's tiers once**. Whether the 10,000-mile 45p threshold is per vehicle or per person is settled by nothing Aaron has confirmed — his 2026-08-10 reply covered the rates and the per-vehicle *method* rule and is silent on the threshold. Tiering per vehicle would give each van its own 10,000 miles at 45p and can only produce a **larger** claim, so aggregating is the direction that cannot over-claim. Open with him before anyone "fixes" it.
+
+**Three rules load-bearing enough to name here, all pinned by tests:**
+1. **"Fewer than 25 hours" (use-of-home) is a valid ANSWER, not a validation error** — HMRC's flat-rate bands are not a continuous function (`USE_OF_HOME_MIN_HOURS_PER_MONTH`, config/expense-categories.ts), so the screen states this plainly and never renders it as a red/alert state.
+2. **The phone (and any apportionment) input is shown guidance, never prefilled** — `PHONE_PRIVATE_USE_GUIDANCE` (config/live-questions.ts) is display-only text; defaulting the percentage input would make the apportionment ours, which is what "we are software, not agents" forbids.
+3. **Confirmation is per merchant group, not per transaction — a signed-off condition, not a convenience.** Aaron approved that granularity on 7 Aug 2026 provided the subbie can expand a group to see the individual payments before answering, and provided a single private-use percentage across a whole group (never per payment) stays how apportionment works. [components/dashboard/GroupLines.tsx](../../components/dashboard/GroupLines.tsx) is that condition, rendered on every question where the answer settles a claim for the whole group — remove it and the model this flow implements is no longer signed off.
+
+**The route trusts nothing from its own body.** `lead_id` is re-checked against `findAdoptableCases(profile.email)` — the session's own verified email, never anything read from the request — before any row is written; a claimed id outside that set 404s rather than confirming or denying its existence. The batch sweep writes **one row per merchant group**, never one row for the whole screen, which is what keeps `question_id` derivable per merchant for the backup pack.
+
+**What this does NOT mean.** Categorisation above is now wired, so `app/dashboard/questions/page.tsx` calls `buildQuestions` with the real `Proposal[]` that [lib/live-questions/case-proposals.ts](../../lib/live-questions/case-proposals.ts) `loadCaseProposals` joins from the case's newest reconciled batch — a real customer whose categorised batch produced proposals is now asked real per-merchant questions, not only the unconditional `use_of_home_hours` one. The limit that survives: `EXPENSE_CATEGORISE_ENABLED` is off by default, so a lead nobody has run the admin categorise route against is still asked only the **unconditional** questions — `use_of_home_hours`, `turnover_declared`, `cis_materials_declared`, `disposal_proceeds`, and since 25 Aug 2026 **`vehicle_roster`**, which was previously gated on the categoriser having produced a `motor_and_fuel` group and so was unreachable for exactly those leads (0 parsed statements on quibo-live, so it had never opened for anyone); an empty roster is the "I didn't use a vehicle" answer, offered only where there is no motor spend to strand — and, separately, a lead with no `tax_year` can never have been categorised at all (the route refuses rather than guessing one — and since 12 Aug 2026 no such lead can be captured either). `loadCaseProposals` also never folds a read failure into "nothing outstanding": it returns `unavailable`, and the page renders a distinct retry card rather than the empty state.
+
+**`app/dashboard/page.tsx` reads the exact same `(proposals, answers, lock)` triple.** The overview's `proposalCount`/`outstanding` are computed by calling `loadCaseProposals` then `buildQuestions` the same way the questions page does — not a second, hand-kept notion of "how many questions" that could drift from what the runner actually shows. Its **"N questions waiting for you" card is the only route into `/dashboard/questions`** (`components/dashboard/CaseOverview.tsx`'s own comment says so), so this wiring is what makes the runner reachable by a real customer at all, not only by typing the URL. It also gates on the same `EXPENSE_TAXONOMY_SIGNED_OFF` flag as the questions page, so the two agree about when the whole flow is reachable rather than one 404ing behind a CTA the other still offers.
+
+**The CTA is keyed on `outstanding.length`, never on `proposalCount`, and that distinction is load-bearing.** `buildQuestions` asks `use_of_home_hours` unconditionally, with ZERO merchant proposals — a subbie with a clean or uncategorised statement still has a real question waiting. `CaseOverview` therefore shows its "N questions waiting" card (and CTA) whenever `outstanding.length > 0`, REGARDLESS of `proposalCount`; the "still reading your statements" copy is reserved for the genuine case where BOTH are zero. Gating the card on `proposalCount > 0` instead — the shape it shipped in briefly — hid that one question's only route in behind "nothing to answer right now" for every lead nobody has run the admin categorise route against, which is every lead while `EXPENSE_CATEGORISE_ENABLED` defaults off.
+
+**`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
+
+> **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron, and **nothing files**. A customer can now authorise their figure and that authorisation is persisted with the figure snapshotted — but nothing acts on it downstream. `applyAnswers` IS called at runtime (the questions page and the authorise route both run it), so `Confirmed` values are minted in-process; they are still never persisted as claims and never reach a return.
+
+## Traps
+
+Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
+with the code they concern. Append a new one here when it belongs to this area.
+
+- **Making `GroupLines`' `category` prop optional, or trying to make it non-nullable** — both look like tidying and each breaks a different thing. Optional (`category?:`) lets a caller silently render a category-less payment list on the authorisation view, i.e. the one screen whose entire purpose is showing how each payment was classified — nothing fails, no test catches it, and Aaron's 10 Aug condition ("they can see how each payment has been dealt with", the thing that makes the authorisation real rather than decorative) is quietly gone. Non-nullable is the opposite error: `place_unknown` and `cash_withdrawal` questions have **no** category, because naming it is what those questions ask, so a non-null type is unsatisfiable at two of the five `QuestionRunner` call sites and the only ways out are a cast or a fake default — both of which put a wrong classification on screen. Required-and-nullable (`category: ExpenseCategoryId | null`) is the shape that holds: `tsc` forces every caller to decide, and null renders **"Not yet classified"** rather than nothing, because an empty cell reads as "classified as blank", which is a different and wrong claim. Same rule on the authorisation view: the value comes from `ConfirmedClaim.category`, **never** `proposal.outcome.category` — the customer may have overridden it, and one field, not two, decides what a claim is filed under.
+
+- **Assuming a force re-categorise re-asks the merchants it re-categorised** — it does
+  not, and that is correct: `questionId` is merchant-keyed
+  ([lib/live-questions/types.ts](../../lib/live-questions/types.ts)) precisely so an
+  answer survives a re-parse, and `buildQuestions` skips any question already answered.
+  So an admin re-running `POST .../categorise` with `force: true` can move a merchant
+  from `tools_and_equipment` to `motor_and_fuel`, and the customer who already answered
+  that merchant is **never asked again**. While the answer recorded `category: null`
+  ("no override"), `effectiveCategory` fell back to the *stored* proposal — so the claim
+  was filed under a category the customer never saw, and the append-only
+  `live_question_answers` row, which is the HMRC-enquiry evidence, could not even say
+  which proposal had been accepted. Nothing rendered wrong. Fixed at the producer:
+  `QuestionRunner` now sends the **proposed** category explicitly on both the accept and
+  the decline path, so the claim matches what was on screen and the row is
+  self-describing. `category: null` remains legal on `confirm_*` (older rows carry it,
+  and `effectiveCategory`'s fallback is what reads them) — the fix is that no NEW row is
+  written that way. If a "pick a different category" control is ever added to a confirm
+  screen, it sends a different id through the same field; do not reintroduce `null` as
+  "no override".
+
+- **Reading `personal_spend`'s `category: null` as "no override"** — it means
+  **"not a business cost"**, the `place_unknown` reading. The `confirm_*` kinds use
+  null for the opposite ("no override", falling back to the stored proposal), which
+  is why this question is deliberately NOT named `confirm_personal`. Getting the two
+  the wrong way round either claims spend the customer asked us to leave out, or
+  drops spend they rescued — and both render perfectly.
+
+- **Trusting the compiler to catch a new `QuestionKind` everywhere** — adding one
+  is FOUR edits (the union in [lib/live-questions/types.ts](../../lib/live-questions/types.ts),
+  the producer `buildQuestions`, the renderer `QuestionRunner`, and the server
+  validator `isValidAnswer` in [app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)),
+  and only three of them are compiler-enforced. `SingleQuestion`'s `never`
+  exhaustiveness check catches a missing renderer case at build time, and the
+  `Question`/`Answer` unions catch a missing producer or type at the same time —
+  but `isValidAnswer` is a `switch (v.kind)` over an untyped request body
+  (`value: unknown`), so a missing case there is silent by construction: it falls
+  to `default: return false` and compiles clean. This is exactly what shipped with
+  `personal_spend` — every answer the new screen posted 400ed, and because
+  `buildSteps` places that sweep before every other question, one `personal`
+  merchant on a case made the ENTIRE remaining questionnaire unreachable, with
+  `tsc` and every other kind's tests green throughout. Do instead: when adding a
+  `QuestionKind`, grep `isValidAnswer` for the new kind's name and write its case
+  by hand before calling the union "wired everywhere" — a green `npm run typecheck`
+  proves nothing about this one file.
+
+> The recompute/second-check traps live in [recompute.md](recompute.md).
+
+## Stage detail
+
+> Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026. CLAUDE.md keeps only the flag-state
+> table and the traps that produce a wrong-but-reconciling return.
+
+**Stage state** — status only:
+
+| Stage | State |
+| --- | --- |
+| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **WIRED and now ENABLED**, behind TWO gates that must both hold: `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](config/expense-categorise.ts)), unset (off) *in code* but **SET in staging and production** (12 Aug 2026), and `EXPENSE_TAXONOMY_SIGNED_OFF` ([config/expense-categories.ts](config/expense-categories.ts)), `true` since 5 Aug 2026. **No longer admin-triggered only, for the same reason as the parse row above** — it fires automatically behind `AUTO_PIPELINE_ENABLED`, off in code and unset everywhere until someone sets it; the admin route stays as the fallback, bypassed rather than removed. Still a **separate** var from `AI_PARSE_ENABLED` — a distinct disclosure, so enabling one never implies the other. Transmitted via `POST /api/admin/bank-statements/[batchId]/categorise`, which writes the append-only `categorise_proposals` table. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
+| Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT and WIRED** — `QuestionRunner` + `POST /api/dashboard/answers`, now fed real proposals for the case's newest reconciled batch via `loadCaseProposals`. Gated the same way as the categorise route: `EXPENSE_TAXONOMY_SIGNED_OFF` false 404s this page too. Two limits stay true regardless: `EXPENSE_CATEGORISE_ENABLED` defaults off, so a lead nobody has run the admin categorise route against is asked nothing beyond the **unconditional** questions — `use_of_home_hours`, `turnover_declared`, `cis_materials_declared`, `disposal_proceeds` and, since 25 Aug 2026, **`vehicle_roster`** (which used to hang on the categoriser having produced a `motor_and_fuel` group, so a subbie who runs a vehicle in cash was never asked and silently lost both the mileage claim and any capital allowance — an empty roster is now the "no vehicle" answer, offered only when there is no motor spend to strand); and a lead with no `tax_year` is **refused, not defaulted**, by the categorise route, so such a lead can never have been categorised at all — that refusal is now belt-and-braces, since `leads.tax_year` is **NOT NULL and mandatory at capture** (12 Aug 2026) with the historical import rows backfilled. |
+| Export to Aaron | **Not built.** |
