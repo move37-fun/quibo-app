@@ -54,9 +54,21 @@ export async function provisionCapturedLead(input: {
   const account = await createCustomerAccount(input.email, input.name).catch(
     () => ({ ok: false }),
   );
-  const minted = await getCisDocumentStore()
-    .createUploadLink(input.leadId)
-    .catch(() => ({ ok: false, token: undefined }));
+
+  // getCisDocumentStore() itself runs synchronously — it can construct a Supabase
+  // client via getServiceSupabase(), whose constructor throws SYNCHRONOUSLY on a
+  // malformed (not merely absent) SUPABASE_URL. A synchronous throw here happens
+  // before any promise exists for `.catch()` to attach to, so it would otherwise
+  // escape this function entirely and break the never-throws guarantee. A plain
+  // try/catch around the call (rather than chaining `.catch()` off it) is what
+  // catches both that synchronous throw and an async rejection from
+  // createUploadLink.
+  let minted: { ok: boolean; token?: string };
+  try {
+    minted = await getCisDocumentStore().createUploadLink(input.leadId);
+  } catch {
+    minted = { ok: false };
+  }
 
   return {
     account: account.ok,

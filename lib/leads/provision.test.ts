@@ -23,6 +23,12 @@ const calls = vi.hoisted(() => ({
   // mock itself (unreliable, once vi.mock has already replaced it) rather than on
   // real behaviour, so the throw path is driven through the hoisted mock instead.
   throws: false,
+  // Set by the "getter throws synchronously" test. Distinct from `throws` above:
+  // this makes getCisDocumentStore() itself throw BEFORE any promise exists,
+  // mirroring the real failure mode (a malformed SUPABASE_URL throws inside
+  // getServiceSupabase()'s synchronous constructor call) — a rejected
+  // createUploadLink would not exercise this path at all.
+  storeThrows: false,
 }));
 
 vi.mock("@/lib/auth/customer-account", () => ({
@@ -34,12 +40,15 @@ vi.mock("@/lib/auth/customer-account", () => ({
 }));
 
 vi.mock("@/lib/cis-documents/store", () => ({
-  getCisDocumentStore: () => ({
-    createUploadLink: async (leadId: string) => {
-      calls.links.push(leadId);
-      return calls.linkResult;
-    },
-  }),
+  getCisDocumentStore: () => {
+    if (calls.storeThrows) throw new Error("invalid SUPABASE_URL");
+    return {
+      createUploadLink: async (leadId: string) => {
+        calls.links.push(leadId);
+        return calls.linkResult;
+      },
+    };
+  },
 }));
 
 import { provisionCapturedLead } from "./provision";
@@ -60,6 +69,7 @@ beforeEach(() => {
     link: "http://x/upload/tok_1",
   };
   calls.throws = false;
+  calls.storeThrows = false;
 });
 
 describe("provisionCapturedLead", () => {
@@ -113,5 +123,18 @@ describe("provisionCapturedLead", () => {
     const result = await provisionCapturedLead(input);
 
     expect(result.account).toBe(false);
+  });
+
+  it("does not throw when the store getter itself throws synchronously", async () => {
+    // getCisDocumentStore() runs before any promise exists, so a synchronous
+    // throw here (e.g. a malformed SUPABASE_URL inside getServiceSupabase()'s
+    // constructor) would escape a `.catch()` chained onto its result — this is
+    // the path a `.catch()`-only guard cannot cover. The account step still
+    // succeeds independently: minting the token is the only thing that failed.
+    calls.storeThrows = true;
+
+    const result = await provisionCapturedLead(input);
+
+    expect(result).toEqual({ account: true, token: undefined });
   });
 });
