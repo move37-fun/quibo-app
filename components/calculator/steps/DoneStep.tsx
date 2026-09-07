@@ -87,13 +87,14 @@ function DoneStep({
 
         ON DEMAND, NOT AT CAPTURE. Nothing was emailed when they submitted: auth
         email is capped at 30/hour project-wide and shared with /login, so a busy
-        hour of captures would lock staff out too. Pressing this mints a fresh link,
-        which is also the only useful kind — magic links expire in about an hour.
+        hour of captures would lock staff out too. A link minted then would also
+        be stale by the time anyone clicked it — magic links expire in about an
+        hour — so pressing this on demand is the only useful kind.
 
-        A BUTTON, NOT A LINK, on purpose: it POSTs to mint a link rather than
-        navigating, so `variant="subtle-link"` carries the link-shaped styling while
-        the element stays a real button (see .claude/rules/design-system.md on
-        Button's resolved role).
+        TODAY this button only REPORTS the click, via `onAccountPrompt` — it POSTs
+        nothing yet. Task 4 wires it to `POST /api/upload/sign-in-link`, which
+        needs the upload token this component does not receive; until then the
+        click is intent, not a minted link.
       */}
       {accountsEnabled && (
         <Button
