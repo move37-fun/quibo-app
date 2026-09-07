@@ -57,3 +57,27 @@ An **internal, staff-only** dashboard (v1) behind Supabase magic-link auth. **Of
   - `lead_id` for a file open is derived from the storage path (both admin buckets are `{lead_id}/…`), so no extra query and no new client trust — [lib/admin/audit-fields.ts](lib/admin/audit-fields.ts) (pure + tested). **PII rule: metadata never holds message bodies or note text** (already in `whatsapp_messages`/`lead_notes`); the recipient number is recorded *only* in the "sent but the message row didn't persist" branch, where the audit row is the sole evidence of the contact.
   - All **16** `/api/admin/*` routes share one gate, [lib/admin/api-guard.ts](../../lib/admin/api-guard.ts) `requireAdminApi()` (flag → 404, non-admin → 403), replacing seven copy-pasted lines each so a new route can't ship unguarded. (16 gated vs 14 logged: two unlogged reads — `GET /api/admin/search` and `POST /api/admin/bank-statements/[batchId]/chain` — since ordinary reads are deliberately not logged.) A **403 is deliberately not logged**: nothing rate-limits these routes and a revoked ex-admin keeps a cookie until it expires, so a request loop could push the real trail past the view's row cap.
 - **Out-of-window replies: templates BUILT, SMS blocked on ops.** Approved WhatsApp templates are built and wired (the composer + `contentSid` path above), so a day-2/day-3 nudge is sendable from the inbox. The SMS fallback is also built (channel toggle → `sendSmsMessage`) but **will not deliver until UK SMS geo-permission is enabled on the Twilio account** — an ops step outside this repo (see [PHASE2.md](PHASE2.md)). So "not built" now applies to neither; what remains is a Twilio account setting.
+
+
+## Admin dashboard summary (from CLAUDE.md)
+
+> Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026 to get it under the ~40,000-char size at
+> which a single loaded memory file warns. CLAUDE.md keeps the current state and the warnings; the
+> detail lives here and loads with the code it describes.
+
+An **internal, staff-only** dashboard behind Supabase magic-link auth, **off by default**: the gate
+`ADMIN_DASHBOARD_ENABLED` in [config/admin.ts](config/admin.ts) defaults **false**, and the
+[middleware.ts](middleware.ts) matcher is scoped to `/login`, `/admin`, `/dashboard`, `/api/admin/*` only —
+customer routes are never touched, and when off `/admin` + `/api/admin/*` `notFound()`. That flag gates
+**less than the matcher lists**: `/dashboard` rides `CUSTOMER_DASHBOARD_ENABLED`, and the shared sign-in
+surface (`/login`, `/auth/callback`, plus middleware's session refresh) rides the derived
+`AUTH_SURFACE_ENABLED` ([config/auth-surface.ts](config/auth-surface.ts)) — the union of the two — so a
+customer-only environment can actually sign a customer in. Redirects for a signed-in user go through
+`signedInHomePath` ([lib/auth/home-path.ts](lib/auth/home-path.ts)) so nobody lands on a dark route.
+Edge-runtime `middleware.ts`,
+**not** Next 16's Node-only `proxy.ts` (OpenNext/Workers rejects Node.js middleware). Auth handles
+**identity only** — every PII/table read still goes through the service-role client. CIS
+`utr_encrypted`/`ni_encrypted` are shown as "provided/not" and **never decrypted**. Three routes are
+**fail-closed on audit** (`file-url`, `login-link`, `cis-documents/link`): no audit row ⇒ no credential.
+
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/admin-dashboard.md](.claude/rules/admin-dashboard.md) — loaded automatically when you work in these files.

@@ -136,3 +136,107 @@ belongs to this area.
 - **Writing a `leads` row from anywhere that doesn't set `tax_year`** — it is NOT NULL with **no default** since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), so an insert that omits it doesn't get a fallback, it *fails*. `Lead` makes that a compile error for anything going through `LeadStore`, but the importer bypasses the store and writes columns by hand (that's how it omitted the column for years), and so would any future ops script or ad-hoc SQL — the same seam that produced the 28 unattributable-consent rows. At capture the failure is silent-ish and expensive: a 500 rendered to the subbie as "Could not save your details" on a correctly filled form. **Do not "fix" it by adding a column default** — that reinstates the accepted-then-unworkable lead the constraint exists to prevent; set the year explicitly, and if you genuinely have no answer, use `TAX_YEAR` and say in a comment that it's an assumption.
 
 - **Reading `leads.source` as the campaign (or as the calculator slug) without checking which writer made the row** — it used to be *both*: the web capture wrote the slug, the importer wrote the campaign name, so the column's own `COMMENT` was a false statement for every production row and a `group by source` mixed two vocabularies. Since [20260730130000](supabase/migrations/20260730130000_split_lead_campaign_from_source.sql) they're split — `source` = journey (slug \| `'meta_lead_ads'`), `campaign` = cohort name. Query `campaign` for cohort reporting, and never re-fold one into the other: the importer's adopt path scopes email matching on `campaign`, so collapsing them would let one Meta cohort's export adopt another's rows (and, on a live run against unstamped rows, insert duplicates instead).
+
+## Lead capture, WhatsApp consent and erasure — full narrative
+
+> Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026 (it was 2× the memory-file size warning).
+> The invariants and current states stay in CLAUDE.md's **Lead Capture** section; the mechanism,
+> the endpoint detail and the decision history live here.
+
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — Supabase-backed when configured,
+otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`, and both require a `taxYear`** — `leads.tax_year` is NOT NULL with **no default** (12 Aug 2026), required on the `Lead` type, and validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). It stays out of the estimate, which is always computed on the signed-off 2025/26 rates, but it decides which year's rules a claim runs under downstream, so a lead without one couldn't be worked.
+Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
+`leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
+through a script that **refuses to run without the provenance arguments**.
+
+**One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
+2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
+`already_filed`) carries a comment saying it never touches the refund calculation; this one
+drives a customer-facing estimate, so it is the single field on the table where a bad value
+becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
+month** — `annualGrossFromMonthlyNet` multiplies it by 12 and divides by 0.8 (Aaron's
+ruling of 4 Sep 2026; it was × 1.2 before), so a gross figure stored there is grossed up
+twice (~25% too big) and an annual one is multiplied by 12 again (~15× too big), both
+plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
+takes it as `monthlyPay` (and, unlike `mobile`, **accepts a JSON number** — a numeric money
+cell has lost nothing, whereas a numeric phone cell has already lost its leading `+` to
+Sheets' formula parsing), and `runLeadFormIntake` uses its presence to pick **which page the
+WhatsApp link opens**: `/estimate/<token>` with a figure, `/upload/<token>` without.
+
+⚠️ **A MONEY FIGURE CANNOT GO IN A URL, and `/estimate/[token]` exists because of it.** The
+Meta Pixel reads the full document URL on page load and [/cookie-policy](app/cookie-policy/page.tsx)
+promises Meta "never receives your income, your CIS deductions, or any refund estimate", so
+`?monthly=3000` would silently falsify published copy — see the header of
+[lib/calculator/resume.ts](lib/calculator/resume.ts), and `clampStep`, which refuses cold-load
+deep links anyway. The URL carries an **opaque token** and the figure is resolved server-side.
+It is the **same** token as the upload link (via `findLeadForUnexpiredToken`, which ignores
+`submitted_at`, so it keeps working after they upload): a second minted token would be a door
+revocation does not close. The Pixel is deliberately **not** suppressed on that page — the
+campaign's conversion measurement runs through it, and a token is none of the three things we
+promised Meta would never get.
+
+**WhatsApp is one of the channels named in the main consent statement, not a separate
+opt-in.** An earlier design asked a second, optional checkbox; it was replaced on 26 Aug
+2026 after Gabriel asked whether leads could be forced to tick it — they can't (UK GDPR
+Art. 7(4): consent gating the service is not freely given; Recital 32 rules out
+pre-ticking). `WEB_CONSENT_STATEMENT` ([config/consent-statements.ts](config/consent-statements.ts))
+now names WhatsApp alongside phone, text and email as a channel for the service already
+being asked for, so `leads.whatsapp_opt_in` is set `true` server-side on every successful
+web capture — the client cannot suppress it. It is still **nullable, three-state, and the
+LIVE permission state rather than a capture-time answer**: `NULL` means *never asked under
+this statement* — the rows that predate the bump, and every import — and must stay
+distinguishable from a `false` that means *withdrawn* via some future STOP or staff
+action. `POST /api/admin/whatsapp/send` refuses **only** an explicit `false` (403
+`whatsapp_opt_in_declined`, audited as `denied`) — that guard is **unchanged** by this
+redesign, since it never needed to know *why* a lead is `true` or `null`, only whether
+either is `false` — and it is scoped to **WhatsApp only**, since the main consent
+statement covers every channel it names, so a WhatsApp refusal must never block an SMS.
+The lookup resolves every row matching **either** the supplied `leadId` **or** the
+normalised phone number, and **a recorded decline on any matched row wins** over an
+ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
+visible, escalatable blocked message, while wrongly sending to someone who declined is an
+unrecoverable breach.
+
+✅ **STOP/opt-out handling IS NOW BUILT** (1 Sep 2026) — this used to read "nothing in the
+inbound webhook honours a later no", and that is no longer true. `POST /api/twilio/incoming`
+classifies the body through [lib/whatsapp/opt-out.ts](lib/whatsapp/opt-out.ts) and applies it
+via [lib/whatsapp/apply-opt-out.ts](lib/whatsapp/apply-opt-out.ts): STOP writes `false` to
+**every** lead row matching the number (duplicates are normal, and the send guard's
+decline-wins rule is why one row is not enough), START lifts an explicit `false`, and the
+sender gets one confirmation — free-form, needing no template, because they just messaged us
+so the 24h window is open by definition. `whatsapp_consent_events` is the append-only
+history. Four things worth knowing before changing any of it:
+- **The match is the WHOLE message, never a substring.** "stop by tomorrow with the forms"
+  must not unsubscribe anyone. `YES` is deliberately absent from the START words, though
+  Twilio's canonical list includes it: a "yes" to an unrelated question would manufacture a
+  consent record on a row nobody ever asked.
+- **START never promotes a `null` row to `true`.** `true` means "agreed to
+  `WEB_CONSENT_STATEMENT`", and someone typing START has never seen that wording. `null`
+  already permits sending, so the promotion buys nothing and costs the column its honesty.
+- **`whatsapp_consent_events` is the SUPPRESSION record too**, read by number in
+  `whatsAppOptInFor`, so a STOP from a number with **no lead row** still refuses a send —
+  without it that case resolves to `undefined`, which allows. It is `retain` in the erasure
+  map for the same reason: deleting it would forget the refusal and the next import would
+  message them again, so the erasure itself would cause the breach.
+- **Scope is WhatsApp only, and a STOP over SMS is STILL not honoured.** The SMS send path
+  has no opt-out check at all. That is a real remaining gap, deliberately left rather than
+  overlooked — `leads.whatsapp_opt_in` governs one channel, and treating an SMS STOP as a
+  WhatsApp withdrawal would withdraw a permission the subbie never withdrew.
+
+Staff can change a recorded value too, via `PATCH /api/admin/leads/[id]/whatsapp-opt-in` and
+the control on the lead detail page (audited as `whatsapp_opt_in_changed`). It takes a strict
+boolean: there is **no route back to `null`**, because "never asked" is a fact about the past
+and cannot be restored by picking it from a menu.
+
+**Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
+deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
+13 Aug 2026, is [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts): a pure, tested declaration of
+every store holding lead data and what must happen to each. **It deletes nothing** — it is the reviewable
+policy the eventual mechanism has to implement, and it exists because the obvious implementation (delete
+the `leads` row, let the cascades run) **reports success while leaving data behind**: three tables are
+`ON DELETE SET NULL` so their rows survive orphaned (including `whatsapp_messages`' free-text bodies),
+six carry `lead_id` with **no FK at all** (including `parsed_statements`, the full parsed transaction
+set, and `parsed_cis_statements`, the same position for a CIS submission's figures), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
+statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
+`payments` **must survive** under Art. 17(3)(b)/(e).
+
