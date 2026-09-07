@@ -197,9 +197,10 @@ through a script that **refuses to run without the provenance arguments**.
 `already_filed`) carries a comment saying it never touches the refund calculation; this one
 drives a customer-facing estimate, so it is the single field on the table where a bad value
 becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
-month** — `annualGrossFromMonthlyNet` multiplies it by 12 × 1.2, so a gross figure stored
-there is grossed up twice (~20% too big) and an annual one is multiplied by 12 again (~14×
-too big), both plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
+month** — `annualGrossFromMonthlyNet` multiplies it by 12 and divides by 0.8 (Aaron's
+ruling of 4 Sep 2026; it was × 1.2 before), so a gross figure stored there is grossed up
+twice (~25% too big) and an annual one is multiplied by 12 again (~15× too big), both
+plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
 takes it as `monthlyPay` (and, unlike `mobile`, **accepts a JSON number** — a numeric money
 cell has lost nothing, whereas a numeric phone cell has already lost its leading `+` to
 Sheets' formula parsing), and `runLeadFormIntake` uses its presence to pick **which page the
