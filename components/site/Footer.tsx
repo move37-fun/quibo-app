@@ -57,11 +57,11 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
-              <li className="mb-3">
-                <Link href="/#trades" className={linkClass}>
-                  All trades
-                </Link>
-              </li>
+              {/* No "All trades" entry: its only destination was the homepage
+                  trade picker, and that section is gone (Rich, 4 Sep 2026 — the
+                  landing page asks for no trade). The list above already names
+                  every trade including the catch-all, so the link was redundant
+                  even before it went dead. */}
             </ul>
           </div>
 
