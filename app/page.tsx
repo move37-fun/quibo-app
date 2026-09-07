@@ -1,4 +1,3 @@
-import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { CalculatorSection } from "@/components/pseo/CalculatorSection";
 import { FaqSection } from "@/components/pseo/FaqSection";
@@ -10,13 +9,6 @@ import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { TYPICAL_REFUND_RANGE } from "@/components/site/TypicalRefundPill";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { CATCH_ALL_TRADE, getTradeById } from "@/config/trades";
 import type { TradeExpense, TradeFaq } from "@/lib/content/types";
@@ -124,41 +116,20 @@ const STEPS = [
   },
 ];
 
-// The two FEE BANDS from config/billing.ts — £49 below a £999 claim, £99 at or
-// above it (bandedFeePence / FEE_BAND_BOUNDARY_PENCE). Rich set these on
-// 12 Aug 2026, replacing the earlier £99/£299 "last 2 years / full 4 years"
-// tiers, which priced by year count and contradicted the banded fee the code
-// actually charges. There is no £299 charge path in the codebase — see the
-// header of config/billing.ts ("NOT the £299 older-years charge — those are
-// later, separate builds").
+// ⚠️ THE FEE BANDS ARE PUBLISHED BELOW, in the "What does it cost?" FAQ — this
+// page's pricing SECTION was removed on 2026-09-07 (Rich's 4 Sep mockup has none)
+// but the prices themselves did NOT leave with it, so this note still binds. £49
+// below a £999 claim, £99 at or above it, from config/billing.ts (bandedFeePence /
+// FEE_BAND_BOUNDARY_PENCE). Rich set these on 12 Aug 2026, replacing the earlier
+// £99/£299 "last 2 years / full 4 years" tiers, which priced by year count and
+// contradicted the banded fee the code actually charges. There is no £299 charge
+// path in the codebase — see the header of config/billing.ts ("NOT the £299
+// older-years charge — those are later, separate builds").
 //
-// Keep these in step with config/billing.ts by hand: this is marketing copy, so
-// it is deliberately NOT imported from there — a price shown to a visitor and a
-// price charged to a card have different review requirements, and importing
+// Keep the FAQ answer in step with config/billing.ts by hand: it is marketing
+// copy, so it is deliberately NOT imported from there — a price shown to a visitor
+// and a price charged to a card have different review requirements, and importing
 // would make a config change silently rewrite published prices.
-//
-// BOTH bands are shown here, unlike the results page Rich asked to show only the
-// qualifying one ("only show the one that they would qualify for"). Not a
-// contradiction: that page knows the claim size and this one does not, which is
-// the same reasoning as components/upload/NextStepsPanel.tsx.
-const PLANS = [
-  {
-    name: "Smaller claims",
-    price: "£49",
-    blurb:
-      "Where the claim we prepare comes to under £999. The fee is the same however many years it covers.",
-    points: ["Fixed fee, never a percentage", "Charged when we hand it over"],
-    featured: false,
-  },
-  {
-    name: "£999 and over",
-    price: "£99",
-    blurb:
-      "Where the claim we prepare comes to £999 or more — which is most CIS claims. £99 is the most we ever charge, however large your refund.",
-    points: ["Fixed fee, never a percentage", "Full refund until you download"],
-    featured: true,
-  },
-];
 
 /**
  * The five questions on Rich's mockup, in his order.
@@ -255,20 +226,21 @@ export default function Home() {
             Typical CIS Refund {TYPICAL_REFUND_RANGE}
           </h1>
 
-          {/* The old h1 carried this correction and Rich's headline replaces it,
-              so it moves here rather than leaving the page. Says WHOSE 20% it is
-              and that it is an advance rather than a bill: the contractor deducts
-              the money and passes it to HMRC, and 30% is the rate for
-              subcontractors who are NOT CIS-registered — not the audience the ads
-              buy. Two commenters on the July creative read a bare "20%" as an
-              income tax rate and argued about it under the ad. "Advance payments
-              towards ... tax and National Insurance" is gov.uk's own description
-              of a CIS deduction, so this adds no new tax claim. */}
-          <p className="text-muted-foreground mx-auto mt-5 max-w-xl text-lg">
-            That 20% off your invoices is an advance towards your tax, not your
-            final bill — and most CIS subcontractors overpay.
-          </p>
-
+          {/* NOTHING between the h1 and the pill — Rich's 4 Sep mockup goes
+              straight from one to the other, checked against the live page on
+              2026-09-07. The advance-not-a-bill correction that sat here (that the
+              contractor's 20% is an advance towards tax rather than the final bill)
+              now survives in ONE place only, this page's `metadata.description`
+              above — a repo-wide grep for "advance" on 2026-09-07 found it nowhere
+              else in customer-facing copy, not on the trade pages and not on
+              /terms. So no visible page states it any more — worth knowing, because
+              it was written to fix a real misreading: two commenters on the July
+              creative read a bare "20%" as an income tax rate and argued about it
+              under the ad. What keeps that from recurring is that the two FAQ
+              answers below which DO say 20% each explain the mechanism in the same
+              breath ("before any of your expenses or your tax-free allowance were
+              counted"). A bare, unexplained 20% anywhere on this page is what the
+              cut sentence existed to answer — if one is ever added, add it back. */}
           <p className="text-muted-foreground border-border bg-card/60 mx-auto mt-6 inline-block rounded-3xl border px-5 py-3 text-sm">
             Find out how much you can reclaim below — takes under 10 seconds
           </p>
@@ -336,84 +308,6 @@ export default function Home() {
               </li>
             ))}
           </ol>
-        </div>
-      </section>
-
-      {/* ── Pricing ────────────────────────────────────────────── */}
-      {/* KEPT, though Rich's mockup has no pricing section. His own footer still
-          links /#pricing from every page, this is the only place outside /terms
-          that publishes the bands, and the trust strip above promises a fixed
-          fee — so deleting it would dangle a link and hide the price. His pricing
-          instruction was about the results page, not this one. Easy to drop if
-          he confirms he wants it gone. */}
-      <section
-        id="pricing"
-        className="border-border bg-card/40 scroll-mt-6 border-t"
-      >
-        <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">
-            One fixed fee. Never a cut of your refund.
-          </h2>
-          <p className="text-muted-foreground mt-2 max-w-xl">
-            We charge when we hand you the finished return to submit — and you
-            can cancel for a full refund any time before you download it.
-            Checking your estimate is always free.
-          </p>
-
-          <div className="mt-8 grid gap-4 sm:grid-cols-2">
-            {PLANS.map((plan) => (
-              // The badge is a SIBLING of the card, not a child, and the positioning
-              // context is this wrapper. The Card primitive is `overflow-hidden` — it
-              // needs to be, to clip a first/last child image to its rounded corners —
-              // so a badge inside it sitting at `-top-3` was cut off at the card's edge
-              // instead of overflowing it. Hoisting the badge out keeps every bit of the
-              // card's own clipping intact. `h-full` on the Card because the wrapper is
-              // now the grid item, and the card would otherwise stop at its content
-              // height rather than matching its neighbour.
-              <div key={plan.name} className="relative h-full">
-                {plan.featured && (
-                  <Badge className="absolute -top-3 right-5 z-10 px-3 py-1 text-xs font-bold">
-                    Most claimed
-                  </Badge>
-                )}
-                <Card
-                  className={`h-full rounded-3xl shadow-sm shadow-black/5 ${
-                    plan.featured ? "border-primary ring-primary ring-1" : ""
-                  }`}
-                >
-                  <CardHeader className="gap-2">
-                    <CardTitle className="text-lg">{plan.name}</CardTitle>
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-4xl font-bold">{plan.price}</span>
-                      <span className="text-muted-foreground text-sm">
-                        flat
-                      </span>
-                    </div>
-                    <CardDescription>{plan.blurb}</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2">
-                      {plan.points.map((point) => (
-                        <li
-                          key={point}
-                          className="flex items-center gap-2 text-sm font-medium"
-                        >
-                          {/* strokeWidth 4 so the tick still reads as solid — see TrustStrip. */}
-                          <span
-                            aria-hidden
-                            className="bg-primary text-primary-foreground flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
-                          >
-                            <Check className="size-3" strokeWidth={4} />
-                          </span>
-                          {point}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 

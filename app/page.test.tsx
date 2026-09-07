@@ -110,15 +110,17 @@ describe("landing page — Rich's 4 Sep 2026 layout", () => {
     expect(text).toContain(`Typical CIS Refund ${TYPICAL_REFUND_RANGE}`);
   });
 
-  it("keeps the advance-not-a-bill correction in the hero", () => {
-    // The old H1 carried this; Rich's replaces it with the refund figure. The
-    // correction is an accuracy fix (the contractor deducts the money, and it is
-    // an advance towards tax rather than the bill), so it moves to the subhead
-    // instead of leaving the page with the headline.
+  it("keeps the hero to Rich's two lines — the claim, then how long it takes", () => {
+    // Rich's mockup goes straight from the headline to "takes under 10 seconds".
+    // The advance-not-a-bill paragraph that sat between them was cut on
+    // 2026-09-07, checking the live page against that mockup. The absence half of
+    // this assertion is the point: that sentence reads as an accuracy fix, so the
+    // pull to reinstate it is real, and `metadata.description` still carries the
+    // wording to reinstate. It is a deliberate omission, not an oversight.
     const text = pageText(Home());
 
-    expect(text).toMatch(/advance/i);
-    expect(text).toMatch(/not your (final )?tax bill|not your final bill/i);
+    expect(text).toContain("Find out how much you can reclaim below");
+    expect(text).not.toMatch(/off your invoices is an advance/i);
   });
 
   it("mounts the estimate widget above the trust strip", () => {

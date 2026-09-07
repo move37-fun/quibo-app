@@ -46,10 +46,20 @@ function InputStep({
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Your CIS refund estimate</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
-          One question. The rest we estimate from {trade.name} averages.
-        </p>
 
+        {/* No strapline between the heading and the field. "One question. The rest
+            we estimate from <trade> averages." was cut on 2026-09-07 against Rich's
+            4 Sep mockup, which goes straight from the heading to the question.
+
+            ⚠️ Know what that cost, before restoring or re-cutting it: the SAME
+            estimated-from-averages sentence survives only in the optional-figures
+            FieldSet below, which renders behind `showAdvanced` — reachable solely
+            from ResultStep's "Edit my numbers". So a FIRST-TIME subbie is no longer
+            told, on the screen where they type the figure, that everything else is a
+            trade average. What still holds the honesty line is the output itself:
+            the result is always a range carrying "Estimate — confirm before you
+            file", never a single figure. If that range copy is ever softened, this
+            sentence needs to come back here. */}
         <MoneyField
           control={form.control}
           name="monthlyPay"
@@ -59,12 +69,12 @@ function InputStep({
           // deductions is not a figure anyone knows off the top of their head; the
           // month's take-home is. `annualGrossFromMonthlyNet` does the conversion,
           // once, in estimateFrom — never here, and never in the engine.
-          label="What do you usually get paid a month?"
+          label="What's your average monthly pay?"
           // Says WHICH money, because the whole estimate hangs off reading this the
           // way the subbie does: the amount that lands, after the contractor has
           // taken CIS off. Without it, a subbie who invoices gross answers a
           // different question and we gross up a figure that was already gross.
-          hint="what actually lands in your bank, after CIS comes off"
+          hint="What actually lands in your bank, after CIS comes off"
           placeholder="e.g. 3,000"
           itemClassName="mt-4"
           autoFocus

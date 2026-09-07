@@ -220,10 +220,10 @@ function EstimatePanel({
             className="text-sm font-semibold"
             htmlFor="estimate-monthly-pay"
           >
-            What do you usually get paid a month?
+            What&apos;s your average monthly pay?
           </label>
           <p className="text-muted-foreground mt-1 text-sm">
-            what actually lands in your bank, after CIS comes off
+            What actually lands in your bank, after CIS comes off
           </p>
           <Input
             id="estimate-monthly-pay"
