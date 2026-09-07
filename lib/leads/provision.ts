@@ -1,0 +1,65 @@
+/**
+ * Give a freshly captured web lead the two things it has never had: a Supabase auth
+ * account, and an upload token.
+ *
+ * WHY THIS EXISTS. `createCustomerAccount` had exactly one call site — the Facebook
+ * lead-form intake — so a subbie who captured through the calculator got a `leads`
+ * row and nothing else: no account, no durable link, and therefore no door onto the
+ * upload pages. Rich, 4 Sep 2026: "doing this creates their account".
+ *
+ * ORDERED AFTER THE INSERT BY ITS CALLER, and that is the difference from
+ * lib/lead-form/intake.ts, which creates the account BEFORE saving the lead. That
+ * order is the documented cause of the residue in lib/privacy/erasure-map.ts: a save
+ * failure there leaves an `auth.users` row with no `leads` row, which an erasure
+ * request starting from a lead cannot find. Running strictly after a successful
+ * insert means a failed capture leaves nothing behind.
+ *
+ * NEVER THROWS, AND NEVER SENDS MAIL. The caller returns 201 for any saved lead, so
+ * this reports failure in its result rather than by raising — a lead is what the
+ * campaign paid for, and losing one because GoTrue was rate-limited would be strictly
+ * worse than a lead we provision by hand. Mail is deliberately not sent here: auth
+ * email is capped at 30/hour project-wide and shared with /login, so a busy hour of
+ * captures would lock staff out. The sign-in link is minted on demand instead —
+ * app/api/upload/sign-in-link.
+ */
+
+import "server-only";
+import { createCustomerAccount } from "@/lib/auth/customer-account";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+
+export interface ProvisionResult {
+  /**
+   * An auth account now exists for this address — including one that already
+   * existed, which `createCustomerAccount` reports as success.
+   */
+  account: boolean;
+  /**
+   * The upload token, when one was minted. Absent when minting failed.
+   *
+   * ⚠️ THE TOKEN IS THE CREDENTIAL. It may be returned to the browser that just
+   * captured, and must never be logged or put in audit metadata.
+   */
+  token?: string;
+}
+
+// Both dependency calls are individually caught: neither is documented as
+// throwing, but this function's whole contract is that it never does, so each
+// failure mode degrades to its own reportable result rather than aborting the
+// other independent step.
+export async function provisionCapturedLead(input: {
+  leadId: string;
+  email: string;
+  name: string;
+}): Promise<ProvisionResult> {
+  const account = await createCustomerAccount(input.email, input.name).catch(
+    () => ({ ok: false }),
+  );
+  const minted = await getCisDocumentStore()
+    .createUploadLink(input.leadId)
+    .catch(() => ({ ok: false, token: undefined }));
+
+  return {
+    account: account.ok,
+    token: minted.ok ? minted.token : undefined,
+  };
+}
