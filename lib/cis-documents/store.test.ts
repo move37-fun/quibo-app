@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { MAX_STATEMENT_FILES } from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
 import {
   cisFileMetadata,
   MemoryCisDocumentStore,
   memoryCisDocumentStore,
+  type RecordStatementsInput,
 } from "./store";
 
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
@@ -233,5 +235,78 @@ describe("cisFileMetadata", () => {
     // RAW name here would put a name in the row that addresses no object.
     expect(meta.name).not.toContain("..");
     expect(meta.name).not.toContain("/");
+  });
+});
+
+describe("recordStatements — files-only CIS statements", () => {
+  const input = (over: Partial<RecordStatementsInput> = {}) => ({
+    leadId: "lead-1",
+    sessionId: "sid-1",
+    consent: true,
+    consentAt: new Date().toISOString(),
+    files: [pdf()],
+    ...over,
+  });
+
+  it("accepts a statements-only batch", async () => {
+    const store = new MemoryCisDocumentStore();
+    const res = await store.recordStatements(input());
+    expect(res.ok).toBe(true);
+  });
+
+  it("DOES NOT claim the token — the emailed link keeps working", async () => {
+    // The invariant the whole design rests on. Claiming it here would make
+    // resolveToken report "used", closing the identity door and the repeatable
+    // bank-statement door on the subbie's own link.
+    const store = new MemoryCisDocumentStore();
+    const link = await store.createUploadLink("lead-1");
+    expect(link.ok).toBe(true);
+
+    await store.recordStatements(input());
+
+    const token = link.token as string;
+    expect((await store.resolveToken(token)).status).toBe("valid");
+  });
+
+  it("refuses an empty file set", async () => {
+    const store = new MemoryCisDocumentStore();
+    const res = await store.recordStatements(input({ files: [] }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toBeTruthy();
+  });
+
+  it("refuses more files than the CIS cap", async () => {
+    const store = new MemoryCisDocumentStore();
+    const tooMany = Array.from({ length: MAX_STATEMENT_FILES + 1 }, pdf);
+    const res = await store.recordStatements(input({ files: tooMany }));
+    expect(res.ok).toBe(false);
+  });
+
+  it("refuses a missing session id", async () => {
+    const store = new MemoryCisDocumentStore();
+    const res = await store.recordStatements(input({ sessionId: "  " }));
+    expect(res.ok).toBe(false);
+  });
+
+  it("refuses an unticked consent box", async () => {
+    const store = new MemoryCisDocumentStore();
+    const res = await store.recordStatements(input({ consent: false }));
+    expect(res.ok).toBe(false);
+  });
+
+  it("never logs file contents or the token", async () => {
+    const store = new MemoryCisDocumentStore();
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const link = await store.createUploadLink("lead-1");
+    await store.recordStatements(input());
+    const logged = [...spy.mock.calls, ...errSpy.mock.calls]
+      .flat()
+      .map(String)
+      .join(" ");
+    expect(logged).not.toContain(link.token as string);
+    expect(logged).not.toContain("statement.pdf");
+    spy.mockRestore();
+    errSpy.mockRestore();
   });
 });

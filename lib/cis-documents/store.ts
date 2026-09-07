@@ -14,7 +14,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { MAX_STATEMENT_FILES, UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import {
   isNonEmptyText,
   isValidDob,
@@ -125,6 +125,29 @@ export interface SubmitResult {
   error?: string;
 }
 
+/**
+ * A files-only CIS statement batch from the in-calculator step (Rich's page 4).
+ *
+ * Deliberately carries NO identity: no UTR, NI, name, date of birth or address. Those
+ * are collected once, later, by `prepare_return` for the SA100. Asking for a National
+ * Insurance number before the subbie has seen their refund figure is the thing Rich's
+ * v3.3 pack calls capturing too much.
+ */
+export interface RecordStatementsInput {
+  leadId: string;
+  /** qb_sid at upload time — must match the session stamped on the lead at capture. */
+  sessionId: string;
+  consent: boolean;
+  /** Server-stamped ISO string; never read from the client. */
+  consentAt: string;
+  files: UploadFile[];
+}
+
+export interface RecordStatementsResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface CisDocumentStore {
   /** Mint a single-use, expiring upload link for an existing lead. */
   createUploadLink(leadId: string): Promise<CreateLinkResult>;
@@ -132,6 +155,18 @@ export interface CisDocumentStore {
   resolveToken(token: string): Promise<ResolveTokenResult>;
   /** Accept a completed submission: validate, upload files, encrypt + claim the token. */
   submitCisDocuments(input: SubmitInput): Promise<SubmitResult>;
+
+  /**
+   * Record a files-only statement batch for a lead, from the in-calculator step.
+   *
+   * ⚠️ MUST NOT CLAIM THE TOKEN. It stamps `statements_received_at`, never
+   * `submitted_at`, so `resolveToken` still reports `valid` afterwards and the
+   * subbie's emailed link keeps opening both the CIS submission and the repeatable
+   * bank-statement door. It never writes the identity columns.
+   */
+  recordStatements(
+    input: RecordStatementsInput,
+  ): Promise<RecordStatementsResult>;
 
   /**
    * Resolve an UNEXPIRED upload token to the lead it was minted for, or null.
@@ -195,17 +230,37 @@ function validateSubmission(input: SubmitInput): string | null {
   return validateStatementFiles(input.files);
 }
 
+/** Shape validation for a files-only batch. Never trusts the client's own guard. */
+function validateStatementsOnly(input: RecordStatementsInput): string | null {
+  if (!input.leadId || input.leadId.trim().length === 0) {
+    return "A lead id is required.";
+  }
+  if (!input.sessionId || input.sessionId.trim().length === 0) {
+    return "We couldn't match this upload to your session. Please start again.";
+  }
+  if (!input.consent) {
+    return "Please tick the box so we can store and check your statements.";
+  }
+  return validateStatementFiles(input.files, MAX_STATEMENT_FILES);
+}
+
 /**
  * In-memory stub. Persists only for the lifetime of the runtime instance — fine for
  * local dev and wiring up the UI; encryption and storage are unavailable here, so it
  * logs and no-ops. NEVER logs UTR / NI / file contents, even in dev.
  */
 export class MemoryCisDocumentStore implements CisDocumentStore {
-  // token -> { used, revoked, leadId } so resolveToken/submit behave during a dev session.
-  // leadId is held so findLeadForUnexpiredToken can answer without a database.
+  // token -> { used, revoked, leadId, statementsReceivedAt } so resolveToken/submit/
+  // recordStatements behave during a dev session. leadId is held so
+  // findLeadForUnexpiredToken can answer without a database.
   private tokens = new Map<
     string,
-    { used: boolean; revoked: boolean; leadId: string }
+    {
+      used: boolean;
+      revoked: boolean;
+      leadId: string;
+      statementsReceivedAt?: string;
+    }
   >();
 
   async createUploadLink(leadId: string): Promise<CreateLinkResult> {
@@ -289,6 +344,28 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
         size: f.size,
       })),
     });
+    return { ok: true };
+  }
+
+  async recordStatements(
+    input: RecordStatementsInput,
+  ): Promise<RecordStatementsResult> {
+    const validationError = validateStatementsOnly(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // No `leads` table here, so the session↔lead binding cannot be checked: the
+    // Supabase implementation owns it, exactly as it owns encryption and storage.
+    // Shape only, and never a log line naming a file or a token.
+    const existing = [...this.tokens.entries()].find(
+      ([, v]) => v.leadId === input.leadId && !v.revoked,
+    );
+    if (existing) {
+      existing[1].statementsReceivedAt =
+        existing[1].statementsReceivedAt ?? input.consentAt;
+      return { ok: true };
+    }
+    const minted = await this.createUploadLink(input.leadId);
+    if (!minted.ok) return { ok: false, error: minted.error };
     return { ok: true };
   }
 }
@@ -552,6 +629,124 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return {
         ok: false,
         error: "Could not save your details. Please try again.",
+      };
+    }
+
+    return { ok: true };
+  }
+
+  async recordStatements(
+    input: RecordStatementsInput,
+  ): Promise<RecordStatementsResult> {
+    const validationError = validateStatementsOnly(input);
+    if (validationError) return { ok: false, error: validationError };
+
+    // Bind the upload to the lead: the leadId (unguessable UUID) is the real secret,
+    // the session match is defence-in-depth. Same check as the bank-statement session
+    // door — see lib/bank-statements/store.ts.
+    const { data: lead, error: leadError } = await this.client
+      .from("leads")
+      .select("id, session_id")
+      .eq("id", input.leadId)
+      .maybeSingle();
+    if (leadError) {
+      console.error("[cis] lead lookup failed", leadError.message);
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
+      };
+    }
+    if (!lead || lead.session_id !== input.sessionId) {
+      return {
+        ok: false,
+        error:
+          "We couldn't match this upload to your session. Please start again.",
+      };
+    }
+
+    // The row to fill: the most recent live link for this lead. Nothing dedupes
+    // unspent tokens, so "most recent unexpired and unrevoked" is the rule — a
+    // web-captured lead has exactly one, minted by provisionCapturedLead.
+    const nowIso = new Date().toISOString();
+    const { data: rows, error: rowError } = await this.client
+      .from("cis_documents")
+      .select("upload_token, files, statements_received_at, consent_at")
+      .eq("lead_id", input.leadId)
+      .is("revoked_at", null)
+      .gt("token_expires_at", nowIso)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (rowError) {
+      console.error("[cis] statements row lookup failed", rowError.message);
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
+      };
+    }
+
+    let token = rows?.[0]?.upload_token as string | undefined;
+    let existingFiles = (rows?.[0]?.files ?? []) as ReturnType<
+      typeof cisFileMetadata
+    >[];
+    let alreadyReceivedAt = rows?.[0]?.statements_received_at as string | null;
+    let alreadyConsentAt = rows?.[0]?.consent_at as string | null;
+
+    // No live link — mint one rather than refusing. The subbie is mid-journey and the
+    // row is only ever a container here; nothing is emailed and no session is granted.
+    if (!token) {
+      const minted = await this.createUploadLink(input.leadId);
+      if (!minted.ok || !minted.token) {
+        return {
+          ok: false,
+          error: "Could not process your upload. Please try again.",
+        };
+      }
+      token = minted.token;
+      existingFiles = [];
+      alreadyReceivedAt = null;
+      alreadyConsentAt = null;
+    }
+
+    // Upload sequentially to bound Worker memory (128MB). upsert:true keeps a retry
+    // idempotent per filename, which is why the metadata below dedupes by path.
+    const stored = [...existingFiles];
+    for (const file of input.files) {
+      const path = `${input.leadId}/${token}/${sanitiseFilename(file.name)}`;
+      const { error: uploadError } = await this.client.storage
+        .from(BUCKET)
+        .upload(path, file.bytes, { contentType: file.type, upsert: true });
+      if (uploadError) {
+        // Message only — never a path, never the token.
+        console.error("[cis] statement upload failed", uploadError.message);
+        return {
+          ok: false,
+          error: "Couldn't upload one of your files. Please try again.",
+        };
+      }
+      const meta = cisFileMetadata(file, path);
+      // APPEND, deduped by path. The identity-bearing submit replaces this array
+      // wholesale because it owns the whole batch; this step can run twice (skip,
+      // then come back), and replacing would drop the first batch's metadata while
+      // its objects stay in the bucket.
+      if (!stored.some((f) => f.path === meta.path)) stored.push(meta);
+    }
+
+    // `statements_received_at` answers "when did documents FIRST arrive", so it is
+    // stamped once. `submitted_at` is deliberately untouched: stamping it would claim
+    // the token and shut the subbie's own link.
+    const { error: updateError } = await this.client
+      .from("cis_documents")
+      .update({
+        files: stored,
+        statements_received_at: alreadyReceivedAt ?? input.consentAt,
+        consent_at: alreadyConsentAt ?? input.consentAt,
+      })
+      .eq("upload_token", token);
+    if (updateError) {
+      console.error("[cis] statements not recorded", updateError.message);
+      return {
+        ok: false,
+        error: "Could not process your upload. Please try again.",
       };
     }
 
