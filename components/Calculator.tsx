@@ -13,6 +13,7 @@ import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
+import { CisStatementUploadForm } from "@/components/cis-documents/CisStatementUploadForm";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { FileHelpIntro } from "@/components/file-help/FileHelpIntro";
 import { HmrcBoxGuide } from "@/components/file-help/HmrcBoxGuide";
@@ -586,15 +587,29 @@ export function Calculator({
             // done screen is allowed to promise.
             setUploadToken(token ?? null);
             setAccountReady(account);
-            // Continue into the concierge bank-statement upload step; if we somehow
-            // got no lead id back, skip straight to done (the upload can't be bound).
-            if (id) setStep("upload");
+            // Continue into the CIS statement upload (Rich's page 4), which continues
+            // to the bank-statement step; if we somehow got no lead id back, skip
+            // straight to done (neither upload can be bound).
+            if (id) setStep("cis");
             // The freshly received outcome, not the state set two lines above —
             // that state is not visible until the next render. Both are falsy on
             // this branch (no id ⇒ nothing was provisioned), which is exactly why
             // no prompt may be recorded here.
             else goToDone({ accountReady: account, token: token ?? null });
           }}
+        />
+      )}
+
+      {step === "cis" && leadId && (
+        <CisStatementUploadForm
+          leadId={leadId}
+          // Read from the cookie, not from state: this step is reachable by a RESTORE
+          // after a reload, and resume persists `leadId` but not the session id, so
+          // state would be empty on that path. Capture already minted it.
+          sessionId={getOrCreateFunctionalSessionId()}
+          // Rich's order — CIS statements, then bank statements.
+          onDone={() => setStep("upload")}
+          onSkip={() => setStep("upload")}
         />
       )}
 

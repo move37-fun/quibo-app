@@ -568,7 +568,11 @@ describe("Calculator — filing_route_chosen", () => {
 });
 
 /**
- * Drive a REAL capture through to the done screen.
+ * Drive a REAL capture through to the CIS step, stopping there.
+ *
+ * Split out of `captureThenSkipToDone` (below) so the same capture drive can be
+ * reused by a test that wants to land on "cis" itself, without also performing the
+ * two skip clicks that walk past both upload steps to "done".
  *
  * The restore-based `skipUploadToDone` in the describe below cannot be used for the
  * sign-in-link tests: it rehydrates from sessionStorage, and the upload token
@@ -576,7 +580,7 @@ describe("Calculator — filing_route_chosen", () => {
  * Calculator.tsx). Only a genuine capture response carries the token and the
  * account flag, and without both the button is not rendered at all.
  */
-async function captureThenSkipToDone(
+async function captureThenCisStep(
   over: {
     /** What POST /api/leads answers — the token and account flag come from here. */
     captureResponse?: Record<string, unknown>;
@@ -626,6 +630,27 @@ async function captureThenSkipToDone(
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", { name: /send me my exact figure/i }),
+    );
+  });
+  return fetchMock;
+}
+
+/**
+ * Drive a REAL capture through to the done screen.
+ *
+ * Awaits `captureThenCisStep` (the capture itself, landing on "cis") and then
+ * performs the two "I'll do this later" clicks needed to walk past both upload
+ * steps — the CIS one, then the bank-statement one — to "done". The CIS form's
+ * skip button carries the same text as the bank form's, so the same query
+ * resolves each in turn.
+ */
+async function captureThenSkipToDone(
+  over: Parameters<typeof captureThenCisStep>[0] = {},
+) {
+  const fetchMock = await captureThenCisStep(over);
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /i'll do this later/i }),
     );
   });
   await act(async () => {
@@ -767,6 +792,13 @@ describe("Calculator — account prompt events", () => {
  * real capture rather than restoring one.
  */
 describe("Calculator — the done screen's sign-in link", () => {
+  it("sends a captured lead to the CIS step, not straight to the bank upload", async () => {
+    // Rich's order: CIS statements (page 4) come before bank statements (page 5).
+    // Uses the capture half of captureThenSkipToDone and stops before the skips.
+    await captureThenCisStep();
+    expect(screen.getByText(/send us your CIS statements/i)).toBeTruthy();
+  });
+
   it("posts the upload token to the sign-in-link route", async () => {
     const fetchMock = await captureThenSkipToDone();
     await pressSignInLink();

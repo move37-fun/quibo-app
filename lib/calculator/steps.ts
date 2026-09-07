@@ -24,12 +24,19 @@
 // "declaration" sits BETWEEN "file_help" and "prepare_return": the subbie must confirm the
 // four fixed declaration statements (DeclarationGate) before we prepare the return. Same
 // gating as "prepare_return"; the /api/prepared-return route re-checks the confirmation.
+// "cis" is the CIS statement upload, reached FROM "capture": the monthly payment and
+// deduction statements for the tax year (Rich's page 4). Files only — no UTR/NI/DOB,
+// which components/cis-documents/CisUploadForm.tsx collects on the tokenised link
+// instead — and skippable, like "upload". Note "upload" is the BANK-statement step
+// (Rich's page 5) and keeps that name; renaming it would churn clampStep, resume and
+// every live ?step=upload URL for no behavioural gain.
 export const CALC_STEPS = [
   "input",
   "result",
   "vat",
   "region",
   "capture",
+  "cis",
   "upload",
   "done",
   "file_help",
