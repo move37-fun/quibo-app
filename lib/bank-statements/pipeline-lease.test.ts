@@ -231,8 +231,13 @@ function singleFilterResult(result: Record<string, unknown>) {
   return { eq: terminal, gte: terminal };
 }
 
+/**
+ * The lead-batches read chains a third call, `.limit(200)` — the truncation
+ * tripwire — after `.eq().gte()`, so the stub must carry the chain one link
+ * further than `singleFilterResult`'s two-deep shape.
+ */
 function doubleFilterResult(result: Record<string, unknown>) {
-  return { eq: () => ({ gte: async () => result }) };
+  return { eq: () => ({ gte: () => ({ limit: async () => result }) }) };
 }
 
 /** Sets up the three reads countPipelineClaims makes, in call order: batch total,
@@ -300,6 +305,67 @@ describe("countPipelineClaims", () => {
       batchesForLeadToday: 1,
       stepsToday: 22,
     });
+  });
+
+  it.each([
+    ["stepsForBatch", "count: null with no error on the batch total"],
+    ["stepsToday", "count: null with no error on the 24h total"],
+  ] as const)(
+    "returns null, never zero-filling %s, on a null count with a FALSY error",
+    async (which, _label) => {
+      // `count: "exact"` should never return null alongside a falsy error — the
+      // error branch above should always have fired first — but IF it ever does,
+      // `?? 0` would zero-fill a spend ceiling exactly when the read is unhealthy,
+      // which is the one thing this module's header forbids. This is the
+      // defensive backstop for that shouldn't-happen case, not the primary path.
+      const nullNoError = singleFilterResult({ count: null, error: null });
+      const ok = singleFilterResult({ count: 0, error: null });
+      const okData = doubleFilterResult({ data: [], error: null });
+
+      select
+        .mockReturnValueOnce(which === "stepsForBatch" ? nullNoError : ok)
+        .mockReturnValueOnce(okData)
+        .mockReturnValueOnce(which === "stepsToday" ? nullNoError : ok);
+
+      await expect(
+        countPipelineClaims(parseClaim.batchId, parseClaim.leadId),
+      ).resolves.toBeNull();
+    },
+  );
+
+  it("logs a tripwire, but still returns a count, when the lead-batches read hits the 200-row limit", async () => {
+    // A silent PostgREST truncation carries error: null, so under-counting distinct
+    // batches here would RELAX the per-lead ceiling with nothing else to notice —
+    // fail-open, same class as the null-count case above. The console.error is
+    // what turns that silent truncation into a visible one; it does not itself
+    // stop the pipeline; every insert is bounded well under 200 rows by the caps
+    // (see the comment on `.limit(200)`), so reaching the limit at all is the
+    // signal worth surfacing.
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      batch_id: `batch-${i}`,
+    }));
+
+    select
+      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }))
+      .mockReturnValueOnce(doubleFilterResult({ data: rows, error: null }))
+      .mockReturnValueOnce(singleFilterResult({ count: 1, error: null }));
+
+    const result = await countPipelineClaims(
+      parseClaim.batchId,
+      parseClaim.leadId,
+    );
+
+    expect(result).toEqual({
+      stepsForBatch: 1,
+      batchesForLeadToday: 200,
+      stepsToday: 1,
+    });
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[pipeline] lead claim rows hit the read limit; count may be truncated",
+      expect.objectContaining({ batchId: parseClaim.batchId }),
+    );
+    errorSpy.mockRestore();
   });
 
   it("returns null, never a zero-filled count, when Supabase is unconfigured", async () => {
