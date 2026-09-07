@@ -87,10 +87,13 @@ export type TrackEvent =
   // and declined" from "was never offered" — the distinction the pre-committed
   // decision rule turns on, and one that no table count can recover after the fact.
   | "account_prompt_shown"
-  // Fires on the CLICK, before /signup has loaded, so it measures intent to
-  // register rather than a completed signup — the same relationship
-  // filing_route_chosen's "post" has to a delivered PDF. Survives the navigation
-  // because the default tracker POSTs with `keepalive`.
+  // Fires on the CLICK, before the sign-in-link request (POST
+  // /api/upload/sign-in-link) resolves, so it measures intent to register
+  // rather than a completed signup — the same relationship filing_route_chosen's
+  // "post" has to a delivered PDF. The click no longer navigates anywhere (it
+  // used to go to /signup); the default tracker still sets `keepalive`
+  // unconditionally on every event, but that property isn't what this one needs
+  // any more.
   | "account_prompt_clicked"
   // A customer turned two-step sign-in on or off, and a failed challenge.
   //
