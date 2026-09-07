@@ -140,23 +140,43 @@ from a lead cannot find it — there is nothing to start from." Provisioning str
 after a successful insert means a failed capture leaves nothing behind, so the web
 path never contributes to that residue.
 
-### 4.2 Provision only on a genuinely new lead
+### 4.2 Provision once per inserted row — which is all "mint once" needs here
 
-`getLeadStore().save()` already distinguishes an insert from a duplicate (the
-`duplicateEvidenceRef` / `status: "duplicate"` shape `intake.ts` consumes). Page 3
-provisions **only** when a row was inserted.
+Page 3 provisions when, and only when, `save()` reports a successful insert
+(`ok: true` with an `id`). That single condition is the whole rule.
 
-That is what makes minting idempotent without adding a lead→token lookup to
-`CisDocumentStore`. The existing interface goes token→lead
+**Corrected 7 Sep 2026, before implementation.** An earlier draft of this section
+claimed the duplicate signal was what made minting idempotent — that `save()`
+"distinguishes an insert from a duplicate (the `duplicateEvidenceRef` shape
+`intake.ts` consumes)". That is true of the Facebook path and **false here**.
+`duplicateEvidenceRef` fires on the `leads_consent_evidence_ref_key` violation, and
+`consentEvidenceRef` is set only by the lead-form and cohort-import writers — the
+`Lead` docstring says so in as many words ("Absent for web captures, where this row is
+itself the record"), and `app/api/leads/route.ts` never sets it. So on this path
+there is no duplicate branch to consume: **web capture has no dedupe at all**, and
+every submission inserts a new row.
+
+The invariant still holds, for a simpler reason than the one first given. Provisioning
+per successful insert mints exactly **one token per `leads` row**, and "at most one
+live token per lead" is the invariant CLAUDE.md's rule protects — revocation is defined
+against a lead's doors, so two tokens on *one* lead is the case that breaks it. That
+case cannot arise here.
+
+It also means no lead→token lookup is needed. `CisDocumentStore` goes token→lead
 (`findLeadForUnexpiredToken`), not lead→token, so the alternative would be a new store
-method plus its in-memory stub, to answer a question we can avoid asking.
+method plus its in-memory stub to answer a question this rule never has to ask.
 
-**Trade-off, stated:** a lead captured before this change, or one that re-captures,
-gains neither an account nor a token from this path. That is exactly today's
-behaviour for those leads rather than a regression, and it is separately fixable (a
-backfill, or the store lookup above) if it turns out to matter. It is not fixed here
-because the safe-but-lossy direction is the right one to default to when the failure
-mode of the other direction is a second undismissable door.
+**What this does mean, stated plainly:** a subbie who captures twice through the web
+form gets two `leads` rows, one account (idempotent, so the second capture reuses it)
+and **two tokens, one per row**. Duplicate web leads are pre-existing behaviour that
+this change does not introduce — but giving each of them a 90-day door is new. Each
+door opens its own lead, so neither is a route into the other's data, and staff
+revocation still works per lead. If duplicate captures turn out to be common in
+practice, the fix is dedupe at capture, not a second rule here.
+
+A lead captured **before** this change gains nothing from this path, since it is only
+reached on insert. That is today's behaviour for those leads rather than a regression,
+and it is separately fixable by backfill if it matters.
 
 ### 4.3 Provisioning failure must never fail the capture
 
