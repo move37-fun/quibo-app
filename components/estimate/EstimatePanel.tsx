@@ -133,9 +133,19 @@ function EstimatePanel({
           {/* THE ACCOUNT MOMENT (campaign-3 decision 4). Rich's abandonment worry was
               that nobody ever logs in, so "if I come back will this still be there?"
               has no answer on screen — and half an hour of uploading is exactly what
-              someone won't risk twice. The account already exists (createCustomerAccount
-              runs at lead-form intake, lib/lead-form/intake.ts), so this TELLS them
+              someone won't risk twice. The account already exists, so this TELLS them
               rather than asking them to sign up.
+
+              BOTH CAPTURE PATHS NOW CREATE IT, so do not read the claim as naming a
+              path. `createCustomerAccount` used to have a single call site — the
+              Facebook lead-form intake (lib/lead-form/intake.ts), which is how this
+              page's visitors are invited (its WhatsApp link, chosen there by whether a
+              monthly pay was declared). Since 7 Sep 2026 the calculator's own web
+              capture provisions the account too, after the insert
+              (lib/leads/provision.ts, from app/api/leads). The sentence below stays
+              true either way — and it has to, because the tokens are interchangeable:
+              nothing links a web capture here, but a web-minted token resolves on this
+              page perfectly well, with `declared` simply null.
 
               EVERY CLAIM HERE IS SCOPED TO SOMETHING DURABLE, and the scoping is the
               point. The link is real: UPLOAD_TOKEN_TTL_HOURS is 2160h / 90 days

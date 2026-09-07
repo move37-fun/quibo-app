@@ -8,8 +8,10 @@
  * WHY IT EXISTS. docs/signup-gate-position.md committed a decision rule before
  * the data existed, so that the batch settles where the signup gate sits without
  * re-running the argument. That only works if the numbers are read the same way
- * twice. Each of the traps below has already produced one wrong reading, so each
- * is enforced here rather than left to whoever writes the query next time:
+ * twice. Traps 1–3 below have each already produced one wrong reading, so each is
+ * enforced here rather than left to whoever writes the query next time. Trap 4 is a
+ * different animal — it invalidates the rule's QUESTION rather than the arithmetic,
+ * so it can only be printed, not enforced:
  *
  *   1. THE EVENTS COUNT FROM THE DEPLOY, NOT FROM WHEN THE ADS SWITCHED ON, and
  *      neither is backfillable. The conversion window therefore starts at the
@@ -23,6 +25,16 @@
  *      are not customers. `payments` and `return_authorisations` likewise do not
  *      start at 0 — each holds one rehearsal row — so anyone counting off a raw
  *      count(*) over-reports by one.
+ *   4. ⚠️ THE CAPTURE → ACCOUNT RATIO NO LONGER MEASURES INTENT (7 Sep 2026), so
+ *      the pre-committed rule's verdict is VOID. `POST /api/leads` provisions the
+ *      account on every successful insert (lib/leads/provision.ts), with no subbie
+ *      action in between, so the ratio trends to ~100% by construction and the
+ *      lookup will keep answering "not the constraint" whatever anyone does. The
+ *      surviving intent signal is `account_prompt_shown` → `account_prompt_clicked`,
+ *      which this script also prints. Unlike traps 1–3 this one CANNOT be enforced
+ *      in code — the numbers are all correct, it is the question that changed — so
+ *      it is printed beside every verdict instead. The rule NEEDS RE-DECIDING BY A
+ *      HUMAN before the next batch is read; see docs/signup-gate-position.md.
  *
  * ⚠️ IT PRINTS THE HOST IT READ, and you must check it. The secret is
  * per-environment, and a confident answer off quibo-test says nothing whatever
@@ -336,11 +348,30 @@ async function main(): Promise<void> {
   // ── The lookup ───────────────────────────────────────────────────────────
   const reading = readBatch(converted.length, captured.length);
   console.log("\n══ Pre-committed rule ═════════════════════════════════════");
+  // THE VERDICT IS PRINTED WITH ITS OWN REFUTATION, and deliberately after it.
+  // Since 7 Sep 2026 the capture → account ratio is manufactured by the code rather
+  // than chosen by the subbie, so a bare `shipsNext` line reads as a confident
+  // recommendation off a structurally ~100% number. The caveat lives here, not only
+  // in docs/signup-gate-position.md, because nobody reads a doc before running an
+  // npm script. Nothing computed above changed — only what we say about it.
+  console.log(
+    "⚠️  VOID SINCE 7 SEP 2026 — DO NOT ACT ON THE VERDICT BELOW.\n" +
+      "   POST /api/leads now provisions the account on every successful insert\n" +
+      "   (lib/leads/provision.ts), with no subbie action in between, so capture →\n" +
+      "   account trends to ~100% for captures after that date, whatever the funnel\n" +
+      "   does, so the rule will keep answering 'not the constraint'. A window that\n" +
+      "   SPANS the deploy blends both regimes, which is worse than either — and\n" +
+      "   comparing this reading with a pre-7-Sep one measures the code change.\n" +
+      "   The surviving intent signal is account_prompt_shown → account_prompt_clicked\n" +
+      "   in the funnel block above. The rule NEEDS RE-DECIDING BY A HUMAN before the\n" +
+      "   next batch is read — docs/signup-gate-position.md.\n",
+  );
   console.log(`Verdict    : ${reading.verdict}`);
   console.log(`Reading    : ${reading.reading}`);
   console.log(`Ships next : ${reading.shipsNext}`);
   console.log(
-    "\nThis is a LOOKUP in docs/signup-gate-position.md, not a fresh argument.",
+    "\nThis is a LOOKUP in docs/signup-gate-position.md, not a fresh argument —\n" +
+      "and that document now records the rule as void; see the warning above.",
   );
   if (!deployedAt) {
     console.log(

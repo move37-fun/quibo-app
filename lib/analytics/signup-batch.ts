@@ -1,6 +1,22 @@
 /**
  * Reading the batch of ten against the PRE-COMMITTED decision rule.
  *
+ * ⚠️ THE RULE THIS LOOKS UP IS VOID AS OF 7 SEP 2026, AND THIS MODULE STILL
+ * COMPUTES IT. Nothing here is wrong — the band edges below are exactly the rule's
+ * — but the QUANTITY fed in stopped measuring what the rule was about. The metric
+ * is capture → account, and web capture now provisions the account itself:
+ * `POST /api/leads` calls `provisionCapturedLead` on every successful insert
+ * (app/api/leads/route.ts → lib/leads/provision.ts), with no subbie action in
+ * between. So the ratio trends to ~100% by construction, `readBatch` will keep
+ * returning `not_the_constraint`, and comparing a reading now against a pre-7-Sep
+ * one measures the code change rather than behaviour. The surviving intent signal
+ * is `account_prompt_shown` → `account_prompt_clicked`. The full notice, and the
+ * fact that the rule NEEDS RE-DECIDING BY A HUMAN before the next batch is read,
+ * are in docs/signup-gate-position.md; scripts/read-signup-batch.mts prints the
+ * caveat alongside every verdict, since nobody reads a doc before running a script.
+ * Left computing rather than removed so a reading taken before that date can still
+ * be reproduced exactly.
+ *
  * The rule lives in docs/signup-gate-position.md and was written BEFORE the data
  * existed, precisely so that reading it is a lookup rather than a fresh argument.
  * This module is that lookup, in code, so the boundaries cannot drift in the

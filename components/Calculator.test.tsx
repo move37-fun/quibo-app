@@ -675,8 +675,8 @@ describe("Calculator — account prompt events", () => {
   });
 
   it("records NO prompt when accounts are dark, because none is rendered", async () => {
-    // CUSTOMER_DASHBOARD_ENABLED unset means DoneStep renders no account link at
-    // all. Recording a "shown" there would invent a denominator: every one of
+    // CUSTOMER_DASHBOARD_ENABLED unset means DoneStep renders no sign-in-link CTA
+    // at all. Recording a "shown" there would invent a denominator: every one of
     // those visitors would count as having declined an offer never made.
     await skipUploadToDone(false);
 
@@ -710,7 +710,7 @@ describe("Calculator — account prompt events", () => {
     expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
   });
 
-  it("records the click when the subbie takes the account link", async () => {
+  it("records the click when the subbie presses the sign-in-link button", async () => {
     await captureThenSkipToDone();
     await pressSignInLink();
 

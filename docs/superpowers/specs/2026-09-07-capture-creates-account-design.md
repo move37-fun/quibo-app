@@ -272,3 +272,55 @@ Minting the token at capture is what makes Rich's pages 4–5 reachable for a we
 at all. Bank statements additionally already have `qb_sid` as an ownership proof
 (minted at capture, functional, strictly necessary), so the token is what adds the CIS
 door and what survives the tab closing.
+
+### 6.5 `POST /api/leads` is public and now does two privileged writes — accepted, unmitigated
+
+The route is unauthenticated, has **no rate limit and no captcha**, and each request now
+performs two service-role writes: `auth.admin.createUser` and a `cis_documents` insert
+whose 90-day token is returned to the caller. Recorded here rather than closed: **no
+mitigation is added in this change.**
+
+**Two thirds of this is pre-existing**, and saying otherwise would overstate the change:
+
+- Anyone could already create an `auth.users` row for any address they liked, by typing it
+  into `/signup` — which pins `shouldCreateUser: true` precisely so that it does.
+- The bank-statement bucket was already writable by an anonymous visitor who worked the
+  calculator and captured — `bank_statement_uploads` accepts a `qb_sid` session as its
+  ownership proof, so no token was needed for that door either.
+
+**What is genuinely new is two things**, and both are about the shape of the artefact
+rather than its existence:
+
+1. **Silent creation of email-confirmed rows for arbitrary addresses.** `/signup` sends a
+   magic link, so the address owner learns immediately that something was done in their
+   name and can ignore it. Provisioning at capture sends nothing at all (§2.2 — the
+   30/hour cap shared with staff `/login`), and `createCustomerAccount` passes
+   `email_confirm: true`, so the row lands looking settled with the owner never informed.
+   The flag suppresses mail and nothing more — nothing in the app reads
+   `email_confirmed_at` — but it is the line that would have to change first if anything
+   ever started treating it as proof of ownership.
+2. **A headless, 90-day, tab-independent credential for the CIS door, obtainable with one
+   unauthenticated POST.** Previously a CIS upload link took an admin action, an ops step,
+   or a Meta lead arriving through the intake automation. The bank-statement door's
+   `qb_sid` alternative is a cookie in one browser and dies with the tab; this token is
+   90 days (`UPLOAD_TOKEN_TTL_HOURS` = 2160) and works from anywhere. A scripted caller
+   can mint one per POST, and §4.2's mint-once rule bounds it to one live token *per lead
+   row*, not per attacker.
+
+**Why it is accepted for now.** The writes are bounded by what the caller already supplies
+— an address they typed and a lead row they created — so the abuse is junk rows and
+tokens onto junk leads, not access to anyone else's data. `findLeadForUnexpiredToken`
+scopes every token to its own lead, and revocation already covers both doors (§6.3).
+GoTrue's own limits blunt the auth half, and provisioning is best-effort, so hitting them
+degrades to leads with no account rather than to failed captures. The cost of a wrong
+mitigation is also asymmetric: this route is the campaign's front door, and a captcha or
+a limit tuned badly loses real leads, which is the failure this whole branch exists to
+avoid.
+
+**The mitigation if it is wanted** is rate limiting or a captcha **on this route** — not a
+change to provisioning, which is downstream of the request being accepted. It is being
+**surfaced to Gabriel** as a decision rather than taken here: the review that raised it
+scoped it explicitly as record-don't-fix, and adding a limiter to the capture endpoint is
+a product call about lead loss, not a code cleanup. Two things to watch for if it is left
+open: `auth.users` growth that no cohort can explain, and `cis_documents` rows whose lead
+never uploads anything.

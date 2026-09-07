@@ -641,9 +641,17 @@ export function Calculator({
           // Fired here, not in DoneStep: that file may not call track(), and the
           // payload needs trade/town it never receives — the same reason
           // file_help_opened and prepared_return_opened are fired from this
-          // component. Not de-duplicated: a subbie who comes back and clicks
-          // again really did choose the account twice, and the "shown" event is
-          // the once-per-session denominator these are read against.
+          // component.
+          //
+          // NO GUARD IS NEEDED HERE, because DoneStep only calls this on a FIRST
+          // press: `sent` replaces the button, `sending` disables it, and
+          // `rateLimited`/`error` keep it but no longer report, since their copy
+          // asks the subbie to try again. So a rate-limited hour cannot push this
+          // numerator past the once-per-session `account_prompt_shown` it is read
+          // against. No ref is needed on top of that: within one calculator session
+          // the button is unreachable once `sent`, and a RELOAD loses the upload
+          // token, so the CTA is not drawn at all — which is also why `shown` stays
+          // silent there. The guard's whole practical effect is the retry.
           onAccountPrompt={() => {
             track(
               "account_prompt_clicked",

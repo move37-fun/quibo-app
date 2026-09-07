@@ -79,9 +79,15 @@ npm run check:subprocessors           # Render trust.anthropic.com/subprocessors
 npm run check:subprocessors -- --write # Re-baseline after an ACCEPTED change, then commit it.
 
 # Signup-gate batch reading (ops) — READ-ONLY; prints the host + environment it read
-npm run read:signup-batch            # Read capture→account against the PRE-COMMITTED rule in
-                                     # docs/signup-gate-position.md. Window defaults to the
-                                     # instrumentation deploy (page_view / account_prompt_shown
+# ⚠️ ITS HEADLINE METRIC IS VOID SINCE 7 SEP 2026 and the script says so in its own output:
+# capture→account no longer measures intent, because POST /api/leads provisions the account on
+# every successful insert, so the ratio trends to ~100% by construction. The pre-committed rule
+# in docs/signup-gate-position.md needs RE-DECIDING BY A HUMAN before the next batch is read.
+# The surviving intent signal is account_prompt_shown → account_prompt_clicked, which the
+# script also prints. The funnel counts and the exclusions below are all still sound.
+npm run read:signup-batch            # Read capture→account against the (now void) PRE-COMMITTED
+                                     # rule in docs/signup-gate-position.md. Window defaults to
+                                     # the instrumentation deploy (page_view / account_prompt_shown
                                      # are NOT backfillable); excludes the imported July cohort
                                      # and internal rows, which were never offered an account.
 npm run read:signup-batch -- --since 2026-08-24 --window-days 7

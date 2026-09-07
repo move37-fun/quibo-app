@@ -15,7 +15,48 @@ paths:
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the
 > matching files, instead of in every session.
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`, and `Lead.taxYear` is **required at the type level** (see below). The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()`. The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore`. `getLeadStore()` (server-side) returns the right implementation: a `SupabaseLeadStore` (inserts into the `leads` table via the service-role client) when Supabase is configured, otherwise the `memoryLeadStore` in-memory stub for local dev/tests — call sites never branch on the implementation. Both require `consent`, and `Lead.taxYear` is **required at the type level** (see below). The capture form POSTs to [app/api/leads/route.ts](app/api/leads/route.ts), which calls `getLeadStore().save()` and then provisions the account and upload token (see below). The capture step lives in [components/Calculator.tsx](components/Calculator.tsx) (the three "screens" — landing widget, inputs+result, capture — are steps within that one client component). Schema lives in [supabase/migrations/](supabase/migrations/); see [docs/deployment.md](docs/deployment.md) for the live/test project setup.
+
+### Capture also creates the account and mints the upload token (since 7 Sep 2026)
+
+`POST /api/leads` no longer ends at the insert. On `result.ok && result.id` it calls
+[provisionCapturedLead](../../lib/leads/provision.ts), which does two things and returns
+what it managed: `createCustomerAccount` ([lib/auth/customer-account.ts](../../lib/auth/customer-account.ts))
+for the Supabase auth account, and `getCisDocumentStore().createUploadLink(leadId)` for a
+90-day upload token (`UPLOAD_TOKEN_TTL_HOURS` = 2160, [config/uploads.ts](../../config/uploads.ts)).
+The 201 body carries `account: boolean` plus `token` when one was minted; the done screen
+promises "your account is ready" off that flag and draws its "Email me a sign-in link →"
+button only with both. Rich, 4 Sep 2026: *"doing this creates their account"*.
+
+Four properties, each of which a change here can quietly break:
+
+- **STRICTLY AFTER THE INSERT** — the reverse of [lib/lead-form/intake.ts](../../lib/lead-form/intake.ts),
+  which creates the account *first*. That order is the documented cause of the orphan
+  `auth.users` residue in [lib/privacy/erasure-map.ts](../../lib/privacy/erasure-map.ts):
+  a save failure there leaves an auth row no erasure request starting from a lead can find.
+  Running after a successful insert means a failed capture leaves nothing behind.
+- **BEST-EFFORT, NEVER FATAL** — `provisionCapturedLead` never throws and reports failure
+  in its result, so a GoTrue outage or rate-limit still returns **201** for the saved lead.
+  A lead is what the campaign paid for; losing one to provision it by hand would be worse.
+  The route's `?? false` on `account` is load-bearing for the same reason — there is no
+  third state for "unknown", and the screen may not claim an account it cannot name.
+- **NO SESSION IS MINTED** — a session granted on a merely typed address would open an
+  existing subbie's claim to anyone who knows their email. `email_confirm: true` on the
+  created user suppresses confirmation mail only; the address is still **never verified**
+  until someone clicks a sign-in link ([docs/signup-gate-position.md](../../docs/signup-gate-position.md)).
+- **NO MAIL IS SENT HERE** — auth email is capped at a measured 30/hour project-wide and
+  shared with staff `/login`, so a busy hour of captures would lock staff out; a link
+  minted at capture would also be dead within the hour. The link is minted on demand by
+  [app/api/upload/sign-in-link](../../app/api/upload/sign-in-link/route.ts) instead.
+
+⚠️ **The token is the CREDENTIAL.** It is returned to the browser that captured and must
+never be logged or put in audit metadata from the route. (The in-memory dev stub in
+[lib/cis-documents/store.ts](../../lib/cis-documents/store.ts) does `console.info` it —
+local dev and tests only; the Supabase implementation does not.)
+
+⚠️ **The route is public, unauthenticated and rate-limited by nothing**, and now performs
+two privileged service-role writes per request. Accepted and unmitigated for now — see §6.5
+of [docs/superpowers/specs/2026-09-07-capture-creates-account-design.md](../../docs/superpowers/specs/2026-09-07-capture-creates-account-design.md).
 
 ### The tax year is mandatory (since 12 Aug 2026)
 

@@ -222,6 +222,31 @@ describe("DoneStep — sending the sign-in link", () => {
     expect(onAccountPrompt).toHaveBeenCalledOnce();
   });
 
+  it("does NOT re-report the click when the subbie retries a failed send", () => {
+    // account_prompt_clicked is the gate's NUMERATOR and account_prompt_shown, its
+    // denominator, fires at most once per calculator session. Both `rateLimited`
+    // and `error` deliberately keep the button, and their copy asks the subbie to
+    // try again — so a rate-limited hour would otherwise report several clicks
+    // against one "shown" and let the gate's conversion exceed 100%. The retry is
+    // our copy's own instruction, not a second decision to take the account.
+    for (const signInLinkState of [
+      { kind: "rateLimited" },
+      { kind: "error" },
+    ] as SignInLinkState[]) {
+      const onAccountPrompt = vi.fn();
+      const onSendSignInLink = vi.fn();
+      renderWithLink({ onAccountPrompt, onSendSignInLink, signInLinkState });
+
+      fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
+
+      // The send still happens — the subbie asked for it and there is nothing in
+      // the inbox yet. Only the report is suppressed.
+      expect(onSendSignInLink, signInLinkState.kind).toHaveBeenCalledOnce();
+      expect(onAccountPrompt, signInLinkState.kind).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
   it("says it is sending, and cannot be pressed twice", () => {
     const onSendSignInLink = vi.fn();
     renderWithLink({ onSendSignInLink, signInLinkState: { kind: "sending" } });

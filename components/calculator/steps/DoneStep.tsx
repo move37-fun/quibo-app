@@ -51,9 +51,15 @@ function DoneStep({
   /** Opt into the (future) guided HMRC self-assessment help step. */
   onFileHelp: () => void;
   /**
-   * The subbie took the account link. Reported to the container, which owns every
+   * The subbie took the sign-in-link CTA. Reported to the container, which owns every
    * `track()` call — this file may not make one (see the module doc above), and the
    * payload needs the trade/town this component never receives.
+   *
+   * CALLED ON A FIRST PRESS ONLY (`signInLinkState` is `idle`), never on the retry
+   * that the `rateLimited`/`error` copy invites — see the handler. The state is the
+   * container's, so what "first" spans is the container's business: in the
+   * calculator it is one session, and a reload lands here with no token and no
+   * button at all.
    */
   onAccountPrompt?: () => void;
   /**
@@ -95,14 +101,26 @@ function DoneStep({
       {/* "You're on the list" is mailing-list language and promises nothing, at
           the single most fragile point in the journey — the last campaign lost 29
           of 30 leads after the click, and this is the screen they were left on.
-          The replacement promises the one thing the subbie came for: his number. */}
+          The replacement promises the one thing the subbie came for: his number.
+
+          APOSTROPHES ARE THE LITERAL ’ THROUGHOUT THIS FILE, not `&apos;`. These
+          two paragraphs used to escape theirs while every other line of copy below
+          them did not, so adjacent sentences rendered different glyphs. Literal is
+          the direction to standardise in, never the reverse: an entity in a JSX
+          text node that opens with a space after an expression and wraps onto a
+          second line makes Turbopack drop the leading space and weld two words
+          together in live copy, and Vitest cannot reproduce it (esbuild keeps the
+          space) — see .claude/rules/design-system.md and
+          test/jsx-entity-whitespace.test.ts. Neither node here had that shape, so
+          this is consistency rather than a bug fix; re-escaping would still be a
+          step towards the bug. */}
       <h2 className="mt-4 text-2xl font-bold">
-        Got it — we&apos;ll come back with your number
+        Got it — we’ll come back with your number
       </h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        We&apos;ll be in touch to confirm exactly what you&apos;re owed as a{" "}
-        {trade.name}. Keep your CIS statements handy — they speed things up. If
-        you don&apos;t hear from us, check your spam folder.
+        We’ll be in touch to confirm exactly what you’re owed as a {trade.name}.
+        Keep your CIS statements handy — they speed things up. If you don’t hear
+        from us, check your spam folder.
       </p>
 
       {/* PERSISTENCE, STATED — and only as far as it is TRUE of this capture.
@@ -164,6 +182,8 @@ function DoneStep({
         report is the numerator the once-per-session account_prompt_shown is read
         against, so sending without reporting would leave the gate reading zero.
 
+        BUT ONLY A FIRST PRESS REPORTS — see the `idle` guard on the handler.
+
         AND IT IS PRESSABLE AT MOST ONCE PER SENT LINK — see the branch below.
       */}
       {accountsEnabled &&
@@ -199,7 +219,16 @@ function DoneStep({
               className="w-full mt-3"
               disabled={signInLinkState.kind === "sending"}
               onClick={() => {
-                onAccountPrompt?.();
+                // REPORTED ON A FIRST PRESS ONLY, and the asymmetry with the send
+                // beneath it is the point. `account_prompt_clicked` is the gate's
+                // numerator and `account_prompt_shown` — its denominator — fires at
+                // most once per calculator session, so counting a retry would let the
+                // conversion rate exceed 100%. `rateLimited` and `error` deliberately
+                // keep the button and their copy asks the subbie to try again, so a
+                // rate-limited hour is our own copy being followed, not a second
+                // decision to take the account. The SEND is unconditional: nothing
+                // is waiting in the inbox yet, so the retry must actually retry.
+                if (signInLinkState.kind === "idle") onAccountPrompt?.();
                 onSendSignInLink();
               }}
             >

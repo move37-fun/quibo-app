@@ -37,7 +37,16 @@ export interface ProvisionResult {
    * The upload token, when one was minted. Absent when minting failed.
    *
    * ⚠️ THE TOKEN IS THE CREDENTIAL. It may be returned to the browser that just
-   * captured, and must never be logged or put in audit metadata.
+   * captured, and must never be logged or put in audit metadata — with one carve-out
+   * that would otherwise falsify the absolute from inside this very call: the
+   * in-memory dev stub this function invokes DOES log it
+   * (`memoryCisDocumentStore.createUploadLink` → `console.info("[cis] upload link
+   * minted (stub, not persisted)")`, lib/cis-documents/store.ts). That stub only
+   * exists where Supabase is unconfigured — local dev and tests — and the token it
+   * prints is one it never persisted, so nothing it logs is a live credential. The
+   * `SupabaseCisDocumentStore` implementation, which is what runs in staging and
+   * production, logs nothing of the sort. The prohibition governs OUR code and every
+   * real path; do not read the stub as licence to relax it.
    */
   token?: string;
 }

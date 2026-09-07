@@ -5,12 +5,21 @@
  * WHY THIS EXISTS. `/upload/[token]` was a cul-de-sac: its only way onward asked
  * the subbie to type their email into /signup and wait for mail. This removes the
  * typing — the token already identifies the lead, so we send to the address we
- * already hold. See lib/auth/customer-account.ts, which pre-creates the account at
- * Facebook lead-form intake for exactly this route to use later.
+ * already hold. See lib/auth/customer-account.ts, which pre-creates the account for
+ * exactly this route to use later.
  *
- * ON DEMAND, NEVER AT INTAKE. Supabase magic links expire in about an hour and
- * subbies reply in days, so a link minted when the Facebook form was submitted
- * would be dead before it was tapped.
+ * BOTH CAPTURE PATHS PRE-CREATE IT (since 7 Sep 2026). It used to be the Facebook
+ * lead-form intake alone (lib/lead-form/intake.ts); the calculator's own web capture
+ * now provisions the account and the upload token too, after the insert
+ * (lib/leads/provision.ts, from app/api/leads). Nothing about this route changes —
+ * it is still authenticated by the token and still refuses to create anything — but
+ * the population it can send to is now every captured lead, not only Meta's.
+ *
+ * ON DEMAND, NEVER AT INTAKE OR CAPTURE. Supabase magic links expire in about an
+ * hour and subbies reply in days, so a link minted when the Facebook form was
+ * submitted — or when the calculator's capture step was — would be dead before it
+ * was tapped. Web capture has a second reason not to send: auth email is capped at
+ * 30/hour project-wide and shared with staff /login.
  *
  * EMAIL, NOT WHATSAPP — Gabriel's decision, 2026-08-28. A session opens the
  * dashboard (UTR, NI number, date of birth, address, bank details, prepared
@@ -37,19 +46,30 @@
  *      its own `rate_limited` error string rather than folding into the generic
  *      failure.
  *
- * `shouldCreateUser: false` — the account was created at lead intake. If it
- * somehow does not exist, sending nothing is correct: this endpoint is
- * authenticated only by a forwardable upload link, so it must never CREATE an
- * account (unlike /signup, which exists precisely to do that).
+ * `shouldCreateUser: false` — the account was created at capture or intake, by
+ * whichever path the lead came in through. If it somehow does not exist, sending
+ * nothing is correct: this endpoint is authenticated only by a forwardable upload
+ * link, so it must never CREATE an account (unlike /signup, which exists precisely
+ * to do that). ⚠️ Web capture makes that "somehow" REAL rather than theoretical:
+ * `provisionCapturedLead` is best-effort and never throws, so a GoTrue outage saves
+ * the lead, mints the token, and creates no account — this route then answers
+ * `ok: true` for mail that never left. The calculator's CTA is gated on the
+ * capture's reported `accountReady` for that reason.
  *
- * A FOURTH PROPERTY, added when NextStepsPanel started calling this on demand
- * (components/upload/NextStepsPanel.tsx): GATED ON `CUSTOMER_DASHBOARD_ENABLED`.
+ * TWO CLIENTS NOW CALL THIS ON DEMAND, and a change to the request or response
+ * contract has to satisfy both: components/upload/NextStepsPanel.tsx (the tokenised
+ * upload page) and components/calculator/steps/DoneStep.tsx via
+ * components/Calculator.tsx's `sendSignInLink` (the done screen, since 7 Sep 2026).
+ * Their send-state machines mirror each other deliberately — see either file.
+ *
+ * A FOURTH PROPERTY, added when NextStepsPanel started calling this on demand:
+ * GATED ON `CUSTOMER_DASHBOARD_ENABLED`.
  * `emailRedirectTo` points at `/auth/callback`, which 404s when
  * `AUTH_SURFACE_ENABLED` is false, and the link ultimately lands on `/dashboard`,
  * which notFound()s on its own flag. With the dashboard dark this route would
  * still send a GENUINE email to a real address pointing at a destination that
  * does not exist — an active, unrecoverable promise, worse than not offering the
- * button at all. NextStepsPanel already hides its CTA on the same flag, but that
+ * button at all. Both clients already hide their CTA on the same flag, but that
  * is a courtesy only: this route is reachable by a direct POST regardless of
  * what any client renders, so the actual control has to be here. The refusal is
  * folded into the SAME branch and SAME `not_configured` response as the existing
@@ -161,9 +181,10 @@ export async function POST(request: Request) {
     email,
     options: {
       // Never creates an account — see the file header. The account already
-      // exists (lib/auth/customer-account.ts, at Facebook lead-form intake); if
-      // it somehow doesn't, sending nothing is the correct outcome for a route
-      // authenticated only by a forwardable link.
+      // exists (lib/auth/customer-account.ts, called at Facebook lead-form intake
+      // AND, since 7 Sep 2026, at web capture); if it somehow doesn't — which
+      // best-effort provisioning makes possible — sending nothing is the correct
+      // outcome for a route authenticated only by a forwardable link.
       shouldCreateUser: false,
       emailRedirectTo: `${base}/auth/callback`,
     },
