@@ -72,9 +72,18 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
   - ⚠️ **"Have we got their CIS documents?" now has TWO markers.** `submitted_at`
     means the identity-bearing submission was claimed; `statements_received_at` means
     files-only statements arrived. A reader that checks only the first reports a subbie
-    who uploaded twelve statements through the calculator as having sent nothing —
-    which is what `lib/case-status/store.ts` (the subbie's OWN status) and
-    `lib/admin/overview.ts` were both fixed to stop doing.
+    who uploaded twelve statements through the calculator as having sent nothing.
+    **Four readers consider both**, and they must be changed together: `lib/case-status/store.ts`
+    (the subbie's own status card), `lib/admin/overview.ts`, `lib/dashboard/documents.ts`
+    ("What you've sent us" on the signed-in dashboard) and
+    `app/api/dashboard/documents/file-url/route.ts` (the download door for those files).
+    ⚠️ **The last two are one pair, not two findings** — fixing only the listing yields
+    files that 404 on download; fixing only the route changes nothing visible. The
+    listing orders on `created_at`, **not** on either marker: both are nullable and
+    PostgREST cannot coalesce two columns in `order`, so ordering on one puts every row
+    of the other kind in an undefined position. Its `receivedAt` field is deliberately
+    not called `submittedAt` and holds the **first** arrival
+    (`statements_received_at ?? submitted_at`).
 
   **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries UTR/NI/DOB and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `submitted_at` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **mounted in two flows and recording real declarations**. This entry used to say the opposite — "merged but not mounted: nothing in the app imports the component" — and that had stopped being true: it is imported and rendered at [Calculator.tsx:517](../../components/Calculator.tsx) (the `"declaration"` step, behind `PAPER_POST_FLOW_ENABLED`, which is set in **both** staging and production since Aaron's 24 Jul 2026 sign-off) and at [CisUploadForm.tsx:227](../../components/cis-documents/CisUploadForm.tsx) (the tokenised CIS upload page). The stale claim was not harmless: it says no evidence exists for a compliance gate Aaron required, which is exactly backwards, and it contradicted the comment in [PrepareReturnForm.tsx](../../components/file-help/PrepareReturnForm.tsx) that the whole hard-coded-`true` declaration payload depends on — "the calculator only reaches this form via DeclarationGate's `onConfirmed`". Both could not be true. The endpoint requires **all four** confirmations to be true, and the calculator's step is the ONLY route to `prepare_return` — `clampStep` never restores that step, so a resumed session is asked again.
