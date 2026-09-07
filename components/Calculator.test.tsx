@@ -567,8 +567,8 @@ describe("Calculator — filing_route_chosen", () => {
 /**
  * The account gate's own instrumentation.
  *
- * The gate — the optional "create an account to send your statements" prompt on
- * the done screen — is where the funnel was decided to sit
+ * The gate — the optional "Email me a sign-in link" prompt on the done screen —
+ * is where the funnel was decided to sit
  * (docs/signup-gate-position.md), and NOTHING recorded it. Without these two
  * events a low capture-to-account conversion cannot be told apart from a CTA
  * nobody was shown, which is exactly the distinction the pre-committed decision
@@ -631,7 +631,7 @@ describe("Calculator — account prompt events", () => {
   it("records the click when the subbie takes the account link", async () => {
     await skipUploadToDone(true);
     await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /create an account/i }));
+      fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
     });
 
     expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);

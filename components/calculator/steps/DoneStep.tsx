@@ -1,7 +1,6 @@
 "use client";
 
 import { Check } from "lucide-react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { Trade } from "@/config/trades";
 
@@ -36,8 +35,8 @@ function DoneStep({
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly like
    * `paperPostEnabled` — never read from client env.
    *
-   * Absent/false ⇒ no account link at all, because /signup 404s and the whole
-   * dashboard behind it is dark.
+   * Absent/false ⇒ no sign-in prompt at all, because the dashboard behind it
+   * is dark while CUSTOMER_DASHBOARD_ENABLED is unset.
    */
   accountsEnabled?: boolean;
 }) {
@@ -60,58 +59,49 @@ function DoneStep({
         you don&apos;t hear from us, check your spam folder.
       </p>
 
-      {/* PERSISTENCE, STATED (campaign-3 decision 4) — and deliberately WEAKER than
-          the same promise on the estimate and upload pages, because this surface has
-          less to promise.
+      {/* PERSISTENCE, STATED — and this path can now promise more than it could.
+          Web capture creates the auth account and mints the 90-day upload token
+          (app/api/leads → lib/leads/provision.ts), so the two prohibitions that
+          used to sit here — "THIS PATH HAS NO ACCOUNT YET" and "NOR IS THERE A
+          90-DAY LINK HERE" — are both spent.
 
-          ⚠️ THIS PATH HAS NO ACCOUNT YET, so it must not say the account already
-          exists. `createCustomerAccount` has exactly ONE call site —
-          lib/lead-form/intake.ts, the Facebook lead-form path — so the spec's "the
-          account already exists, this is a matter of telling the subbie" is true of a
-          WhatsApp lead and FALSE here: a cold web visitor who captured through the
-          calculator has a `leads` row and nothing more. Telling them their account is
-          ready would send them to /signup to create the account we just said they had.
+          What has NOT changed is what the screen may imply. NO SESSION IS MINTED
+          AT CAPTURE: signing in still costs a click on an emailed link, because a
+          session granted on a typed address would open an existing subbie's claim
+          to anyone who knows their email (see the spec, §2.1). So "your account is
+          ready" is the strongest true claim here — never "you're signed in".
 
-          NOR IS THERE A 90-DAY LINK HERE. The upload token is minted at lead-form
-          intake, not at web capture, so the durable thing this visitor actually has is
-          their details on file — which is what the sentence claims, and no more. What
-          brings them back is the account link below.
-
-          The calculator's own step/figure state is NOT durable either: resume.ts keeps
-          it in sessionStorage, "gone when the tab closes", so "your progress is saved"
-          would be plainly false about the thing this screen is the end of. */}
+          And the calculator's own step/figure state is still NOT durable:
+          resume.ts keeps it in sessionStorage, "gone when the tab closes", so
+          "your progress is saved" would still be false. */}
       <p className="text-muted-foreground mt-2 text-sm">
-        Your details are safe with us — you won&apos;t need to fill any of that
-        in again.
+        Your account is ready and your details are safe with us — you won’t need
+        to fill any of that in again.
       </p>
 
       {/*
-        The hand-off from an anonymous estimate to an account — the start of the
-        self-serve journey, and previously missing entirely: nothing on this
-        screen mentioned an account, so /signup was reachable only by typing the
-        URL.
+        The hand-off from an anonymous estimate into the account, which now already
+        exists. It used to point at /signup, which asked the subbie to retype the
+        address we had just stored — and, once capture provisions the account, would
+        read as creating one they already have.
 
-        Held back deliberately until a signed-in customer had somewhere to send
-        their statements. Offering an account before that shipped would have
-        delivered someone to a dashboard with no upload surface, which is the
-        dead end the whole journey pass exists to remove.
+        ON DEMAND, NOT AT CAPTURE. Nothing was emailed when they submitted: auth
+        email is capped at 30/hour project-wide and shared with /login, so a busy
+        hour of captures would lock staff out too. Pressing this mints a fresh link,
+        which is also the only useful kind — magic links expire in about an hour.
 
-        Says what the account is FOR rather than "sign up": on this screen the
-        subbie has just been told we will be in touch, so an unexplained account
-        link reads as another marketing step rather than the way to send us the
-        documents that decide their refund.
+        A BUTTON, NOT A LINK, on purpose: it POSTs to mint a link rather than
+        navigating, so `variant="subtle-link"` carries the link-shaped styling while
+        the element stays a real button (see .claude/rules/design-system.md on
+        Button's resolved role).
       */}
       {accountsEnabled && (
         <Button
           variant="subtle-link"
           className="w-full mt-3"
-          // Reported on the CLICK, before /signup loads, so this measures intent to
-          // register rather than a completed signup. The event survives the
-          // navigation because the tracker POSTs with `keepalive`.
           onClick={onAccountPrompt}
-          render={<Link href="/signup" />}
         >
-          Create an account to send your statements →
+          Email me a sign-in link →
         </Button>
       )}
 
