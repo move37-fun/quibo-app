@@ -16,7 +16,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
-import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
+import {
+  type CaptureOutcome,
+  CaptureStep,
+} from "@/components/calculator/steps/CaptureStep";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { getTradeById, type Trade } from "@/config/trades";
@@ -30,7 +33,9 @@ if (!found)
   throw new Error("the plumber trade is missing from config/trades.ts");
 const trade: Trade = found;
 
-function renderStep(over: { trade?: Trade } = {}) {
+function renderStep(
+  over: { trade?: Trade; onCaptured?: (outcome: CaptureOutcome) => void } = {},
+) {
   return render(
     <CookieConsentProvider>
       <CaptureStep
@@ -38,9 +43,25 @@ function renderStep(over: { trade?: Trade } = {}) {
         taxYear="2025/26"
         region="rest_of_uk"
         onBack={() => {}}
-        onCaptured={() => {}}
+        onCaptured={over.onCaptured ?? (() => {})}
       />
     </CookieConsentProvider>,
+  );
+}
+
+/** Fill every required field and tick consent, ready to submit. */
+function fillTheForm() {
+  fireEvent.change(labelled("Full name") as HTMLInputElement, {
+    target: { value: "Dave Smith" },
+  });
+  fireEvent.change(labelled("Mobile number") as HTMLInputElement, {
+    target: { value: "07700900123" },
+  });
+  fireEvent.change(labelled("Email") as HTMLInputElement, {
+    target: { value: "dave@example.com" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
   );
 }
 
@@ -123,18 +144,7 @@ describe("CaptureStep", () => {
         }),
       );
       renderStep();
-      fireEvent.change(labelled("Full name") as HTMLInputElement, {
-        target: { value: "Dave Smith" },
-      });
-      fireEvent.change(labelled("Mobile number") as HTMLInputElement, {
-        target: { value: "07700900123" },
-      });
-      fireEvent.change(labelled("Email") as HTMLInputElement, {
-        target: { value: "dave@example.com" },
-      });
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
-      );
+      fillTheForm();
       fireEvent.click(submit());
 
       await waitFor(() =>
@@ -163,6 +173,65 @@ describe("CaptureStep", () => {
       expect(await captureLead()).toMatchObject({ consentAnalytics: true });
       // biome-ignore lint/suspicious/noDocumentCookie: test needs raw cookie access
       document.cookie = `${CONSENT.COOKIE_NAME}=; Path=/; Max-Age=0`;
+    });
+  });
+
+  /**
+   * What the capture hands back to the container.
+   *
+   * The account and the 90-day upload token are minted server-side per insert
+   * (app/api/leads -> lib/leads/provision.ts) and reach the browser once, in this
+   * response. Neither is persisted anywhere — the token is a credential — so this
+   * callback is the ONLY way the done screen can learn either of them.
+   */
+  describe("what it reports back on success", () => {
+    it("hands the container the lead id, the token and the account flag", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            id: "lead-1",
+            token: "tok_1",
+            account: true,
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      const onCaptured = vi.fn();
+      renderStep({ onCaptured });
+      fillTheForm();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(onCaptured).toHaveBeenCalled());
+      expect(onCaptured).toHaveBeenCalledWith({
+        leadId: "lead-1",
+        token: "tok_1",
+        account: true,
+      });
+    });
+
+    it("reports a missing account as false, never as absent", async () => {
+      // Provisioning is best-effort and never throws, so a 201 with no account is
+      // a real outcome. The done screen has no third state: anything other than a
+      // reported `true` must read as "no account", or it promises one that a
+      // GoTrue outage never created.
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const onCaptured = vi.fn();
+      renderStep({ onCaptured });
+      fillTheForm();
+      fireEvent.click(submit());
+
+      await waitFor(() => expect(onCaptured).toHaveBeenCalled());
+      expect(onCaptured).toHaveBeenCalledWith({
+        leadId: "lead-1",
+        token: undefined,
+        account: false,
+      });
     });
   });
 
