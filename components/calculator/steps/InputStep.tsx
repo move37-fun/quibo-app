@@ -4,26 +4,12 @@ import type { useForm } from "react-hook-form";
 import { MoneyField } from "@/components/calculator/fields/MoneyField";
 import { Button } from "@/components/ui/button";
 import {
-  Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  TAX_REGION_OPTIONS,
-  TAX_YEAR_OPTIONS,
-  type TaxRegion,
-} from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
@@ -44,134 +30,97 @@ function InputStep({
   showAdvanced,
   setShowAdvanced,
   trade,
-  taxYear,
-  onTaxYearChange,
-  region,
-  onRegionChange,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
+  /**
+   * Whether the optional refinement figures are showing. Only ever turned on from
+   * the result step's "Edit my numbers" — this step no longer offers a way in, so
+   * a first-time subbie sees exactly one question.
+   */
   showAdvanced: boolean;
   setShowAdvanced: (v: boolean) => void;
   trade: Trade;
-  /** Chosen tax year (capture-only; never affects the calculation). */
-  taxYear: string;
-  onTaxYearChange: (year: string) => void;
-  /** Chosen income tax regime. UNLIKE taxYear this DOES change the estimate. */
-  region: TaxRegion;
-  onRegionChange: (region: TaxRegion) => void;
 }) {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Your CIS refund estimate</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Just one figure to start. The rest we estimate from {trade.name}{" "}
-          averages.
+          One question. The rest we estimate from {trade.name} averages.
         </p>
 
         <MoneyField
           control={form.control}
-          name="total"
-          // Asked as a question in the active voice, and naming WHICH deduction.
-          // "Total paid to you … before deductions" is accountant's English and
-          // passive (White, lesson 16), and it left the subbie to guess which
-          // deduction was meant — the CIS 20%, VAT, or something on his invoice.
-          label="What were you paid this year, before CIS came off?"
-          // No hint. This field used to pass `hint="£"`, which was never a description
-          // — it was a currency marker that only read as one because the old label row
-          // pushed the hint to the far right, level with the label. Now that hints sit
-          // beneath the label as `FieldDescription`, a lone "£" floats there saying
-          // nothing. The placeholder ("e.g. 42,000") carries the same cue.
-          placeholder="e.g. 42,000"
+          name="monthlyPay"
+          // MONTHLY, and the money actually received — Rich, 2026-09-02: "You only
+          // need one question here… What do you usually get paid monthly? Something
+          // simple word and they'll put three grand." The year's pay before
+          // deductions is not a figure anyone knows off the top of their head; the
+          // month's take-home is. `annualGrossFromMonthlyNet` does the conversion,
+          // once, in estimateFrom — never here, and never in the engine.
+          label="What do you usually get paid a month?"
+          // Says WHICH money, because the whole estimate hangs off reading this the
+          // way the subbie does: the amount that lands, after the contractor has
+          // taken CIS off. Without it, a subbie who invoices gross answers a
+          // different question and we gross up a figure that was already gross.
+          hint="what actually lands in your bank, after CIS comes off"
+          placeholder="e.g. 3,000"
           itemClassName="mt-4"
           autoFocus
         />
 
-        {/* Capture-only tax-year selector. Held as lifted state on the container and
-            stored on the lead — it never changes the estimate (see onCalculate /
-            calculateRefund, which always use the signed-off current-year rates). Kept
-            out of react-hook-form / inputSchema, which are money-string specific, so
-            this uses Field/FieldLabel directly rather than the Form* bridge — and
-            FieldLabel therefore needs an explicit htmlFor, as there is no
-            useFormField context to derive an id from. */}
-        <Field className="mt-4">
-          <FieldLabel htmlFor="tax-year">
-            Which tax year are you claiming for?
-          </FieldLabel>
-          <Select
-            value={taxYear}
-            onValueChange={(value) => onTaxYearChange(value ?? "")}
-          >
-            <SelectTrigger id="tax-year" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TAX_YEAR_OPTIONS.map((year) => (
-                <SelectItem key={year} value={year}>
-                  {year}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+        {/* THE TAX-YEAR SELECTOR IS GONE — deliberately, and it is not coming back
+            here. Rich, 2026-09-02: "just assume it's this year". It was always
+            capture-only (it never moved the estimate, which is computed on the
+            signed-off current-year rates whatever it said), so removing it costs the
+            estimate nothing and removes a question a subbie cannot answer usefully
+            before seeing a figure.
 
-        {/* Income tax regime. Unlike the tax-year selector above, this one DOES move
-            the estimate — Scotland sets its own income tax bands — so the container
-            keeps it in the estimate's dependency list. Same lifted-state, outside-RHF
-            treatment as tax year, hence the explicit htmlFor.
+            It does NOT stop being recorded: `leads.tax_year` is NOT NULL with no
+            default, so the container still holds `taxYear` at the current TAX_YEAR
+            and capture still sends it. What changed is the PROVENANCE — /api/leads
+            now records `tax_year_source: "assumed"` rather than "stated", which is
+            the partially-indexed set built for correcting a year later. Recording an
+            assumed year as stated would have been a false provenance record, not a
+            cosmetic inaccuracy. */}
 
-            A <Select> rather than the SegmentedRadio primitive, deliberately: the
-            options have to spell "Northern Ireland" out in full, because in a tax
-            product "NI" reads as National Insurance, and that much text doesn't fit
-            two side-by-side segments. Defaulting to rest-of-UK is right HERE (an
-            estimate must work without asking, and the default is the larger
-            population) even though SegmentedRadio's own note argues against
-            pre-selection — that note is about signed declarations, not estimates. */}
-        <Field className="mt-4">
-          <FieldLabel htmlFor="tax-region">Where's your main home?</FieldLabel>
-          <Select
-            value={region}
-            // Base UI resolves <SelectValue/> against `items`; without it the closed
-            // trigger renders the raw item value, so the subbie read "rest_of_uk".
-            // The tax-year select above needs none because its value IS its label.
-            items={TAX_REGION_OPTIONS}
-            onValueChange={(value) => {
-              // Base UI hands back `null` when a selection is cleared; ignore that
-              // rather than widening the state to accept it — there is always a region.
-              if (value) onRegionChange(value as TaxRegion);
-            }}
-          >
-            <SelectTrigger id="tax-region" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TAX_REGION_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Scotland sets its own income tax rates. This is about where you
-            live, not where you work.
-          </FieldDescription>
-        </Field>
+        {/* THE REGION QUESTION IS GONE TOO — and unlike the tax year, this one had to
+            move rather than simply default, because it changes a real tax computation.
 
-        {/* `w-auto` cancels the `block` size's `w-full`: this toggle hugs its text and
-            sits left under the field, unlike the full-width secondary actions the size
-            was promoted for. One call site in the app, so it overrides rather than
-            earning a fourth size. */}
-        <Button
-          type="button"
-          variant="subtle-link"
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="mt-3 w-auto"
-        >
-          {showAdvanced ? "Hide" : "Know your numbers? Add them"}
-        </Button>
+            Gabriel, 2026-09-03: the calculator asks ONE question, and "by default we
+            will set the user's home to England, Wales or Northern Ireland. Users can
+            live somewhere else, but that should not be on the main calculator form
+            because Scotland has its own income tax rates."
 
+            So the ESTIMATE is computed on rest-of-UK bands for everyone, which is
+            defensible — it is an estimate, the default is the larger population by far,
+            and the ad targeting is England-first. What is NOT defensible is carrying
+            that default into the SA100, which the subbie signs and posts: a Scottish
+            return computed on rUK bands reconciles against every other box on the form
+            and is simply wrong. So PrepareReturnForm now asks the question itself,
+            before it collects any PII, and refuses rather than preparing a return we
+            cannot compute. See `isSupportedTaxRegion`.
+
+            Consequence worth knowing: `calc_region_gate` can no longer fire from the
+            estimate, so Scottish demand stops showing up in the calculator's events and
+            surfaces at the SA100 step instead. `RegionGateStep` and the "region" step
+            are KEPT, not deleted — `estimateFrom` still returns `kind: "region"` for an
+            unsupported region, and `clampStep` still floors a stale token to it, so the
+            guard relights the moment anything passes a region again. */}
+
+        {/* THE OPTIONAL FIGURES ARE NOW REFINEMENT, REACHED ONLY AFTER THE RESULT.
+            There is no "Know your numbers? Add them" toggle on the first view any
+            more: the point of the change is that a subbie arriving from an ad sees
+            ONE question, and an opener that offers five more fields is still a form
+            however collapsed it is.
+
+            The only way `showAdvanced` becomes true is ResultStep's "Edit my
+            numbers", which the container wires to set it — so these fields appear
+            once the subbie has a figure in hand and wants to sharpen it, which is
+            also when they have a reason to go and find the real numbers. Nothing was
+            deleted; it moved later in the journey. The "Hide" button below closes it
+            again without leaving the step. */}
         {showAdvanced && (
           <FieldSet className="mt-3">
             <FieldLegend>Your own figures</FieldLegend>
@@ -236,11 +185,24 @@ function InputStep({
                 placeholder="e.g. 3,000"
               />
             </FieldGroup>
+            {/* `w-auto` cancels the `block` size's `w-full`: this hugs its text and
+                sits left under the fields, unlike the full-width secondary actions
+                that size was promoted for. */}
+            <Button
+              type="button"
+              variant="subtle-link"
+              onClick={() => setShowAdvanced(false)}
+              className="mt-3 w-auto"
+            >
+              Hide
+            </Button>
           </FieldSet>
         )}
 
         <Button type="submit" className="w-full mt-5">
-          See my estimate →
+          {/* Reads as a re-run once the subbie is refining figures they have just
+              seen an estimate for, and as the first ask otherwise. */}
+          {showAdvanced ? "Update my estimate →" : "See my estimate →"}
         </Button>
 
         <p className="text-muted-foreground mt-3 text-center text-xs">

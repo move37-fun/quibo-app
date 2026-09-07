@@ -44,8 +44,20 @@ vi.mock("@/config/expense-categories", () => ({
   },
 }));
 
-const readEnvMock = vi.fn((key: string) =>
-  key === "ANTHROPIC_API_KEY" ? state.apiKey : undefined,
+/**
+ * HOISTED, not a plain module-scope const. `vi.mock` factories are hoisted above
+ * ordinary declarations and run during module-graph evaluation, so a factory closing
+ * over a plain `const` hits its temporal dead zone the moment anything in the graph
+ * calls the real `readEnv` at import time. Nothing here used to: every config module
+ * that reads env at import was mocked in this file. lib/bank-statements/pipeline.ts
+ * now also imports `@/config/ai-parse` (for `runParseFile`), which this file does NOT
+ * mock, so its real body runs and calls this mock. Same shape as
+ * lib/bank-statements/pipeline.test.ts's env mock.
+ */
+const readEnvMock = vi.hoisted(() =>
+  vi.fn((key: string) =>
+    key === "ANTHROPIC_API_KEY" ? state.apiKey : undefined,
+  ),
 );
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => readEnvMock(key),

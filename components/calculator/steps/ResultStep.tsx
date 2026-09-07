@@ -8,7 +8,7 @@ import {
   shouldShowLowFigureNudge,
 } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
-import { formatGBP } from "@/lib/format";
+import { formatGBP, parseMoney } from "@/lib/format";
 
 /**
  * Screen 2b — the result range.
@@ -25,6 +25,7 @@ function ResultStep({
   estimate,
   trade,
   taxYear,
+  monthlyPay,
   assetsEntered,
   onEdit,
   onWantExact,
@@ -33,6 +34,16 @@ function ResultStep({
   trade: Trade;
   /** Chosen tax year, to caveat the estimate when it isn't the current (2025/26) year. */
   taxYear: string;
+  /**
+   * The monthly figure the subbie actually typed, as typed.
+   *
+   * Shown because "Income used" below is a number they never entered — we derived
+   * it by grossing this up to a year (see `annualGrossFromMonthlyNet`). An
+   * unexplained £45,000 against a remembered "£3,000" reads as us having got it
+   * wrong, and quietly showing a derived figure as though it were theirs is the
+   * kind of thing that costs trust on the one screen where trust is the product.
+   */
+  monthlyPay: string;
   /** True if the subbie entered an asset purchase/disposal — shows the note that
    *  those figures are recorded for the accountant but not in this estimate. */
   assetsEntered: boolean;
@@ -40,6 +51,9 @@ function ResultStep({
   onWantExact: () => void;
 }) {
   const { low, high, noRefundDue, breakdown } = estimate;
+  // The typed monthly figure, normalised for display ("3,000" and "£3000" must both
+  // render as £3,000). Null when it does not parse — see the guard on its caption.
+  const monthlyNet = parseMoney(monthlyPay);
   // Illustrative 3–4 year total, derived from the single-year range. Null (and so
   // not rendered) when disabled in config or when there's no single-year refund.
   const band = multiYearBandFor(low, high);
@@ -94,7 +108,7 @@ function ResultStep({
 
       <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
         <Row
-          label="Income used"
+          label="Year's pay before CIS"
           value={formatGBP(breakdown.totalPaidBeforeDeductions)}
         />
         {/* Materials sits between "Income used" and "Expenses" in a list whose
@@ -118,6 +132,16 @@ function ResultStep({
           value={formatGBP(Math.max(0, breakdown.refund))}
         />
       </dl>
+
+      {/* Shows our working for the one row the subbie did not type. Rendered only
+          when the monthly figure parses, so a restored session that somehow lacks
+          it degrades to silence rather than to "from £NaN a month". */}
+      {monthlyNet !== null && (
+        <p className="text-muted-foreground mt-2 text-xs">
+          Worked out from {formatGBP(monthlyNet)} a month, before CIS came off.
+          Not right? Edit your numbers below.
+        </p>
+      )}
 
       <p className="text-muted-foreground mt-3 text-xs">
         These figures are an estimate based on the information you provided —

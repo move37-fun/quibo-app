@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import type { Metadata } from "next";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { TypicalRefundPill } from "@/components/site/TypicalRefundPill";
 import { TrustStrip } from "@/components/TrustStrip";
 import {
   Accordion,
@@ -189,15 +190,12 @@ export default async function Home({
             Check what you&apos;re owed in 60 seconds.
           </p>
 
-          {/* The one hard number the brief says to lead with everywhere. */}
-          <div className="border-border bg-card mx-auto mt-8 inline-flex items-baseline gap-2 rounded-3xl border px-5 py-3 shadow-sm shadow-black/5">
-            <span className="text-muted-foreground text-sm">
-              Typical refund
-            </span>
-            <span className="bg-[image:var(--brand-gradient)] bg-clip-text text-2xl font-bold text-transparent sm:text-3xl">
-              £2,000–£3,000
-            </span>
-          </div>
+          {/* The one hard number the brief says to lead with everywhere — and it
+              now genuinely is everywhere: the same component renders in the pSEO
+              trade/town hero, which is where the ads actually land and which had
+              never shown it. Extracted rather than copied so the two cannot quote
+              different figures. Unchanged visually; only placement is passed in. */}
+          <TypicalRefundPill className="mx-auto mt-8" />
 
           <div className="mt-8 flex flex-col items-center gap-5">
             <Button

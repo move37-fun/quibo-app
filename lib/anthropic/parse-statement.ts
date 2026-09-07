@@ -20,7 +20,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
 import { buildBankStatementPrompt } from "@/lib/statement-parse/bank-statement";
-import { BANK_RESPONSE_JSON_SCHEMA } from "@/lib/statement-parse/response-schema";
+import { buildCisStatementPrompt } from "@/lib/statement-parse/cis-statement";
+import {
+  BANK_RESPONSE_JSON_SCHEMA,
+  CIS_RESPONSE_JSON_SCHEMA,
+} from "@/lib/statement-parse/response-schema";
 
 /** Pinned model. Opus-tier is also what a zero-data-retention org requires. */
 export const PARSE_MODEL = "claude-opus-5" as const;
@@ -94,16 +98,22 @@ function defaultClient(apiKey: string): MessageCreator {
   };
 }
 
+/** A document type's own instruction and response constraint, paired at one call site. */
+interface ParseRequest extends SendInput {
+  prompt: string;
+  schema: Record<string, unknown>;
+}
+
 /**
- * Send one statement for transcription. Returns raw model text — NOT a parsed or
- * reconciled statement. The caller passes the text to parseBankStatementResponse.
+ * The shared send. Everything about the MODEL — pinning, the token ceiling, effort,
+ * document encoding, stop-reason handling, truncation, usage — lives here once, so the
+ * two document types (bank, CIS) cannot drift on any of it. What differs between them
+ * is exactly the two fields `ParseRequest` adds: the prompt and the schema.
  *
  * Every error string is an operator-facing diagnostic and never contains file
  * contents, the encoded payload, or any transcribed figure.
  */
-export async function sendStatementForParse(
-  input: SendInput,
-): Promise<TransportResult> {
+async function sendForParse(input: ParseRequest): Promise<TransportResult> {
   const block = buildStatementBlock(input.bytes, input.mime);
   if (!block.ok) return { ok: false, error: block.error };
 
@@ -118,7 +128,7 @@ export async function sendStatementForParse(
         effort: EFFORT,
         format: {
           type: "json_schema",
-          schema: BANK_RESPONSE_JSON_SCHEMA,
+          schema: input.schema,
         },
       },
       messages: [
@@ -127,7 +137,7 @@ export async function sendStatementForParse(
           content: [
             // Document first, instruction second — the documented ordering.
             block.block,
-            { type: "text", text: buildBankStatementPrompt() },
+            { type: "text", text: input.prompt },
           ],
         },
       ],
@@ -187,4 +197,36 @@ export async function sendStatementForParse(
       outputTokens: message.usage?.output_tokens ?? 0,
     },
   };
+}
+
+/**
+ * Send one BANK statement for transcription. Returns raw model text — NOT a parsed or
+ * reconciled statement. The caller passes the text to parseBankStatementResponse.
+ */
+export async function sendStatementForParse(
+  input: SendInput,
+): Promise<TransportResult> {
+  return sendForParse({
+    ...input,
+    prompt: buildBankStatementPrompt(),
+    schema: BANK_RESPONSE_JSON_SCHEMA,
+  });
+}
+
+/**
+ * Send one CIS payment-and-deduction statement for transcription. Returns raw model text;
+ * the caller passes it to parseCisStatementResponse.
+ *
+ * A separate named door rather than a parameter on the bank one: the bank call site is
+ * live, and leaving its signature alone means this refactor cannot change what the
+ * working path sends.
+ */
+export async function sendCisStatementForParse(
+  input: SendInput,
+): Promise<TransportResult> {
+  return sendForParse({
+    ...input,
+    prompt: buildCisStatementPrompt(),
+    schema: CIS_RESPONSE_JSON_SCHEMA,
+  });
 }

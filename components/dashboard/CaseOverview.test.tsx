@@ -29,7 +29,7 @@ describe("CaseOverview", () => {
       <CaseOverview leadId="lead-1" proposalCount={12} outstanding={[]} />,
     );
     expect(screen.getByText(/ready to check/i)).toBeTruthy();
-    const link = screen.getByRole("button", { name: /check my figure/i });
+    const link = screen.getByRole("link", { name: /check my figure/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
@@ -48,7 +48,7 @@ describe("CaseOverview", () => {
       />,
     );
     expect(screen.getByText(/approved your figure/i)).toBeTruthy();
-    const link = screen.getByRole("button", { name: /see my return/i });
+    const link = screen.getByRole("link", { name: /see my return/i });
     expect(link.getAttribute("href")).toBe("/dashboard/return?case=lead-9");
   });
 
@@ -65,7 +65,7 @@ describe("CaseOverview", () => {
       />,
     );
     expect(screen.getByText(/approved your figure/i)).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("says how many questions are waiting when proposals exist and some are unanswered", () => {
@@ -97,7 +97,7 @@ describe("CaseOverview", () => {
     );
     // Base UI's Button keeps role="button" on the rendered <a>, so this is
     // queried the same way AdoptionInterstitial.test.tsx queries its links.
-    const link = screen.getByRole("button", { name: /answer them now/i });
+    const link = screen.getByRole("link", { name: /answer them now/i });
     // The case id must ride the link: /dashboard/questions redirects back to
     // /dashboard without one, so a bare href would be a loop.
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-42");
@@ -119,7 +119,7 @@ describe("CaseOverview", () => {
     );
     expect(screen.getByText(/1 question/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
-    const link = screen.getByRole("button", { name: /answer them now/i });
+    const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-7");
   });
 
@@ -128,6 +128,6 @@ describe("CaseOverview", () => {
     // linkless state — the all-answered case deliberately gained one, since
     // that was where customers were getting stranded.
     render(<CaseOverview leadId="lead-1" proposalCount={0} outstanding={[]} />);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

@@ -136,6 +136,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "THE FULL PARSED TRANSACTION SET — the most sensitive derived data we hold, and completely untouched by a lead delete.",
   },
   {
+    name: "parsed_cis_statements",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "EVERY FIGURE OFF THEIR CIS STATEMENTS — gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
+  },
+  {
     name: "categorise_proposals",
     kind: "table",
     linkedBy: "lead_id (no FK)",

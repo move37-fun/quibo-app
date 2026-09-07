@@ -20,6 +20,7 @@
 import { NextResponse } from "next/server";
 import { getBankFeedProviderForRoutes } from "@/lib/bank-feed/provider";
 import { getBankFeedStore } from "@/lib/bank-feed/store";
+import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
 
 // Never prerender / cache — this mutates.
@@ -27,14 +28,6 @@ export const dynamic = "force-dynamic";
 
 const isNonEmpty = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length > 0;
-
-/** Length-safe constant-time string compare (avoids timing oracles on the secret). */
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 function isAuthorised(request: Request): boolean {
   const expected = readEnv("CIS_OPS_TOKEN");

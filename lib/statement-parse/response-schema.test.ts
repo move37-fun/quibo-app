@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { RECONCILIATION_LEAK_MARKERS } from "@/lib/statement-parse/protocol";
-import { BANK_RESPONSE_JSON_SCHEMA } from "@/lib/statement-parse/response-schema";
+import {
+  BANK_RESPONSE_JSON_SCHEMA,
+  CIS_RESPONSE_JSON_SCHEMA,
+} from "@/lib/statement-parse/response-schema";
 
 /** Walk every node of a JSON-schema object. */
 function walk(
@@ -146,5 +149,70 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     }).toThrow();
     // The write must not have partially landed either.
     expect(dateNode.type).toBe("string");
+  });
+});
+
+describe("CIS_RESPONSE_JSON_SCHEMA", () => {
+  const props = (
+    CIS_RESPONSE_JSON_SCHEMA as { properties: Record<string, unknown> }
+  ).properties;
+
+  it("describes every field the CIS response carries", () => {
+    expect(Object.keys(props).sort()).toEqual(
+      [
+        "amountDeducted",
+        "amountLiableToDeduction",
+        "contractorName",
+        "costOfMaterials",
+        "deductionRate",
+        "employerRef",
+        "grossAmountPaid",
+        "periodEnd",
+        "unreadable",
+      ].sort(),
+    );
+  });
+
+  it("types every amount as a STRING, never a number", () => {
+    // A JSON number becomes an IEEE-754 double the instant it is parsed, which would
+    // destroy the exact-integer-pence guarantee the deduction gate's ±1p tolerance
+    // depends on.
+    for (const field of [
+      "grossAmountPaid",
+      "costOfMaterials",
+      "amountLiableToDeduction",
+      "amountDeducted",
+      "deductionRate",
+    ]) {
+      expect(JSON.stringify(props[field])).not.toContain('"number"');
+      expect(JSON.stringify(props[field])).toContain('"string"');
+    }
+  });
+
+  it("emits anyOf for nullable fields, never a type ARRAY", () => {
+    // Not cosmetic: an array-valued `type` is on Anthropic's published list of
+    // constructs structured outputs do NOT support, so the API rejects it. zod emitted
+    // anyOf through 4.4.x and switched to the array form in 4.5 — which turned a
+    // dependency bump into a silently broken parse.
+    expect(JSON.stringify(CIS_RESPONSE_JSON_SCHEMA)).not.toMatch(
+      /"type":\s*\[/,
+    );
+    expect(JSON.stringify(props.contractorName)).toContain("anyOf");
+  });
+
+  it("closes every object to additional properties", () => {
+    expect(
+      (CIS_RESPONSE_JSON_SCHEMA as { additionalProperties?: unknown })
+        .additionalProperties,
+    ).toBe(false);
+  });
+
+  it("carries no top-level $schema keyword", () => {
+    expect(CIS_RESPONSE_JSON_SCHEMA).not.toHaveProperty("$schema");
+  });
+
+  it("is deep-frozen, so no caller can reopen an amount to number", () => {
+    expect(Object.isFrozen(CIS_RESPONSE_JSON_SCHEMA)).toBe(true);
+    expect(Object.isFrozen(props.grossAmountPaid)).toBe(true);
   });
 });

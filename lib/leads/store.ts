@@ -171,6 +171,24 @@ export interface Lead {
    */
   assetPurchases?: number;
   assetDisposals?: number;
+  /**
+   * Monthly pay the subbie declared on the Facebook lead form, so the estimate page
+   * reached from their WhatsApp link can show a figure without one ever appearing in
+   * a URL. Absent for every other capture surface: the calculator asks the same
+   * question but keeps its answer in sessionStorage, never on the lead.
+   *
+   * ⚠️ AS RECEIVED — NET OF CIS, AND FOR ONE MONTH. `annualGrossFromMonthlyNet`
+   * multiplies it by 12 and divides by 1 − DEFAULT_CIS_RATE. A gross figure here is
+   * grossed up twice (~25% too big) and an annual one is multiplied by 12 again (~15x
+   * too big); both look plausible on screen and neither errors, which is why the
+   * calculator's storage key was renamed AND version-bumped rather than reused.
+   *
+   * Unlike every other lead-form answer we store (cis_status, income_band,
+   * already_filed) this is NOT follow-up metadata — it drives a customer-facing
+   * estimate. Absent means the form never asked, which the estimate page treats as
+   * "ask them", never as zero.
+   */
+  declaredMonthlyPay?: number;
 }
 
 /** Result of a capture attempt. */
@@ -372,6 +390,10 @@ export class SupabaseLeadStore implements LeadStore {
         // this insert names its columns, so an omitted field is silently dropped.
         asset_purchases: lead.assetPurchases ?? null,
         asset_disposals: lead.assetDisposals ?? null,
+        // Declared monthly pay, net of CIS (see Lead). `?? null` because this insert
+        // names its columns: NULL means the capture surface never asked, which the
+        // estimate page reads as "ask them" rather than as zero.
+        declared_monthly_pay: lead.declaredMonthlyPay ?? null,
         // Billing cohort. Null unless a caller deliberately set it, so a lead is not
         // chargeable by default — /api/leads never populates it from the body.
         cohort: lead.cohort ?? null,
