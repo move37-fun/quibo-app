@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTradeById } from "@/config/trades";
-import { DoneStep } from "./DoneStep";
+import { getTradeById, type Trade } from "@/config/trades";
+import { DoneStep, type SignInLinkState } from "./DoneStep";
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers — without this the previous render leaks into `screen`.
 afterEach(cleanup);
 
-const trade = getTradeById("plumber");
-if (!trade) throw new Error("expected the plumber trade to exist");
+const maybeTrade = getTradeById("plumber");
+if (!maybeTrade) throw new Error("expected the plumber trade to exist");
+// Declared as Trade (not Trade | undefined) so the narrowing survives capture by
+// the render helper below — TS reverts to a const's DECLARED type across a function
+// boundary, not the flow-narrowed type at the point of the check.
+const trade: Trade = maybeTrade;
 
 /**
  * The hand-off from an anonymous estimate to an account.
@@ -73,8 +77,16 @@ describe("DoneStep — the account now exists", () => {
     // Capture creates the account (Rich, 4 Sep 2026), but no session is minted:
     // every sign-in still costs a click in the inbox, so this screen must not
     // imply the subbie is already logged in.
+    //
+    // `accountReady` is passed explicitly because provisioning is best-effort and
+    // the claim is now conditional on it — see "the account might NOT exist" below.
     render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        accountReady={true}
+      />,
     );
 
     expect(screen.getByText(/your account is ready/i)).toBeTruthy();
@@ -91,8 +103,18 @@ describe("DoneStep — the account now exists", () => {
   it("offers the sign-in link rather than sending them to sign up", () => {
     // /signup would ask them to retype the address we just stored, and would read
     // as creating an account they already have.
+    //
+    // The handler is passed because the button now needs something to send against:
+    // the sign-in-link route is authenticated by the upload token alone, so a screen
+    // with no token renders no button (see "sending the sign-in link" below).
     render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={() => {}}
+      />,
     );
 
     expect(
@@ -105,9 +127,183 @@ describe("DoneStep — the account now exists", () => {
     // resume.ts keeps step/figure state in sessionStorage — "gone when the tab
     // closes" — so this remains false about the thing this screen ends.
     render(
-      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        accountReady={true}
+      />,
     );
 
     expect(screen.queryByText(/progress is saved/i)).toBeNull();
+  });
+});
+
+/**
+ * The screen must not promise an account that does not exist.
+ *
+ * Provisioning is best-effort by design — `provisionCapturedLead` never throws and
+ * reports failure in its result — so a GoTrue outage or rate-limit saves the lead,
+ * creates no `auth.users` row, and still returns 201. Claiming "your account is
+ * ready" there is exactly the prohibition the retired "THIS PATH HAS NO ACCOUNT
+ * YET" comment carried, only pointing the other way.
+ */
+describe("DoneStep — the account might NOT exist", () => {
+  it("makes no account claim when provisioning did not report one", () => {
+    render(
+      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
+    );
+
+    expect(screen.queryByText(/your account is ready/i)).toBeNull();
+    // The reassurance itself survives — it was true before accounts existed and
+    // is still true: the details are stored either way.
+    expect(
+      screen.getByText(/won.t need to fill any of that in again/i),
+    ).toBeTruthy();
+  });
+
+  it("offers no sign-in link when there is no account to sign in to", () => {
+    // A magic link for a missing account sends nothing (shouldCreateUser: false)
+    // while the route still answers `ok: true`, so the screen would report "sent"
+    // for mail that was never sent.
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        onSendSignInLink={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+});
+
+describe("DoneStep — sending the sign-in link", () => {
+  /** The one shape that renders the button: accounts lit, account made, token held. */
+  function renderWithLink(
+    over: {
+      onSendSignInLink?: () => void;
+      onAccountPrompt?: () => void;
+      signInLinkState?: SignInLinkState;
+    } = {},
+  ) {
+    return render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        accountReady={true}
+        onSendSignInLink={() => {}}
+        {...over}
+      />,
+    );
+  }
+
+  it("calls the handler when pressed", () => {
+    const onSendSignInLink = vi.fn();
+    renderWithLink({ onSendSignInLink });
+
+    fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
+
+    expect(onSendSignInLink).toHaveBeenCalledOnce();
+  });
+
+  it("also reports the click, so the gate keeps its numerator", () => {
+    // account_prompt_clicked is fired by the container from this same press —
+    // this file may not call track() — and it is read against the once-per-session
+    // account_prompt_shown. Sending the link without reporting the click would
+    // leave the gate's conversion rate reading zero.
+    const onAccountPrompt = vi.fn();
+    renderWithLink({ onAccountPrompt });
+
+    fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
+
+    expect(onAccountPrompt).toHaveBeenCalledOnce();
+  });
+
+  it("says it is sending, and cannot be pressed twice", () => {
+    const onSendSignInLink = vi.fn();
+    renderWithLink({ onSendSignInLink, signInLinkState: { kind: "sending" } });
+
+    const button = screen.getByRole("button", {
+      name: /sending/i,
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onSendSignInLink).not.toHaveBeenCalled();
+  });
+
+  it("confirms once sent, naming the junk folder and the masked address", () => {
+    // Outlook junks Quibo's auth mail at SCL 5 despite SPF/DKIM/DMARC passing, and
+    // subbies are heavy Hotmail/Outlook users — so the folder is named explicitly,
+    // exactly as NextStepsPanel does it. The masked address is what lets someone
+    // who gave a stale one tell immediately rather than waiting on mail.
+    renderWithLink({
+      signInLinkState: { kind: "sent", maskedEmail: "d••••@hotmail.co.uk" },
+    });
+
+    expect(screen.getByText(/check your email/i)).toBeTruthy();
+    expect(screen.getByText(/d••••@hotmail.co.uk/)).toBeTruthy();
+    expect(screen.getByText(/junk folder/i)).toBeTruthy();
+  });
+
+  it("still confirms sensibly when the route named no address", () => {
+    // An unknown, expired or revoked token gets the same non-distinguishing
+    // { ok: true, maskedEmail: null } as a good one, so this state has to render
+    // with nothing to show.
+    renderWithLink({ signInLinkState: { kind: "sent", maskedEmail: null } });
+
+    expect(screen.getByText(/check your email/i)).toBeTruthy();
+  });
+
+  it("tells a rate-limited subbie to wait, not that something broke", () => {
+    // GoTrue caps auth email at 30/hour project-wide and shares it with /login, so
+    // a busy hour of captures can reach it. "Something went wrong" would send
+    // someone to support over a problem that clears itself within the hour — which
+    // is why rateLimited is its own state rather than folded into error.
+    renderWithLink({ signInLinkState: { kind: "rateLimited" } });
+
+    expect(screen.getByText(/try again/i)).toBeTruthy();
+    expect(screen.queryByText(/went wrong/i)).toBeNull();
+  });
+
+  it("owns up to a failure without blaming the subbie", () => {
+    renderWithLink({ signInLinkState: { kind: "error" } });
+
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn.t send/i);
+  });
+
+  it("hides the button entirely when there is no token to send against", () => {
+    // The route is authenticated by the upload token alone, so with no token there
+    // is nothing to press. Better absent than present-and-broken: a reload on the
+    // done screen loses the token (it is a credential and is never persisted), and
+    // those subbies sign in from /login instead.
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountsEnabled={true}
+        accountReady={true}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+
+  it("offers nothing to send while accounts are dark", () => {
+    // CUSTOMER_DASHBOARD_ENABLED unset means /auth/callback and /dashboard both
+    // 404, so the email would be a real promise to a destination that does not
+    // exist — the route refuses it server-side too.
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={() => {}}
+        accountReady={true}
+        onSendSignInLink={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
   });
 });

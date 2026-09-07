@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
-import { DoneStep } from "@/components/calculator/steps/DoneStep";
+import {
+  DoneStep,
+  type SignInLinkState,
+} from "@/components/calculator/steps/DoneStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
@@ -91,6 +94,25 @@ export function Calculator({
   // capture returns no id (see onCaptured) — the flow still moved past capture, and a
   // restore has to know that.
   const [captured, setCaptured] = useState(false);
+  // The 90-day upload token minted for THIS capture, held only to authenticate the
+  // sign-in-link request below.
+  //
+  // ⚠️ A CREDENTIAL, AND DELIBERATELY NOT PERSISTED. resume.ts's allow-list exists to
+  // keep exactly this class of value out of sessionStorage, so a reload loses it —
+  // accepted, not a gap: the done screen then draws no sign-in button (DoneStep needs
+  // the handler this feeds) and the subbie signs in from /login instead. It is never
+  // logged and never put in an event payload.
+  const [uploadToken, setUploadToken] = useState<string | null>(null);
+  // Whether provisioning actually created the auth account for this capture, as
+  // reported by the capture response. REPORTED, never assumed: provisionCapturedLead
+  // never throws, so a GoTrue outage saves the lead, creates no account and still
+  // returns 201 — and the done screen may only promise an account when this is true.
+  const [accountReady, setAccountReady] = useState(false);
+  // Where the on-demand sign-in link has got to. Lives here rather than in DoneStep
+  // because the fetch does — the token never leaves this component.
+  const [signInLinkState, setSignInLinkState] = useState<SignInLinkState>({
+    kind: "idle",
+  });
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
@@ -407,6 +429,15 @@ export function Calculator({
    * Only fires when accounts are lit, because DoneStep draws the link only then —
    * recording a "shown" while the CTA is absent would count visitors as having
    * declined an offer that was never made.
+   *
+   * ⚠️ THAT FLAG IS NO LONGER THE WHOLE CONDITION, and the gap is deliberately left
+   * rather than papered over. DoneStep now also needs a reported account and a live
+   * upload token to draw the button, and neither survives a reload — so a subbie who
+   * refreshes on the upload step and then skips records a "shown" for a CTA that is
+   * not rendered, which is the same inflation this paragraph guards against. Fixing
+   * it means re-deciding what the gate's denominator counts (people offered an
+   * account, or people who reached the screen), which is a call for whoever reads
+   * docs/signup-gate-position.md — not a silent change to a pre-committed metric.
    */
   function goToDone() {
     if ((accountsEnabled ?? false) && !accountPromptShownRef.current) {
@@ -418,6 +449,53 @@ export function Calculator({
       );
     }
     setStep("done");
+  }
+
+  /**
+   * Email a fresh magic link to the address captured moments ago.
+   *
+   * ON DEMAND, NEVER AT CAPTURE — auth email is capped at 30/hour project-wide and
+   * shared with /login, and a link minted at capture would be dead before anyone
+   * tapped it (magic links expire in about an hour). See app/api/upload/sign-in-link,
+   * which the upload page's NextStepsPanel calls the same way.
+   *
+   * The token is the ONLY thing authenticating the request, so it is posted to our
+   * own route and never logged. `rate_limited` is checked BEFORE the generic `!ok`
+   * branch and kept as its own state: the cap clears itself within the hour, and a
+   * generic failure would send someone to support over it.
+   *
+   * `ok: true` is NOT proof mail was sent — a bogus, expired or revoked token gets
+   * the same non-distinguishing `{ ok: true, maskedEmail: null }`, which is why the
+   * confirmation renders with nothing to show rather than asserting an address.
+   */
+  async function sendSignInLink(token: string) {
+    setSignInLinkState({ kind: "sending" });
+    try {
+      const res = await fetch("/api/upload/sign-in-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        maskedEmail?: string | null;
+      };
+      if (json.error === "rate_limited") {
+        setSignInLinkState({ kind: "rateLimited" });
+        return;
+      }
+      if (!json.ok) {
+        setSignInLinkState({ kind: "error" });
+        return;
+      }
+      setSignInLinkState({
+        kind: "sent",
+        maskedEmail: json.maskedEmail ?? null,
+      });
+    } catch {
+      setSignInLinkState({ kind: "error" });
+    }
   }
 
   return (
@@ -470,11 +548,16 @@ export function Calculator({
           assetPurchases={assetPurchases}
           assetDisposals={assetDisposals}
           onBack={() => setStep("result")}
-          onCaptured={(id) => {
+          onCaptured={({ leadId: id, token, account }) => {
             // `captured` is what a restore reads: the flow moved past capture even
             // when no id came back.
             setCaptured(true);
             setLeadId(id || null);
+            // Both arrive only here, and neither is persisted — see the state
+            // declarations above. The token is the credential; the flag is what the
+            // done screen is allowed to promise.
+            setUploadToken(token ?? null);
+            setAccountReady(account);
             // Continue into the concierge bank-statement upload step; if we somehow
             // got no lead id back, skip straight to done (the upload can't be bound).
             if (id) setStep("upload");
@@ -511,6 +594,16 @@ export function Calculator({
         <DoneStep
           trade={trade}
           accountsEnabled={accountsEnabled ?? false}
+          // What provisioning reported for this capture — false after a reload,
+          // which is honest: the response is gone and no account can be named.
+          accountReady={accountReady}
+          signInLinkState={signInLinkState}
+          // WITHHELD WITHOUT A TOKEN, which is what makes DoneStep draw no button.
+          // The token authenticates the route, so a handler without one could only
+          // fail — and it is never persisted, so a reload lands here.
+          onSendSignInLink={
+            uploadToken ? () => void sendSignInLink(uploadToken) : undefined
+          }
           // Fired here, not in DoneStep: that file may not call track(), and the
           // payload needs trade/town it never receives — the same reason
           // file_help_opened and prepared_return_opened are fired from this

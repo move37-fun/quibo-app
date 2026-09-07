@@ -286,4 +286,48 @@ describe("POST /api/leads — provisioning the account and token", () => {
     expect(response.status).toBe(201);
     expect(payload.token).toBeUndefined();
   });
+
+  /**
+   * THE ACCOUNT FLAG IS THE HONESTY OF THE DONE SCREEN.
+   *
+   * Provisioning is best-effort — `provisionCapturedLead` never throws and reports
+   * failure in its result — so on a GoTrue outage the lead saves, no `auth.users`
+   * row exists, and this route still returns 201. The done screen promises "your
+   * account is ready" off this flag, so discarding it would put that promise on
+   * screen for a subbie who has no account: the same prohibition the retired
+   * "THIS PATH HAS NO ACCOUNT YET" comment carried, re-created in the opposite
+   * direction. The two failure modes below must therefore both read as false.
+   */
+  it("reports that the account was created", async () => {
+    const response = await POST(post(body()));
+
+    await expect(response.json()).resolves.toMatchObject({ account: true });
+  });
+
+  it("reports a failed account as false, alongside the saved lead", async () => {
+    provisioning.result = { account: false, token: "tok_1" };
+
+    const response = await POST(post(body()));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      account: false,
+      token: "tok_1",
+    });
+  });
+
+  it("reports account:false when provisioning threw outright", async () => {
+    // The `.catch()` in the route leaves `provisioned` undefined, which must read
+    // as "no account", not as "unknown" — the screen has no third state.
+    provisioning.throws = true;
+
+    const response = await POST(post(body()));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      account: false,
+    });
+  });
 });

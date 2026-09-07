@@ -105,6 +105,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // Several helpers below stub `fetch`; unstubbing here keeps a stub from leaking
+  // into the next test, which would answer requests it never set up.
+  vi.unstubAllGlobals();
 });
 
 describe("Calculator resume", () => {
@@ -565,6 +568,82 @@ describe("Calculator — filing_route_chosen", () => {
 });
 
 /**
+ * Drive a REAL capture through to the done screen.
+ *
+ * The restore-based `skipUploadToDone` in the describe below cannot be used for the
+ * sign-in-link tests: it rehydrates from sessionStorage, and the upload token
+ * deliberately does not live there (it is a credential — see the state comments in
+ * Calculator.tsx). Only a genuine capture response carries the token and the
+ * account flag, and without both the button is not rendered at all.
+ */
+async function captureThenSkipToDone(
+  over: {
+    /** What POST /api/leads answers — the token and account flag come from here. */
+    captureResponse?: Record<string, unknown>;
+    /** What POST /api/upload/sign-in-link answers. */
+    signInLink?: { status: number; body: Record<string, unknown> };
+  } = {},
+) {
+  const captureResponse = over.captureResponse ?? {
+    ok: true,
+    id: "lead-1",
+    token: "tok_1",
+    account: true,
+  };
+  const signInLink = over.signInLink ?? {
+    status: 200,
+    body: { ok: true, maskedEmail: "d••••@hotmail.co.uk" },
+  };
+  const json = (body: Record<string, unknown>, status: number) =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/leads") return json(captureResponse, 201);
+    if (url === "/api/upload/sign-in-link")
+      return json(signInLink.body, signInLink.status);
+    throw new Error(`unexpected request to ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  seed(stored());
+  await mountAt(`/${trade.slug}?step=capture`, false, true);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Dave Smith" },
+  });
+  fireEvent.change(screen.getByLabelText("Mobile number"), {
+    target: { value: "07700900123" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "dave@example.com" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /send me my exact figure/i }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /i'll do this later/i }),
+    );
+  });
+  return fetchMock;
+}
+
+/** Press the done screen's sign-in-link button. */
+async function pressSignInLink() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
+  });
+}
+
+/**
  * The account gate's own instrumentation.
  *
  * The gate — the optional "Email me a sign-in link" prompt on the done screen —
@@ -629,12 +708,95 @@ describe("Calculator — account prompt events", () => {
   });
 
   it("records the click when the subbie takes the account link", async () => {
-    await skipUploadToDone(true);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
-    });
+    await captureThenSkipToDone();
+    await pressSignInLink();
 
     expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);
+  });
+
+  it("offers no link at all on a restore, having lost the token", async () => {
+    // The token is never written to sessionStorage, so a reload on the done screen
+    // has nothing to authenticate the request with. The subbie signs in from
+    // /login instead — an absent button beats one that cannot work.
+    await skipUploadToDone(true);
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+});
+
+/**
+ * The sign-in link itself — the one thing the done screen's button was missing.
+ *
+ * It used to report the click and POST nothing, so a subbie who asked for a link
+ * got an event and no email. The token that authenticates the request reaches the
+ * browser exactly once, in the capture response, which is why these tests drive a
+ * real capture rather than restoring one.
+ */
+describe("Calculator — the done screen's sign-in link", () => {
+  it("posts the upload token to the sign-in-link route", async () => {
+    const fetchMock = await captureThenSkipToDone();
+    await pressSignInLink();
+
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/upload/sign-in-link",
+    );
+    if (!call) throw new Error("the sign-in-link route was never called");
+    // The token is the ONLY thing in the body — no email, no lead id, no figure.
+    expect(JSON.parse((call[1] as { body: string }).body)).toEqual({
+      token: "tok_1",
+    });
+  });
+
+  it("confirms to the subbie that the email went, and where to look", async () => {
+    await captureThenSkipToDone();
+    await pressSignInLink();
+
+    expect(screen.getByRole("status").textContent).toMatch(
+      /d••••@hotmail\.co\.uk/,
+    );
+    expect(screen.getByText(/junk folder/i)).toBeTruthy();
+  });
+
+  it("says wait, not broken, when GoTrue is rate-limiting", async () => {
+    // 30 auth emails an hour, project-wide and shared with /login. A generic
+    // failure would send someone to support over a problem that clears itself.
+    await captureThenSkipToDone({
+      signInLink: { status: 429, body: { ok: false, error: "rate_limited" } },
+    });
+    await pressSignInLink();
+
+    expect(screen.getByRole("status").textContent).toMatch(/give it a minute/i);
+  });
+
+  it("shows a failure when the route could not send", async () => {
+    await captureThenSkipToDone({
+      signInLink: { status: 502, body: { ok: false, error: "failed" } },
+    });
+    await pressSignInLink();
+
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn.t send/i);
+  });
+
+  it("makes no account promise when provisioning made no account", async () => {
+    // A GoTrue outage still saves the lead and still returns 201, so this screen
+    // must not tell the subbie their account is ready — and must not offer a link
+    // to it, since signInWithOtp creates nothing and would send no mail while the
+    // route still answers ok.
+    await captureThenSkipToDone({
+      captureResponse: {
+        ok: true,
+        id: "lead-1",
+        token: "tok_1",
+        account: false,
+      },
+    });
+
+    expect(screen.queryByText(/your account is ready/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+    // The lead is still captured and the reassurance still holds.
+    expect(
+      screen.getByText(/won.t need to fill any of that in again/i),
+    ).toBeTruthy();
   });
 });
 

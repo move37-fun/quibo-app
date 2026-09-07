@@ -173,8 +173,25 @@ export async function POST(request: Request) {
 
   // The token goes to the browser that just captured, so it can offer the upload
   // door immediately. It is the CREDENTIAL — it must never be logged from here.
+  //
+  // `account` GOES WITH IT, and discarding it was a real fault. Provisioning is
+  // best-effort: provisionCapturedLead never throws and reports failure in its
+  // result, so a GoTrue outage or rate-limit saves the lead, creates no
+  // `auth.users` row, and still returns 201. The done screen promises "your
+  // account is ready" off this flag, so a route that dropped it left that promise
+  // on screen for a subbie who has no account — the same prohibition the retired
+  // "THIS PATH HAS NO ACCOUNT YET" comment carried, pointing the other way.
+  //
+  // `?? false` is load-bearing rather than defensive: `provisioned` is undefined
+  // both when the insert failed (never provisioned) and when the `.catch()` above
+  // fired, and the screen has no third state for "unknown" — either we can name an
+  // account or we cannot claim one.
   return NextResponse.json(
-    provisioned?.token ? { ...result, token: provisioned.token } : result,
+    {
+      ...result,
+      account: provisioned?.account ?? false,
+      ...(provisioned?.token ? { token: provisioned.token } : {}),
+    },
     { status: result.ok ? 201 : 500 },
   );
 }

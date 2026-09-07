@@ -5,6 +5,29 @@ import { Button } from "@/components/ui/button";
 import type { Trade } from "@/config/trades";
 
 /**
+ * How far the on-demand sign-in link has got.
+ *
+ * MIRRORS `SendState` in components/upload/NextStepsPanel.tsx deliberately — same
+ * route, same outcomes, and the same reason `rateLimited` is its own case rather
+ * than folded into `error`: GoTrue caps auth email at 30/hour project-wide and
+ * shares it with /login, so "something went wrong" would send a subbie to support
+ * over a problem that clears itself within the hour.
+ *
+ * `sent` carries the masked address, which is NULLABLE. An unknown, expired or
+ * revoked token gets the same non-distinguishing `{ ok: true, maskedEmail: null }`
+ * as a good one (the route's no-enumeration guarantee), so this state has to render
+ * sensibly with nothing to show.
+ *
+ * Owned by the container, not by this file: the fetch lives with the token.
+ */
+export type SignInLinkState =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "sent"; maskedEmail: string | null }
+  | { kind: "rateLimited" }
+  | { kind: "error" };
+
+/**
  * Screen 4 — the confirmation shown once the lead is captured.
  *
  * Presentational only: the container owns every `setStep`, and `lead_captured` has
@@ -19,7 +42,10 @@ function DoneStep({
   trade,
   onFileHelp,
   onAccountPrompt,
+  onSendSignInLink,
+  signInLinkState = { kind: "idle" },
   accountsEnabled = false,
+  accountReady = false,
 }: {
   trade: Trade;
   /** Opt into the (future) guided HMRC self-assessment help step. */
@@ -31,6 +57,16 @@ function DoneStep({
    */
   onAccountPrompt?: () => void;
   /**
+   * Mint and email a fresh sign-in link. ABSENT when the capture returned no upload
+   * token: that token is the only thing authenticating the route, so with none there
+   * is nothing to press and no button is drawn at all. A reload on this screen is
+   * exactly that case — the token is a credential and is never persisted — and those
+   * subbies sign in from /login instead.
+   */
+  onSendSignInLink?: () => void;
+  /** Drives the button's label and the line beneath it. Defaults to untouched. */
+  signInLinkState?: SignInLinkState;
+  /**
    * Whether self-serve accounts exist yet. Evaluated SERVER-side in page.tsx
    * (CUSTOMER_DASHBOARD_ENABLED) and prop-drilled, exactly like
    * `paperPostEnabled` — never read from client env.
@@ -39,6 +75,16 @@ function DoneStep({
    * is dark while CUSTOMER_DASHBOARD_ENABLED is unset.
    */
   accountsEnabled?: boolean;
+  /**
+   * Whether provisioning actually created the account for THIS capture, as reported
+   * by the capture response (app/api/leads → lib/leads/provision.ts).
+   *
+   * Distinct from `accountsEnabled`, which says whether accounts exist as a feature
+   * here at all. Defaults to FALSE, which is the honest direction: provisioning is
+   * best-effort and never throws, so an unset flag means "we cannot name an account",
+   * and this screen may not promise one it cannot name.
+   */
+  accountReady?: boolean;
 }) {
   return (
     <div className="text-center">
@@ -59,11 +105,21 @@ function DoneStep({
         you don&apos;t hear from us, check your spam folder.
       </p>
 
-      {/* PERSISTENCE, STATED — and this path can now promise more than it could.
+      {/* PERSISTENCE, STATED — and only as far as it is TRUE of this capture.
           Web capture creates the auth account and mints the 90-day upload token
           (app/api/leads → lib/leads/provision.ts), so the two prohibitions that
           used to sit here — "THIS PATH HAS NO ACCOUNT YET" and "NOR IS THERE A
           90-DAY LINK HERE" — are both spent.
+
+          BUT PROVISIONING IS BEST-EFFORT, so the account half is CONDITIONAL.
+          provisionCapturedLead never throws and reports failure in its result: on
+          a GoTrue outage or rate-limit the lead saves, no `auth.users` row exists,
+          and the route still returns 201. Claiming "your account is ready" there
+          would re-create the very prohibition the retired comment carried, only
+          pointing the other way — a screen promising an account that does not
+          exist. So the account is named only when `accountReady` says so, and the
+          fallback keeps the sentence this screen shipped before accounts existed,
+          which is still true either way: the details are stored regardless.
 
           What has NOT changed is what the screen may imply. NO SESSION IS MINTED
           AT CAPTURE: signing in still costs a click on an emailed link, because a
@@ -75,15 +131,16 @@ function DoneStep({
           resume.ts keeps it in sessionStorage, "gone when the tab closes", so
           "your progress is saved" would still be false. */}
       <p className="text-muted-foreground mt-2 text-sm">
-        Your account is ready and your details are safe with us — you won’t need
-        to fill any of that in again.
+        {accountReady
+          ? "Your account is ready and your details are safe with us — you won’t need to fill any of that in again."
+          : "Your details are safe with us — you won’t need to fill any of that in again."}
       </p>
 
       {/*
-        The hand-off from an anonymous estimate into the account, which now already
-        exists. It used to point at /signup, which asked the subbie to retype the
-        address we had just stored — and, once capture provisions the account, would
-        read as creating one they already have.
+        The hand-off from an anonymous estimate into the account that capture has
+        just created. It used to point at /signup, which asked the subbie to retype
+        the address we had just stored — and, now capture provisions the account,
+        would read as creating one they already have.
 
         ON DEMAND, NOT AT CAPTURE. Nothing was emailed when they submitted: auth
         email is capped at 30/hour project-wide and shared with /login, so a busy
@@ -91,19 +148,68 @@ function DoneStep({
         be stale by the time anyone clicked it — magic links expire in about an
         hour — so pressing this on demand is the only useful kind.
 
-        TODAY this button only REPORTS the click, via `onAccountPrompt` — it POSTs
-        nothing yet. Task 4 wires it to `POST /api/upload/sign-in-link`, which
-        needs the upload token this component does not receive; until then the
-        click is intent, not a minted link.
+        THREE CONDITIONS, EACH FOR ITS OWN REASON, and any one of them missing is a
+        reason to draw nothing rather than a button that cannot work:
+          • `accountsEnabled` — with the dashboard dark, /auth/callback and
+            /dashboard both 404, so the email would be a real promise to a
+            destination that does not exist. The route refuses it server-side too.
+          • `accountReady` — with no account, signInWithOtp (shouldCreateUser:
+            false) sends nothing while the route still answers `ok: true`, so the
+            screen would report "sent" for mail that never left.
+          • `onSendSignInLink` — the container withholds the handler when it holds
+            no upload token, which is what authenticates the request.
+
+        The press does BOTH things: reports the click (the container fires
+        account_prompt_clicked — this file may not call track()) and sends. The
+        report is the numerator the once-per-session account_prompt_shown is read
+        against, so sending without reporting would leave the gate reading zero.
       */}
-      {accountsEnabled && (
-        <Button
-          variant="subtle-link"
-          className="w-full mt-3"
-          onClick={onAccountPrompt}
-        >
-          Email me a sign-in link →
-        </Button>
+      {accountsEnabled && accountReady && onSendSignInLink && (
+        <>
+          <Button
+            variant="subtle-link"
+            className="w-full mt-3"
+            disabled={signInLinkState.kind === "sending"}
+            onClick={() => {
+              onAccountPrompt?.();
+              onSendSignInLink();
+            }}
+          >
+            {signInLinkState.kind === "sending"
+              ? "Sending…"
+              : "Email me a sign-in link →"}
+          </Button>
+          {signInLinkState.kind === "sent" && (
+            <p className="text-muted-foreground mt-2 text-sm" role="status">
+              {/* THE JUNK FOLDER IS NAMED ON PURPOSE, as in NextStepsPanel: Quibo's
+                  auth mail passes SPF, DKIM and DMARC and Outlook still junks it at
+                  SCL 5, and Hotmail/Outlook addresses are common among subbies. The
+                  masked address is what lets someone who gave a stale one tell
+                  immediately rather than waiting on mail that never comes; it is
+                  nullable, because the route answers the same way for a token it
+                  will not vouch for. */}
+              {signInLinkState.maskedEmail
+                ? `Sent to ${signInLinkState.maskedEmail}. `
+                : "Sent. "}
+              Check your email and tap the link to open your account. Can’t see
+              it? Check your junk folder.
+            </p>
+          )}
+          {signInLinkState.kind === "rateLimited" && (
+            <p className="text-muted-foreground mt-2 text-sm" role="status">
+              We’ve sent a few of these just now — give it a minute and try
+              again.
+            </p>
+          )}
+          {signInLinkState.kind === "error" && (
+            <p
+              className="text-destructive mt-2 text-sm font-medium"
+              role="alert"
+            >
+              We couldn’t send that just now. Try again in a few minutes.
+            </p>
+          )}
+        </>
       )}
 
       <Button
