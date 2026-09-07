@@ -356,16 +356,31 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
     // No `leads` table here, so the session↔lead binding cannot be checked: the
     // Supabase implementation owns it, exactly as it owns encryption and storage.
     // Shape only, and never a log line naming a file or a token.
-    const existing = [...this.tokens.entries()].find(
-      ([, v]) => v.leadId === input.leadId && !v.revoked,
-    );
+    //
+    // `.reverse()` before `.find()` so the stub picks the MOST RECENTLY minted
+    // live token, matching SupabaseCisDocumentStore's `order("created_at", { ascending:
+    // false }).limit(1)` — Map iteration order is insertion order, so the last-inserted
+    // matching entry is the first one found after reversing. Fixed 2026-09-07 (review
+    // fix round 1): picking "any" non-revoked token let the stub pass tests the real
+    // implementation would fail if a lead ever held two live tokens.
+    const existing = [...this.tokens.entries()]
+      .reverse()
+      .find(([, v]) => v.leadId === input.leadId && !v.revoked);
     if (existing) {
       existing[1].statementsReceivedAt =
         existing[1].statementsReceivedAt ?? input.consentAt;
       return { ok: true };
     }
+    // Fixed 2026-09-07 (review fix round 1): this branch used to return { ok: true }
+    // without stamping statementsReceivedAt, so the stub disagreed with the column
+    // it stands in for — a dev session minting a fresh link here would show as
+    // "no documents yet" even though recordStatements just succeeded.
     const minted = await this.createUploadLink(input.leadId);
     if (!minted.ok) return { ok: false, error: minted.error };
+    const mintedEntry = minted.token
+      ? this.tokens.get(minted.token)
+      : undefined;
+    if (mintedEntry) mintedEntry.statementsReceivedAt = input.consentAt;
     return { ok: true };
   }
 }
@@ -734,6 +749,20 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // `statements_received_at` answers "when did documents FIRST arrive", so it is
     // stamped once. `submitted_at` is deliberately untouched: stamping it would claim
     // the token and shut the subbie's own link.
+    //
+    // KNOWN LIMIT: the read (`existingFiles` above) and this write are not atomic, same
+    // shape as runCategorise's already-attempted race (see .claude/rules/document-intake.md).
+    // Two concurrent calls for the same lead can both read the same `existingFiles`, both
+    // append locally, and whichever `.update()` lands last silently drops the OTHER
+    // call's metadata ENTRY from this array. The FILE itself is not lost — the object is
+    // already in the bucket by the time this write runs, and lib/admin/files.ts enumerates
+    // by prefix rather than trusting this column — so the failure mode is a missing row
+    // in an admin list, not a missing document. Closing this properly needs a SECURITY
+    // DEFINER RPC that appends server-side (atomic read-modify-write in Postgres) plus a
+    // migration, which carries the grant trap documented in .claude/rules/migrations.md
+    // (a DEFINER function is reachable by anon/authenticated unless explicitly revoked).
+    // Ruled against changing the write mechanism in this branch — recorded as a known
+    // limit rather than fixed here.
     const { error: updateError } = await this.client
       .from("cis_documents")
       .update({

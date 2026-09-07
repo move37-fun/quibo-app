@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_STATEMENT_FILES } from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
@@ -6,6 +7,7 @@ import {
   MemoryCisDocumentStore,
   memoryCisDocumentStore,
   type RecordStatementsInput,
+  SupabaseCisDocumentStore,
 } from "./store";
 
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
@@ -308,5 +310,233 @@ describe("recordStatements — files-only CIS statements", () => {
     expect(logged).not.toContain("statement.pdf");
     spy.mockRestore();
     errSpy.mockRestore();
+  });
+});
+
+/**
+ * Fix round 1 (review): the brief originally said "test against the memory stub
+ * only", which left the Supabase implementation — the code path that actually ships —
+ * with zero coverage of its own. In particular the "never claims the token" property
+ * was only proven against the stub. These tests exercise SupabaseCisDocumentStore
+ * directly via a minimal fake client, mirroring the `fakeClient` pattern in
+ * lib/bank-statements/store.test.ts (a plain object cast `as unknown as SupabaseClient`
+ * covering exactly the .from()/.storage shapes recordStatements issues).
+ */
+describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-claim)", () => {
+  const input = (
+    over: Partial<RecordStatementsInput> = {},
+  ): RecordStatementsInput => ({
+    leadId: "lead-1",
+    sessionId: "sid-1",
+    consent: true,
+    consentAt: "2026-09-07T00:00:00.000Z",
+    files: [pdf()],
+    ...over,
+  });
+
+  /**
+   * Covers the three surfaces recordStatements touches: the `leads` session-binding
+   * lookup, the `cis_documents` most-recent-live-row lookup (plus `insert`, reached
+   * via createUploadLink's mint-fallback branch), and the storage upload. `updateCalls`
+   * captures every `.update()` payload + the token it targeted, so a test can assert
+   * on the exact object written — the property this whole task exists to protect
+   * (statements_received_at set, submitted_at untouched) can only be proven by reading
+   * that object, not by any return value.
+   */
+  function fakeClient(opts: {
+    lead: { id: string; session_id: string | null } | null;
+    existingRow?: {
+      upload_token: string;
+      files: { name: string; type: string; size: number; path: string }[];
+      statements_received_at: string | null;
+      consent_at: string | null;
+    } | null;
+    uploadError?: boolean;
+    updateError?: boolean;
+  }) {
+    const uploadFn = vi.fn(async () =>
+      opts.uploadError
+        ? { error: { message: "upload failed" } }
+        : { error: null },
+    );
+    const updateCalls: { payload: Record<string, unknown>; token: string }[] =
+      [];
+    const insertedRows: Record<string, unknown>[] = [];
+
+    const client = {
+      from(table: string) {
+        if (table === "leads") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: opts.lead, error: null }),
+              }),
+            }),
+          };
+        }
+        // cis_documents: select (the most-recent-live-row lookup, also reached by
+        // createUploadLink internally), insert (the mint-fallback branch), update
+        // (the write this whole test file exists to check).
+        return {
+          select: () => ({
+            eq: () => ({
+              is: () => ({
+                gt: () => ({
+                  order: () => ({
+                    limit: async () => ({
+                      data: opts.existingRow ? [opts.existingRow] : [],
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+          insert: async (row: Record<string, unknown>) => {
+            insertedRows.push(row);
+            return { error: null };
+          },
+          update: (payload: Record<string, unknown>) => ({
+            eq: async (_col: string, token: string) => {
+              updateCalls.push({ payload, token });
+              return {
+                error: opts.updateError ? { message: "update failed" } : null,
+              };
+            },
+          }),
+        };
+      },
+      storage: {
+        from: () => ({ upload: uploadFn }),
+      },
+    } as unknown as SupabaseClient;
+
+    return { client, uploadFn, updateCalls, insertedRows };
+  }
+
+  it("refuses a session id that does not match the lead — nothing is uploaded", async () => {
+    const { client, uploadFn } = fakeClient({
+      lead: { id: "lead-1", session_id: "someone-else" },
+    });
+    const store = new SupabaseCisDocumentStore(client);
+
+    const res = await store.recordStatements(input());
+
+    expect(res.ok).toBe(false);
+    expect(uploadFn).not.toHaveBeenCalled();
+  });
+
+  it("writes files, statements_received_at and consent_at, and NEVER submitted_at", async () => {
+    // The property the whole task exists to protect, proven directly on the object
+    // passed to `.update()` — not just indirectly via resolveToken, which the
+    // memory-stub test already covers but which the real (Supabase) code path did
+    // not, until this fix round.
+    const { client, updateCalls } = fakeClient({
+      lead: { id: "lead-1", session_id: "sid-1" },
+      existingRow: {
+        upload_token: "tok-live",
+        files: [],
+        statements_received_at: null,
+        consent_at: null,
+      },
+    });
+    const store = new SupabaseCisDocumentStore(client);
+
+    const res = await store.recordStatements(
+      input({ consentAt: "2026-09-07T12:00:00.000Z" }),
+    );
+
+    expect(res.ok).toBe(true);
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0].token).toBe("tok-live");
+    expect(updateCalls[0].payload.statements_received_at).toBe(
+      "2026-09-07T12:00:00.000Z",
+    );
+    expect(updateCalls[0].payload.consent_at).toBe("2026-09-07T12:00:00.000Z");
+    expect(updateCalls[0].payload).not.toHaveProperty("submitted_at");
+  });
+
+  it("appends and dedupes by path when the row already holds files", async () => {
+    const existingMeta = {
+      name: "already-uploaded.pdf",
+      type: "application/pdf",
+      size: 500,
+      path: "lead-1/tok-live/already-uploaded.pdf",
+    };
+    const { client, updateCalls } = fakeClient({
+      lead: { id: "lead-1", session_id: "sid-1" },
+      existingRow: {
+        upload_token: "tok-live",
+        files: [existingMeta],
+        statements_received_at: "2026-09-01T00:00:00.000Z",
+        consent_at: "2026-09-01T00:00:00.000Z",
+      },
+    });
+    const store = new SupabaseCisDocumentStore(client);
+
+    const res = await store.recordStatements(input());
+
+    expect(res.ok).toBe(true);
+    const stored = updateCalls[0].payload.files as { path: string }[];
+    // The pre-existing file is kept (append, not replace)...
+    expect(stored.some((f) => f.path === existingMeta.path)).toBe(true);
+    // ...and the new upload (lead-1/tok-live/statement.pdf) is added alongside it.
+    expect(stored).toHaveLength(2);
+    // Already-set timestamps are preserved — stamped once, never overwritten.
+    expect(updateCalls[0].payload.statements_received_at).toBe(
+      "2026-09-01T00:00:00.000Z",
+    );
+    expect(updateCalls[0].payload.consent_at).toBe("2026-09-01T00:00:00.000Z");
+  });
+
+  it("dedupes rather than duplicating when the SAME path is uploaded again", async () => {
+    // e.g. a client retry after a dropped response — upsert:true on storage.upload
+    // makes the object write idempotent; this is the metadata-side equivalent.
+    const path = "lead-1/tok-live/statement.pdf";
+    const { client, updateCalls } = fakeClient({
+      lead: { id: "lead-1", session_id: "sid-1" },
+      existingRow: {
+        upload_token: "tok-live",
+        files: [
+          { name: "statement.pdf", type: "application/pdf", size: 1024, path },
+        ],
+        statements_received_at: "2026-09-01T00:00:00.000Z",
+        consent_at: "2026-09-01T00:00:00.000Z",
+      },
+    });
+    const store = new SupabaseCisDocumentStore(client);
+
+    await store.recordStatements(input());
+
+    const stored = updateCalls[0].payload.files as { path: string }[];
+    expect(stored).toHaveLength(1);
+  });
+
+  it("mints a fresh link when the lead has no live row, and stores against it", async () => {
+    const originalBaseUrl = process.env.BASE_URL;
+    // createUploadLink refuses to mint without an absolute BASE_URL; unrelated to
+    // this test's point, so set/restore it rather than letting it leak.
+    process.env.BASE_URL = "https://quibo.co.uk";
+    try {
+      const { client, updateCalls, insertedRows } = fakeClient({
+        lead: { id: "lead-1", session_id: "sid-1" },
+        existingRow: null,
+      });
+      const store = new SupabaseCisDocumentStore(client);
+
+      const res = await store.recordStatements(input());
+
+      expect(res.ok).toBe(true);
+      // createUploadLink's insert IS the mint; recordStatements' own update must
+      // then target exactly that freshly minted token, not a stale or empty one.
+      expect(insertedRows).toHaveLength(1);
+      const mintedToken = insertedRows[0].upload_token as string;
+      expect(mintedToken).toBeTruthy();
+      expect(updateCalls).toHaveLength(1);
+      expect(updateCalls[0].token).toBe(mintedToken);
+    } finally {
+      if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+      else process.env.BASE_URL = originalBaseUrl;
+    }
   });
 });
