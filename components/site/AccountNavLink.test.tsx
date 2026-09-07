@@ -47,7 +47,7 @@ describe("AccountNavLink", () => {
     // account, and for an address that already exists it just emails the link.
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
-    const link = await screen.findByRole("button", { name: "Sign in" });
+    const link = await screen.findByRole("link", { name: "Sign in" });
     expect(link.getAttribute("href")).toBe("/signup");
   });
 
@@ -55,7 +55,7 @@ describe("AccountNavLink", () => {
     state.session = { user: { id: "u1" } };
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
-    const link = await screen.findByRole("button", { name: "My account" });
+    const link = await screen.findByRole("link", { name: "My account" });
     // The signed-in destination deliberately does NOT change: /login redirects
     // an authenticated visitor to their own home per role, which the browser
     // cannot decide (role is never a client claim).
@@ -76,14 +76,14 @@ describe("AccountNavLink", () => {
     state.session = { user: { id: "u1" } };
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
-    const first = screen.getByRole("button", { name: "Sign in" });
+    const first = screen.getByRole("link", { name: "Sign in" });
     expect(first).toBeTruthy();
     // The cached HTML therefore carries /signup, which is safe for a signed-in
     // visitor who clicks before hydration: /signup redirects them through
     // signedInHomePath exactly as /login does.
     expect(first.getAttribute("href")).toBe("/signup");
     expect(
-      await screen.findByRole("button", { name: "My account" }),
+      await screen.findByRole("link", { name: "My account" }),
     ).toBeTruthy();
   });
 
@@ -93,6 +93,6 @@ describe("AccountNavLink", () => {
     state.fail = true;
     render(<AccountNavLink url="https://x.supabase.co" anonKey="anon" />);
 
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   });
 });

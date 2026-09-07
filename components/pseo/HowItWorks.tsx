@@ -6,7 +6,12 @@
 const STEPS = [
   {
     title: "Check your number",
-    body: "Enter what you were paid before deductions and see what you could be owed — free, in about a minute, no sign-up to see your estimate.",
+    // Describes the ONE question the calculator now asks. It said "what you were
+    // paid before deductions" until 2026-09-03, which was the old annual question —
+    // and this copy renders on every pSEO trade and town page, i.e. exactly where
+    // the ads land, so leaving it would have told a subbie to look up a year's
+    // figure on the page whose whole job is to ask for one month's.
+    body: "Tell us what you usually get paid a month and see what you could be owed — free, in about a minute, no sign-up to see your estimate.",
   },
   {
     title: "Sign up free",

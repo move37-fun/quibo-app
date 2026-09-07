@@ -305,6 +305,53 @@ export const DEFAULT_CIS_RATE = 0.2;
 export const CIS_UNVERIFIED_RATE = 0.3;
 
 /**
+ * Gross-up factor turning the monthly pay a subbie ACTUALLY RECEIVES into the
+ * annual figure before CIS — which is what the engine works on.
+ *
+ * The calculator asks one question, "what do you usually get paid a month?",
+ * because the year's pay before deductions is not a number anyone knows off the
+ * top of their head. What a subbie does know is the money that lands in their
+ * bank, and that is NET of the contractor's CIS deduction, so it has to be
+ * grossed up before it means anything to `calculateRefund`.
+ *
+ * ⚠️ THE EXACT INVERSE, ON AARON'S RULING (4 Sep 2026) — do NOT "restore" the
+ * conservative reading. CIS is withheld as a percentage OF GROSS, so recovering
+ * gross from net is `net / (1 − rate)`: £3,000 a month is £45,000 a year. We
+ * shipped `net × (1 + rate)` (£43,200) on purpose, from Rich's arithmetic on the
+ * 2026-09-02 call, because it understates gross and so under-promises a number
+ * that ends up in a paid advertisement. Asked to confirm the choice, Aaron ruled
+ * against us — "Divide by 0.8 so £45k is correct assuming all was subject to CIS
+ * tax" — and Rich agreed in the same thread ("£45k"). The advertised refund
+ * therefore rises slightly (≈£3,484 → ≈£3,493 at a plumber's default expense
+ * rate): the under-promise was knowingly traded for the arithmetic our accountant
+ * will sign.
+ *
+ * ⚠️ HIS RULING CARRIES A CAVEAT — "assuming all was subject to CIS tax". A subbie
+ * with non-CIS work in the same month has a real gross HIGHER than this recovers,
+ * so nothing here reconstructs an actual gross; it stays an estimate.
+ *
+ * ⚠️ IT ALSO MOVES THE VAT GATE. The monthly pay that reaches the £90,000
+ * threshold is now £6,000, not £6,250 (£90,000 × 0.8 ÷ 12), so a subbie between
+ * the two is newly gated instead of estimated for. That is a live behaviour
+ * change, not a rounding artefact.
+ *
+ * Derived from DEFAULT_CIS_RATE rather than written as a literal so the two can
+ * never drift apart — both readings are expressible from that single rate.
+ */
+export const MONTHLY_GROSS_UP_FACTOR = 1 / (1 - DEFAULT_CIS_RATE);
+
+/**
+ * Annual pay before CIS, derived from the monthly pay received.
+ *
+ * Rounded to whole pence, because the engine and every figure shown on screen are
+ * money: £3,333.33 a month must not arrive as £47,999.995000000004. Rounding here
+ * rather than at each call site keeps one answer for one input.
+ */
+export function annualGrossFromMonthlyNet(monthlyNet: number): number {
+  return Math.round(monthlyNet * 12 * MONTHLY_GROSS_UP_FACTOR * 100) / 100;
+}
+
+/**
  * Width of the estimate range, as a fraction either side of the central
  * estimate. 0.1 => we show [central − 10%, central + 10%]. This is a crude
  * band for "we are not certain; here is a sensible range".

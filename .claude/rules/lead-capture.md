@@ -52,11 +52,45 @@ Why the 400 matters more than it looks: without it a missing year would reach th
 - **Known limit, deliberately recorded rather than papered over:** the First-20 batch is `not_captured`. The export has no consent column at all, and the form is already named `-updated` with no version history, so the wording those leads saw isn't recoverable.
 - **Not built:** consent **withdrawal**. The privacy page promises "withdraw your consent at any time" and there is no mechanism — see [docs/consent-withdrawal.md](docs/consent-withdrawal.md).
 
+### The declared monthly figure, and why it is the one lead-form answer that matters (3 Sep 2026)
+
+`leads.declared_monthly_pay` ([20260903120000](../../supabase/migrations/20260903120000_leads_declared_monthly_pay.sql))
+holds the monthly pay a subbie declares on the Facebook lead form. `POST /api/leads/from-lead-form`
+accepts it as `monthlyPay`, and `runLeadFormIntake` both stores it and uses it to decide
+**which page the WhatsApp link points at** — `/estimate/<token>` when there is a figure,
+`/upload/<token>` when there is not. Gated on the figure rather than a flag, so every lead
+captured before the form asks the question keeps its old behaviour and new ones move over
+on their own. Campaign-3 design, decision 3.
+
+**It is NOT follow-up metadata, and it is the only lead-form answer that isn't.**
+`cis_status`, `income_band` and `already_filed` all carry a comment saying they are never
+used in the refund calculation. This one drives a customer-facing estimate, so it is the
+single field on this table where a bad value becomes **a number we advertised at
+somebody**.
+
+**AS RECEIVED — NET OF CIS, FOR ONE MONTH.** `annualGrossFromMonthlyNet` multiplies it by
+12 and by `1 + DEFAULT_CIS_RATE`. A gross figure stored here is grossed up twice (~20% too
+big); an annual one is multiplied by 12 again (~14x too big). Both look plausible on screen
+and neither errors — which is why the calculator's own storage key was renamed **and**
+version-bumped (`qb_calc_v1` → `v2`) on the same day rather than reused.
+
+**The estimate page reads it server-side and no figure ever enters a URL.** The Meta Pixel
+reads the full document URL on page load, and [/cookie-policy](../../app/cookie-policy/page.tsx)
+promises Meta "never receives your income, your CIS deductions, or any refund estimate" — so
+`?monthly=3000` would falsify published copy. The URL carries an **opaque token** instead,
+and it is the **same** token as the upload link (resolved through
+`findLeadForUnexpiredToken`, which ignores `submitted_at`, so the link keeps working after
+they upload). A separately minted estimate token would be a door revocation does not close.
+
 ## Traps
 
 Moved out of CLAUDE.md's running corrections list so they load with the code they
 concern rather than in every session. Same rules apply: append a new one here when it
 belongs to this area.
+
+- **Putting a money figure in a calculator or estimate URL** — it reads as the obvious way to prefill and it breaks a *published* promise. `fbq` sends the full document URL in its PageView payload and [app/cookie-policy/page.tsx](../../app/cookie-policy/page.tsx) states Meta "never receives your income, your CIS deductions, or any refund estimate", so `?monthly=3000` silently makes that copy false on the one page most likely to be loaded with the Pixel active. [lib/calculator/resume.ts](../../lib/calculator/resume.ts) says so in its header, which is why figures live in `sessionStorage` behind a no-PII allow-list and the URL carries only a coarse step token. `clampStep` also actively refuses cold-load deep links, so a figure-bearing URL would not have worked reliably even setting the privacy problem aside. Resolve the figure **server-side from an opaque token** instead — that is what `/estimate/[token]` exists to do.
+
+- **Storing a gross or annual figure in `declared_monthly_pay`** — see the section above. `annualGrossFromMonthlyNet` will multiply whatever it is given by 12 and divide it by 0.8 (Aaron's ruling of 4 Sep 2026; it was × 1.2 before), so a wrong reading of this column produces a refund ~25% or ~15× too big with nothing reporting an error. Anything writing it must be as careful as the route is: the column comment and the `Lead` field both spell out "as received, net of CIS, one month".
 
 - **Writing a `leads` row from anywhere that doesn't set `tax_year`** — it is NOT NULL with **no default** since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), so an insert that omits it doesn't get a fallback, it *fails*. `Lead` makes that a compile error for anything going through `LeadStore`, but the importer bypasses the store and writes columns by hand (that's how it omitted the column for years), and so would any future ops script or ad-hoc SQL — the same seam that produced the 28 unattributable-consent rows. At capture the failure is silent-ish and expensive: a 500 rendered to the subbie as "Could not save your details" on a correctly filled form. **Do not "fix" it by adding a column default** — that reinstates the accepted-then-unworkable lead the constraint exists to prevent; set the year explicitly, and if you genuinely have no answer, use `TAX_YEAR` and say in a comment that it's an assumption.
 

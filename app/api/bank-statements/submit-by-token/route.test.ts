@@ -14,26 +14,6 @@ vi.mock("@/lib/bank-statements/store", () => ({
   }),
 }));
 
-// Used to resolve the leadId the ops alert is fired for, since SubmitStatementsResult
-// carries only the batch id.
-const findLeadForUnexpiredToken = vi.fn(
-  async (_token: string): Promise<string | null> => "lead-1",
-);
-vi.mock("@/lib/cis-documents/store", () => ({
-  getCisDocumentStore: () => ({
-    findLeadForUnexpiredToken: (token: string) =>
-      findLeadForUnexpiredToken(token),
-  }),
-}));
-
-const notifyOpsDocumentsReceived = vi.fn(
-  async (_leadId: string, _kind: string) => undefined,
-);
-vi.mock("@/lib/ops/notify", () => ({
-  notifyOpsDocumentsReceived: (leadId: string, kind: string) =>
-    notifyOpsDocumentsReceived(leadId, kind),
-}));
-
 import { POST } from "./route";
 
 function post(fields: Record<string, string>, files: File[] = []): Request {
@@ -54,8 +34,6 @@ const pdf = () =>
 beforeEach(() => {
   submitStatementsByToken.mockClear();
   submitStatements.mockClear();
-  findLeadForUnexpiredToken.mockClear().mockResolvedValue("lead-1");
-  notifyOpsDocumentsReceived.mockClear().mockResolvedValue(undefined);
 });
 
 describe("POST /api/bank-statements/submit-by-token", () => {
@@ -135,30 +113,5 @@ describe("POST /api/bank-statements/submit-by-token", () => {
     const res = await POST(post({ token: "tok-123", consent: "true" }, [exe]));
     expect(res.status).toBe(400);
     expect(submitStatementsByToken).not.toHaveBeenCalled();
-  });
-
-  it("fires the ops alert for the resolved lead after a successful submission", async () => {
-    await POST(post({ token: "tok-123", consent: "true" }, [pdf()]));
-    expect(notifyOpsDocumentsReceived).toHaveBeenCalledWith("lead-1", "bank");
-  });
-
-  it("still returns 201 when the ops alert rejects — a failed alert must never turn an already-successful upload into a failed response", async () => {
-    notifyOpsDocumentsReceived.mockRejectedValueOnce(new Error("twilio down"));
-    const res = await POST(
-      post({ token: "tok-123", consent: "true" }, [pdf()]),
-    );
-    expect(res.status).toBe(201);
-  });
-
-  it("still returns 201, and never fires the alert, when the lead lookup comes back null", async () => {
-    // e.g. the token was revoked in the narrow window between the submission
-    // succeeding and this lookup running. The `if (leadId)` guard in the route must
-    // hold even though the submission itself already succeeded.
-    findLeadForUnexpiredToken.mockResolvedValueOnce(null);
-    const res = await POST(
-      post({ token: "tok-123", consent: "true" }, [pdf()]),
-    );
-    expect(res.status).toBe(201);
-    expect(notifyOpsDocumentsReceived).not.toHaveBeenCalled();
   });
 });

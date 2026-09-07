@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the collaborators `summariseBatchParse` calls, rather than the whole
 // aggregator's Supabase reads (fetchById/fetchWhere/listProfiles/...): this keeps the
@@ -22,12 +22,92 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
 
+// --- CIS fixture (Fix 4): the getLeadDetail -> CisDocSummary.parse -> ParseRunner path ---
+// This is the cheapest available substitute for a browser check that can't be performed
+// here (admin magic-link auth + a real submitted CIS document). Mocked the same way as
+// the bank collaborators above: the transport flag (a vi.hoisted getter, matching the
+// route test's idiom), the resolver (loadCisDocumentParse), and every other Supabase read
+// getLeadDetail makes, so the aggregator runs for real over controlled fixtures.
+const cisState = vi.hoisted(() => ({ aiParseEnabled: true }));
+vi.mock("@/config/ai-parse", () => ({
+  get AI_PARSE_ENABLED() {
+    return cisState.aiParseEnabled;
+  },
+}));
+
+const loadCisDocumentParse = vi.fn();
+vi.mock("@/lib/admin/cis-parse-view", () => ({
+  loadCisDocumentParse: (id: string) => loadCisDocumentParse(id),
+}));
+
+// Fixture row for the raw `cis_documents` read, which getLeadDetail makes directly via
+// getAdminSupabase() rather than through fetchWhere/fetchById.
+const CIS_RAW_ROW = {
+  id: "doc-1",
+  upload_token: "tok-1",
+  token_expires_at: null,
+  submitted_at: "2026-08-01T00:00:00.000Z",
+  consent_at: "2026-08-01T00:00:00.000Z",
+  created_at: "2026-08-01T00:00:00.000Z",
+  utr_encrypted: null,
+  ni_encrypted: null,
+};
+const fetchById = vi.fn(
+  async (table: string, _id?: string, _select?: string) =>
+    table === "leads"
+      ? { id: "lead-1", mobile: null, import_batch_id: null }
+      : null,
+);
+const fetchWhere = vi.fn(
+  async (..._args: unknown[]) => [] as Record<string, unknown>[],
+);
+vi.mock("@/lib/admin/data", () => ({
+  fetchById: (table: string, id: string, select?: string) =>
+    fetchById(table, id, select),
+  fetchWhere: (...args: unknown[]) => fetchWhere(...args),
+  // Only the `cis_documents` chain getLeadDetail builds directly; every other read in
+  // this test goes through the fetchById/fetchWhere mocks above.
+  getAdminSupabase: () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          order: async () => ({ data: [CIS_RAW_ROW] }),
+        }),
+      }),
+    }),
+  }),
+}));
+
+const listCisFiles = vi.fn(async (_leadId: string, _token: string) => [
+  { name: "statement-1.pdf", path: "lead-1/tok-1/statement-1.pdf" },
+]);
+vi.mock("@/lib/admin/files", () => ({
+  listCisFiles: (leadId: string, token: string) => listCisFiles(leadId, token),
+}));
+
+const listProfiles = vi.fn(async () => [] as Record<string, unknown>[]);
+vi.mock("@/lib/admin/admins", () => ({
+  listProfiles: () => listProfiles(),
+}));
+
+const listLeadNotes = vi.fn(async (_id: string) => [] as unknown[]);
+vi.mock("@/lib/admin/lead-workflow", () => ({
+  listLeadNotes: (id: string) => listLeadNotes(id),
+}));
+
+const getAllMessages = vi.fn(async () => [] as unknown[]);
+vi.mock("@/lib/whatsapp/conversations", () => ({
+  getAllMessages: () => getAllMessages(),
+}));
+
 import type {
   BankBatchParse,
   BankParseFile,
 } from "@/lib/admin/bank-parse-view";
+import type { CisDocumentParse } from "@/lib/admin/cis-parse-view";
 import {
   categoriseDisabledReason,
+  getLeadDetail,
   summariseBatchParse,
 } from "@/lib/admin/lead-detail";
 import {
@@ -352,5 +432,89 @@ describe("categoriseDisabledReason", () => {
     expect(categoriseDisabledReason(bothFail, null)).toBe(
       "This lead has no tax year on file, so it cannot be categorised yet.",
     );
+  });
+});
+
+/**
+ * Pins the ONLY path that exercises app/admin/leads/[id]/page.tsx -> CisDocSummary.parse
+ * -> ParseRunner (see the file-level comment above): getLeadDetail is what actually
+ * populates `parse` on each CIS document, and nothing else in the suite touches it.
+ *
+ * A fully-reconciled, gap-free fixture would not tell us anything the resolver's own
+ * tests (lib/cis-documents/parse-target.test.ts, lib/statement-parse/file-status.test.ts)
+ * don't already cover, so this fixture deliberately carries a `no_file` GAP at index 1 —
+ * the property under test is that getLeadDetail forwards the resolver's file list
+ * UNCHANGED (same order, same length), never compacting a hole out of it. Compacting
+ * would silently shift every later file's index, and the route addresses a file BY that
+ * index — so a compacted view would let an operator "parse file 2" and actually
+ * transmit file 3.
+ */
+describe("getLeadDetail — CIS parse view (Fix 4)", () => {
+  const CIS_PARSE_FIXTURE: CisDocumentParse = {
+    documentId: "doc-1",
+    readFailed: false,
+    files: [
+      {
+        path: "lead-1/tok-1/statement-1.pdf",
+        name: "statement-1.pdf",
+        status: "reconciled",
+        reconCode: null,
+        detail: null,
+      },
+      // The gap: a stored entry with no path, which must survive as its own
+      // element rather than being filtered out.
+      {
+        path: null,
+        name: "File 2",
+        status: "no_file",
+        reconCode: null,
+        detail: null,
+      },
+      {
+        path: "lead-1/tok-1/statement-3.pdf",
+        name: "statement-3.pdf",
+        status: "unparsed",
+        reconCode: null,
+        detail: null,
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    cisState.aiParseEnabled = true;
+    loadCisDocumentParse.mockReset().mockResolvedValue(CIS_PARSE_FIXTURE);
+    fetchById.mockClear();
+    fetchWhere.mockClear();
+    listCisFiles.mockClear();
+    listProfiles.mockClear();
+    listLeadNotes.mockClear();
+    getAllMessages.mockClear();
+  });
+
+  it("populates CisDocSummary.parse with the resolver's files, unmodified and uncompacted, when the transport is on", async () => {
+    const result = await getLeadDetail("lead-1");
+
+    expect(result?.cisDocuments).toHaveLength(1);
+    expect(result?.cisDocuments[0].id).toBe("doc-1");
+    // Same value the resolver returned — no re-shaping between the resolver and the card.
+    expect(result?.cisDocuments[0].parse).toEqual(CIS_PARSE_FIXTURE);
+    // Same length and order, gap included — this is the "no compaction" assertion.
+    expect(result?.cisDocuments[0].parse?.files).toHaveLength(3);
+    expect(result?.cisDocuments[0].parse?.files.map((f) => f.status)).toEqual([
+      "reconciled",
+      "no_file",
+      "unparsed",
+    ]);
+    expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
+  });
+
+  it("leaves parse null, and never calls the resolver, when the transport flag is off", async () => {
+    cisState.aiParseEnabled = false;
+
+    const result = await getLeadDetail("lead-1");
+
+    expect(result?.cisDocuments).toHaveLength(1);
+    expect(result?.cisDocuments[0].parse).toBeNull();
+    expect(loadCisDocumentParse).not.toHaveBeenCalled();
   });
 });

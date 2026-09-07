@@ -17,6 +17,8 @@ import { IMPORTED_PRODUCT } from "@/lib/leads/cohort-import";
  *      column on its own would let the whole batch be messaged.
  */
 const h = vi.hoisted(() => ({
+  /** Environment the estimate-link builder reads BASE_URL from. */
+  env: {} as Record<string, string | undefined>,
   account: { ok: true, userId: "user-1" } as {
     ok: boolean;
     userId?: string;
@@ -46,6 +48,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/env", () => ({ readEnv: (key: string) => h.env[key] }));
 vi.mock("@/lib/auth/customer-account", () => ({
   createCustomerAccount: async () => h.account,
 }));
@@ -115,6 +118,7 @@ const input: LeadFormIntakeInput = {
 };
 
 beforeEach(() => {
+  h.env = { BASE_URL: "https://quibo.co.uk" };
   h.account = { ok: true, userId: "user-1" };
   h.templateSid = "HX_intake";
   h.save.mockReset().mockResolvedValue({ ok: true, id: LEAD_ID });
@@ -516,5 +520,104 @@ describe("runLeadFormIntake message recording", () => {
       persisted: false,
       to: input.mobile,
     });
+  });
+});
+
+/**
+ * Which of the token's two pages the WhatsApp link points at.
+ *
+ * The switch is gated on the DECLARED FIGURE rather than a flag, so every lead captured
+ * before the Facebook form asks the earnings question keeps today's behaviour and new
+ * ones move over on their own. These tests pin both directions, and that the estimate
+ * page is a second door on the SAME token — a separately minted one would be a door
+ * revocation does not close.
+ */
+describe("runLeadFormIntake — which link is sent", () => {
+  const ESTIMATE_LINK = "https://quibo.co.uk/estimate/tok-1";
+
+  beforeEach(() => {
+    // The mint now hands back its token so a second surface can be linked without
+    // minting again.
+    h.createUploadLink.mockResolvedValue({
+      ok: true,
+      link: LINK,
+      token: "tok-1",
+    });
+  });
+
+  it("sends the estimate link when a monthly figure was declared", async () => {
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
+
+    // Money before documents: the subbie sees what they may be owed before being
+    // asked for anything.
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_intake",
+      { "1": "Dave", "2": ESTIMATE_LINK },
+    );
+    // The SAME token as the upload link, not a second credential.
+    expect(ESTIMATE_LINK.endsWith("/tok-1")).toBe(true);
+    expect(h.createUploadLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the estimate link back to the caller, not the upload link", async () => {
+    // What n8n writes into the sheet is what a human follows up with by hand. A sheet
+    // link that disagreed with the message would send them to a different page.
+    const result = await runLeadFormIntake({
+      ...input,
+      declaredMonthlyPay: 3000,
+    });
+    expect(result).toMatchObject({ status: "created", link: ESTIMATE_LINK });
+  });
+
+  it("stores the declared figure on the lead", async () => {
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
+    expect(h.save).toHaveBeenCalledWith(
+      expect.objectContaining({ declaredMonthlyPay: 3000 }),
+    );
+  });
+
+  it("falls back to the upload link when the form never asked", async () => {
+    const result = await runLeadFormIntake(input);
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_intake",
+      { "1": "Dave", "2": LINK },
+    );
+    expect(result).toMatchObject({ link: LINK });
+    // Never false — "never asked" and "withdrawn" are different states, and only one
+    // of them is a withdrawal.
+    expect(h.save).toHaveBeenCalledWith(
+      expect.objectContaining({ declaredMonthlyPay: undefined }),
+    );
+  });
+
+  it("falls back to the upload link rather than losing a lead when BASE_URL is unset", async () => {
+    // Unreachable in practice — createUploadLink fails first on the same variable —
+    // but the trade is deliberate: a captured lead is worth more than the second
+    // surface's link.
+    h.env = {};
+    const result = await runLeadFormIntake({
+      ...input,
+      declaredMonthlyPay: 3000,
+    });
+    expect(result).toMatchObject({ status: "created", link: LINK });
+  });
+
+  it("keeps the token out of the audit trail", async () => {
+    // The token is the credential — it authorises uploading this subbie's UTR, NI
+    // number and identity documents. A trail carrying it becomes a way in rather than
+    // a record of one, so the mint row carries the lifetime and the origin only.
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
+
+    const minted = h.logAdminAction.mock.calls
+      .map((call) => call[0] as Record<string, unknown>)
+      .find((entry) => entry.action === "upload_link_generated");
+    expect(minted?.metadata).toEqual({
+      ttlHours: UPLOAD_TOKEN_TTL_HOURS,
+      via: "lead_form_automation",
+    });
+    expect(JSON.stringify(minted)).not.toContain("tok-1");
   });
 });

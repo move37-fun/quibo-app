@@ -49,7 +49,7 @@ describe("AdoptionInterstitial", () => {
     // Base UI's Button sets role="button" on the underlying <a>, so the
     // accessible role here is "button", not "link" — the href is still a
     // real navigation target, just not exposed under the link role.
-    const confirm = screen.getByRole("button", { name: /yes, this is me/i });
+    const confirm = screen.getByRole("link", { name: /yes, this is me/i });
     expect(confirm.getAttribute("href")).toBe("/dashboard?case=lead-1");
   });
 
@@ -65,12 +65,12 @@ describe("AdoptionInterstitial", () => {
     render(<AdoptionInterstitial cases={[soleCase, secondCase]} />);
     expect(screen.getByText(/Which of these is you\?/i)).toBeTruthy();
 
-    const first = screen.getByRole("button", {
+    const first = screen.getByRole("link", {
       name: /J\*\*\*\* S\*\*\*\*\*\*\*\*\*/,
     });
     expect(first.getAttribute("href")).toBe("/dashboard?case=lead-1");
 
-    const second = screen.getByRole("button", { name: /A\*\* B\*\*\*\*/ });
+    const second = screen.getByRole("link", { name: /A\*\* B\*\*\*\*/ });
     expect(second.getAttribute("href")).toBe("/dashboard?case=lead-2");
 
     // The deny path must survive into the multi-match picker too — a false

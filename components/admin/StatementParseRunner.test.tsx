@@ -381,8 +381,11 @@ describe("StatementParseRunner", () => {
     fireEvent.click(parseButton());
 
     await waitFor(() =>
+      // Wording broadened (fix wave, 2026-09-03) so it is true of either of the CIS
+      // route's two read_failed sources too, not just this route's one — see
+      // ParseRunner's messageFor.
       expect(
-        screen.getByText("Can't check what's already parsed — retry"),
+        screen.getByText("Can't check this file's parse state — retry"),
       ).toBeDefined(),
     );
   });

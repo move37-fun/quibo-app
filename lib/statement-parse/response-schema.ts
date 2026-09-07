@@ -1,25 +1,28 @@
 /**
- * The structured-output JSON schema for a bank-statement parse.
+ * The structured-output JSON schemas for a bank-statement parse and a CIS-statement
+ * parse.
  *
- * DERIVED, never hand-written. `bankResponseSchema` in bank-statement.ts is already
- * the authority on the response shape, and it already types every amount as a STRING —
- * because a JSON number becomes an IEEE-754 double the instant it is parsed, which
- * would destroy the exact-integer-pence guarantee that makes the reconciliation gate's
- * zero tolerance affordable. Deriving from it means no second document can ever
- * disagree, and the amounts-are-strings rule holds by construction rather than by
- * someone remembering it.
+ * DERIVED, never hand-written. `bankResponseSchema` and `cisResponseSchema` are
+ * already the authority on their response shapes, and each already types every
+ * amount as a STRING — because a JSON number becomes an IEEE-754 double the instant
+ * it is parsed, which would destroy the exact-integer-pence guarantee that makes the
+ * reconciliation/deduction gates' tolerances affordable. Deriving from them means no
+ * second document can ever disagree, and the amounts-are-strings rule holds by
+ * construction rather than by someone remembering it.
  *
- * This module stays PURE — it imports zod and the schema, nothing else. It is inside
- * lib/statement-parse/ deliberately, next to the schema it derives from, so the two
- * cannot drift apart in review.
+ * This module stays PURE — it imports zod and the schemas it derives from, nothing
+ * else. It is inside lib/statement-parse/ deliberately, next to the schemas it
+ * derives from, so the two cannot drift apart in review.
  *
  * NOTE this constrains the response only. It does NOT replace validation: the model
  * can still transcribe a wrong figure in a well-formed shape, so
- * parseBankStatementResponse and reconcileBankStatement remain the authority.
+ * parseBankStatementResponse/parseCisStatementResponse and
+ * reconcileBankStatement/reconcileCisStatement remain the authority.
  */
 
 import { z } from "zod";
 import { bankResponseSchema } from "@/lib/statement-parse/bank-statement";
+import { cisResponseSchema } from "@/lib/statement-parse/cis-statement";
 
 /**
  * Recursively set `additionalProperties: false` on every object node.
@@ -105,11 +108,16 @@ function deepFreeze(node: unknown): void {
   Object.freeze(obj);
 }
 
-function buildSchema(): Record<string, unknown> {
+// `Parameters<typeof z.toJSONSchema<z.core.$ZodType>>[0]` rather than a named zod type: it
+// tracks whatever the installed zod accepts, so a zod major cannot silently widen what we
+// pass here.
+function buildSchema(
+  source: Parameters<typeof z.toJSONSchema<z.core.$ZodType>>[0],
+): Record<string, unknown> {
   // `io: "input"` emits the shape we want the MODEL to produce (pre-transform), which
   // is the shape the validator will then read. The output variant would describe the
   // parsed result instead and would not match what we are asking for.
-  const schema = z.toJSONSchema(bankResponseSchema, {
+  const schema = z.toJSONSchema(source, {
     io: "input",
     // Inline every definition. A $ref/$defs indirection is harder to eyeball in a
     // review, and this schema is small enough that inlining costs nothing.
@@ -133,4 +141,14 @@ function buildSchema(): Record<string, unknown> {
  * down to the leaves, not just the root — so no caller, including a later task's request
  * assembly, can silently reopen an amount field to `number`.
  */
-export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> = buildSchema();
+export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
+  buildSchema(bankResponseSchema);
+
+/**
+ * The CIS equivalent, derived the same way. Every note on the bank constant applies —
+ * in particular that the three post-processing steps above are what make this safe to
+ * send, and hand-writing a second schema would step straight back into the zod 4.5
+ * `type: []` regression the expandTypeArrays header records.
+ */
+export const CIS_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
+  buildSchema(cisResponseSchema);

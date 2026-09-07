@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
   TAX_YEAR,
   type TaxRegion,
@@ -93,10 +94,17 @@ export function Calculator({
   // Which tax year the subbie says they're claiming for. CAPTURE-ONLY — stored on the
   // lead, never fed into the engine. Defaults to the current signed-off year.
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR);
-  // Which income tax regime applies. UNLIKE taxYear this DOES feed the engine —
-  // Scotland's income tax is devolved — so it has to be in the estimate's
-  // dependency list below. Defaults to rest-of-UK, so an untouched form behaves
-  // exactly as it did before the question existed.
+  // Which income tax regime the ESTIMATE is computed on. Still feeds the engine —
+  // Scotland's income tax is devolved — so it stays in the estimate's dependency
+  // list below.
+  //
+  // ⚠️ NOTHING IN THE CALCULATOR SETS THIS ANY MORE (2026-09-03). The question moved
+  // to the SA100 form, so this is DEFAULT_TAX_REGION for every subbie and the
+  // estimate is always on rest-of-UK bands — Gabriel's decision, and defensible for
+  // an estimate. The setter survives for one caller: the resume restore below, which
+  // still rehydrates a region stored by a session from before the question moved.
+  // Do not re-point a new question at it without reading the note in InputStep —
+  // the reason it moved is that the SA100 is signed and posted, not estimated.
   const [region, setRegion] = useState<TaxRegion>(DEFAULT_TAX_REGION);
   // Which filing routes have already fired filing_route_chosen THIS CALCULATOR SESSION.
   // Task 7b's Back button gave the choice screen its first repeatable path — without
@@ -188,7 +196,7 @@ export function Calculator({
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
     defaultValues: {
-      total: "",
+      monthlyPay: "",
       cis: "",
       materials: "",
       expenses: "",
@@ -254,7 +262,7 @@ export function Calculator({
   useEffect(() => {
     if (!submitted) return;
     writeResumeState({
-      v: 1,
+      v: 2,
       slug: resumeSlug,
       figures: submitted,
       taxYear,
@@ -293,7 +301,7 @@ export function Calculator({
     const _figuresCoverInputs: _FiguresCoverInputs = true;
 
     setSubmitted({
-      total: values.total,
+      monthlyPay: values.monthlyPay,
       cis: values.cis,
       materials: values.materials,
       expenses: values.expenses,
@@ -325,7 +333,11 @@ export function Calculator({
         // Which region was refused — read off the outcome, not the state variable,
         // so it cannot disagree with the decision that produced this screen.
         region: result.region,
-        total: parseMoney(values.total) ?? 0,
+        // The DERIVED annual figure, not the month the subbie typed — `total` means
+        // the same thing in all three calc events (calc_done reads it off the
+        // breakdown), and a month here would silently break every comparison across
+        // them. It also has to be annual to be read against the VAT threshold below.
+        total: annualGrossFromMonthlyNet(parseMoney(values.monthlyPay) ?? 0),
       });
       setStep("region");
       return;
@@ -340,7 +352,11 @@ export function Calculator({
         product: trade.id,
         source: trade.slug,
         town,
-        total: parseMoney(values.total) ?? 0,
+        // Annual and derived, as in the region gate above — and here it has to
+        // be, because the annual figure IS what the £90k threshold was compared
+        // against to produce this screen. Reporting the month would make the
+        // event say a VAT-gated subbie earned £3,000.
+        total: annualGrossFromMonthlyNet(parseMoney(values.monthlyPay) ?? 0),
       });
       setStep("vat");
       return;
@@ -413,10 +429,6 @@ export function Calculator({
           showAdvanced={showAdvanced}
           setShowAdvanced={setShowAdvanced}
           trade={trade}
-          taxYear={taxYear}
-          onTaxYearChange={setTaxYear}
-          region={region}
-          onRegionChange={setRegion}
         />
       )}
 
@@ -428,7 +440,16 @@ export function Calculator({
           assetsEntered={
             assetPurchases !== undefined || assetDisposals !== undefined
           }
-          onEdit={() => setStep("input")}
+          monthlyPay={submitted?.monthlyPay ?? ""}
+          // "Edit my numbers" is now the ONLY door to the optional refinement
+          // figures — the input step stopped offering a toggle of its own, so that
+          // a subbie arriving from an ad meets one question. Opening them here is
+          // what makes the five fields reachable at all; drop the setShowAdvanced
+          // and they become dead code.
+          onEdit={() => {
+            setShowAdvanced(true);
+            setStep("input");
+          }}
           onWantExact={() => setStep("capture")}
         />
       )}
@@ -622,9 +643,14 @@ export function Calculator({
             // return we cannot prepare is a qualified lead, not a dead end.
             // Null when they reached here without capturing, which is allowed.
             leadId={leadId ?? undefined}
-            // Read off the breakdown rather than the state variable, so the return is
-            // prepared against the same bands that produced the estimate on screen.
-            region={estimate.breakdown.region}
+            // NO region prop, deliberately, since 2026-09-03. This used to read the
+            // estimate's breakdown so the return matched the bands on screen — sound
+            // while the subbie CHOSE the region, but that question is gone from this
+            // form, so the breakdown now says rest-of-UK for everyone. Passing it
+            // would put a band table nobody confirmed onto a return they sign and
+            // post. Omitting it makes PrepareReturnForm ask. The DASHBOARD route
+            // still passes a region — there it is evidence-backed and re-asking
+            // would let a customer contradict the figures they authorised.
             // Default for SA103S box 1 "Description of business". `trade.name` is lower-case
             // by contract, so capitalise it for the form; the field stays editable because the
             // generic "other" trade would otherwise describe everyone as "Subcontractor".

@@ -11,6 +11,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MONTHLY_GROSS_UP_FACTOR,
   SCOTTISH_RATES_SIGNED_OFF,
   VAT_REGISTRATION_THRESHOLD,
 } from "@/config/tax-rates";
@@ -30,10 +31,10 @@ const SLUG = "plumber-tax-calculator";
 /** A complete, valid stored payload. */
 function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
   return {
-    v: 1,
+    v: 2,
     slug: SLUG,
     figures: {
-      total: "42,000",
+      monthlyPay: "3,000",
       cis: "8,400",
       materials: "",
       expenses: "3,500",
@@ -63,7 +64,7 @@ describe("writeResumeState / readResumeState", () => {
     expect(window.sessionStorage.getItem(RESUME_STORAGE_KEY)).toBeTypeOf(
       "string",
     );
-    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v1");
+    expect(RESUME_STORAGE_KEY).toBe("qb_calc_v2");
   });
 
   it("persists NOTHING beyond the allow-list", () => {
@@ -93,7 +94,7 @@ describe("writeResumeState / readResumeState", () => {
         "cis",
         "expenses",
         "materials",
-        "total",
+        "monthlyPay",
       ].sort(),
     );
   });
@@ -204,7 +205,7 @@ describe("writeResumeState / readResumeState", () => {
       RESUME_STORAGE_KEY,
       JSON.stringify({
         ...storedState(),
-        figures: { ...storedState().figures, total: 42000 },
+        figures: { ...storedState().figures, monthlyPay: 42000 },
       }),
     );
     expect(readResumeState(SLUG)).toBeNull();
@@ -250,10 +251,19 @@ describe("writeResumeState / readResumeState", () => {
 describe("estimateFrom", () => {
   const opts = { trade: "plumber", expenseRate: 0.25 };
 
+  /**
+   * The monthly figure that grosses up to exactly `annual` — the inverse of
+   * annualGrossFromMonthlyNet. Derived from the same constant rather than
+   * hard-coding 6250, so changing the gross-up or the threshold moves these
+   * cases with it instead of quietly leaving them testing the wrong boundary.
+   */
+  const monthlyForAnnual = (annual: number) =>
+    String(annual / 12 / MONTHLY_GROSS_UP_FACTOR);
+
   /** Only the figures matter here, so start from a blank set and fill what's needed. */
   function figures(overrides: Partial<ResumeFigures> = {}): ResumeFigures {
     return {
-      total: "",
+      monthlyPay: "",
       cis: "",
       materials: "",
       expenses: "",
@@ -267,7 +277,7 @@ describe("estimateFrom", () => {
     // The whole point of the shared helper: a restored result is byte-identical
     // to the one the subbie saw, because both go through this call.
     const stored = figures({
-      total: "42,000",
+      monthlyPay: "3,000",
       cis: "8,400",
       expenses: "3,500",
     });
@@ -276,7 +286,7 @@ describe("estimateFrom", () => {
     if (outcome.kind !== "estimate") return;
     expect(outcome.estimate).toEqual(
       calculateRefund({
-        totalPaidBeforeDeductions: 42000,
+        totalPaidBeforeDeductions: 45000,
         cisDeducted: 8400,
         materials: undefined,
         annualExpenses: 3500,
@@ -291,20 +301,20 @@ describe("estimateFrom", () => {
     // must not manufacture an estimate the subbie was never shown.
     expect(
       estimateFrom(
-        figures({ total: String(VAT_REGISTRATION_THRESHOLD) }),
+        figures({ monthlyPay: monthlyForAnnual(VAT_REGISTRATION_THRESHOLD) }),
         opts,
       ),
     ).toEqual({
       kind: "vat",
     });
-    expect(estimateFrom(figures({ total: "120000" }), opts)).toEqual({
+    expect(estimateFrom(figures({ monthlyPay: "10,000" }), opts)).toEqual({
       kind: "vat",
     });
   });
 
   it("estimates just below the threshold", () => {
     const outcome = estimateFrom(
-      figures({ total: String(VAT_REGISTRATION_THRESHOLD - 1) }),
+      figures({ monthlyPay: monthlyForAnnual(VAT_REGISTRATION_THRESHOLD - 1) }),
       opts,
     );
     expect(outcome.kind).toBe("estimate");
@@ -317,7 +327,7 @@ describe("estimateFrom", () => {
     // Scotland flips this expectation instead of breaking the suite. Same pattern as
     // the engine's own gate test.
     it("refuses a region with no signed-off band table", () => {
-      expect(estimateFrom(figures({ total: "42,000" }), scottish)).toEqual(
+      expect(estimateFrom(figures({ monthlyPay: "3,000" }), scottish)).toEqual(
         SCOTTISH_RATES_SIGNED_OFF
           ? expect.objectContaining({ kind: "estimate" })
           : { kind: "region", region: "scotland" },
@@ -325,7 +335,7 @@ describe("estimateFrom", () => {
     });
 
     it("still estimates for a supported region", () => {
-      const outcome = estimateFrom(figures({ total: "42,000" }), {
+      const outcome = estimateFrom(figures({ monthlyPay: "3,000" }), {
         ...opts,
         region: "rest_of_uk",
       });
@@ -336,7 +346,7 @@ describe("estimateFrom", () => {
       // The pSEO worked example and any session stored before the question shipped
       // pass no region at all. Those must keep estimating, or the gate would silently
       // black out the marketing pages.
-      expect(estimateFrom(figures({ total: "42,000" }), opts).kind).toBe(
+      expect(estimateFrom(figures({ monthlyPay: "3,000" }), opts).kind).toBe(
         "estimate",
       );
     });
@@ -347,7 +357,7 @@ describe("estimateFrom", () => {
       // we'll work it out with you properly"), which is a promise nobody can keep for
       // a region we have declined to cover. Reversing the two checks in estimateFrom
       // would make this return "vat" and the product would over-promise.
-      expect(estimateFrom(figures({ total: "120000" }), scottish)).toEqual(
+      expect(estimateFrom(figures({ monthlyPay: "10,000" }), scottish)).toEqual(
         SCOTTISH_RATES_SIGNED_OFF
           ? { kind: "vat" }
           : { kind: "region", region: "scotland" },
@@ -357,7 +367,7 @@ describe("estimateFrom", () => {
     it("names the refused region on the outcome", () => {
       // The analytics event reads the region off the outcome, not off component
       // state, so refused demand stays countable per region.
-      const outcome = estimateFrom(figures({ total: "42,000" }), scottish);
+      const outcome = estimateFrom(figures({ monthlyPay: "3,000" }), scottish);
       if (SCOTTISH_RATES_SIGNED_OFF) return;
       expect(outcome.kind).toBe("region");
       if (outcome.kind !== "region") return;
@@ -366,15 +376,17 @@ describe("estimateFrom", () => {
   });
 
   it("reports nothing for figures that can't support a calculation", () => {
-    for (const total of ["", "0", "-100", "abc", "£"]) {
-      expect(estimateFrom(figures({ total }), opts)).toEqual({ kind: "none" });
+    for (const monthlyPay of ["", "0", "-100", "abc", "£"]) {
+      expect(estimateFrom(figures({ monthlyPay }), opts)).toEqual({
+        kind: "none",
+      });
     }
   });
 
   it("treats blank optional fields as absent, not as zero", () => {
     // A blank expenses field must fall back to the trade default, exactly as it
     // does on the live path — not pin expenses to £0 and inflate the refund.
-    const outcome = estimateFrom(figures({ total: "42,000" }), opts);
+    const outcome = estimateFrom(figures({ monthlyPay: "3,000" }), opts);
     expect(outcome.kind).toBe("estimate");
     if (outcome.kind !== "estimate") return;
     expect(outcome.estimate.expensesWereDefaulted).toBe(true);

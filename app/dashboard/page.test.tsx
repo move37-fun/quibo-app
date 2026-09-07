@@ -213,7 +213,7 @@ describe("/dashboard", () => {
     // on categorised motor spend.
     expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
-    const link = screen.getByRole("button", { name: /answer them now/i });
+    const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
@@ -286,7 +286,7 @@ describe("/dashboard", () => {
     });
     render(element);
     expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
-    const link = screen.getByRole("button", { name: /answer them now/i });
+    const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
@@ -309,7 +309,7 @@ describe("/dashboard", () => {
     // unconditional set on 2026-08-25; this proposal is a builders' merchant,
     // so there is no motor spend and the roster is offered with a way out.
     expect(screen.getByText(/6 questions waiting for you/i)).toBeTruthy();
-    const link = screen.getByRole("button", { name: /answer them now/i });
+    const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
 
@@ -371,7 +371,7 @@ describe("/dashboard", () => {
     expect(screen.getByText(/ready to check/i)).toBeTruthy();
     expect(
       screen
-        .getByRole("button", { name: /check my figure/i })
+        .getByRole("link", { name: /check my figure/i })
         .getAttribute("href"),
     ).toBe("/dashboard/questions?case=lead-1");
   });

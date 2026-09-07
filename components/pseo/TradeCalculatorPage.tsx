@@ -94,16 +94,33 @@ export function TradeCalculatorPage({
         town={townName}
       />
 
-      {/* 3 · Trust strip — FIXED */}
-      <TrustStripFixed />
+      {/* 3 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED)
 
-      {/* 4 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED) */}
+          MOVED ABOVE THE TRUST STRIP on 2026-09-03, and the order is the point.
+          Campaign 2 sent ~1,000 views here and produced almost no completions;
+          Rich, on being shown this page (00:20:11): "just to make the calculator
+          as blatantly obvious... The top of the website with a calculator: most
+          people reclaim two to three thousand pound, but you find your figure."
+          A four-point reassurance card between the headline and the one thing we
+          want tapped was pushing it under the fold on a phone, which is most of
+          this traffic.
+
+          Safe to promote because RATES_SIGNED_OFF is true (30 Jun 2026), so this
+          mounts the real interactive Calculator. Were it false, CalculatorSection
+          renders the inert CalculatorPlaceholder — which deliberately MIRRORS the
+          real card, so promoting it would look correct while offering nothing to
+          tap. Check that gate before moving this again. */}
       <CalculatorSection
         trade={trade}
         town={town?.id}
         paperPostEnabled={paperPostEnabled}
         accountsEnabled={accountsEnabled}
       />
+
+      {/* 4 · Trust strip — FIXED. Now reassurance AFTER the ask rather than an
+          obstacle before it: a subbie who has seen the figure and the one question
+          is the one who wants to know about the fee and who set the rules. */}
+      <TrustStripFixed />
 
       {/* 5 · What you can claim — TRADE */}
       <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />
