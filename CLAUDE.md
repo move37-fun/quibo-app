@@ -192,6 +192,17 @@ Consent *provenance* is recorded too, because `consent = true` alone can't be de
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
 through a script that **refuses to run without the provenance arguments**.
 
+**Web capture now creates the account too** (7 Sep 2026, Rich's page 3). `POST /api/leads`
+calls `provisionCapturedLead` ([lib/leads/provision.ts](lib/leads/provision.ts)) after a
+successful insert, which creates the Supabase auth account and mints the 90-day upload
+token — so `createCustomerAccount` no longer has a single call site, and a web-captured
+lead is no longer a `leads` row and nothing else. **No session is minted and no mail is
+sent at capture**: a session granted on a typed address would open an existing subbie's
+claim, and auth email is capped at 30/hour project-wide shared with `/login`. The
+sign-in link is minted on demand via `/api/upload/sign-in-link`. Provisioning is ordered
+AFTER the insert, unlike [lib/lead-form/intake.ts](lib/lead-form/intake.ts), whose
+account-then-save order is the documented cause of orphan `auth.users` rows.
+
 **One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
 2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
 `already_filed`) carries a comment saying it never touches the refund calculation; this one
