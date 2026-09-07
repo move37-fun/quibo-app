@@ -124,7 +124,7 @@ The local `.mcp.json` (git-ignored — it carries Supabase secrets; each develop
 | `shadcn` | shadcn/ui registry tools | For adding/inspecting UI primitives. Reads the registries in [components.json](components.json): the stock `@shadcn` registry **plus Shadcn Studio Pro** (`@ss-components`, `@ss-blocks`, `@ss-themes` → premium components/blocks/themes). Studio adds need `EMAIL` + `LICENSE_KEY` in the git-ignored `.env` and `style: "new-york-v4"` (see the design-system rule). Reconnect the server after editing `.mcp.json`/registries so it picks them up. |
 | `supabase` | Supabase MCP bound to the **test** project (`jrfyfzmvrepjnlefimwm`) | Default target for schema exploration and SQL work |
 | `supabase-live` | Supabase MCP bound to the **LIVE production** project (`symmsokstcriudmhjdna`), started with `--read-only` | ⛔ **Production data — reads only, enforced.** The `--read-only` flag on the `supabase-live` server args (in the git-ignored `.mcp.json`) makes the server itself reject writes/migrations/DDL — this is a mechanism, not just the reads-only rule. When in doubt, work against `supabase` (test). Same mindset as the `RATES_SIGNED_OFF` gate: the dangerous path stays closed by default. |
-| `shadcn-studio-mcp` | Shadcn Studio's **own** MCP server (`npx -y shadcn-studio-mcp`) — conversational generation/refinement of Studio blocks, components, and full pages | Distinct from `shadcn`: that one adds registry items via the CLI; this one generates. Auth is the license passed as **trailing args** (`API_KEY=…`, `EMAIL=…`), not env vars. Installed at **project scope** (`.mcp.json`), not `--scope user` as the vendor's default suggests — per the global MCP policy (`~/.claude/MCP.md`) and Shadcn Studio's own per-project docs. Restart the session to load/approve it. Its workflow directives (`/cui` `/iui` `/rui` `/ftc`) are vendored in the [shadcn-studio skill](.claude/skills/shadcn-studio/SKILL.md) — loaded on invocation, and scoped so they don't override the repo's guardrails. |
+| `shadcn-studio-mcp` | Shadcn Studio's **own** MCP server (`npx -y shadcn-studio-mcp`) — conversational generation/refinement of Studio blocks, components, and full pages | Distinct from `shadcn`: that one adds registry items via the CLI; this one generates. Auth is the license passed as **trailing args** (`API_KEY=…`, `EMAIL=…`), not env vars. Installed at **project scope** (`.mcp.json`), not `--scope user` as the vendor's default suggests — per the global MCP policy (`~/.claude/MCP.md`) and Shadcn Studio's own per-project docs. Restart the session to load/approve it. Its workflow directives are vendored in the [shadcn-studio skill](.claude/skills/shadcn-studio/SKILL.md) — loaded on invocation, and scoped so they don't override the repo's guardrails. The four `/cui` `/iui` `/rui` `/ftc` slash-command wrappers were **removed on 7 Sep 2026** (zero uses since install); invoke the skill and name the workflow instead. |
 
 ## Project Structure
 
@@ -145,21 +145,16 @@ code belongs, so only that table is kept here.
 
 ## Calculation Engine
 
-The engine is **pure, framework-agnostic, and dependency-free** (it imports only the rates config). It runs identically on the server (page render) and the client (live calculator). **It contains no hard-coded tax figures** — every number comes from `config/tax-rates.ts`.
+One **pure, dependency-free** engine ([lib/engine/calculator.ts](lib/engine/calculator.ts) `calculateRefund`) runs identically on the server (page render) and the client (live calculator), and **contains no hard-coded tax figures** — every number comes from [config/tax-rates.ts](config/tax-rates.ts). Output is always a **RANGE** (`low` / `central` / `high`), never a single figure, always carrying **"Estimate — confirm before you file."** Add a test alongside any engine change; `npm test` must stay green.
 
-- **Entry point:** [lib/engine/calculator.ts](lib/engine/calculator.ts) `calculateRefund(input)`; types in [lib/engine/types.ts](lib/engine/types.ts).
-- **Formula:**
-  ```
-  profit  = total − expenses
-  taxDue  = incomeTax(profit − personalAllowance) + class4NIC(profit)
-  refund  = cisDeducted − taxDue
-  ```
-- **Inputs:** `totalPaidBeforeDeductions` (required); `cisDeducted` (optional, defaults to the standard CIS rate × total); `annualExpenses` (optional, defaults to the trade-average %); `region` (optional, defaults to rest-of-UK); `trade`.
-- **Region-aware income tax.** Income tax on non-savings, non-dividend income is **devolved to Scotland**, so `incomeTaxOn(taxable, region)` reads its band table through `incomeTaxBandsFor(region)` — never from `INCOME_TAX_BANDS` directly. **`CLASS4_NIC_BANDS` and `PERSONAL_ALLOWANCE` are reserved UK-wide and must stay region-blind.** The calculator asks "Where's your main home?" (HMRC sets Scottish taxpayer status by main residence, so it is never inferred from the pSEO town). `SCOTTISH_RATES_SIGNED_OFF` is the one-line rollback and is now **`false` — the gate is CLOSED**, so `incomeTaxBandsFor` returns rUK bands for everyone and `SCOTTISH_INCOME_TAX_BANDS` is inert. It shipped open (uniquely among the regulated figures) and was closed on 12 Aug 2026 because **Aaron declined to confirm the table** — "I don't know Scottish or Welsh rules… stick to uk taxpayers only for now… that would be Richs call". Those figures **never reached a real customer**, but no longer for the reason this line used to give: the releases that would have carried them **have since merged** (#305 on 14 Aug, #315 on 17 Aug), and what they carried was the **closed** gate, because it was shut on 12 Aug before the first of them went out. The protection is `SCOTTISH_RATES_SIGNED_OFF`, not an unmerged release — so do not treat "it never shipped" as a standing reason for anything. Treat the sign-off as declined, not pending — and **not** as waiting on Rich either: the decision on 12 Aug 2026 was to serve the **rest-of-UK market only** (England, Wales and NI — Wales matches rUK exactly), with no Scottish build-out planned, so Rich was deliberately never asked. Reopening is two decisions away, neither in progress: serve Scotland at all, then find an accountant who will vouch for the table. The 2025/26 figures remain cited per band to gov.uk/gov.scot, which is not the same as confirmed. **Both customer-facing surfaces now REFUSE an unsupported region** rather than estimating on the wrong schedule, and both go through the one derived predicate **`isSupportedTaxRegion`** — never a hardcoded `region === "scotland"`. The calculator shows a `region` step ([RegionGateStep](components/calculator/steps/RegionGateStep.tsx), "We can't do Scotland yet"): no engine call, no `calc_done`, a `calc_region_gate` event instead. `POST /api/prepared-return` 400s, and that is the sharper of the two — it returns a PDF the subbie **signs and posts**, and without the guard its SA110 tax would come off the rUK table and reconcile against every other box. Because the predicate is derived from `SCOTTISH_RATES_SIGNED_OFF`, re-opening Scotland re-opens both at once and can never leave one refusing while the other prepares. Note the deliberate asymmetry: `incomeTaxBandsFor` **degrades** a closed gate to rUK bands so internal callers always get an answer, while `isSupportedTaxRegion` exists so the customer-facing surfaces can decline to answer. The gate screen also offers **no route to a human** — unlike the VAT gate — because there is no accountant who will vouch for Scottish bands; a contact link there would be a lead nobody can serve. The £428 is therefore no longer *served* to anyone who tells us they live in Scotland: they get a refusal, not a generous figure. It survives only where no region is asked (the pSEO worked example, illustrative rather than anyone's estimate), remains the documented reason the refusal exists, and the crossover tests keep measuring it. The question and `leads.tax_region` stay — **the column is `tax_region`, not `region`**, and **both are now in production**: the column is present on quibo-live (checked 17 Aug 2026) and the region step ships from `main`. A gated subbie never reaches capture, so Scottish demand surfaces as `calc_region_gate` events rather than lead rows.
-- **Output is a RANGE** (`low` / `central` / `high`), never a single figure, always carrying the disclaimer **"Estimate — confirm before you file."** Helpers `applyBands`, `incomeTaxOn`, `class4NicOn`, `expenseRateForTrade` are exported and tested.
-- **Tests:** [lib/engine/calculator.test.ts](lib/engine/calculator.test.ts) — hand-computed expected values cover bands, NIC, defaults, overrides, no-refund, sub-allowance, clamping, and invalid input. Add a test alongside any engine change; `npm test` must stay green.
+⛔ **SCOTLAND IS CLOSED, AND THE GATE IS THE PROTECTION — not the fact that it "never shipped".** `SCOTTISH_RATES_SIGNED_OFF` is **`false`**, so `incomeTaxBandsFor` returns rUK bands for everyone and `SCOTTISH_INCOME_TAX_BANDS` is inert. Aaron **declined** to confirm the table on 12 Aug 2026, so treat the sign-off as **declined, not pending** — and not as waiting on Rich, who was deliberately never asked. The releases that would have carried those figures **have since merged**, carrying the closed gate, so "it never reached a customer" is not a standing reason for anything. Read income-tax bands only through `incomeTaxBandsFor(region)`, never `INCOME_TAX_BANDS` directly; **`CLASS4_NIC_BANDS` and `PERSONAL_ALLOWANCE` are reserved UK-wide and must stay region-blind.**
+
+⚠️ **Both customer-facing surfaces REFUSE an unsupported region through the ONE derived predicate `isSupportedTaxRegion`** — never a hardcoded `region === "scotland"`. Note the deliberate asymmetry: `incomeTaxBandsFor` **degrades** a closed gate to rUK bands so internal callers always get an answer, while `isSupportedTaxRegion` exists so the customer-facing surfaces can **decline** to answer. Because the predicate is derived from `SCOTTISH_RATES_SIGNED_OFF`, re-opening Scotland re-opens both at once and can never leave one refusing while the other prepares. The column is **`tax_region`, not `region`**.
 
 > ⚠️ **Never invent an authoritative tax figure.** The 2025/26 figures in [config/tax-rates.ts](config/tax-rates.ts) are accountant-signed-off (Aaron) — **no `TODO(aaron)` marker remains on any tax figure**, in that file or anywhere in `config/`. Four markers *do* still exist, and a repo-wide `grep "TODO(aaron)"` returns them: all four are on customer-facing **regulated copy** awaiting Aaron, not on a figure — three in [app/about/page.tsx](app/about/page.tsx) (lines 93, 149, 163) and one in [app/contact/page.tsx](app/contact/page.tsx) (line 54). So hits from that grep are **not** evidence that a rate is unsigned, and zero hits would not be evidence that the copy is cleared. Sign-off is **per-year**: 2025/26 is the only year present, while a subbie can claim four years back, so every other year's figures still need sourcing from gov.uk and confirming before any per-year engine reads them. Output remains an **estimate** and the UI must say so. A new regulated figure goes behind its own gate, defaulting closed — the `RATES_SIGNED_OFF` pattern in [config/trade-rates.ts](config/trade-rates.ts).
+
+> Formula, inputs, exported helpers, the region-gate mechanism (`RegionGateStep`, `calc_region_gate`, the
+> `POST /api/prepared-return` 400) and the full sign-off history → [.claude/rules/rates.md](.claude/rules/rates.md).
 
 ## Trades & Routing
 
@@ -186,104 +181,25 @@ All analytics flow through one abstraction: [lib/analytics/track.ts](lib/analyti
 
 ## Lead Capture
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` — Supabase-backed when configured,
-otherwise an in-memory stub; call sites never branch on the implementation. **Both require `consent`, and both require a `taxYear`** — `leads.tax_year` is NOT NULL with **no default** (12 Aug 2026), required on the `Lead` type, and validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). It stays out of the estimate, which is always computed on the signed-off 2025/26 rates, but it decides which year's rules a claim runs under downstream, so a lead without one couldn't be worked.
-Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1):
-`leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
-through a script that **refuses to run without the provenance arguments**.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, an in-memory stub otherwise; call sites never branch on it). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated against `TAX_YEAR_OPTIONS` at `/api/leads` (400, not a failed insert). Consent *provenance* is recorded too, because `consent = true` alone can't be defended under UK GDPR Art. 7(1): **`leads.consent_method` is server-determined and NEVER read from a request body**, and cohort imports go through a script that **refuses to run without the provenance arguments**.
 
-**One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
-2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
-`already_filed`) carries a comment saying it never touches the refund calculation; this one
-drives a customer-facing estimate, so it is the single field on the table where a bad value
-becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
-month** — `annualGrossFromMonthlyNet` multiplies it by 12 and divides by 0.8 (Aaron's
-ruling of 4 Sep 2026; it was × 1.2 before), so a gross figure stored there is grossed up
-twice (~25% too big) and an annual one is multiplied by 12 again (~15× too big), both
-plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
-takes it as `monthlyPay` (and, unlike `mobile`, **accepts a JSON number** — a numeric money
-cell has lost nothing, whereas a numeric phone cell has already lost its leading `+` to
-Sheets' formula parsing), and `runLeadFormIntake` uses its presence to pick **which page the
-WhatsApp link opens**: `/estimate/<token>` with a figure, `/upload/<token>` without.
+⚠️ **`leads.declared_monthly_pay` IS NOT follow-up metadata — it drives a customer-facing estimate.** Every other Facebook-form answer we store (`cis_status`, `income_band`, `already_filed`) is inert by design; this is the single field on the table where a bad value becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for ONE month** — `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8** (Aaron's ruling of 4 Sep 2026; it was × 1.2 before). A gross figure stored there is grossed up twice (~25% too big); an annual one is multiplied by 12 again (~15× too big). Both are plausible on screen and neither reports an error.
 
-⚠️ **A MONEY FIGURE CANNOT GO IN A URL, and `/estimate/[token]` exists because of it.** The
-Meta Pixel reads the full document URL on page load and [/cookie-policy](app/cookie-policy/page.tsx)
-promises Meta "never receives your income, your CIS deductions, or any refund estimate", so
-`?monthly=3000` would silently falsify published copy — see the header of
-[lib/calculator/resume.ts](lib/calculator/resume.ts), and `clampStep`, which refuses cold-load
-deep links anyway. The URL carries an **opaque token** and the figure is resolved server-side.
-It is the **same** token as the upload link (via `findLeadForUnexpiredToken`, which ignores
-`submitted_at`, so it keeps working after they upload): a second minted token would be a door
-revocation does not close. The Pixel is deliberately **not** suppressed on that page — the
-campaign's conversion measurement runs through it, and a token is none of the three things we
-promised Meta would never get.
+⚠️ **A MONEY FIGURE CANNOT GO IN A URL — that is why `/estimate/[token]` exists.** The Meta Pixel reads the full document URL on page load and [/cookie-policy](app/cookie-policy/page.tsx) promises Meta "never receives your income, your CIS deductions, or any refund estimate", so `?monthly=3000` would silently falsify published copy. The URL carries an **opaque token**, resolved server-side — and it is the **same** token as the upload link, because a second minted token would be a door revocation does not close.
 
-**WhatsApp is one of the channels named in the main consent statement, not a separate
-opt-in.** An earlier design asked a second, optional checkbox; it was replaced on 26 Aug
-2026 after Gabriel asked whether leads could be forced to tick it — they can't (UK GDPR
-Art. 7(4): consent gating the service is not freely given; Recital 32 rules out
-pre-ticking). `WEB_CONSENT_STATEMENT` ([config/consent-statements.ts](config/consent-statements.ts))
-now names WhatsApp alongside phone, text and email as a channel for the service already
-being asked for, so `leads.whatsapp_opt_in` is set `true` server-side on every successful
-web capture — the client cannot suppress it. It is still **nullable, three-state, and the
-LIVE permission state rather than a capture-time answer**: `NULL` means *never asked under
-this statement* — the rows that predate the bump, and every import — and must stay
-distinguishable from a `false` that means *withdrawn* via some future STOP or staff
-action. `POST /api/admin/whatsapp/send` refuses **only** an explicit `false` (403
-`whatsapp_opt_in_declined`, audited as `denied`) — that guard is **unchanged** by this
-redesign, since it never needed to know *why* a lead is `true` or `null`, only whether
-either is `false` — and it is scoped to **WhatsApp only**, since the main consent
-statement covers every channel it names, so a WhatsApp refusal must never block an SMS.
-The lookup resolves every row matching **either** the supplied `leadId` **or** the
-normalised phone number, and **a recorded decline on any matched row wins** over an
-ambiguous match — the two failure modes aren't symmetric, since wrongly refusing costs a
-visible, escalatable blocked message, while wrongly sending to someone who declined is an
-unrecoverable breach.
+**WhatsApp is one of the channels named in the main consent statement, not a separate opt-in** (redesigned 26 Aug 2026: a second checkbox leads could be forced to tick is not freely-given consent — UK GDPR Art. 7(4), and Recital 32 rules out pre-ticking). So `leads.whatsapp_opt_in` is set `true` **server-side** on every successful web capture and the client cannot suppress it. It stays **nullable, three-state, and holds the LIVE permission rather than a capture-time answer**: `NULL` means *never asked under this statement* (the pre-bump rows, and every import) and must stay distinguishable from a `false` that means *withdrawn*. `POST /api/admin/whatsapp/send` refuses **only an explicit `false`**, resolves every row matching the `leadId` **or** the normalised number, and **a recorded decline on any matched row wins** — wrongly refusing costs a visible, escalatable blocked message, while wrongly sending to someone who declined is an unrecoverable breach. The guard is **WhatsApp-only: a WhatsApp refusal must never block an SMS.**
 
-✅ **STOP/opt-out handling IS NOW BUILT** (1 Sep 2026) — this used to read "nothing in the
-inbound webhook honours a later no", and that is no longer true. `POST /api/twilio/incoming`
-classifies the body through [lib/whatsapp/opt-out.ts](lib/whatsapp/opt-out.ts) and applies it
-via [lib/whatsapp/apply-opt-out.ts](lib/whatsapp/apply-opt-out.ts): STOP writes `false` to
-**every** lead row matching the number (duplicates are normal, and the send guard's
-decline-wins rule is why one row is not enough), START lifts an explicit `false`, and the
-sender gets one confirmation — free-form, needing no template, because they just messaged us
-so the 24h window is open by definition. `whatsapp_consent_events` is the append-only
-history. Four things worth knowing before changing any of it:
-- **The match is the WHOLE message, never a substring.** "stop by tomorrow with the forms"
-  must not unsubscribe anyone. `YES` is deliberately absent from the START words, though
-  Twilio's canonical list includes it: a "yes" to an unrelated question would manufacture a
-  consent record on a row nobody ever asked.
-- **START never promotes a `null` row to `true`.** `true` means "agreed to
-  `WEB_CONSENT_STATEMENT`", and someone typing START has never seen that wording. `null`
-  already permits sending, so the promotion buys nothing and costs the column its honesty.
-- **`whatsapp_consent_events` is the SUPPRESSION record too**, read by number in
-  `whatsAppOptInFor`, so a STOP from a number with **no lead row** still refuses a send —
-  without it that case resolves to `undefined`, which allows. It is `retain` in the erasure
-  map for the same reason: deleting it would forget the refusal and the next import would
-  message them again, so the erasure itself would cause the breach.
-- **Scope is WhatsApp only, and a STOP over SMS is STILL not honoured.** The SMS send path
-  has no opt-out check at all. That is a real remaining gap, deliberately left rather than
-  overlooked — `leads.whatsapp_opt_in` governs one channel, and treating an SMS STOP as a
-  WhatsApp withdrawal would withdraw a permission the subbie never withdrew.
+✅ **STOP/opt-out handling IS BUILT** (1 Sep 2026) — `POST /api/twilio/incoming` classifies the body and applies it; `whatsapp_consent_events` is the append-only history. Four traps before changing any of it:
+- **The match is the WHOLE message, never a substring** — "stop by tomorrow with the forms" must not unsubscribe anyone. `YES` is deliberately absent from the START words, though Twilio's canonical list includes it.
+- **START never promotes a `null` row to `true`** — `true` means "agreed to `WEB_CONSENT_STATEMENT`", wording a START sender has never seen. `null` already permits sending.
+- **`whatsapp_consent_events` is the SUPPRESSION record too**, so a STOP from a number with **no lead row** still refuses a send (without it the case resolves to `undefined`, which allows). It is `retain` in the erasure map for that reason: deleting it would forget the refusal, so the erasure itself would cause the breach.
+- **Scope is WhatsApp only — a STOP over SMS is STILL not honoured.** A real gap, deliberately left rather than overlooked: treating an SMS STOP as a WhatsApp withdrawal would withdraw a permission the subbie never withdrew.
 
-Staff can change a recorded value too, via `PATCH /api/admin/leads/[id]/whatsapp-opt-in` and
-the control on the lead detail page (audited as `whatsapp_opt_in_changed`). It takes a strict
-boolean: there is **no route back to `null`**, because "never asked" is a fact about the past
-and cannot be restored by picking it from a menu.
+Staff can change a recorded value via `PATCH /api/admin/leads/[id]/whatsapp-opt-in` (audited as `whatsapp_opt_in_changed`), but there is **no route back to `null`** — "never asked" is a fact about the past and cannot be restored from a menu.
 
-**Still not built:** consent **withdrawal** and data **erasure** — the privacy page promises both and there is no mechanism that
-deletes anything (see [docs/consent-withdrawal.md](docs/consent-withdrawal.md)). What *does* exist, since
-13 Aug 2026, is [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts): a pure, tested declaration of
-every store holding lead data and what must happen to each. **It deletes nothing** — it is the reviewable
-policy the eventual mechanism has to implement, and it exists because the obvious implementation (delete
-the `leads` row, let the cascades run) **reports success while leaving data behind**: three tables are
-`ON DELETE SET NULL` so their rows survive orphaned (including `whatsapp_messages`' free-text bodies),
-six carry `lead_id` with **no FK at all** (including `parsed_statements`, the full parsed transaction
-set, and `parsed_cis_statements`, the same position for a CIS submission's figures), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
-statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
-`payments` **must survive** under Art. 17(3)(b)/(e).
+**Still not built:** consent **withdrawal** and data **erasure**. The privacy page promises both and **no mechanism deletes anything**. [lib/privacy/erasure-map.ts](lib/privacy/erasure-map.ts) is the reviewable policy the eventual mechanism must implement — **it deletes nothing** — and it exists because the obvious implementation (delete the `leads` row, let cascades run) **reports success while leaving data behind**: three tables are `ON DELETE SET NULL`, six carry `lead_id` with **no FK at all**, and Storage objects are referenced **by path**. The opposite error is equally pinned by test: `admin_audit_log` and `payments` **must survive** under Art. 17(3)(b)/(e).
 
-> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/lead-capture.md](.claude/rules/lead-capture.md) — loaded automatically when you work in these files.
+> Full detail (flows, endpoints, stores, the consent redesign and the STOP mechanism) → [.claude/rules/lead-capture.md](.claude/rules/lead-capture.md) — loaded automatically when you work in these files.
 
 ## Cookie Consent & the Meta Pixel
 
@@ -317,22 +233,32 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 ## Document Intake
 
-Two surfaces — an optional bank-statement step inside [components/Calculator.tsx](components/Calculator.tsx) and the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), which carries **both** the single-use CIS submission and a repeatable bank-statement one — hand source documents over as **files + metadata only** at the point of upload. Bank statements therefore have **three ownership proofs** — this used to say two:
-a calculator session, that upload token, or a signed-in customer's own verified
-`findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`
-(`session_id` NULL marks either the token or the dashboard door, since neither has a
-calculator session to bind to). The token door exists because 28 of 31 live leads are Meta/cohort imports with no session, so the session check rejected ~90% of real customers **in the store**, leaving `bank_statement_uploads` empty; it reuses the CIS link rather than minting a second one because 46 of 47 minted links expired unused. The dashboard door exists for the mirror-image gap: a returning signed-in customer has neither the anonymous calculator session nor a staff-minted link, so before it shipped `/dashboard` had nowhere to send a second upload from. Parsing and categorisation are separate, flag-gated steps downstream of that upload (see the table below) — neither feeds back into the calculator estimate, which stays a single-pass figure computed before any document is read. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). The return-declaration gate **is mounted** — in the calculator's `"declaration"` step (behind `PAPER_POST_FLOW_ENABLED`, on in staging and production) and on the tokenised CIS upload page — so `return_declarations` carries real records. Past that gate, the prepared return now ends in a **route choice** rather than a single output: the printed SA100 + SA103S to sign and post, or a box-by-box online handover to type into the subbie's own HMRC account (`POST /api/prepared-return?format=boxes` → [lib/filing/online-handover.ts](lib/filing/online-handover.ts)). The two deadlines are the reason the choice exists and they are **config, not prose** — `SA_PAPER_FILING_DEADLINE` / `SA_ONLINE_FILING_DEADLINE` in [config/hmrc-boxes.ts](config/hmrc-boxes.ts), statutory for the form year and to be bumped with it. Both routes are reshaped from the **same** `prepareSa103sReturn` call — no figure is recomputed for either — and both sit behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The handover sends **no identity or bank detail to the browser**: `onlineHandoverFrom`'s return value is a PII allow-list, built field by field, because `PreparedReturn` carries the subbie's name, UTR, NI number, date of birth, address and bank details and this payload goes straight to the client.
+Three upload doors hand source documents over as **files + metadata only**: the optional bank-statement step in [components/Calculator.tsx](components/Calculator.tsx); the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), carrying **both** the single-use CIS submission and a repeatable bank-statement one; and a signed-in customer's own verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. So bank statements have **three ownership proofs, not two** — `session_id` NULL marks the token or the dashboard door, neither of which has a calculator session to bind to. Files land in **private** Supabase Storage buckets; backing tables have RLS on with no policies (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays a single-pass figure computed before any document is read.
 
-**Current state of the pipeline** — status only; the mechanism behind each row is in the rule:
+The return-declaration gate **is mounted** — the calculator's `"declaration"` step (behind `PAPER_POST_FLOW_ENABLED`, on in staging and production) and the tokenised CIS upload page — so `return_declarations` carries real records. Past that gate the prepared return ends in a **route choice**: the printed SA100 + SA103S to sign and post, or a box-by-box online handover to type into the subbie's own HMRC account (`POST /api/prepared-return?format=boxes`). Both are reshaped from the **same** `prepareSa103sReturn` call — no figure is recomputed for either — and both sit behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The two statutory deadlines are **config, not prose** (`SA_PAPER_FILING_DEADLINE` / `SA_ONLINE_FILING_DEADLINE`). ⚠️ `onlineHandoverFrom`'s return value is a **PII allow-list built field by field**, because `PreparedReturn` carries the subbie's name, UTR, NI number, date of birth, address and bank details and this payload goes straight to the client.
 
-| Stage | State |
-| --- | --- |
-| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). **No longer "admin-triggered only" — that statement is now false.** A customer's upload can now drive parse and categorise with no operator click at all, via the `waitUntil` trampoline behind `AUTO_PIPELINE_ENABLED` ([config/auto-pipeline.ts](config/auto-pipeline.ts)); the trigger is hooked into `writeBatch` ([lib/bank-statements/store.ts](lib/bank-statements/store.ts)) so all three upload doors reach it. **Do not overstate this: `AUTO_PIPELINE_ENABLED` is off in code and unset in BOTH staging and production** — nothing fires automatically anywhere today, and enabling it is a separate, deliberate human step (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)'s "concurrency is now locked" note for the lease that serialises automatic runs against each other). The admin route **remains, unchanged, as the fallback** — bypassed when the flag is on, never removed. `ANTHROPIC_API_KEY` is **present by name in BOTH environments** (`wrangler secret list`, checked 18 Aug 2026) — so the older "production is inert until the secret is set" line is wrong, but a listed **name is not evidence of a non-empty value**: a non-interactive `wrangler secret put` uploads `""` and still prints success, and only `readEnv`'s `length > 0` check notices (503 `not_configured`). A secret cannot be read back, so **prove it behaviourally** — `npm run probe:anthropic-key` asks the deployed Worker for a nonexistent batch, reaching the credential check and stopping at the batch lookup (404 `not_found` ⇒ non-empty; 503 ⇒ empty), transmitting nothing. **BOTH environments are now proven non-empty** — staging and then production, each returning 404 `not_found` on 18 Aug 2026, production confirmed from a `quibo.co.uk` tab with the host echoed in the result. They had to be proven **separately**: the secret is per-environment and the staging pass transferred nothing, which is how the distinction was first missed (see the corrections list). What is proven is **length, not validity** — the route checks `length > 0`, then hands the key to Anthropic, so a wrong-but-non-empty key passes this and fails later, at the model call, as an auth failure against a customer's file. Nothing has exercised the key against Anthropic yet, so **the first real parse is still the first proof that it works**. quibo-live has run **zero** parses (0 batches, 0 proposals, 18 Aug 2026), so the first real customer's upload is also this key's first exercise. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
-| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | **WIRED and now ENABLED**, behind TWO gates that must both hold: `EXPENSE_CATEGORISE_ENABLED` ([config/expense-categorise.ts](config/expense-categorise.ts)), unset (off) *in code* but **SET in staging and production** (12 Aug 2026), and `EXPENSE_TAXONOMY_SIGNED_OFF` ([config/expense-categories.ts](config/expense-categories.ts)), `true` since 5 Aug 2026. **No longer admin-triggered only, for the same reason as the parse row above** — it fires automatically behind `AUTO_PIPELINE_ENABLED`, off in code and unset everywhere until someone sets it; the admin route stays as the fallback, bypassed rather than removed. Still a **separate** var from `AI_PARSE_ENABLED` — a distinct disclosure, so enabling one never implies the other. Transmitted via `POST /api/admin/bank-statements/[batchId]/categorise`, which writes the append-only `categorise_proposals` table. Aaron's **cash basis for everyone** (7 Aug 2026) deleted the `capital_item` outcome — tools and plant are ordinary expenses in the year paid, so the £3,000 digger is treated like the £30 drill. |
-| Live questions ([lib/live-questions/](lib/live-questions/)) | **BUILT and WIRED** — `QuestionRunner` + `POST /api/dashboard/answers`, now fed real proposals for the case's newest reconciled batch via `loadCaseProposals`. Gated the same way as the categorise route: `EXPENSE_TAXONOMY_SIGNED_OFF` false 404s this page too. Two limits stay true regardless: `EXPENSE_CATEGORISE_ENABLED` defaults off, so a lead nobody has run the admin categorise route against is asked nothing beyond the **unconditional** questions — `use_of_home_hours`, `turnover_declared`, `cis_materials_declared`, `disposal_proceeds` and, since 25 Aug 2026, **`vehicle_roster`** (which used to hang on the categoriser having produced a `motor_and_fuel` group, so a subbie who runs a vehicle in cash was never asked and silently lost both the mileage claim and any capital allowance — an empty roster is now the "no vehicle" answer, offered only when there is no motor spend to strand); and a lead with no `tax_year` is **refused, not defaulted**, by the categorise route, so such a lead can never have been categorised at all — that refusal is now belt-and-braces, since `leads.tax_year` is **NOT NULL and mandatory at capture** (12 Aug 2026) with the historical import rows backfilled. |
-| Recompute ([lib/recompute/](lib/recompute/)) | **BUILT, pure** — no network, no clock, deterministic. Turns `ConfirmedClaim[]` plus the case-level answers into the SA103S boxes via the existing `computeSa103sBoxes`, never a second copy of the box arithmetic. **REFUSES rather than approximates** on THREE inputs: a tax year we hold no signed-off figures for (only 2025/26 exists, while `TAX_YEAR_OPTIONS` offers four); a region we hold no signed-off bands for (via `isSupportedTaxRegion`, the same predicate as the calculator's gate, so Scotland re-opens everywhere at once); and a missing turnover — box 9 is **declared by the customer** (`turnover_declared`), never derived from CIS statements, which cover CIS work only and would understate turnover and so overstate the refund. A car on actual costs is priced separately by `computeCapitalAllowances` and reaches **box 24.1 or box 25, never box 20** — it reduces box 28 instead of the expense total, so it is carried apart from `ExpenseComponents.withheld` and never folded in. **WHICH of the two is decided by ONE predicate**, `allowanceTreatment(gramsPerKm, newAndUnused)` in [config/capital-allowances.ts](config/capital-allowances.ts), which returns the rate *and* the box together so they cannot disagree: a new, unused zero-emission car takes the 100% first-year allowance in **box 24.1**, everything else a writing-down allowance in **box 25** — including a *second-hand* electric car, which drops to the main pool at 18% (Aaron, 18 Aug 2026). New-and-unused is necessary but **not sufficient**: only a zero-emission car can reach the 100%, so a brand-new 45 g/km hybrid is main pool. `CapitalAllowanceComponents` therefore carries **two totals and no combined one** — box 28 subtracts their sum, so a lingering total would sit one careless `+` from relieving the same car twice. It WITHHOLDS per vehicle, never estimates, on: no signed-off capital-allowance rates for the tax year (`capital_allowance_rates_not_signed_off` — only 2025/26 exists); a car not bought in the tax year, whose pool balance we don't hold (`capital_allowance_not_first_year`); outstanding CO2, private-use or new-and-unused answers (`capital_allowance_inputs_outstanding` — the last of those only for a zero-emission car, where alone it can change the figure); and a finance agreement needing a human (`capital_allowance_finance_type_for_review`) — which since 21 Aug 2026 is **much rarer and means something narrower**: PCP and "not sure" no longer stop dead, because `resolveFinanceType` sorts them by one further question ("at the end of the agreement, can you keep the car?") into buckets Aaron had **already** ruled on in his own category list — a route to ownership is his "hire purchase / finance agreement under which they will or may become the owner", and no route is his lease. That adds **no new tax rule**; reaching this withheld reason now means the customer answered "I can't tell from my agreement", which is a genuine hold rather than a whole category waiting on a policy. A **lease** is the one case that is a decided nil rather than a withholding: no allowance on the car's value at all, and its payments are already relieved as ordinary motor spend through categorisation. **Disposal proceeds** of previously-expensed kit reach **box 10**, never turnover, which also changes box 21 to the form's printed `box 9 + box 10 − box 20`. The **box number itself is now confirmed** — Aaron, 21 Aug 2026: "Box 10 is correct if on a cash basis" — so box 30 is ruled out and the old "we chose the number" caveat is closed. ⚠️ **His confirmation carried an exception, and it is the half that needed building**: cars "will be dealt with on the capital allowances, so we need to know if the disposal proceeds relate to cars or anything that capital allowances should be claimed on". A car's cost never reached box 20, so taxing its proceeds in box 10 while the allowance side goes unadjusted is a wrong return that reconciles perfectly. Hence `disposalPlacement` in [config/disposal.ts](config/disposal.ts) — the one door, which takes the amount **and** a `DisposalAssetKind` and hands back a named reason rather than a bare figure. Nothing reaches box 10 until the customer has said it was not a car. **A VAN IS ORDINARY KIT, not the exception**: under the cash basis its purchase was an expense, so its sale really is box 10 income — reading the carve-out as "any vehicle" would withhold a disposal that should be declared. **Mounted** on `/dashboard/questions` once every question is answered; every refusal falls back to the plain card rather than showing a figure. `POST /api/dashboard/authorise` records the customer's authorisation into the append-only `return_authorisations` table, **recomputing server-side** and snapshotting the figures — the body carries a lead id and nothing else. Nothing downstream acts on it yet. |
-| Auto second-check ([lib/recompute/second-check.ts](lib/recompute/second-check.ts)) | **BUILT and now OPEN.** `SECOND_CHECK_SIGNED_OFF` ([config/second-check.ts](config/second-check.ts)) is **`true`** since 19 Aug 2026 on Aaron's figures of 18 Aug: **30% of turnover** (half the 60% placeholder he was offered, so materially stricter) and **£5,000** on a single claim. The per-category rule is **DELETED from the type**, not disabled — he said "Any single expense category — Don't need this one", and a missing union member forces a fresh conversation where a dormant constant would not. Deterministic rules only, **no model**: whether a claim is over-claimed is a regulated judgement. `evaluateSecondCheck` still takes its thresholds as an argument so the arithmetic is asserted independently of what is signed off; `runSecondCheck` is the one door a flag reaches a customer through. **A flag now ASKS rather than blocks** — his ruling was "ask them to double-check and confirm it", so `POST /api/dashboard/authorise` 409s on a first attempt but accepts an `acknowledgedFlagCodes` set that it re-validates against the flags it recomputes on that request (never a boolean — that would be bypassable by a direct POST), and snapshots the accepted codes onto the append-only row. ✅ **EVERY THRESHOLD IS NOW HIS — the materials rule is LIVE, and it fires on ANY shortfall.** `minMaterialsClaimedRatio` was the last one that was ours and inert; asked for a percentage on 21 Aug 2026 he declined to name one and set a zero tolerance instead: "anything below what's on the CIS statement is just a warning, and they can either accept it and move on or correct it". So `1.0` is the encoding of "any shortfall", not a placeholder — `claimed / declared < 1.0` fires a penny short and stays quiet on an exact match. ⚠️ **He was given the counter-argument and overruled it**, so do not "restore" it: the field used to argue a tolerance was *required* because some shortfall is normal (VAT, cash purchases, a different tax year) and a strict test "would fire on almost every honest case and train people to click past the check". That reasoning went to him verbatim, with the examples. The alarm-fatigue risk is real and unresolved — if the flag proves noisy against real categorised data that is a finding to take **back to him**, never a licence to invent a tolerance he did not give. It is also the one flag pointing at money the subbie is **owed** rather than at an over-claim, which is why over-firing here costs a click and under-firing costs the relief. ⚠️ **A car's capital allowance is outside every rule here by construction** (they run over box 20; an allowance reaches box 24.1 or 25 and reduces box 28), so the single largest deduction the product can produce is unexamined. |
-| Export to Aaron | **Not built.** |
+**Pipeline flag states** — the mechanism and rationale behind each stage is in the rule:
+
+| Stage | Gate(s) | In code | staging / production |
+| --- | --- | --- | --- |
+| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | `AI_PARSE_ENABLED` | off | **SET in both** (12 Aug 2026) |
+| Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` | off | **unset in BOTH** — nothing fires automatically anywhere today |
+| Categorisation ([lib/expense-categorise/](lib/expense-categorise/)) | `EXPENSE_CATEGORISE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | off / `true` (5 Aug 2026) | **SET in both** (12 Aug 2026) |
+| Live questions ([lib/live-questions/](lib/live-questions/)) | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | — | built and wired |
+| Recompute ([lib/recompute/](lib/recompute/)) | — | — | built, pure, deterministic |
+| Auto second-check ([lib/recompute/second-check.ts](lib/recompute/second-check.ts)) | `SECOND_CHECK_SIGNED_OFF` | **`true`** (19 Aug 2026) | open — 30% of turnover, £5,000 single claim |
+| Export to Aaron | — | — | **Not built.** |
+
+The admin routes **remain, unchanged, as the fallback** wherever the auto pipeline is off — bypassed when the flag is on, never removed. `ANTHROPIC_API_KEY` is present **and proven non-empty in both environments** (18 Aug 2026, via `npm run probe:anthropic-key`, which must be run per environment — a staging pass transfers nothing). That proves **length, not validity**, and quibo-live has run **zero** parses, so **the first real parse is still the first proof the key works**.
+
+⚠️ **Four traps, each of which produces a wrong tax return that reconciles perfectly:**
+- **Box 9 turnover is DECLARED by the customer** (`turnover_declared`), never derived from CIS statements — those cover CIS work only, so deriving it understates turnover and so overstates the refund.
+- **A car's capital allowance reaches box 24.1 or box 25, NEVER box 20** — it reduces box 28 rather than the expense total, so it is carried apart from `ExpenseComponents.withheld`. One predicate, `allowanceTreatment(gramsPerKm, newAndUnused)`, returns the rate *and* the box together so they cannot disagree; new-and-unused is necessary but **not sufficient** (only zero-emission reaches the 100%). `CapitalAllowanceComponents` deliberately carries **two totals and no combined one** — a lingering total would sit one careless `+` from relieving the same car twice.
+- **Disposal proceeds reach box 10 — EXCEPT for cars** (Aaron, 21 Aug 2026). A car's cost never reached box 20, so taxing its proceeds there while the allowance side goes unadjusted is wrong. `disposalPlacement` is the one door and takes the amount **and** a `DisposalAssetKind`. **A VAN IS ORDINARY KIT, not the exception** — reading the carve-out as "any vehicle" withholds a disposal that should be declared.
+- **A car's capital allowance is outside every second-check rule by construction** (they run over box 20), so the single largest deduction the product can produce is unexamined.
+
+⚠️ **The materials second-check fires on ANY shortfall (`1.0`) and that is Aaron's deliberate zero tolerance, not a placeholder.** He was given the alarm-fatigue counter-argument verbatim — that some shortfall is normal, and a strict test trains people to click past the check — and overruled it. If it proves noisy against real categorised data, that is a finding to take **back to him**, never a licence to invent a tolerance he did not give. It is also the one flag pointing at money the subbie is **owed**, so over-firing costs a click and under-firing costs the relief.
+
 
 Two invariants hold the pipeline together. An unreconciled statement **cannot** reach
 categorisation — the `Reconciled<T>` brand makes it a compile error, not a convention. And
@@ -368,35 +294,24 @@ above £50k/£30k/£20k, **the manual CIS upload stays permanently**.
 A **one-off fee** charged when we hand the return over, via a saved-card mandate. Live keys are wired on
 production and **`BILLING_ENABLED` is `true`** ([config/billing.ts](config/billing.ts), 13 Aug 2026). The fee
 lives in config, **never in Supabase**; only Stripe id references are persisted, never card data. The mandate
-form **is mounted** (dashboard authorisation step, 12 Aug 2026) and the charge fires **at handover** — when
-the customer authorises their figure.
+form **is mounted** (dashboard authorisation step) and the charge fires **at handover** — when the customer
+authorises their figure.
 
-⛔ **"First-20 stays free" IS NO LONGER TRUE — corrected 19 Aug 2026, and it is the claim most likely to be
-repeated from memory.** Rich priced that cohort at **£10** on 12 Aug 2026 ("We give them the discount as long
-as they do us video review"), so there are now **two prices and both cohorts are chargeable**:
+⛔ **"First-20 stays free" IS NO LONGER TRUE — and it is the claim most likely to be repeated from memory.**
+Rich priced that cohort at **£10** on 12 Aug 2026 ("We give them the discount as long as they do us video
+review"), so there are **two prices and both cohorts are chargeable**:
 
 | Cohort | Price | Where it comes from |
 | --- | --- | --- |
 | `first-20` (`LAUNCH_COHORT`) | **£10** flat, whatever the claim | `INTRODUCTORY_FEE_AMOUNT`, in exchange for a video review (**not enforced** — it happens after the charge, so no gate and no clawback) |
 | `test-2` (`PAID_COHORT`) | **£49** under a £999 claim, **£99** at or over | `bandedFeePence` — the figures published on `/` and `/terms` |
 
-**Those two were INVERTED in code until this fix**, and both halves read as deliberate: `feeToChargePence`
-returned £10 for *every* cohort and discarded the band it had just computed, while `isBillingEligible` admitted
-`PAID_COHORT` **alone**. So the group Rich agreed should pay £10 could not be charged at all, and the group
-whose £49/£99 is published would have been charged £10. Nobody was ever charged either figure (`payments` was
-0 rows on quibo-live), so there was nothing to unwind — **do not "restore" either half**.
+⛔ **THE £10 IS CLOSED — 29 Aug 2026. A NEW LEAD IS ASSIGNED `test-2` AND PAYS THE BANDS.** The table above
+still describes both prices correctly; what changed is **which cohort a new lead is assigned**. **It took TWO
+lines, and each alone is a trap:**
 
-⛔ **AND THE £10 IS NOW CLOSED TOO — 29 Aug 2026. A NEW LEAD PAYS THE BANDS.** Rich ended the launch price in
-the Gmail thread **"Update"** (he put £10-vs-£50 to Gabriel and floated a half-price-off-£99 discount; Gabriel's
-reply ended the £10, skipped the discount, and kept the published £49/£99 — Rich commented inline on the rest of
-that email and **not** on pricing, so it is decided, not pending). The table above still describes both prices
-correctly; what changed is **which cohort a new lead is assigned**, and therefore that `test-2` — not
-`first-20` — is the row that applies to anyone arriving today.
-
-**It took TWO lines, and each alone is a trap:**
-
-- `LAUNCH_COHORT_ALLOWANCE` 20 → **`0`** — no launch places remain. An offer *withdrawn*, not a count that ran
-  out: **one** client had ever been served.
+- `LAUNCH_COHORT_ALLOWANCE` 20 → **`0`** — an offer *withdrawn*, not a count that ran out: **one** client had
+  ever been served.
 - `PAID_COHORT_ASSIGNMENT_ENABLED` → **`true`**. Alone it does nothing, because `cohortForServedCount` also
   needs `served >= LAUNCH_COHORT_ALLOWANCE`, which failed at 1 of 20.
 - ⚠️ **`INTRODUCTORY_PRICING_ACTIVE` STAYS `true` — it is NOT the way to end the £10.** It governs whether
@@ -405,81 +320,30 @@ correctly; what changed is **which cohort a new lead is assigned**, and therefor
 - ⚠️ **To reopen the launch offer, raise the allowance too.** Reverting `PAID_COHORT_ASSIGNMENT_ENABLED` alone
   puts every new lead back on `first-20` and reintroduces the £10 by the back door.
 
-**Nobody was repriced, and the live check inverted an assumption worth keeping.** All three uncohorted/launch
-rows on quibo-live were Gabriel's own rehearsals (`gabriel+subcontractor3-4@move37.fun`, "John Doe" / "Jane
-Doe", 28 Aug), including the one holding a saved £10 mandate — so **no real customer had ever been assigned a
-cohort or charged**, and write-once protected nobody because there was nobody to protect. Census at the close:
-28 `first-20-free` + 5 `internal` + 2 NULL + 1 `first-20`; `payments` two £10 rows, both rehearsals. ✅ **The
-three 28 Aug rows were relabelled `internal` on 1 Sep 2026** (docs/stripe-go-live.md §8 — a hand-run write,
-since `supabase-live` is read-only), so the census now reads **28 `first-20-free` + 8 `internal` = 36, with
-0 `first-20`, 0 `test-2` and nothing NULL**: every live lead sits in an unchargeable cohort, and no row can be
-assigned a price on first use. `test-2` goes to 1 with the first real lead after this ships.
-⚠️ **`payments` is no longer 0 rows on quibo-live** (2, both rehearsals), so do not repeat that line from the
-paragraph below. **Re-count rather than trusting this one** — same §8.
+⚠️ **The two prices were INVERTED in code until 19 Aug 2026** — `feeToChargePence` returned £10 for *every*
+cohort and discarded the band it had just computed, while `isBillingEligible` admitted `PAID_COHORT` **alone**.
+Both halves read as deliberate, and nobody was ever charged either figure: **do not "restore" either half.**
 
-**The one customer-facing surface that had to move with it:** [components/upload/NextStepsPanel.tsx](components/upload/NextStepsPanel.tsx)
-is the only page naming a price, and it read the £10 from config unconditionally — its own header comment said
-*"never mention the £49/£99 bands here"*. Shipping the config change alone would have quoted £10 to a subbie
-then charged £49 or £99. It now names both bands and the inclusive £999 boundary, from config.
+⚠️ **`first-20` and `first-20-free` are separate strings on purpose.** `LEGACY_FREE_COHORT`
+(`"first-20-free"`) holds the 28 July Meta leads and is **never chargeable** — charging them might be charging
+on a promise we made and **cannot produce** (`lead_import_batches.consent_statement` is NULL, source
+`not_captured`, and the wording shown to them is not recoverable).
 
-**What used to stop a charge, kept because the reasoning is still load-bearing.** Pricing the launch cohort made
-money movable; `PAID_COHORT_ASSIGNMENT_ENABLED` (#335) stopped the bands being handed out on a row count. Both
-sides of that are now spent — the flag is open and the cohort it used to protect is closed — but:
+**What still refuses a charge:** `isBillingEligible` rejecting unpriced cohorts (NULL, `INTERNAL_COHORT`,
+`LEGACY_FREE_COHORT`), and the absence of a saved mandate. The exposure is the **NEXT NEW lead**, which saves a
+card at **£49 or £99**. ⚠️ The **money-back wording is still NOT built** — that gap is open.
 
-- What still refuses a charge: `isBillingEligible` rejecting unpriced cohorts (NULL, `INTERNAL_COHORT`,
-  `LEGACY_FREE_COHORT`), and the absence of a saved mandate. ⚠️ **NOT the 28 July leads** — moved to
-  `first-20-free` on 19 Aug 2026 and unchargeable. The exposure is the NEXT NEW lead, which now saves a card at
-  **£49 or £99**, not £10 — which is why `config/subprocessors.ts` flipped Stripe to `active` ahead of it.
-- Why the promotion was a flag and not a counter, and why that argument no longer decides anything: the served
-  count is an **interpretation** with a known undercount, **nothing watches** the 20th authorisation, and the
-  money-back wording is still **not built**. None of those were resolved — the pricing decision took the
-  promotion out of the counter's hands entirely. The money-back gap in particular is **still open**.
+⚠️ **[components/upload/NextStepsPanel.tsx](components/upload/NextStepsPanel.tsx) is the ONLY page naming a
+price**, so it must move with any pricing change. It read the £10 from config unconditionally, so shipping a
+config change alone would have quoted £10 to a subbie then charged £49 or £99. It now names both bands and the
+inclusive £999 boundary, from config.
 
-Two older "nothing can be charged yet" reasons have **lapsed** — verify before repeating either.
-`CUSTOMER_DASHBOARD_ENABLED` is **`"true"` in both wrangler environments** ([wrangler.jsonc](wrangler.jsonc):104
-production, :303 preview) and on `main`, so `/dashboard` renders and the mandate form with it; `leads.cohort`
-**and** `return_authorisations` **both exist on quibo-live** (the 12 Aug migrations landed with release #305 on
-14 Aug, so the "develop→main has never merged" premise those notes rest on is itself stale). `payments` was 0
-rows at 18 Aug 2026.
-
-✅ **The 3 formerly NULL-cohort live leads were internal, not customers, and the backfill labelling them was
-APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is Gabriel, all
-`plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no follow-through; they
-were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
-`INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced
-cohorts and this is not one. **The live census is 28 `first-20` + 3 `internal`, nothing NULL** (verified after
-the write; the 28 Meta rows were untouched then, and have since moved to `first-20-free` — see below).
-**Since risen to 5 `internal` (33 rows total)** — PR #397 relabelled two more rehearsal leads `internal`; this
-paragraph's 3 is a point-in-time count from the 19 Aug write, not the current one. This landed with hours to spare rather than by luck: NULL was
-**not a resting state** — `resolveCohortForLead` assigns a cohort to any lead lacking one, and #336 then made
-that cohort the **£10 launch cohort**, so an unlabelled staff row re-entering the flow would have been asked to
-save a card and charged £10. Run by hand in the Supabase SQL editor, not as a migration, because `supabase-live`
-is `--read-only` — so it exists in no migration history and [docs/stripe-go-live.md](docs/stripe-go-live.md) §8
-is the only record. **Re-count rather than trusting this paragraph** — same §8.
-
-⚠️ **HISTORY — read the £10-closure block above first; the "chargeable today" claim below is SPENT.** This
-paragraph explains why `first-20` and `first-20-free` are separate strings, which is still true and still
-load-bearing. What is no longer true is its conclusion that a new lead is assigned `first-20` at £10: since
-29 Aug 2026 a new lead is assigned `test-2` at £49/£99. Keep it for the split's reasoning, not for the census
-or the price.
-
-⚠️ **THREE COHORTS NOW, AND ONLY ONE IS CHARGEABLE TODAY.** #336 priced `first-20` at £10 while
-`resolveCohortForLead` hands that same cohort to **every new lead** (served count 0), so one string briefly
-meant both "acquired in July under a launch offer we cannot reconstruct" and "new lead who pays £10". The 28
-July Meta leads are therefore split out into **`LEGACY_FREE_COHORT` (`"first-20-free"`)**, never chargeable,
-leaving `first-20` as the £10 cohort for new leads. Charging a new lead £10 is uncontroversial — nobody promised
-them a free check; charging the July 28 might be charging on a promise we made and **cannot produce**
-(`lead_import_batches.consent_statement` is NULL, source `not_captured`, and its note says the wording shown to
-them is not recoverable). The split makes that unanswerable question moot rather than betting a charge on it.
-Gabriel, 19 Aug 2026: those 28 are a month old with 0 authorisations and will "probably never reply" — the leads
-that matter are the new ones. It does **not** touch `LAUNCH_COHORT_ALLOWANCE`, which counts authorised returns,
-not cohort rows. ✅ **DONE — code and rows both**, the latter hand-run on quibo-live on 19 Aug 2026 and
-verified: **28 `first-20-free` + 3 `internal`, with 0 `first-20` and 0 NULL**. That last reading holds only
-until the first new lead arrives, which will be assigned `first-20` and IS chargeable at £10 — intended, not
-drift. The `internal` count has since moved too, but for a different reason than drift: PR #397 relabelled
-two more rehearsal leads `internal`, so the census is now **28 `first-20-free` + 5 `internal` = 33**. Like the `internal` backfill, it was a hand-run statement rather than a migration, so
-[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. Re-count rather than trusting this
-paragraph — same §8.
+⛔ **NEVER quote a live census or `payments` count from this file — RE-COUNT.** Every count here has been a
+point-in-time reading that went stale within days, and because `supabase-live` is `--read-only` the backfills
+were hand-run in the SQL editor and exist in **no migration history**;
+[docs/stripe-go-live.md](docs/stripe-go-live.md) §8 is the only record. As of 1 Sep 2026 every live lead sat in
+an unchargeable cohort and `payments` held 2 rows, **both Gabriel's own rehearsals** — no real customer has ever
+been assigned a price or charged.
 
 > Full detail (flows, endpoints, stores, invariants) → [.claude/rules/billing.md](.claude/rules/billing.md) — loaded automatically when you work in these files.
 

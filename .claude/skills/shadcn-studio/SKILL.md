@@ -14,7 +14,10 @@ description: Vendored Shadcn Studio MCP workflow directives, plus this repo's sc
 > CLAUDE.md` would have clobbered) so it applies only where relevant.
 >
 > **Scope / precedence.** These directives apply **only inside a Shadcn Studio
-> workflow you've explicitly invoked** (`/cui`, `/iui`, `/rui`, `/ftc`). They do
+> workflow you've explicitly invoked** — by invoking this skill and naming the
+> workflow (create / inspire / refine / figma-to-code). The four thin `/cui`
+> `/iui` `/rui` `/ftc` slash-command wrappers were removed on 7 Sep 2026 (zero
+> uses since install); the directives below are unchanged. They do
 > **not** override this repo's standing rules. In particular, the vendor's "complete
 > the entire workflow without stopping for confirmation" means *don't dither between
 > the MCP's own steps* — it does **not** license bypassing:
