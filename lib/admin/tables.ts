@@ -130,8 +130,14 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   cis_documents: {
     title: "CIS documents",
     table: "cis_documents",
+    // Two markers, not one: `submitted_at` is the identity-bearing tokenised
+    // submission (UTR/NI, claims the token); `statements_received_at` is the
+    // files-only in-flow calculator upload, which never claims the token. A
+    // row can carry either, both, or neither — checking only `submitted_at`
+    // wrongly reports "outstanding" for a subbie who has already sent files
+    // through the calculator.
     description:
-      "Tokenised CIS document uploads. Submitted means the subbie sent their documents; a live link that is unsubmitted is still outstanding.",
+      "Tokenised and in-flow CIS document uploads. Submitted means the identity-bearing submission was claimed; statements received means files-only statements arrived through the calculator. A row with neither is still outstanding.",
     icon: FileText,
     orderBy: "created_at",
     // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.

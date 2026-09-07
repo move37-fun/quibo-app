@@ -199,7 +199,14 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 ## Document Intake
 
-Three upload doors hand documents over as **files + metadata only**: the calculator's optional bank-statement step, the tokenised `/upload/[token]` page (single-use CIS submission **plus** a repeatable bank-statement one), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. So bank statements have **three ownership proofs, not two** — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
+Four upload doors hand documents over as **files + metadata only**: the calculator's optional bank-statement step, the calculator's in-flow `"cis"` step (files-only CIS statements, no identity, sits before the bank-statement step), the tokenised `/upload/[token]` page (single-use CIS submission **plus** a repeatable bank-statement one), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. So bank statements have **three ownership proofs, not two** — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
+
+⚠️ **CIS documents now arrive through TWO doors and are marked by TWO columns.** The
+in-flow `"cis"` calculator step (files only, no identity, token NOT claimed) stamps
+`cis_documents.statements_received_at`; the tokenised identity-bearing submission stamps
+`submitted_at` and spends the token. Any "did they send documents?" check must consider
+both — checking `submitted_at` alone told a subbie who had just uploaded twelve
+statements that we were still awaiting them.
 
 The return-declaration gate **is mounted** (calculator `"declaration"` step behind `PAPER_POST_FLOW_ENABLED`, and the tokenised CIS page), so `return_declarations` carries real records. Past it the prepared return ends in a **route choice** — printed SA100 + SA103S, or a box-by-box online handover (`?format=boxes`) — both reshaped from the **same** `prepareSa103sReturn` call, no figure recomputed, both behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The two statutory deadlines are **config, not prose**. ⚠️ `onlineHandoverFrom`'s return value is a **PII allow-list built field by field**, because `PreparedReturn` carries name, UTR, NI number, DOB, address and bank details and this payload goes straight to the client.
 
