@@ -17,15 +17,49 @@ import { TAX_YEAR, TAX_YEAR_OPTIONS } from "@/config/tax-rates";
  */
 const saved = vi.hoisted(() => ({
   leads: [] as Record<string, unknown>[],
+  // Controllable store result, so a failed (or duplicate) insert can be
+  // simulated by the provisioning tests below without touching the
+  // tax-year tests, which never set it and so keep getting a successful save.
+  saveResult: { ok: true, id: "lead_1" } as {
+    ok: boolean;
+    id?: string;
+    error?: string;
+  },
 }));
 
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({
     save: async (lead: Record<string, unknown>) => {
       saved.leads.push(lead);
-      return { ok: true, id: "lead_1" };
+      return saved.saveResult;
     },
   }),
+}));
+
+/**
+ * Provisioning is mocked at the `provisionCapturedLead` seam rather than at its two
+ * dependencies, because what this route owns is WHEN it is called and what happens
+ * when it fails — the account/token mechanics are Task 1's tests.
+ */
+const provisioning = vi.hoisted(() => ({
+  calls: [] as { leadId: string; email: string; name: string }[],
+  result: { account: true, token: "tok_1" } as {
+    account: boolean;
+    token?: string;
+  },
+  throws: false,
+}));
+
+vi.mock("@/lib/leads/provision", () => ({
+  provisionCapturedLead: async (input: {
+    leadId: string;
+    email: string;
+    name: string;
+  }) => {
+    provisioning.calls.push(input);
+    if (provisioning.throws) throw new Error("provisioning exploded");
+    return provisioning.result;
+  },
 }));
 
 import { POST } from "./route";
@@ -182,5 +216,74 @@ describe("POST /api/leads — the tax year is recorded as assumed", () => {
 describe("WEB_CONSENT_STATEMENT — must name WhatsApp", () => {
   it("mentions WhatsApp in the text a lead agrees to", () => {
     expect(WEB_CONSENT_STATEMENT.text).toMatch(/WhatsApp/);
+  });
+});
+
+describe("POST /api/leads — provisioning the account and token", () => {
+  beforeEach(() => {
+    provisioning.calls = [];
+    provisioning.result = { account: true, token: "tok_1" };
+    provisioning.throws = false;
+    saved.saveResult = { ok: true, id: "lead_1" };
+  });
+
+  it("provisions the saved lead and returns its token", async () => {
+    const response = await POST(post(body()));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      ok: true,
+      id: "lead_1",
+      token: "tok_1",
+    });
+    expect(provisioning.calls).toEqual([
+      { leadId: "lead_1", email: "dave@example.com", name: "Dave Smith" },
+    ]);
+  });
+
+  it("does not provision when the insert failed", async () => {
+    // THE ORDERING GUARANTEE. Provisioning runs strictly after a successful insert,
+    // so a failed capture cannot leave an orphan auth.users row — the residue
+    // lib/privacy/erasure-map.ts documents for the Facebook path, which creates the
+    // account first. Asserted on call count, since the residue is invisible in the
+    // response.
+    saved.saveResult = { ok: false, error: "Could not save your details." };
+
+    const response = await POST(post(body()));
+
+    expect(response.status).toBe(500);
+    expect(provisioning.calls).toEqual([]);
+  });
+
+  it("does not provision a duplicate that wrote no row", async () => {
+    // Unreachable from the web form today (it sets no consentEvidenceRef), but the
+    // rule is "provision what was inserted", and `ok:false` with an id is exactly
+    // the shape that would otherwise mint a second token on an existing lead.
+    saved.saveResult = { ok: false, id: "lead_existing" };
+
+    await POST(post(body()));
+
+    expect(provisioning.calls).toEqual([]);
+  });
+
+  it("still returns 201 when provisioning fails outright", async () => {
+    // A lead is what the campaign paid for. Losing one because GoTrue was
+    // rate-limited would be strictly worse than provisioning it by hand.
+    provisioning.throws = true;
+
+    const response = await POST(post(body()));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ ok: true });
+  });
+
+  it("omits the token when none was minted", async () => {
+    provisioning.result = { account: false };
+
+    const response = await POST(post(body()));
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(201);
+    expect(payload.token).toBeUndefined();
   });
 });

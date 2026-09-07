@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
 import { looksLikeEmail } from "@/lib/leads/email";
+import { provisionCapturedLead } from "@/lib/leads/provision";
 import { getLeadStore, type Lead } from "@/lib/leads/store";
 
 // Never prerender / cache — this mutates.
@@ -143,5 +144,37 @@ export async function POST(request: Request) {
   };
 
   const result = await getLeadStore().save(lead);
-  return NextResponse.json(result, { status: result.ok ? 201 : 500 });
+
+  // PROVISION ONLY WHAT WAS INSERTED, and only after the insert.
+  //
+  // Ordered after the save on purpose — the reverse of lib/lead-form/intake.ts,
+  // which creates the account first and so leaves an `auth.users` row with no
+  // `leads` row when the insert fails (the residue documented in
+  // lib/privacy/erasure-map.ts, which matches on email and therefore cannot be
+  // found from a lead that does not exist).
+  //
+  // `ok && id` is the whole condition: there is no duplicate branch to consider,
+  // because `duplicateEvidenceRef` fires on `consentEvidenceRef`, which only the
+  // lead-form and cohort-import writers set. Web capture has no dedupe, so every
+  // submission inserts, and provisioning per insert mints exactly one token per
+  // lead row — which is the invariant that keeps staff revocation meaningful.
+  //
+  // NEVER FATAL: a saved lead is a 201 whatever this does. provisionCapturedLead
+  // does not throw, and the catch is belt-and-braces on that promise rather than a
+  // second error path.
+  const provisioned =
+    result.ok && result.id
+      ? await provisionCapturedLead({
+          leadId: result.id,
+          email: lead.email,
+          name: lead.name,
+        }).catch(() => undefined)
+      : undefined;
+
+  // The token goes to the browser that just captured, so it can offer the upload
+  // door immediately. It is the CREDENTIAL — it must never be logged from here.
+  return NextResponse.json(
+    provisioned?.token ? { ...result, token: provisioned.token } : result,
+    { status: result.ok ? 201 : 500 },
+  );
 }
