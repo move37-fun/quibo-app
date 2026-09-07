@@ -801,18 +801,31 @@ Note this takes `leadId` + `sessionId` directly rather than the bank form's disc
 
 Create `components/cis-documents/CisStatementUploadForm.test.tsx`:
 
+⚠️ Two jsdom facts this test file must respect, both learned the hard way by the two existing upload-form tests:
+
+- **`fireEvent.change(input, { target: { files: [...] } })` does not work** — `input.files` is read-only in jsdom. Use `pick()` from `test/stubs/file-picker.ts`, which defines the property directly. `pdf(name)` from the same stub also gives the file a controllable `size`/`lastModified`, both of which are part of the selection hook's dedupe key.
+- **`getByLabelText(/statements/i)` finds several nodes** — "statements" also appears in the submit button and the hint copy. Get the input with `fileInputIn(container)` instead.
+
 ```tsx
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fileInputIn,
+  pdf,
+  pick,
+} from "../../test/stubs/file-picker";
 import { CisStatementUploadForm } from "./CisStatementUploadForm";
 
 const onDone = vi.fn();
 const onSkip = vi.fn();
 
+afterEach(cleanup);
+
+/** Render and return the one file input, as both upload-form tests do. */
 function renderForm() {
-  return render(
+  const { container } = render(
     <CisStatementUploadForm
       leadId="lead-1"
       sessionId="sid-1"
@@ -820,6 +833,7 @@ function renderForm() {
       onSkip={onSkip}
     />,
   );
+  return fileInputIn(container);
 }
 
 beforeEach(() => {
@@ -869,13 +883,9 @@ describe("CisStatementUploadForm", () => {
       .mockResolvedValue(
         new Response(JSON.stringify({ ok: true }), { status: 201 }),
       );
-    renderForm();
+    const input = renderForm();
 
-    const file = new File([new Uint8Array([1])], "cis-april.pdf", {
-      type: "application/pdf",
-    });
-    const input = screen.getByLabelText(/statements/i) as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [file] } });
+    pick(input, [pdf("cis-april.pdf")]);
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /send my statements/i }));
 
@@ -885,20 +895,32 @@ describe("CisStatementUploadForm", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the lead and session as the ownership proof", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    const input = renderForm();
+
+    pick(input, [pdf("cis-april.pdf")]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /send my statements/i }));
+
+    await screen.findByText(/statements received/i);
+    const body = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock
+      .calls[0][1].body as FormData;
+    expect(body.get("leadId")).toBe("lead-1");
+    expect(body.get("sessionId")).toBe("sid-1");
+  });
+
   it("surfaces the server's refusal and does not continue", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ ok: false, error: "Files too big." }), {
         status: 400,
       }),
     );
-    renderForm();
+    const input = renderForm();
 
-    const file = new File([new Uint8Array([1])], "cis-april.pdf", {
-      type: "application/pdf",
-    });
-    fireEvent.change(screen.getByLabelText(/statements/i), {
-      target: { files: [file] },
-    });
+    pick(input, [pdf("cis-april.pdf")]);
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /send my statements/i }));
 
@@ -1184,7 +1206,7 @@ export function CisStatementUploadForm({
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `npx vitest run components/cis-documents/CisStatementUploadForm.test.tsx`
-Expected: PASS (7 tests). If `getByLabelText(/statements/i)` matches more than one node, narrow it with `{ selector: "input" }` rather than changing the label copy.
+Expected: PASS (8 tests).
 
 - [ ] **Step 5: Run the full suite, typecheck and lint**
 
