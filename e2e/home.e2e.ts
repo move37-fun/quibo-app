@@ -16,8 +16,14 @@ test("home page leads with the refund figure and the estimate widget", async ({
     page.getByRole("heading", { level: 1, name: /typical CIS refund/i }),
   ).toBeVisible();
 
-  // The advance-not-a-bill correction moved from the old h1 into the subhead.
-  await expect(page.getByText(/an advance towards your tax/i)).toBeVisible();
+  // Straight from the headline to how long it takes — Rich's mockup has nothing
+  // between them, and the advance-not-a-bill paragraph that used to sit here was
+  // cut on 2026-09-07. Asserted through the line that replaced it, so this stays a
+  // presence check rather than becoming a second guard on the same absence
+  // app/page.test.tsx already holds.
+  await expect(
+    page.getByText(/find out how much you can reclaim below/i),
+  ).toBeVisible();
 
   // The calculator is mounted on the landing page itself now, not just on the
   // trade pages — this heading is the widget's own first step.

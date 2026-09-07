@@ -7,10 +7,18 @@ import Link from "next/link";
 import { CookieSettingsLink } from "@/components/consent/CookieSettingsLink";
 import { TRADES } from "@/config/trades";
 
+// "Pricing" points at /terms, NOT at a "/#pricing" anchor. The home page's
+// pricing section was removed on 2026-09-07 (Rich's 4 Sep mockup has none), which
+// deleted that anchor — and a footer link to a missing anchor silently lands the
+// subbie at the top of the page with no idea why. /terms is the better target
+// anyway: its "When we charge" section is the complete, binding statement of the
+// fee, so this link cannot drift out from under the price the way an anchor into
+// marketing copy can. The bands themselves are still published on the home page,
+// in the "What does it cost?" FAQ.
 const COMPANY_LINKS = [
   { label: "About", href: "/about" },
   { label: "How it works", href: "/#how-it-works" },
-  { label: "Pricing", href: "/#pricing" },
+  { label: "Pricing", href: "/terms" },
   { label: "FAQ", href: "/#faq" },
 ];
 

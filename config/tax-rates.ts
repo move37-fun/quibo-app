@@ -308,7 +308,7 @@ export const CIS_UNVERIFIED_RATE = 0.3;
  * Gross-up factor turning the monthly pay a subbie ACTUALLY RECEIVES into the
  * annual figure before CIS — which is what the engine works on.
  *
- * The calculator asks one question, "what do you usually get paid a month?",
+ * The calculator asks one question, "What's your average monthly pay?",
  * because the year's pay before deductions is not a number anyone knows off the
  * top of their head. What a subbie does know is the money that lands in their
  * bank, and that is NET of the contractor's CIS deduction, so it has to be
