@@ -162,8 +162,10 @@ function toLeadIdSet(data: unknown, error: unknown): Set<string> | null {
 }
 
 /**
- * Leads with a SUBMITTED CIS upload. A cis_documents row exists from the moment a
- * link is minted, so `submitted_at` is what proves the customer uploaded anything.
+ * Leads that have sent us CIS documents. A cis_documents row exists from the moment a
+ * link is minted, so a marker is what proves the customer uploaded anything — and there
+ * are TWO: `submitted_at` (the identity-bearing submission) and `statements_received_at`
+ * (the in-calculator files-only step). Either counts.
  */
 async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
   try {
@@ -171,7 +173,7 @@ async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
       .from("cis_documents")
       .select("lead_id")
       .not("lead_id", "is", null)
-      .not("submitted_at", "is", null)
+      .or("submitted_at.not.is.null,statements_received_at.not.is.null")
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
   } catch {

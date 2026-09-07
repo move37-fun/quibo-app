@@ -138,13 +138,21 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     // `revoked_at` IS projected: a revoked link and a lapsed one look identical to
     // the customer by design, and staff are the only people who can tell them apart.
     select:
-      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, consent_at, revoked_at",
+      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, revoked_at",
     columns: [
       { key: "created_at", label: "Created", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
       { key: "upload_token", label: "Token", kind: "token" },
       { key: "token_expires_at", label: "Expires", kind: "datetime" },
       { key: "submitted_at", label: "Submitted", kind: "datetime" },
+      // Shown alongside Submitted, never instead of it — an operator has to be able
+      // to tell a files-only upload (this column) from a full identity-bearing
+      // submission at a glance.
+      {
+        key: "statements_received_at",
+        label: "Statements in",
+        kind: "datetime",
+      },
       // Selected but never rendered until now. It is the consent evidence for a
       // document upload, so "was there consent, and when" should be answerable
       // from the list rather than only from the row.
