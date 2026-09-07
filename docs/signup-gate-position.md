@@ -32,7 +32,8 @@ shipped funnel rather than with the options.
 CaptureStep     name, mobile, email, consent, tax year  ──►  `leads` row
    ▼                                                        (email NEVER verified)
                 account + 90-day upload token provisioned server-side, AFTER the insert
-                (provisionCapturedLead, app/api/leads → lib/leads/provision.ts, 7 Sep 2026)
+                (provisionCapturedLead, app/api/leads → lib/leads/provision.ts, 7 Sep 2026;
+                TTL is UPLOAD_TOKEN_TTL_HOURS = 2160 in config/uploads.ts)
 DoneStep        "Email me a sign-in link →"  POSTs /api/upload/sign-in-link, no navigation
    ▼                                                        ── OPTIONAL, no wall
 /signup         still exists as a door (magic link, shouldCreateUser: true │ Continue with
@@ -162,6 +163,20 @@ So both downstream tasks are unblocked now. The only anonymous edit surface is t
 input step, which already round-trips its figures and needs nothing from this decision.
 
 ## Pre-committed decision rule for the batch of ten
+
+> ⚠️ **VOID AS OF 7 SEP 2026 — READ BEFORE RUNNING `read:signup-batch` AGAINST THIS RULE.**
+> The metric below is **capture → account**, and it stopped measuring subbie intent the day
+> web capture started provisioning the account itself: `POST /api/leads` calls
+> `provisionCapturedLead` unconditionally on `result.ok && result.id`
+> ([app/api/leads/route.ts](../app/api/leads/route.ts)), with no subbie action in between —
+> so an account now exists for essentially every successful capture, whether or not anyone
+> wanted one. Reading this rule's percentage now will show something near 100% regardless of
+> intent, and comparing it to a pre-7-Sep batch measures the code change, not behaviour. The
+> surviving intent signal is **`account_prompt_shown` → `account_prompt_clicked`**
+> ([components/Calculator.tsx](../components/Calculator.tsx), gated on `signInCtaDrawn` —
+> accounts enabled, account actually provisioned, a live upload token — so `shown` only fires
+> when the sign-in-link CTA is genuinely drawn). **This rule needs re-deciding by a human
+> before the next batch is read** — it is not mine to redefine, only to flag as undermined.
 
 Denominator: **leads captured during the batch** (`lead_captured` events, not the imported
 cohort). Metric: **an account created against that lead's email inside its reminder window**.

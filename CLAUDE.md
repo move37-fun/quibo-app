@@ -195,7 +195,8 @@ through a script that **refuses to run without the provenance arguments**.
 **Web capture now creates the account too** (7 Sep 2026, Rich's page 3). `POST /api/leads`
 calls `provisionCapturedLead` ([lib/leads/provision.ts](lib/leads/provision.ts)) after a
 successful insert, which creates the Supabase auth account and mints the 90-day upload
-token — so `createCustomerAccount` no longer has a single call site, and a web-captured
+token (`UPLOAD_TOKEN_TTL_HOURS = 2160` in [config/uploads.ts](config/uploads.ts)) — so
+`createCustomerAccount` no longer has a single call site, and a web-captured
 lead is no longer a `leads` row and nothing else. **No session is minted and no mail is
 sent at capture**: a session granted on a typed address would open an existing subbie's
 claim, and auth email is capped at 30/hour project-wide shared with `/login`. The
