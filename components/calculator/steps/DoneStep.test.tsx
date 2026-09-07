@@ -257,6 +257,68 @@ describe("DoneStep — sending the sign-in link", () => {
     expect(screen.getByText(/check your email/i)).toBeTruthy();
   });
 
+  it("cannot be pressed a second time once the link is sent", () => {
+    // A second press spends another of the 30 auth emails an hour, project-wide and
+    // shared with staff /login, and double-counts account_prompt_clicked — the
+    // gate's numerator. The link is already in their inbox; the next step is to
+    // open it, not to ask again. NextStepsPanel replaces its button for the same
+    // reason.
+    const onSendSignInLink = vi.fn();
+    renderWithLink({
+      onSendSignInLink,
+      signInLinkState: { kind: "sent", maskedEmail: null },
+    });
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+    expect(onSendSignInLink).not.toHaveBeenCalled();
+  });
+
+  it("keeps the button live when sending failed or was rate-limited", () => {
+    // The opposite of the case above: both of those say "try again", and nothing is
+    // waiting in the inbox to try instead, so removing the button would leave the
+    // subbie with advice and no way to take it.
+    for (const signInLinkState of [
+      { kind: "rateLimited" },
+      { kind: "error" },
+    ] as SignInLinkState[]) {
+      renderWithLink({ signInLinkState });
+      expect(
+        screen.getByRole("button", { name: /sign-in link/i }),
+        signInLinkState.kind,
+      ).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("claims no session in ANY state, nor when there is no account", () => {
+    // The one constraint that holds across every render of this screen: capture
+    // mints NO session, so signing in still costs a click on an emailed link. The
+    // base-screen assertions elsewhere in this file only cover the untouched
+    // render — every string added by the send flow needs the same guard, or a
+    // phrasing like "the link signs you straight in" walks back in unnoticed.
+    for (const signInLinkState of [
+      { kind: "idle" },
+      { kind: "sending" },
+      { kind: "sent", maskedEmail: "d••••@hotmail.co.uk" },
+      { kind: "sent", maskedEmail: null },
+      { kind: "rateLimited" },
+      { kind: "error" },
+    ] as SignInLinkState[]) {
+      renderWithLink({ signInLinkState });
+      const label = JSON.stringify(signInLinkState);
+      expect(screen.queryByText(/signed in/i), label).toBeNull();
+      expect(screen.queryByText(/logged in/i), label).toBeNull();
+      cleanup();
+    }
+
+    // And the account-not-ready render, whose fallback copy is a different string.
+    render(
+      <DoneStep trade={trade} onFileHelp={() => {}} accountsEnabled={true} />,
+    );
+    expect(screen.queryByText(/signed in/i)).toBeNull();
+    expect(screen.queryByText(/logged in/i)).toBeNull();
+  });
+
   it("tells a rate-limited subbie to wait, not that something broke", () => {
     // GoTrue caps auth email at 30/hour project-wide and shares it with /login, so
     // a busy hour of captures can reach it. "Something went wrong" would send

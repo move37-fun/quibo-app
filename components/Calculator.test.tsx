@@ -666,7 +666,10 @@ describe("Calculator — account prompt events", () => {
   }
 
   it("records the prompt when the done screen offers an account", async () => {
-    await skipUploadToDone(true);
+    // Driven through a real capture because that is now the only way the offer is
+    // drawn: the CTA needs a reported account and a live token, and the restore
+    // path carries neither. The assertion is what it always was.
+    await captureThenSkipToDone();
 
     expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
   });
@@ -694,7 +697,7 @@ describe("Calculator — account prompt events", () => {
   it("records the prompt once per session, not once per visit to the screen", async () => {
     // "Help me file my return" and back is a repeatable route to this screen —
     // the same trap filing_route_chosen already guards against.
-    await skipUploadToDone(true);
+    await captureThenSkipToDone();
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: /help me file my return/i }),
@@ -721,6 +724,37 @@ describe("Calculator — account prompt events", () => {
     await skipUploadToDone(true);
 
     expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+
+  /**
+   * The committed rule, applied to the CTA's REAL conditions.
+   *
+   * docs/signup-gate-position.md commits the event to staying silent "with no CTA
+   * rendered", because a shown with no offer counts a visitor as having declined
+   * one that was never made. `accountsEnabled` used to be the whole of that, back
+   * when it was the CTA's single condition; it is now one of three, so both other
+   * ways the offer goes missing have to be silent too.
+   */
+  it("records NO prompt when the token is gone, since nothing was offered", async () => {
+    await skipUploadToDone(true);
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
+  });
+
+  it("records NO prompt when provisioning made no account", async () => {
+    // The case that would have distorted the metric hardest: a GoTrue outage
+    // suppresses real clicks and, unfixed, would have inflated the denominator at
+    // the same moment — the conversion rate reading worse for two reasons at once.
+    await captureThenSkipToDone({
+      captureResponse: {
+        ok: true,
+        id: "lead-1",
+        token: "tok_1",
+        account: false,
+      },
+    });
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
   });
 });
 

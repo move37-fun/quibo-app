@@ -417,6 +417,30 @@ export function Calculator({
   }
 
   /**
+   * What the done screen needs in order to draw the sign-in-link CTA at all.
+   *
+   * ⚠️ PASSED IN, NEVER READ FROM STATE, and that is the whole point of the type.
+   * `goToDone` is called from the same handler that calls `setAccountReady` /
+   * `setUploadToken` (the capture with no lead id), where reading those state
+   * variables would see the PRE-update values and silently decide the opposite way.
+   * A required parameter forces every call site to say what it knows at that moment;
+   * the upload-step call sites legitimately read state, because theirs was set in an
+   * earlier render.
+   */
+  type SignInOffer = { accountReady: boolean; token: string | null };
+
+  /**
+   * Whether DoneStep will actually render the sign-in-link button for this offer.
+   *
+   * The THREE conditions have to match DoneStep's own gate exactly — that is what
+   * keeps `account_prompt_shown` counting offers that were made. If a fourth is ever
+   * added there, it belongs here in the same commit.
+   */
+  function signInCtaDrawn(offer: SignInOffer): boolean {
+    return (accountsEnabled ?? false) && offer.accountReady && !!offer.token;
+  }
+
+  /**
    * Advance to the done screen, recording that the account prompt was shown.
    *
    * EVERY transition into "done" goes through here, and the RESTORE path
@@ -426,21 +450,25 @@ export function Calculator({
    * stated contract is that events record what a subbie did, not what we
    * re-rendered.
    *
-   * Only fires when accounts are lit, because DoneStep draws the link only then —
-   * recording a "shown" while the CTA is absent would count visitors as having
-   * declined an offer that was never made.
+   * IT FIRES ONLY WHEN THE CTA IS ACTUALLY DRAWN, which is the committed rule rather
+   * than a tightening of it. docs/signup-gate-position.md: the event "stays silent
+   * when accounts are dark, since recording a 'shown' with no CTA rendered would
+   * count visitors as having declined an offer never made." `accountsEnabled` was
+   * only ever the IMPLEMENTATION of that principle, back when it was the CTA's single
+   * condition; DoneStep now needs a reported account and a live upload token too, so
+   * the condition here is `signInCtaDrawn` and not the flag alone.
    *
-   * ⚠️ THAT FLAG IS NO LONGER THE WHOLE CONDITION, and the gap is deliberately left
-   * rather than papered over. DoneStep now also needs a reported account and a live
-   * upload token to draw the button, and neither survives a reload — so a subbie who
-   * refreshes on the upload step and then skips records a "shown" for a CTA that is
-   * not rendered, which is the same inflation this paragraph guards against. Fixing
-   * it means re-deciding what the gate's denominator counts (people offered an
-   * account, or people who reached the screen), which is a call for whoever reads
-   * docs/signup-gate-position.md — not a silent change to a pre-committed metric.
+   * The two ways the CTA goes missing with accounts lit are worth naming, because the
+   * second is the one that would have distorted the metric hardest:
+   *   • A RELOAD loses the in-memory token (never persisted — it is a credential), so
+   *     a subbie who refreshes on the upload step and then skips is offered nothing.
+   *   • A PROVISIONING FAILURE leaves `accountReady` false, and that correlates with
+   *     exactly the hours it matters: a GoTrue outage would have inflated the `shown`
+   *     denominator at the same time as it suppressed real clicks, so the gate's
+   *     conversion rate would read worse for two compounding reasons at once.
    */
-  function goToDone() {
-    if ((accountsEnabled ?? false) && !accountPromptShownRef.current) {
+  function goToDone(offer: SignInOffer) {
+    if (signInCtaDrawn(offer) && !accountPromptShownRef.current) {
       accountPromptShownRef.current = true;
       track(
         "account_prompt_shown",
@@ -561,7 +589,11 @@ export function Calculator({
             // Continue into the concierge bank-statement upload step; if we somehow
             // got no lead id back, skip straight to done (the upload can't be bound).
             if (id) setStep("upload");
-            else goToDone();
+            // The freshly received outcome, not the state set two lines above —
+            // that state is not visible until the next render. Both are falsy on
+            // this branch (no id ⇒ nothing was provisioned), which is exactly why
+            // no prompt may be recorded here.
+            else goToDone({ accountReady: account, token: token ?? null });
           }}
         />
       )}
@@ -585,8 +617,10 @@ export function Calculator({
           // Both paths end the concierge flow at the "done" screen; capture with no
           // leadId already skipped straight to "done" (see onCaptured), so this
           // block only renders with a lead.
-          onDone={goToDone}
-          onSkip={goToDone}
+          // Wrapped rather than passed by reference so the offer is explicit — and
+          // so a future argument from StatementUploadForm can never be read as one.
+          onDone={() => goToDone({ accountReady, token: uploadToken })}
+          onSkip={() => goToDone({ accountReady, token: uploadToken })}
         />
       )}
 
@@ -640,7 +674,9 @@ export function Calculator({
           // once-per-session guard sees this route too. Coming back from file-help
           // is a REPEAT view of the prompt, so it records nothing — but it must go
           // through the one function, or "every transition" stops being true.
-          onDone={goToDone}
+          // State is safe to read here: it was set in an earlier render, not beside
+          // this call (unlike the capture branch above).
+          onDone={() => goToDone({ accountReady, token: uploadToken })}
           onShowBoxGuide={() => {
             // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
             // monetary/tax figure (that's why it's fired here, not in the child).

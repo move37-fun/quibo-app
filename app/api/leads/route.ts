@@ -186,6 +186,12 @@ export async function POST(request: Request) {
   // both when the insert failed (never provisioned) and when the `.catch()` above
   // fired, and the screen has no third state for "unknown" — either we can name an
   // account or we cannot claim one.
+  //
+  // NOTE THE SHAPE CHANGE: because the field is unconditional, `account: false` now
+  // rides on the 500 body too (`{ ok: false, error, account: false }`). Accurate — a
+  // failed insert provisions nothing — and no client reads it there; spelled out
+  // because the rest of this block frames `account` purely as the done screen's
+  // flag, which would leave a reader thinking it appears only on a 201.
   return NextResponse.json(
     {
       ...result,

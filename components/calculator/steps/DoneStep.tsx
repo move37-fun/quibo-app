@@ -163,54 +163,66 @@ function DoneStep({
         account_prompt_clicked — this file may not call track()) and sends. The
         report is the numerator the once-per-session account_prompt_shown is read
         against, so sending without reporting would leave the gate reading zero.
+
+        AND IT IS PRESSABLE AT MOST ONCE PER SENT LINK — see the branch below.
       */}
-      {accountsEnabled && accountReady && onSendSignInLink && (
-        <>
-          <Button
-            variant="subtle-link"
-            className="w-full mt-3"
-            disabled={signInLinkState.kind === "sending"}
-            onClick={() => {
-              onAccountPrompt?.();
-              onSendSignInLink();
-            }}
-          >
-            {signInLinkState.kind === "sending"
-              ? "Sending…"
-              : "Email me a sign-in link →"}
-          </Button>
-          {signInLinkState.kind === "sent" && (
-            <p className="text-muted-foreground mt-2 text-sm" role="status">
-              {/* THE JUNK FOLDER IS NAMED ON PURPOSE, as in NextStepsPanel: Quibo's
-                  auth mail passes SPF, DKIM and DMARC and Outlook still junks it at
-                  SCL 5, and Hotmail/Outlook addresses are common among subbies. The
-                  masked address is what lets someone who gave a stale one tell
-                  immediately rather than waiting on mail that never comes; it is
-                  nullable, because the route answers the same way for a token it
-                  will not vouch for. */}
-              {signInLinkState.maskedEmail
-                ? `Sent to ${signInLinkState.maskedEmail}. `
-                : "Sent. "}
-              Check your email and tap the link to open your account. Can’t see
-              it? Check your junk folder.
-            </p>
-          )}
-          {signInLinkState.kind === "rateLimited" && (
-            <p className="text-muted-foreground mt-2 text-sm" role="status">
-              We’ve sent a few of these just now — give it a minute and try
-              again.
-            </p>
-          )}
-          {signInLinkState.kind === "error" && (
-            <p
-              className="text-destructive mt-2 text-sm font-medium"
-              role="alert"
+      {accountsEnabled &&
+        accountReady &&
+        onSendSignInLink &&
+        // SENT REPLACES THE BUTTON, exactly as NextStepsPanel does it — and not for
+        // tidiness. A second press sends a second auth email against the 30/hour
+        // project-wide cap that is shared with staff /login, and double-counts
+        // account_prompt_clicked, which is the gate's numerator. The link is in
+        // their inbox; the next step is to open it, not to ask again.
+        //
+        // `rateLimited` and `error` deliberately KEEP the button, because their copy
+        // says try again and there is nothing waiting in the inbox to try instead.
+        (signInLinkState.kind === "sent" ? (
+          <p className="text-muted-foreground mt-3 text-sm" role="status">
+            {/* THE JUNK FOLDER IS NAMED ON PURPOSE, as in NextStepsPanel: Quibo's
+                auth mail passes SPF, DKIM and DMARC and Outlook still junks it at
+                SCL 5, and Hotmail/Outlook addresses are common among subbies. The
+                masked address is what lets someone who gave a stale one tell
+                immediately rather than waiting on mail that never comes; it is
+                nullable, because the route answers the same way for a token it
+                will not vouch for. */}
+            {signInLinkState.maskedEmail
+              ? `Sent to ${signInLinkState.maskedEmail}. `
+              : "Sent. "}
+            Check your email and tap the link to open your account. Can’t see
+            it? Check your junk folder.
+          </p>
+        ) : (
+          <>
+            <Button
+              variant="subtle-link"
+              className="w-full mt-3"
+              disabled={signInLinkState.kind === "sending"}
+              onClick={() => {
+                onAccountPrompt?.();
+                onSendSignInLink();
+              }}
             >
-              We couldn’t send that just now. Try again in a few minutes.
-            </p>
-          )}
-        </>
-      )}
+              {signInLinkState.kind === "sending"
+                ? "Sending…"
+                : "Email me a sign-in link →"}
+            </Button>
+            {signInLinkState.kind === "rateLimited" && (
+              <p className="text-muted-foreground mt-2 text-sm" role="status">
+                We’ve sent a few of these just now — give it a minute and try
+                again.
+              </p>
+            )}
+            {signInLinkState.kind === "error" && (
+              <p
+                className="text-destructive mt-2 text-sm font-medium"
+                role="alert"
+              >
+                We couldn’t send that just now. Try again in a few minutes.
+              </p>
+            )}
+          </>
+        ))}
 
       <Button
         variant="subtle-link"
