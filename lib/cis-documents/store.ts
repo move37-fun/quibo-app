@@ -49,6 +49,37 @@ export function cisFileMetadata(file: UploadFile, path: string) {
   };
 }
 
+/** One entry in the `cis_documents.files` jsonb array. */
+type StoredFile = ReturnType<typeof cisFileMetadata>;
+
+/**
+ * Merge a freshly uploaded batch into whatever `cis_documents.files` already holds,
+ * deduped by storage path.
+ *
+ * ⚠️ EVERY WRITER OF THAT COLUMN MUST GO THROUGH THIS. There are two — the files-only
+ * `recordStatements` and the identity-bearing `submitCisDocuments` — and they write the
+ * SAME row, in that order, on the ordinary journey: the subbie uploads statements at the
+ * calculator's `"cis"` step, and their emailed link still opens the identity form
+ * afterwards (deliberately — the files-only step does not claim the token). A writer that
+ * replaced the array would therefore delete the calculator batch's metadata while its
+ * objects stayed in the bucket, and `getCisParseTarget` PREFERS this array whenever it is
+ * non-empty — so those documents would become invisible to the parse route and to the
+ * admin ParseRunner. Deterministic, not a race.
+ *
+ * Dedupe is by path because both writers upload with `upsert: true`, so a retry
+ * overwrites the same object and must not add a second entry describing it.
+ */
+function mergeStoredFiles(
+  existing: StoredFile[],
+  incoming: StoredFile[],
+): StoredFile[] {
+  const merged = [...existing];
+  for (const meta of incoming) {
+    if (!merged.some((f) => f.path === meta.path)) merged.push(meta);
+  }
+  return merged;
+}
+
 // The portable file shape now lives in lib/uploads/files.ts (shared with the
 // bank-statement flow); re-exported so `import { UploadFile } from ".../cis-documents/store"`
 // keeps resolving.
@@ -545,9 +576,14 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // uploading files against a token the RPC would reject anyway. The RPC's WHERE
     // clause (revoked_at is null and submitted_at is null and token_expires_at > now())
     // is still the AUTHORITATIVE guard — this is a fast path, not the only check.
+    //
+    // `files` is projected here, and NOT in a second read, because the append below
+    // needs whatever the row already holds and this query is already being made. It
+    // does mean the read-then-write window spans the uploads — the same non-atomic
+    // window recordStatements has, documented as a known limit there.
     const { data: row, error: lookupError } = await this.client
       .from("cis_documents")
-      .select("lead_id, token_expires_at, submitted_at, revoked_at")
+      .select("lead_id, token_expires_at, submitted_at, revoked_at, files")
       .eq("upload_token", input.token)
       .maybeSingle();
     if (lookupError) {
@@ -569,7 +605,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // Upload files FIRST (before stamping submitted_at), sequentially to bound Worker
     // memory. upsert:true keeps a same-link retry idempotent per filename. If anything
     // fails the token stays unburned, so the subbie can resubmit the whole form.
-    const stored: ReturnType<typeof cisFileMetadata>[] = [];
+    const stored: StoredFile[] = [];
     for (const file of input.files) {
       const path = `${row.lead_id}/${input.token}/${sanitiseFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
@@ -598,9 +634,16 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // authoritative (lib/admin/files.ts enumerates by prefix). Same instinct as the
     // lead-form message row: record what you can, but never let the record break the
     // thing it is recording.
+    //
+    // APPENDED, never replaced — see mergeStoredFiles. This row very often already
+    // carries the calculator's files-only batch, and replacing the array would delete
+    // it from the one place getCisParseTarget looks first.
+    const existingFiles = Array.isArray(row.files)
+      ? (row.files as StoredFile[])
+      : [];
     const { error: filesError } = await this.client
       .from("cis_documents")
-      .update({ files: stored })
+      .update({ files: mergeStoredFiles(existingFiles, stored) })
       .eq("upload_token", input.token);
     if (filesError) {
       // Message only — never a path, and never the token.
@@ -700,14 +743,19 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     }
 
     let token = rows?.[0]?.upload_token as string | undefined;
-    let existingFiles = (rows?.[0]?.files ?? []) as ReturnType<
-      typeof cisFileMetadata
-    >[];
+    let existingFiles = (rows?.[0]?.files ?? []) as StoredFile[];
     let alreadyReceivedAt = rows?.[0]?.statements_received_at as string | null;
     let alreadyConsentAt = rows?.[0]?.consent_at as string | null;
 
     // No live link — mint one rather than refusing. The subbie is mid-journey and the
     // row is only ever a container here; nothing is emailed and no session is granted.
+    //
+    // NO `upload_link_generated` AUDIT ROW, unlike POST /api/admin/cis-documents/link.
+    // That route is audited fail-closed because it DISCLOSES the token to a member of
+    // staff, and the audit trail is what makes that disclosure accountable. Here the
+    // token never leaves the server: it is used to build a storage prefix and to key
+    // this update, and nothing in the response or the client payload carries it. There
+    // is no disclosure to account for, so there is nothing an audit row would record.
     if (!token) {
       const minted = await this.createUploadLink(input.leadId);
       if (!minted.ok || !minted.token) {
@@ -724,7 +772,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     // Upload sequentially to bound Worker memory (128MB). upsert:true keeps a retry
     // idempotent per filename, which is why the metadata below dedupes by path.
-    const stored = [...existingFiles];
+    const uploaded: StoredFile[] = [];
     for (const file of input.files) {
       const path = `${input.leadId}/${token}/${sanitiseFilename(file.name)}`;
       const { error: uploadError } = await this.client.storage
@@ -738,31 +786,47 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
           error: "Couldn't upload one of your files. Please try again.",
         };
       }
-      const meta = cisFileMetadata(file, path);
-      // APPEND, deduped by path. The identity-bearing submit replaces this array
-      // wholesale because it owns the whole batch; this step can run twice (skip,
-      // then come back), and replacing would drop the first batch's metadata while
-      // its objects stay in the bucket.
-      if (!stored.some((f) => f.path === meta.path)) stored.push(meta);
+      uploaded.push(cisFileMetadata(file, path));
     }
+
+    // APPEND, deduped by path — via the shared mergeStoredFiles, which the
+    // identity-bearing submit now uses too. This step can run twice (skip, then come
+    // back), and replacing would drop the first batch's metadata while its objects
+    // stay in the bucket.
+    const stored = mergeStoredFiles(existingFiles, uploaded);
 
     // `statements_received_at` answers "when did documents FIRST arrive", so it is
     // stamped once. `submitted_at` is deliberately untouched: stamping it would claim
     // the token and shut the subbie's own link.
+    //
+    // `consent_at` is preserved the same way, and that preservation is BEST-EFFORT
+    // against one caller: `save_cis_documents_pii` (the identity-bearing submit's RPC,
+    // supabase/migrations/20260828110000_…) sets `consent_at = now()` unconditionally,
+    // so completing the tokenised form after this step overwrites the earlier
+    // timestamp. Deliberately not fixed here: changing the RPC means a second migration
+    // in this branch carrying this repo's SECURITY DEFINER grant trap, and the identity
+    // form has its OWN consent checkbox — so a valid consent record for the same
+    // processing still exists afterwards. What is lost is the earlier timestamp, not the
+    // evidence of consent.
     //
     // KNOWN LIMIT: the read (`existingFiles` above) and this write are not atomic, same
     // shape as runCategorise's already-attempted race (see .claude/rules/document-intake.md).
     // Two concurrent calls for the same lead can both read the same `existingFiles`, both
     // append locally, and whichever `.update()` lands last silently drops the OTHER
     // call's metadata ENTRY from this array. The FILE itself is not lost — the object is
-    // already in the bucket by the time this write runs, and lib/admin/files.ts enumerates
-    // by prefix rather than trusting this column — so the failure mode is a missing row
-    // in an admin list, not a missing document. Closing this properly needs a SECURITY
-    // DEFINER RPC that appends server-side (atomic read-modify-write in Postgres) plus a
-    // migration, which carries the grant trap documented in .claude/rules/migrations.md
-    // (a DEFINER function is reachable by anon/authenticated unless explicitly revoked).
-    // Ruled against changing the write mechanism in this branch — recorded as a known
-    // limit rather than fixed here.
+    // already in the bucket by the time this write runs. But the CONSEQUENCE is worse
+    // than "a missing row in an admin list": lib/admin/files.ts does enumerate by prefix,
+    // so the lead-detail file links survive, while `getCisParseTarget`
+    // (lib/cis-documents/parse-target.ts) PREFERS this jsonb array whenever it is
+    // non-empty and only falls back to the bucket listing when it is EMPTY — so a lost
+    // entry hides that document from the parse route and the admin ParseRunner. Closing
+    // this properly needs a SECURITY DEFINER RPC that appends server-side (atomic
+    // read-modify-write in Postgres) plus a migration, which carries the grant trap
+    // documented in .claude/rules/migrations.md (a DEFINER function is reachable by
+    // anon/authenticated unless explicitly revoked). Ruled against changing the write
+    // mechanism in this branch — recorded as a known limit rather than fixed here. The
+    // DETERMINISTIC version of this, where the identity-bearing submit replaced the
+    // whole array, IS fixed: see mergeStoredFiles.
     const { error: updateError } = await this.client
       .from("cis_documents")
       .update({

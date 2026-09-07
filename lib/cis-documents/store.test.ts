@@ -540,3 +540,137 @@ describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-clai
     }
   });
 });
+
+describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
+  const submission = {
+    ...identity,
+    files: [pdf()],
+  };
+
+  /**
+   * The submit path's three surfaces: the pre-check `select(...).maybeSingle()` (which
+   * now also projects `files`), the storage upload, and the `.update()` that records
+   * the metadata. The RPC is stubbed to succeed, because the property under test is
+   * the shape of the array written BEFORE the token is claimed.
+   */
+  function fakeSubmitClient(
+    existingFiles: { name: string; type: string; size: number; path: string }[],
+  ) {
+    const updateCalls: { payload: Record<string, unknown>; token: string }[] =
+      [];
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                lead_id: "lead-1",
+                token_expires_at: new Date(
+                  Date.now() + 86_400_000,
+                ).toISOString(),
+                submitted_at: null,
+                revoked_at: null,
+                files: existingFiles,
+              },
+              error: null,
+            }),
+          }),
+        }),
+        update: (payload: Record<string, unknown>) => ({
+          eq: async (_col: string, token: string) => {
+            updateCalls.push({ payload, token });
+            return { error: null };
+          },
+        }),
+      }),
+      storage: { from: () => ({ upload: async () => ({ error: null }) }) },
+      rpc: async () => ({ error: null }),
+    } as unknown as SupabaseClient;
+    return { client, updateCalls };
+  }
+
+  /** The submit path refuses to run without the encryption key. */
+  async function withKey<T>(fn: () => Promise<T>): Promise<T> {
+    const original = process.env.SUPABASE_PII_ENCRYPTION_KEY;
+    process.env.SUPABASE_PII_ENCRYPTION_KEY = "test-key";
+    try {
+      return await fn();
+    } finally {
+      if (original === undefined)
+        delete process.env.SUPABASE_PII_ENCRYPTION_KEY;
+      else process.env.SUPABASE_PII_ENCRYPTION_KEY = original;
+    }
+  }
+
+  it("APPENDS to the files the calculator step already recorded", async () => {
+    // The ordinary sequence, and the reason this is not a race: page 4 records a
+    // files-only batch, the emailed link still opens the identity form (deliberately —
+    // the files-only step does not claim the token), and a wholesale replace here
+    // would delete every one of those entries. getCisParseTarget prefers this jsonb
+    // array whenever it is non-empty, so the parse route and the admin ParseRunner
+    // would stop seeing documents that are physically in the bucket.
+    const fromPage4 = [
+      {
+        name: "april.pdf",
+        type: "application/pdf",
+        size: 500,
+        path: "lead-1/tok-live/april.pdf",
+      },
+      {
+        name: "may.pdf",
+        type: "application/pdf",
+        size: 600,
+        path: "lead-1/tok-live/may.pdf",
+      },
+    ];
+    const { client, updateCalls } = fakeSubmitClient(fromPage4);
+    const store = new SupabaseCisDocumentStore(client);
+
+    const res = await withKey(() =>
+      store.submitCisDocuments({ token: "tok-live", ...submission }),
+    );
+
+    expect(res.ok).toBe(true);
+    const stored = updateCalls[0].payload.files as { path: string }[];
+    expect(stored.map((f) => f.path)).toEqual([
+      "lead-1/tok-live/april.pdf",
+      "lead-1/tok-live/may.pdf",
+      "lead-1/tok-live/statement.pdf",
+    ]);
+  });
+
+  it("dedupes by path rather than duplicating an entry", async () => {
+    // Same file name through both doors: upsert:true overwrote one object, so the
+    // metadata must describe it once.
+    const { client, updateCalls } = fakeSubmitClient([
+      {
+        name: "statement.pdf",
+        type: "application/pdf",
+        size: 1024,
+        path: "lead-1/tok-live/statement.pdf",
+      },
+    ]);
+    const store = new SupabaseCisDocumentStore(client);
+
+    await withKey(() =>
+      store.submitCisDocuments({ token: "tok-live", ...submission }),
+    );
+
+    const stored = updateCalls[0].payload.files as { path: string }[];
+    expect(stored).toHaveLength(1);
+  });
+
+  it("writes its own batch when the row holds no files yet", async () => {
+    const { client, updateCalls } = fakeSubmitClient([]);
+    const store = new SupabaseCisDocumentStore(client);
+
+    await withKey(() =>
+      store.submitCisDocuments({ token: "tok-live", ...submission }),
+    );
+
+    const stored = updateCalls[0].payload.files as { path: string }[];
+    expect(stored.map((f) => f.path)).toEqual([
+      "lead-1/tok-live/statement.pdf",
+    ]);
+  });
+});

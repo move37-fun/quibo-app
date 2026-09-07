@@ -84,6 +84,18 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     of the other kind in an undefined position. Its `receivedAt` field is deliberately
     not called `submittedAt` and holds the **first** arrival
     (`statements_received_at ?? submitted_at`).
+  - ⚠️ **Both doors write the SAME `cis_documents.files` jsonb array, so every writer
+    goes through `mergeStoredFiles`** ([lib/cis-documents/store.ts](../../lib/cis-documents/store.ts)).
+    `submitCisDocuments` used to replace the array wholesale, which was harmless only
+    while it was the sole writer: on the ordinary journey the calculator records a batch
+    first and the emailed link still opens the identity form afterwards, so a replace
+    **deleted** the calculator's entries. And `getCisParseTarget`
+    ([lib/cis-documents/parse-target.ts](../../lib/cis-documents/parse-target.ts))
+    **prefers this jsonb whenever it is non-empty**, only falling back to the bucket
+    listing on an empty array — so a lost entry hides a document that is physically in
+    the bucket from the parse route and the admin ParseRunner. The remaining
+    read-then-write race (two concurrent calls) is a **documented known limit**, not an
+    oversight; closing it needs a SECURITY DEFINER RPC plus a migration.
 
   **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries UTR/NI/DOB and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `submitted_at` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **mounted in two flows and recording real declarations**. This entry used to say the opposite — "merged but not mounted: nothing in the app imports the component" — and that had stopped being true: it is imported and rendered at [Calculator.tsx:517](../../components/Calculator.tsx) (the `"declaration"` step, behind `PAPER_POST_FLOW_ENABLED`, which is set in **both** staging and production since Aaron's 24 Jul 2026 sign-off) and at [CisUploadForm.tsx:227](../../components/cis-documents/CisUploadForm.tsx) (the tokenised CIS upload page). The stale claim was not harmless: it says no evidence exists for a compliance gate Aaron required, which is exactly backwards, and it contradicted the comment in [PrepareReturnForm.tsx](../../components/file-help/PrepareReturnForm.tsx) that the whole hard-coded-`true` declaration payload depends on — "the calculator only reaches this form via DeclarationGate's `onConfirmed`". Both could not be true. The endpoint requires **all four** confirmations to be true, and the calculator's step is the ONLY route to `prepare_return` — `clampStep` never restores that step, so a resumed session is asked again.
