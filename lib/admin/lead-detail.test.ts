@@ -130,7 +130,7 @@ describe("summariseBatchParse", () => {
     mockAssess.mockReset();
     // The default verdict: a complete, chained batch. Tests that care about the
     // chain override it explicitly.
-    mockAssess.mockReturnValue({ kind: "ready", statements: [] });
+    mockAssess.mockReturnValue({ kind: "ready", chains: [] });
   });
 
   it("degrades to a read-failure shape when summariseParsedFiles throws on a malformed stored row", async () => {

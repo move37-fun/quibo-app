@@ -16,12 +16,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import { candidateLinesFromBank } from "@/lib/expense-categorise/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorise/merchant";
 import {
   reconcileBankBatch,
   reconcileBankStatement,
 } from "@/lib/statement-parse/bank-statement";
-import type { ParsedBankStatement } from "@/lib/statement-parse/types";
+import type {
+  ParsedBankStatement,
+  Reconciled,
+} from "@/lib/statement-parse/types";
 
 /**
  * Where the expected parse comes from.
@@ -110,8 +114,10 @@ describe("specimen statements — the batch", () => {
 });
 
 describe("specimen statements — what categorise will be given", () => {
-  const groups = groupMoneyOut(
-    expected.map(asStatement) as never, // grouping reads only transactions
+  const groups = groupCandidates(
+    (
+      expected.map(asStatement) as never as Reconciled<ParsedBankStatement>[]
+    ).flatMap((statement) => candidateLinesFromBank(statement)), // grouping reads only transactions
   );
   const total = (key: string) =>
     groups.find((g) => g.merchantKey.includes(key))?.totalPence ?? 0;

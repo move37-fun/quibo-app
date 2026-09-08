@@ -199,6 +199,11 @@ function reconciledRowFor(filePath: string, json: string = RECONCILING_JSON) {
     filePath,
     outcome: "reconciled" as const,
     reconCode: null,
+    // This whole module is the bank-statement pipeline (see the file header) —
+    // every fixture row it builds is a bank row. summariseParsedFiles now
+    // routes a row by this PERSISTED field, so a fixture omitting it would
+    // silently fall out of the bank pass and read as unparsed.
+    sourceType: "bank" as const,
     detail: null,
     parsed: parsed.value,
     model: "claude-opus-5-test",

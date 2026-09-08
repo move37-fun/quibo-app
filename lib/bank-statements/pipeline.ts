@@ -52,8 +52,9 @@ import {
 } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { readEnv } from "@/lib/env";
+import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
 import { categoriseGroups } from "@/lib/expense-categorise/categorise";
-import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import { groupCandidates } from "@/lib/expense-categorise/merchant";
 import {
   parseBankStatementResponse,
   reconcileBankStatement,
@@ -716,8 +717,9 @@ export async function runCategorise(
     };
   }
 
-  // Step 8: group every money-out line across the whole batch.
-  const groups = groupMoneyOut(verdict.statements);
+  // Step 8: normalise every chain's spend lines (both families, if both were
+  // uploaded) and group across the whole batch.
+  const groups = groupCandidates(candidateLinesForVerdict(verdict));
   if (groups.length === 0) {
     return { kind: "refused", code: "no_money_out", status: 409 };
   }

@@ -21,9 +21,11 @@ import {
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorise/merchant";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 import { buildCategoriseReview } from "./build";
@@ -97,19 +99,36 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   // document through its own route (see `ReviewLine.sourceFileIndex`). A file the
   // batch lists with no path is skipped rather than mapped to its position: its index
   // would address a document that cannot be opened.
-  const indexByStatement = new Map<Reconciled<ParsedBankStatement>, number>();
+  const indexByStatement = new Map<
+    Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+    number
+  >();
   statuses.forEach((status, index) => {
     if (status.kind === "reconciled" && filePaths[index]) {
       indexByStatement.set(status.statement, index);
     }
   });
 
-  // ONE resolver for both callers below. Two would let a money-out line and the
-  // money-in line beside it point at different files.
-  const resolveSourceIndex = (statement: Reconciled<ParsedBankStatement>) =>
-    indexByStatement.get(statement) ?? null;
+  // ONE resolver for every constructor below (both `candidateLinesForVerdict`'s
+  // per-family lines, and the money-in lines built directly from the bank chain).
+  // Two would let a money-out line and the money-in line beside it point at
+  // different files.
+  const resolveSourceIndex = (
+    statement:
+      | Reconciled<ParsedBankStatement>
+      | Reconciled<ParsedCardStatement>,
+  ) => indexByStatement.get(statement) ?? null;
 
-  const groups = groupMoneyOut(verdict.statements, resolveSourceIndex);
+  const groups = groupCandidates(
+    candidateLinesForVerdict(verdict, resolveSourceIndex),
+  );
+
+  // Money in has no analogue on a credit-card statement — a card has no income
+  // column, only purchases and payments — so the review's money-in lines can
+  // only ever come from the BANK chain. A batch with no bank statements at all
+  // (card-only) simply contributes none.
+  const bankStatements =
+    verdict.chains.find((chain) => chain.source === "bank")?.statements ?? [];
 
   const proposalRows = await getProposalsForBatch(batchId);
   if (proposalRows === null) return { kind: "unavailable" };
@@ -120,9 +139,10 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
       groups,
       proposalRows,
       resolveSourceIndex,
-      // The reconciled statements are the ONLY source of the money-in lines —
-      // `groupMoneyOut` has already discarded them by this point.
-      statements: verdict.statements,
+      // The reconciled BANK statements are the ONLY source of the money-in
+      // lines — `groupCandidates` has already discarded every spend line by
+      // this point, and a card statement has no money-in concept at all.
+      statements: bankStatements,
     }),
   };
 }
