@@ -37,8 +37,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
@@ -167,22 +167,13 @@ export function CisStatementUploadForm({
             have. You can add them in batches; they build up in the list below.
           </p>
           <FormControl>
-            <Input
-              type="file"
+            <FileDropzone
               multiple
               accept={ACCEPT}
-              // See the note in StatementUploadForm: the stock Input is h-8 with
-              // py-1, leaving a content box shorter than the 24px file button, so
-              // the vertical padding is dropped and the button centred instead.
-              className="cursor-pointer py-0 file:align-middle"
+              prompt="Add your CIS statements"
               disabled={selected.atLimit}
               aria-describedby="cis-statement-upload-hint"
-              onChange={(e) => {
-                selected.add(e.target.files);
-                // Clear the native value so the SAME file can be picked again after
-                // being removed; otherwise the change event never fires.
-                e.target.value = "";
-              }}
+              onFiles={selected.add}
             />
           </FormControl>
           {selected.atLimit && (

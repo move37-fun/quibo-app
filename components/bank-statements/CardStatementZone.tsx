@@ -22,7 +22,7 @@
 
 import { FieldError } from "@/components/ui/field";
 import { FormControl, FormItem, FormLabel } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
@@ -57,22 +57,13 @@ export function CardStatementZone({
         spending goes.
       </p>
       <FormControl>
-        <Input
-          type="file"
+        <FileDropzone
           multiple
           accept={ACCEPT}
-          // See the note on the bank-statement input in StatementUploadForm: the
-          // stock Input is h-8/py-1, shorter than the file-selector button, so the
-          // vertical padding is dropped and the button centred instead.
-          className="cursor-pointer py-0 file:align-middle"
+          prompt="Add your credit card statements"
           disabled={selected.atLimit}
           aria-describedby="card-statement-upload-hint"
-          onChange={(e) => {
-            selected.add(e.target.files);
-            // Clear the native value so the SAME file can be picked again after
-            // being removed — see the identical note on the bank-statement input.
-            e.target.value = "";
-          }}
+          onFiles={selected.add}
         />
       </FormControl>
       {selected.atLimit && (

@@ -414,9 +414,14 @@ export function CisUploadForm({
                 type="file"
                 multiple
                 accept={ACCEPT}
-                // Same fix and same reasoning as StatementUploadForm's file input: the
-                // stock `h-8` input's 22px content box cannot hold a 24px
-                // `file:h-6` button, and `pt-2.5` pushed it down further still.
+                // The stock `h-8` input's 22px content box cannot hold a 24px
+                // `file:h-6` button, so the vertical padding is dropped and the
+                // button centred instead. This is the LAST stock file input in the
+                // app: the three statement zones in the calculator journey moved to
+                // components/upload/FileDropzone.tsx on 8 Sep 2026, and this one was
+                // deliberately left out of that change — it is the identity-bearing
+                // tokenised submission, and widening a UI swap into it would have
+                // widened the diff into a flow nobody had asked about.
                 className="cursor-pointer py-0 file:align-middle"
                 disabled={selected.atLimit}
                 onChange={(e) => {

@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
@@ -371,31 +372,13 @@ export function StatementUploadForm({
               cover the whole set.
             </p>
             <FormControl>
-              <Input
-                type="file"
+              <FileDropzone
                 multiple
                 accept={ACCEPT}
-                // `py-0 file:align-middle`, NOT the `pt-2.5` this replaces. The stock
-                // Input is `h-8` with `py-1`, leaving a 22px content box — but the
-                // file-selector button is `file:h-6` (24px), so it never fitted, and
-                // `pt-2.5` pushed it down another 10px on top of that. The old value
-                // was compensating for a taller input that no longer exists (the
-                // component went to shadcn's stock sizes). Dropping the vertical
-                // padding gives the button the full 30px box, and `align-middle`
-                // centres it there instead of sitting it on the text baseline.
-                //
-                // Applied HERE and not in components/ui/input.tsx on purpose: that file
-                // is deliberately stock, and a text input must keep its `py-1`.
-                className="cursor-pointer py-0 file:align-middle"
+                prompt="Add your bank statements"
                 disabled={selected.atLimit}
                 aria-describedby="statement-upload-hint"
-                onChange={(e) => {
-                  selected.add(e.target.files);
-                  // Clear the native value so the SAME file can be picked again
-                  // after being removed. Without this the input still holds it,
-                  // the change event never fires, and re-adding looks broken.
-                  e.target.value = "";
-                }}
+                onFiles={selected.add}
               />
             </FormControl>
             {selected.atLimit && (
