@@ -6,11 +6,11 @@ const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
   artefacts: {
-    cisDocumentSubmitted: false,
+    cisDocumentsReceived: false,
     statementBatchCount: 0,
     parsedStatementCount: 0,
   } as {
-    cisDocumentSubmitted: boolean;
+    cisDocumentsReceived: boolean;
     statementBatchCount: number;
     parsedStatementCount: number;
   } | null,
@@ -66,7 +66,7 @@ async function renderPage() {
 beforeEach(() => {
   state.leadId = "lead-1";
   state.artefacts = {
-    cisDocumentSubmitted: false,
+    cisDocumentsReceived: false,
     statementBatchCount: 0,
     parsedStatementCount: 0,
   };
@@ -141,7 +141,7 @@ describe("/upload/[token] — the case progress panel", () => {
   it("still shows progress after the CIS half has been used", async () => {
     state.status = "used";
     state.artefacts = {
-      cisDocumentSubmitted: true,
+      cisDocumentsReceived: true,
       statementBatchCount: 1,
       parsedStatementCount: 0,
     };
@@ -152,7 +152,7 @@ describe("/upload/[token] — the case progress panel", () => {
 
   it("reports that work has started once a statement is parsed", async () => {
     state.artefacts = {
-      cisDocumentSubmitted: true,
+      cisDocumentsReceived: true,
       statementBatchCount: 1,
       parsedStatementCount: 3,
     };

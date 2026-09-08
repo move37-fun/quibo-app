@@ -166,8 +166,12 @@ function toLeadIdSet(data: unknown, error: unknown): Set<string> | null {
  * link is minted, so a marker is what proves the customer uploaded anything — and there
  * are TWO: `submitted_at` (the identity-bearing submission) and `statements_received_at`
  * (the in-calculator files-only step). Either counts.
+ *
+ * Exported (rather than kept module-private like its siblings below) so
+ * overview.test.ts can exercise this hand-written `.or()` filter directly, instead of
+ * threading a queued result through the whole `getOverview()` aggregate.
  */
-async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
+export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
   try {
     const { data, error } = await getAdminSupabase()
       .from("cis_documents")

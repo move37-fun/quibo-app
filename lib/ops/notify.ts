@@ -44,6 +44,15 @@ import { sendSmsMessage } from "@/lib/whatsapp/send";
  * FAIL-SOFT because the caller is a customer-facing upload route that has ALREADY
  * SUCCEEDED: the subbie's documents are safely stored, and an alert failure must never
  * be reported to them as a failed upload.
+ *
+ * FIRES TWICE, EXPECTEDLY, for a lead who uses both CIS doors: once when the
+ * in-calculator `"cis"` step's files-only batch is recorded
+ * (POST /api/cis-documents/statements), and again when that same lead later completes
+ * the identity-bearing submission on the tokenised link (POST /api/cis-documents/submit).
+ * This is a consequence of the alert now sitting on the main funnel rather than the rare
+ * standalone-token-only door it was built for — not a bug to dedupe. An operator seeing
+ * two "CIS documents received" texts for one lead just means that lead used both doors,
+ * which is worth knowing either way (a batch and, later, a claimed submission).
  */
 
 /**

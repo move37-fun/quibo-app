@@ -205,8 +205,9 @@ Four upload doors hand documents over as **files + metadata only**: the calculat
 in-flow `"cis"` calculator step (files only, no identity, token NOT claimed) stamps
 `cis_documents.statements_received_at`; the tokenised identity-bearing submission stamps
 `submitted_at` and spends the token. Any "did they send documents?" check must consider
-both — checking `submitted_at` alone told a subbie who had just uploaded twelve
-statements that we were still awaiting them.
+both — checking `submitted_at` alone would tell a subbie who had just uploaded twelve
+statements that we were still awaiting them. (Every reader was caught and fixed before
+this branch merged — this is the trap to avoid in the NEXT one, not something that shipped.)
 
 The return-declaration gate **is mounted** (calculator `"declaration"` step behind `PAPER_POST_FLOW_ENABLED`, and the tokenised CIS page), so `return_declarations` carries real records. Past it the prepared return ends in a **route choice** — printed SA100 + SA103S, or a box-by-box online handover (`?format=boxes`) — both reshaped from the **same** `prepareSa103sReturn` call, no figure recomputed, both behind `PAPER_POST_FLOW_ENABLED` with **no second flag**. The two statutory deadlines are **config, not prose**. ⚠️ `onlineHandoverFrom`'s return value is a **PII allow-list built field by field**, because `PreparedReturn` carries name, UTR, NI number, DOB, address and bank details and this payload goes straight to the client.
 

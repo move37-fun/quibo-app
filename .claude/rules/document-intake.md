@@ -247,7 +247,7 @@ belongs to this area.
 > Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026. CLAUDE.md keeps the flag-state table, the
 > two type-level invariants and the traps that produce a wrong-but-reconciling return.
 
-The calculator's bank-statement step and its in-flow `"cis"` step (both inside [components/Calculator.tsx](components/Calculator.tsx)), and the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) — which carries **both** the single-use CIS submission and a repeatable bank-statement one — hand source documents over as **files + metadata only** at the point of upload (full door count and the two CIS arrival markers: the CIS-document-upload bullet above). Bank statements therefore have **three ownership proofs** — this used to say two:
+The calculator's bank-statement step and its in-flow `"cis"` step (both inside [components/Calculator.tsx](components/Calculator.tsx)), and the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) — which carries **both** the single-use CIS submission and a repeatable bank-statement one — hand source documents over as **files + metadata only** at the point of upload (the two CIS arrival markers: the CIS-document-upload bullet above; the full door count: [CLAUDE.md](../../CLAUDE.md)'s Document Intake section). Bank statements therefore have **three ownership proofs** — this used to say two:
 a calculator session, that upload token, or a signed-in customer's own verified
 `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`
 (`session_id` NULL marks either the token or the dashboard door, since neither has a
