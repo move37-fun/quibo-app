@@ -32,15 +32,41 @@ import {
   expenseCategoryById,
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { buildExpenseForm } from "@/lib/expense-form/build";
+import { visibleCardFields } from "@/lib/expense-form/fields";
+import {
+  asWorkUsePercent,
+  privateUsePercentFromWorkUse,
+} from "@/lib/expense-form/percent";
+import {
+  lineKeys,
+  scopeDigest,
+  scopeLineCount,
+} from "@/lib/expense-form/scope";
+import {
+  type CardAnswerValue,
+  type CardField,
+  EXPENSE_FORM_RULE_VERSION,
+  type ExpenseCard,
+  type ExpenseForm,
+} from "@/lib/expense-form/types";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import {
   isVehicleKind,
   lockFromAnswer,
   type Vehicle,
   type VehicleKind,
 } from "@/lib/live-questions/method-lock";
-import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import type { Answer } from "@/lib/live-questions/types";
+import {
+  getLiveQuestionStore,
+  type SaveAnswerInput,
+} from "@/lib/live-questions/store";
+import type {
+  Answer,
+  ApportionmentWorkUseDraft,
+  VehicleWorkUseDraft,
+} from "@/lib/live-questions/types";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -362,6 +388,199 @@ function isValidRosterInput(value: unknown): value is RosterInput {
   });
 }
 
+/**
+ * A work-use percentage, as the customer answered it. Converted here and never
+ * stored as given.
+ *
+ * ⚠️ THE ONE PLACE a work-use number becomes a private-use number. Rich's form
+ * asks "What percentage was for work?"; every consumer we have —
+ * `afterPrivateUse`, `claimFrom`, `recompute` — reads private use. Server-side
+ * on purpose: a client bug must not be able to produce a wrong claim.
+ */
+function isValidWorkUseDraft(
+  value: unknown,
+): value is ApportionmentWorkUseDraft | VehicleWorkUseDraft {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (!isNonEmptyString(v.questionId)) return false;
+  if (typeof v.workUsePercent !== "number") return false;
+  if (asWorkUsePercent(v.workUsePercent) === null) return false;
+  if (v.kind === "apportionment_work_use")
+    return isNonEmptyString(v.merchantKey);
+  if (v.kind === "vehicle_work_use") return isNonEmptyString(v.vehicleId);
+  return false;
+}
+
+/** Draft → the private-use `Answer` we actually store. */
+function answerFromWorkUseDraft(
+  draft: ApportionmentWorkUseDraft | VehicleWorkUseDraft,
+): Answer {
+  const work = asWorkUsePercent(draft.workUsePercent);
+  // Non-null: isValidWorkUseDraft already refused anything else.
+  const privateUsePercent = privateUsePercentFromWorkUse(work as never);
+  return draft.kind === "apportionment_work_use"
+    ? {
+        questionId: draft.questionId,
+        kind: "apportionment",
+        privateUsePercent,
+      }
+    : {
+        questionId: draft.questionId,
+        kind: "vehicle_private_use",
+        vehicleId: draft.vehicleId,
+        privateUsePercent,
+      };
+}
+
+/**
+ * Kinds that answer a fact about the WHOLE TAX CASE, not one card — turnover,
+ * disposals, home-working hours/months, and the vehicle roster. These bypass
+ * `findFieldCard` below rather than relying on it to return null, because two
+ * of them (`additional_expenses`, `use_of_home_hours`) DO carry a real field
+ * on the "Anything else?" card that `buildExpenseForm` always produces.
+ *
+ * `use_of_home_hours` is the sharp case: its field is revealed by a
+ * client-only toggle ("works_from_home") whose OWN field has
+ * `questionId: null` — it can never be posted to this route, so it can never
+ * appear in a server-rebuilt answer set, and a generic visibility check would
+ * refuse `use_of_home_hours` FOREVER rather than only until answered. Treating
+ * every kind in this list as always-answerable is what keeps a legitimate
+ * case-level answer from 400ing and killing the flow.
+ */
+const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
+  Answer["kind"]
+>([
+  "turnover_declared",
+  "cis_materials_declared",
+  "disposal_proceeds",
+  "disposal_asset_kind",
+  "additional_expenses",
+  "use_of_home_hours",
+  "use_of_home_months",
+  "vehicle_roster",
+]);
+
+/**
+ * Which `CardField` (and its card) carries this `questionId`, or null if none
+ * does.
+ *
+ * A miss is either a genuine case-level question (handled above, before this
+ * is ever called) or a kind the new expense-form UI simply does not render —
+ * the older per-vehicle QuestionRunner kinds (`motor_method`,
+ * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
+ * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
+ * plus `confirm_batch`, `place_unknown`, `cash_withdrawal` and
+ * `personal_spend`. Both cases are handled the same way by the caller: allow
+ * rather than refuse, since refusing here would 400 a legitimate answer this
+ * form was never built to gate.
+ */
+function findFieldCard(
+  form: ExpenseForm,
+  questionId: string,
+): { card: ExpenseCard; field: CardField } | null {
+  for (const card of form.cards) {
+    const field = card.fields.find((f) => f.questionId === questionId);
+    if (field) return { card, field };
+  }
+  return null;
+}
+
+/**
+ * Rebuilds the "answers already on this card, keyed by FIELD id"
+ * `visibleCardFields` needs. Read straight off `card.fields` rather than kept
+ * as a second copy: `fieldsFor`'s `field()` helper already stamped each
+ * field's `answer` from exactly this map when the card was built
+ * (lib/expense-form/fields.ts), so this is the same map, reconstructed.
+ */
+function priorFromCard(
+  card: ExpenseCard,
+): ReadonlyMap<string, CardAnswerValue> {
+  const out = new Map<string, CardAnswerValue>();
+  for (const f of card.fields) {
+    if (f.answer !== null) out.set(f.id, f.answer);
+  }
+  return out;
+}
+
+/**
+ * Is this answer answerable right now, and if so, what scope should it be
+ * stamped with?
+ *
+ * VISIBILITY IS AUTHORITATIVE HERE — the client reveals fields live for
+ * responsiveness only; without this a group answered "None for work" could
+ * still carry a work amount, and the stored claim would not match the answer
+ * the subbie gave.
+ *
+ * `form` is rebuilt by the caller with `answer` ALREADY INCLUDED among the
+ * answers it was built from. That is deliberate, not an oversight: a
+ * `group_work_amount` and the `confirm_group` "some" it depends on are two
+ * separate saves (`priorAnswersForGroup` only reads "some" back once a
+ * `group_work_amount` answer EXISTS), so judging visibility off the state
+ * BEFORE this save would refuse the very answer that completes the pair,
+ * forever. Judging it off the state that RESULTS from this save is what makes
+ * that pair resolvable at all — a genuinely wrong answer (a group already
+ * answered "None") still fails, because its own prior `confirm_group` already
+ * disagrees regardless of what is added.
+ *
+ * Also enforces the money bounds `isValidAnswer` cannot: a shape check has no
+ * visibility into the group total.
+ */
+function answerScope(
+  form: ExpenseForm,
+  answer: Answer,
+):
+  | {
+      ok: true;
+      scope: {
+        scopeDigest: string;
+        scopeLineCount: number;
+        ruleVersion: string;
+      } | null;
+    }
+  | { ok: false } {
+  if (CASE_LEVEL_ANSWER_KINDS.has(answer.kind)) {
+    // No group to be scoped to — null correctly means "scope unknown", per
+    // lib/expense-form/scope.ts's own contract.
+    return { ok: true, scope: null };
+  }
+
+  const found = findFieldCard(form, answer.questionId);
+  if (!found) return { ok: true, scope: null };
+
+  const { card, field } = found;
+  const visible = visibleCardFields(card.fields, priorFromCard(card)).some(
+    (f) => f.id === field.id,
+  );
+  if (!visible) return { ok: false };
+
+  // A work part cannot exceed what was actually spent — otherwise the stored
+  // claim would not match the answer the subbie gave. `isValidAnswer` cannot
+  // check this: it never sees the group total.
+  if (
+    answer.kind === "group_work_amount" &&
+    answer.workPence > card.statementTotalPence
+  ) {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    scope: {
+      // `card.lines` rather than a single group's `.lines`: a vehicle card
+      // aggregates several merchant groups, and `ExpenseCard.lines` is
+      // already defined as exactly their flattened concatenation (see its own
+      // doc), so this covers both the ordinary one-group card and the
+      // aggregated vehicle card with the same call.
+      scopeDigest: scopeDigest(lineKeys(card.lines)),
+      scopeLineCount: card.groups.reduce(
+        (sum, g) => sum + scopeLineCount(g),
+        0,
+      ),
+      ruleVersion: EXPENSE_FORM_RULE_VERSION,
+    },
+  };
+}
+
 export async function POST(request: Request) {
   // BOTH GATES FIRST, before the session is even read.
   //
@@ -404,7 +623,12 @@ export async function POST(request: Request) {
   }
 
   const rosterInput = isValidRosterInput(body.answer) ? body.answer : null;
-  if (!rosterInput && !isValidAnswer(body.answer)) {
+  // A work-use draft (Task 13): converted to a private-use `Answer` below,
+  // never accepted as one directly — `isValidAnswer` already refuses both
+  // draft kinds outright, exactly like `vehicle_roster`.
+  const workUseDraft =
+    !rosterInput && isValidWorkUseDraft(body.answer) ? body.answer : null;
+  if (!rosterInput && !workUseDraft && !isValidAnswer(body.answer)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
   const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
@@ -454,6 +678,11 @@ export async function POST(request: Request) {
   const ownedVehicles = await store.listVehicles(profile.id);
   const ownsVehicle = (id: string) => ownedVehicles.some((v) => v.id === id);
   const ownedVehicle = (id: string) => ownedVehicles.find((v) => v.id === id);
+  // Hoisted out of the motor_method-only check below: the visibility/scope
+  // rebuild further down also needs this person's locks (buildExpenseForm's
+  // `locks` input), and fetching it once serves both rather than reading it
+  // twice.
+  const existingLocks = await store.listMethodLocks(profile.id);
 
   let answer: Answer;
   if (rosterInput) {
@@ -496,24 +725,31 @@ export async function POST(request: Request) {
       kind: "vehicle_roster",
       vehicles: resolved,
     };
+  } else if (workUseDraft) {
+    // Convert FIRST, then fall through to the SAME ownsVehicle check every
+    // other vehicle-scoped kind already runs below — `vehicle_private_use` is
+    // already in that list, so converting before checking reuses it rather
+    // than adding a second copy of it.
+    answer = answerFromWorkUseDraft(workUseDraft);
   } else {
-    // Narrowed by the isValidAnswer check above; rosterInput being null is the
-    // only other branch that check permits.
+    // Narrowed by the isValidAnswer check above; rosterInput/workUseDraft
+    // being null are the only other branches those checks permit.
     answer = body.answer as Answer;
-    if (
-      (answer.kind === "motor_method" ||
-        answer.kind === "vehicle_attribution" ||
-        answer.kind === "missing_vehicle_costs" ||
-        answer.kind === "vehicle_private_use" ||
-        answer.kind === "vehicle_acquisition" ||
-        answer.kind === "vehicle_co2" ||
-        answer.kind === "vehicle_new_and_unused" ||
-        answer.kind === "vehicle_finance_type" ||
-        answer.kind === "vehicle_finance_owner_option") &&
-      !ownsVehicle(answer.vehicleId)
-    ) {
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    }
+  }
+
+  if (
+    (answer.kind === "motor_method" ||
+      answer.kind === "vehicle_attribution" ||
+      answer.kind === "missing_vehicle_costs" ||
+      answer.kind === "vehicle_private_use" ||
+      answer.kind === "vehicle_acquisition" ||
+      answer.kind === "vehicle_co2" ||
+      answer.kind === "vehicle_new_and_unused" ||
+      answer.kind === "vehicle_finance_type" ||
+      answer.kind === "vehicle_finance_owner_option") &&
+    !ownsVehicle(answer.vehicleId)
+  ) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   // THE LOCK IS ENFORCED HERE, and this is the only place it can be.
@@ -530,8 +766,7 @@ export async function POST(request: Request) {
   // gov.uk: "Once you use the flat rates for a vehicle, you must continue to do
   // so as long as you use that vehicle for your business."
   if (answer.kind === "motor_method") {
-    const existing = await store.listMethodLocks(profile.id);
-    const locked = existing.find((l) => l.vehicleId === answer.vehicleId);
+    const locked = existingLocks.find((l) => l.vehicleId === answer.vehicleId);
     if (locked && locked.method !== answer.method) {
       return NextResponse.json(
         { error: "method_locked", lockedMethod: locked.method },
@@ -557,12 +792,46 @@ export async function POST(request: Request) {
     }
   }
 
-  const saved = await store.saveAnswer({
+  // THE VISIBILITY REFUSAL. Rebuild the SAME form the customer's screen is
+  // built from, from data this route already loads, with `answer` folded into
+  // the answers it reads back — see `answerScope`'s doc for why the fold-in is
+  // necessary rather than checking the pre-save state. Any read failure here
+  // degrades `proposals` to empty (never blocks a save on a proposals-read
+  // outage) — a merchant-scoped answer whose card cannot be located that way
+  // simply falls through `findFieldCard`'s "not found" branch, same as a kind
+  // the form doesn't render at all.
+  const storedAnswers = await store.listAnswers(ownedCase.leadId);
+  const proposalsResult = await loadCaseProposals(ownedCase.leadId);
+  const form = buildExpenseForm({
+    proposals:
+      proposalsResult.kind === "ready" ? proposalsResult.proposals : [],
+    answers: [...storedAnswers, answer],
+    locks: existingLocks,
+    knownVehicles: ownedVehicles,
+    taxYear: ownedCase.taxYear,
+  });
+  const answerability = answerScope(form, answer);
+  if (!answerability.ok) {
+    return NextResponse.json({ error: "not_answerable" }, { status: 400 });
+  }
+
+  const saveInput: SaveAnswerInput = {
     leadId: ownedCase.leadId,
     profileId: profile.id,
     taxYear: ownedCase.taxYear,
     answer,
-  });
+  };
+  // Stamped ONLY when a card was actually found (a genuine group-scoped
+  // answer) — omitted entirely, not set to null, for a case-level answer or a
+  // kind the new form doesn't render, so a caller inspecting the exact save
+  // payload sees no scope fields at all rather than three nulls.
+  if (answerability.scope) {
+    saveInput.scopeDigest = answerability.scope.scopeDigest;
+    saveInput.scopeLineCount = answerability.scope.scopeLineCount;
+    saveInput.ruleVersion = answerability.scope.ruleVersion;
+  }
+
+  const saved = await store.saveAnswer(saveInput);
   if (!saved) {
     return NextResponse.json({ error: "save_failed" }, { status: 500 });
   }

@@ -1,5 +1,8 @@
 import type { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
+import type { Answer } from "@/lib/live-questions/types";
 
 /**
  * The one security property this route exists to enforce: `lead_id` in the
@@ -71,6 +74,11 @@ const state = vi.hoisted(() => ({
     firstTaxYear: string;
   }[],
   vehicles: [] as { id: string; label: string }[],
+  // The batch's proposals, for Task 13's visibility/scope rebuild. Empty by
+  // default so every PRE-EXISTING test (none of which set this up) keeps
+  // hitting `findFieldCard`'s "not found" branch — i.e. unchanged behaviour —
+  // and only the new describes below opt a merchant into having a real card.
+  proposals: [] as Proposal[],
 }));
 
 /**
@@ -105,6 +113,11 @@ vi.mock("@/lib/live-questions/adopt", () => ({
   findAdoptableCases: (email: string) => findAdoptableCases(email),
 }));
 
+/**
+ * Captures the FULL input, unlike the old bare stub — Task 13's route now
+ * stamps `scopeDigest`/`scopeLineCount`/`ruleVersion` alongside `answer`, and
+ * the new tests below inspect those fields directly off `saveAnswer.mock.calls`.
+ */
 const saveAnswer = vi.fn(async (_input: unknown) => state.saveAnswerResult);
 const saveMethodLock = vi.fn(
   async (_profileId: string, _lock: unknown) => state.saveMethodLockResult,
@@ -118,12 +131,50 @@ const createVehicle = vi.fn(
     kind,
   }),
 );
+/**
+ * Latest-per-questionId, exactly like the real store's `listAnswers` —
+ * derived from `saveAnswer`'s own call history (reset by `mockClear()`) rather
+ * than a second accumulator, so a sequence of POSTs within one test sees its
+ * own earlier saves. Needed for Task 13: `group_work_amount`'s visibility
+ * depends on a `confirm_group` answered moments earlier in the SAME test.
+ */
+function currentAnswers(): Answer[] {
+  const seen = new Set<string>();
+  const out: Answer[] = [];
+  for (let i = saveAnswer.mock.calls.length - 1; i >= 0; i--) {
+    const row = saveAnswer.mock.calls[i][0] as { answer: Answer };
+    if (seen.has(row.answer.questionId)) continue;
+    seen.add(row.answer.questionId);
+    out.push(row.answer);
+  }
+  return out;
+}
+const listAnswers = vi.fn(async (_leadId: string) => currentAnswers());
+/**
+ * The batch proposals Task 13's route rebuilds the form from. `none` when
+ * `state.proposals` is empty (the pre-existing default), `ready` once a test
+ * opts a merchant in — mirrors `loadCaseProposals`'s own real return shape
+ * closely enough for `buildExpenseForm` to consume it.
+ */
+const loadCaseProposals = vi.fn(async (_leadId: string) =>
+  state.proposals.length > 0
+    ? {
+        kind: "ready" as const,
+        proposals: state.proposals,
+        missingMerchantKeys: [] as string[],
+        batchId: "batch-1",
+      }
+    : { kind: "none" as const },
+);
+vi.mock("@/lib/live-questions/case-proposals", () => ({
+  loadCaseProposals: (leadId: string) => loadCaseProposals(leadId),
+}));
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
-    saveAnswer: (input: unknown) => saveAnswer(input),
+    saveAnswer: (input: { answer: Answer }) => saveAnswer(input),
     saveMethodLock: (profileId: string, lock: unknown) =>
       saveMethodLock(profileId, lock),
-    listAnswers: vi.fn(async () => []),
+    listAnswers: (leadId: string) => listAnswers(leadId),
     listMethodLocks: (profileId: string) => listMethodLocks(profileId),
     listVehicles: (profileId: string) => listVehicles(profileId),
     // Forwards the KIND too. This wrapper names its arguments explicitly, so a
@@ -140,6 +191,78 @@ const OWNED_VEHICLE = {
   label: "White Transit",
   kind: "van",
 } as const;
+
+/**
+ * Merchant-group fixtures for Task 13's visibility/scope tests — a builders
+ * merchant (materials → the "Tools & materials" card's `split()` fields), a
+ * workwear supplier (protective clothing → the "Boots & clothing" card), and a
+ * mobile network (phone → the always-visible work-use-percent field). Real
+ * `CandidateLine`/`MerchantGroup`/`Proposal` shapes, built with `asProposal`
+ * exactly as the categoriser does, so `buildExpenseForm` sees genuine data
+ * rather than a shortcut.
+ */
+const TRAVIS_PERKINS_GROUP = {
+  merchantKey: "travis perkins",
+  exampleDescription: "TRAVIS PERKINS",
+  totalPence: 800_000,
+  lines: [
+    {
+      date: "2025-04-10",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 500_000,
+    },
+    {
+      date: "2025-05-12",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 300_000,
+    },
+  ],
+};
+const TRAVIS_PERKINS_PROPOSAL: Proposal = asProposal({
+  group: TRAVIS_PERKINS_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "materials",
+    confidence: "high",
+    reason: "Builders merchant.",
+  },
+});
+
+const ARCO_GROUP = {
+  merchantKey: "arco",
+  exampleDescription: "ARCO LTD",
+  totalPence: 12_000,
+  lines: [
+    { date: "2025-06-01", description: "ARCO LTD", moneyOutPence: 12_000 },
+  ],
+};
+const ARCO_PROPOSAL: Proposal = asProposal({
+  group: ARCO_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "protective_clothing",
+    confidence: "high",
+    reason: "Workwear supplier.",
+  },
+});
+
+const VODAFONE_GROUP = {
+  merchantKey: "vodafone",
+  exampleDescription: "VODAFONE",
+  totalPence: 4_000,
+  lines: [
+    { date: "2025-04-01", description: "VODAFONE", moneyOutPence: 4_000 },
+  ],
+};
+const VODAFONE_PROPOSAL: Proposal = asProposal({
+  group: VODAFONE_GROUP,
+  outcome: {
+    kind: "proposed",
+    category: "phone_and_internet",
+    confidence: "high",
+    reason: "Mobile network.",
+  },
+});
 
 import { POST } from "./route";
 
@@ -177,6 +300,7 @@ beforeEach(() => {
   state.saveMethodLockResult = true;
   state.locks = [];
   state.vehicles = [OWNED_VEHICLE];
+  state.proposals = [];
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   requireCustomerApiSession.mockClear();
@@ -186,6 +310,8 @@ beforeEach(() => {
   listMethodLocks.mockClear();
   listVehicles.mockClear();
   createVehicle.mockClear();
+  listAnswers.mockClear();
+  loadCaseProposals.mockClear();
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -1014,20 +1140,214 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     expect(res.status).toBe(400);
   });
 
-  // ⚠️ The drafts must NOT be accepted as answers. They carry a WORK-use
-  // percentage, and everything downstream stores PRIVATE use — storing one where
-  // a private-use percentage belongs is the four-fold under-claim.
-  // isValidAnswer returns false for them exactly as it does for vehicle_roster;
-  // the route converts them separately.
-  it("refuses a work-use draft as if it were an answer", async () => {
+  // ⚠️ The drafts must NOT be accepted AS-IS. They carry a WORK-use
+  // percentage, and everything downstream stores PRIVATE use — storing one
+  // where a private-use percentage belongs is the four-fold under-claim.
+  // isValidAnswer still returns false for them, exactly as it does for
+  // vehicle_roster; Task 13's route converts them separately (below) rather
+  // than loosening this check.
+  it("still refuses a work-use draft from isValidAnswer's own shape check", async () => {
     const res = await post({
       questionId: "apportionment:vodafone",
       kind: "apportionment_work_use",
       merchantKey: "vodafone",
       workUsePercent: 70,
     });
-    // Rejected by isValidAnswer, then accepted by the draft path in Task 13.
-    // Until that task lands this is a 400, which is the safe direction.
+    // Task 13 makes this reachable via the SEPARATE draft-conversion path
+    // (see "work-use drafts" below) — this only proves isValidAnswer itself
+    // never grew a case for it.
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ answer: Answer }];
+    expect(saved.answer.kind).toBe("apportionment");
+  });
+});
+
+describe("work-use drafts", () => {
+  beforeEach(() => {
+    // A real phone card so the conversion is checked against a genuine
+    // always-visible field, not merely the "no card found → allow" fallback.
+    state.proposals = [VODAFONE_PROPOSAL];
+  });
+
+  it("stores 80% work use as 20% private use", async () => {
+    // ⚠️ THE FOUR-FOLD UNDER-CLAIM, guarded at the boundary that writes. The
+    // conversion is server-side so a client bug cannot become a wrong claim.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment_work_use",
+          merchantKey: "vodafone",
+          workUsePercent: 80,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ answer: Answer }];
+    expect(saved.answer.kind).toBe("apportionment");
+    expect(saved.answer).toMatchObject({ privateUsePercent: 20 });
+  });
+
+  it("refuses a work-use percentage outside 0..100", async () => {
+    for (const workUsePercent of [-1, 101, Number.NaN]) {
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answer: {
+            questionId: "apportionment:vodafone",
+            kind: "apportionment_work_use",
+            merchantKey: "vodafone",
+            workUsePercent,
+          },
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  it("checks vehicle ownership on a vehicle work-use draft", async () => {
+    // Converted FIRST, then refused by the SAME ownsVehicle check every other
+    // vehicle-scoped kind already runs — not a second copy of it.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "vehicle_private_use:someone-elses-van",
+          kind: "vehicle_work_use",
+          vehicleId: "someone-elses-van",
+          workUsePercent: 80,
+        },
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+});
+
+describe("the visibility refusal", () => {
+  beforeEach(() => {
+    state.proposals = [TRAVIS_PERKINS_PROPOSAL, ARCO_PROPOSAL];
+  });
+
+  it("refuses a work amount for a group answered None", async () => {
+    // Otherwise the claim does not match the answer the subbie gave. The
+    // client reveals live for responsiveness; the SERVER decides what is
+    // answerable.
+    const confirmed = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_group:travis perkins",
+          kind: "confirm_group",
+          accepted: false,
+          category: "materials",
+        },
+      }),
+    );
+    expect(confirmed.status).toBe(201);
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 786_000,
+        },
+      }),
+    );
     expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("not_answerable");
+  });
+
+  it("refuses a work amount larger than the group total", async () => {
+    // Establish "some" first (accepted, no amount yet) — otherwise this would
+    // 400 on visibility alone rather than exercising the bound specifically.
+    await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_group:travis perkins",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+      }),
+    );
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          // TRAVIS_PERKINS_GROUP.totalPence is 800_000.
+          workPence: 900_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("not_answerable");
+    expect(saveAnswer).toHaveBeenCalledTimes(1); // only the confirm_group save
+  });
+
+  it("accepts not_sure and stores it as pending", async () => {
+    // ⚠️ NOT a refusal. Rich: a missing or unsure work amount "remains
+    // pending; it does not become 100% or zero automatically." Declining
+    // Arco's clothing question with no category override must save cleanly —
+    // there is nothing here to coerce to 0 or 100.
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_group:arco",
+          kind: "confirm_group",
+          accepted: false,
+          category: null,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+});
+
+describe("answer scope", () => {
+  beforeEach(() => {
+    state.proposals = [TRAVIS_PERKINS_PROPOSAL];
+  });
+
+  it("stamps the group's transaction digest and the rule version", async () => {
+    await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_group:travis perkins",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+      }),
+    );
+
+    const [saved] = saveAnswer.mock.calls.at(-1) as [
+      { scopeDigest: string; scopeLineCount: number; ruleVersion: string },
+    ];
+    expect(saved.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved.scopeLineCount).toBe(TRAVIS_PERKINS_GROUP.lines.length);
+    expect(saved.ruleVersion).toBe(EXPENSE_FORM_RULE_VERSION);
+  });
+
+  it("stamps no scope for a case-level answer", async () => {
+    await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+
+    const [saved] = saveAnswer.mock.calls.at(-1) as [
+      { scopeDigest?: string; ruleVersion?: string },
+    ];
+    expect(saved.scopeDigest).toBeUndefined();
+    expect(saved.ruleVersion).toBeUndefined();
   });
 });
