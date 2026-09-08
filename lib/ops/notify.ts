@@ -117,9 +117,12 @@ export async function notifyOpsDocumentsReceived(
  * runParseFile/runCategorise, or one the pipeline mints itself: "hop_ceiling",
  * "cap_exceeded", "batch_missing", "counts_unavailable", "state_unreadable",
  * "persist_failed" (the work ran and the row did not save), "runner_threw",
- * "kickoff_failed" (hop 0 was refused, so nothing ever started), "dispatch_failed" and
- * "hop_not_scheduled" (a hop answered 202 but was never going to run). `cap` names
- * which ceiling, when that is the reason, so one SMS points at one query.
+ * "kickoff_failed" (hop 0 was refused, so nothing ever started), "kickoff_threw" (the
+ * hop 0 dispatch itself threw — network/DNS, distinct from a refusal so an operator
+ * can tell them apart), "dispatch_failed" and "hop_not_scheduled" (a hop answered 202
+ * but was never going to run — for hop 0 this means the whole batch never starts, not
+ * just this step). `cap` names which ceiling, when that is the reason, so one SMS
+ * points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be

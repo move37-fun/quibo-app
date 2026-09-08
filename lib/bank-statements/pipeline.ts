@@ -23,6 +23,7 @@
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
@@ -78,7 +79,16 @@ export type ParseRefusalCode =
   | "already_reconciled"
   | "audit_unavailable";
 
-export interface ParseFileInput {
+/**
+ * `& AuditActor` rather than independently-optional `actor`/`systemActor` fields:
+ * this type's whole reason to exist is being relayed straight through to
+ * `logAdminAction` (this function never decides who is ENTITLED to run — that stays
+ * with the caller's own gate), so it shares `AuditEntry`'s own actor/systemActor
+ * invariant instead of re-declaring a looser one that would let the forbidden
+ * `{ actor: Profile, systemActor: true }` combination back in between here and
+ * there.
+ */
+export type ParseFileInput = {
   batchId: string;
   /**
    * Which file of the batch to transcribe. A NON-NEGATIVE INTEGER — checked rather
@@ -88,20 +98,7 @@ export interface ParseFileInput {
   index: number;
   /** Re-send a file that already reconciled. Never inferred — see the header. */
   force: boolean;
-  /**
-   * Who is running this. Null when identity could not be resolved, which is what
-   * AuditEntry already allows; this function never decides whether the actor is
-   * ENTITLED to run — that stays with the caller's own gate.
-   */
-  actor: Profile | null;
-  /**
-   * Set by the background runner to attribute an automatic run to the named system
-   * actor rather than a bare null. Passed straight through to logAdminAction —
-   * this function does not interpret it, only relays it. `actor` stays null
-   * alongside it; see AuditEntry.systemActor for why.
-   */
-  systemActor?: true;
-}
+} & AuditActor;
 
 export type ParseFileResult =
   | { kind: "ok"; report: FileReport }
@@ -183,6 +180,22 @@ export async function runParseFile(
 ): Promise<ParseFileResult> {
   const { batchId, index, force, actor, systemActor } = input;
 
+  /**
+   * The actor pair, narrowed ONCE and relayed as a unit.
+   *
+   * `AuditActor` is a discriminated union precisely so `{ actor: Profile,
+   * systemActor: true }` cannot be built — that pair writes the system label over a
+   * real person's email while `actor_id` still carries their uuid, i.e. a compliance
+   * record attributing a human's action to the system. Spreading two independently
+   * typed fields into each log call throws that correlation away at every site, so
+   * the pair is rebuilt here and spread as `...who`.
+   */
+  const who: AuditActor = actor
+    ? { actor }
+    : systemActor
+      ? { actor: null, systemActor: true }
+      : { actor: null };
+
   // The transport's own gate, separate from the dashboard's. While off, no document can
   // be transmitted however this is reached — including by a background runner, which is
   // why it is read here and not left to the admin route alone. That route also reads it
@@ -255,8 +268,7 @@ export async function runParseFile(
     // withholding it protects nothing. The transmission path below still fails closed.
     await logAdminAction({
       action: "statements_parsed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
@@ -308,8 +320,7 @@ export async function runParseFile(
   // Log BEFORE transmitting, and fail closed. See the header.
   const recorded = await logAdminAction({
     action: "statements_parsed",
-    actor,
-    systemActor,
+    ...who,
     subjectType: "file",
     subjectId: `bank-statements/${file.path}`,
     leadId: batch.leadId,
@@ -332,8 +343,7 @@ export async function runParseFile(
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
@@ -445,24 +455,18 @@ export type CategoriseRefusalCode =
   | "transport_failed"
   | "invalid_response";
 
-export interface CategoriseInput {
+/**
+ * `& AuditActor` for the same reason as `ParseFileInput` above — see its doc comment
+ * for the argument. Independently-optional `actor`/`systemActor` fields would let the
+ * forbidden `{ actor: Profile, systemActor: true }` pair form between a caller and
+ * `logAdminAction`, which is the combination that writes the system label over a real
+ * person's email.
+ */
+export type CategoriseInput = {
   batchId: string;
   /** Re-send a batch that was already categorised. Never inferred. */
   force: boolean;
-  /**
-   * Who is running this. Null when identity could not be resolved, which is what
-   * AuditEntry already allows; this function never decides whether the actor is
-   * ENTITLED to run — that stays with the caller's own gate.
-   */
-  actor: Profile | null;
-  /**
-   * Set by the background runner to attribute an automatic run to the named system
-   * actor rather than a bare null. Passed straight through to logAdminAction —
-   * this function does not interpret it, only relays it. `actor` stays null
-   * alongside it; see AuditEntry.systemActor for why.
-   */
-  systemActor?: true;
-}
+} & AuditActor;
 
 export type CategoriseResult =
   | { kind: "ok"; report: CategoriseReport }
@@ -582,6 +586,22 @@ export async function runCategorise(
   input: CategoriseInput,
 ): Promise<CategoriseResult> {
   const { batchId, force, actor, systemActor } = input;
+
+  /**
+   * The actor pair, narrowed ONCE and relayed as a unit.
+   *
+   * `AuditActor` is a discriminated union precisely so `{ actor: Profile,
+   * systemActor: true }` cannot be built — that pair writes the system label over a
+   * real person's email while `actor_id` still carries their uuid, i.e. a compliance
+   * record attributing a human's action to the system. Spreading two independently
+   * typed fields into each log call throws that correlation away at every site, so
+   * the pair is rebuilt here and spread as `...who`.
+   */
+  const who: AuditActor = actor
+    ? { actor }
+    : systemActor
+      ? { actor: null, systemActor: true }
+      : { actor: null };
 
   // Step 2: the transport's own gate, separate from the dashboard's AND from
   // AI_PARSE_ENABLED — enabling parse must never silently enable this second,
@@ -720,8 +740,7 @@ export async function runCategorise(
     // against, so batchId is what makes THIS disclosure attempt identifiable.
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -734,8 +753,7 @@ export async function runCategorise(
   // Step 10: audit BEFORE transmitting, and fail closed. See the doc comment.
   const recorded = await logAdminAction({
     action: "categorise_proposed",
-    actor,
-    systemActor,
+    ...who,
     subjectType: "lead",
     subjectId: batch.leadId,
     leadId: batch.leadId,
@@ -760,8 +778,7 @@ export async function runCategorise(
     // the attempt failed, mirroring the parse path's failed-transport logging.
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -785,8 +802,7 @@ export async function runCategorise(
   if (!parsed.ok) {
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,

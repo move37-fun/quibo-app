@@ -243,12 +243,24 @@ export async function countPipelineClaims(
         .from(TABLE)
         .select("id", { count: "exact", head: true })
         .eq("batch_id", batchId),
+      // `.limit(200)` is a TRIPWIRE, not a real constraint. Every row here comes
+      // through `claimPipelineStep`, which `advancePipeline` calls only AFTER the
+      // cap check, so rows per lead per 24h are bounded by the caps themselves:
+      // MAX_PIPELINE_STEPS_PER_BATCH (15) × MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY
+      // (3) = 45 rows, ~4.5% of PostgREST's default 1000-row page ceiling. A
+      // silent truncation there would UNDER-count distinct batches and so RELAX
+      // the per-lead ceiling — fail-open, the same class of bug as the null-count
+      // check above — and it carries `error: null`, so nothing else here would
+      // ever notice. 200 is comfortable headroom (needs the caps raised ~20× or a
+      // second writer to bite); the console.error below turns a silent truncation
+      // into a visible one if that ever changes.
       leadId
         ? svc
             .from(TABLE)
             .select("batch_id")
             .eq("lead_id", leadId)
             .gte("created_at", since)
+            .limit(200)
         : Promise.resolve({
             data: [] as Array<{ batch_id: string }>,
             error: null,
@@ -268,6 +280,18 @@ export async function countPipelineClaims(
       return null;
     }
 
+    // FAIL-CLOSED, same as the error branch above: `count: "exact"` should never
+    // return a null count alongside a falsy error, but IF it does, treating that as
+    // zero would zero-fill a spend ceiling — exactly the failure mode this module's
+    // header forbids. A defensive `?? 0` here would fail OPEN on the two count-based
+    // caps, which is the one direction this module exists to rule out.
+    if (batchRes.count === null || todayRes.count === null) {
+      console.error("[pipeline] count returned null with no error; stopping", {
+        batchId,
+      });
+      return null;
+    }
+
     // EXCLUDES the batch being advanced right now. Counting it made the ceiling
     // off by one in the direction that strands a customer: batch 3 of a day passed
     // its first hop (2 other batches), its own claim then made 3, and its SECOND hop
@@ -276,18 +300,27 @@ export async function countPipelineClaims(
     // the running batch excluded, "3 per lead per day" means three batches that
     // actually complete, and the fourth is refused at its first hop having claimed
     // and transmitted nothing.
+    const leadRows = (leadRes.data ?? []) as Array<{ batch_id: string }>;
+    if (leadRows.length >= 200) {
+      // The tripwire: a silently truncated page under-counts distinct batches and
+      // so RELAXES the per-lead ceiling with no error to notice it by. Reaching
+      // the limit is a strong signal the caps have been raised well past what
+      // this query was sized for — see the comment on `.limit(200)` above.
+      console.error(
+        "[pipeline] lead claim rows hit the read limit; count may be truncated",
+        { batchId, leadId },
+      );
+    }
     const batchesForLeadToday = leadId
       ? new Set(
-          ((leadRes.data ?? []) as Array<{ batch_id: string }>)
-            .map((row) => row.batch_id)
-            .filter((id) => id !== batchId),
+          leadRows.map((row) => row.batch_id).filter((id) => id !== batchId),
         ).size
       : 0;
 
     return {
-      stepsForBatch: batchRes.count ?? 0,
+      stepsForBatch: batchRes.count,
       batchesForLeadToday,
-      stepsToday: todayRes.count ?? 0,
+      stepsToday: todayRes.count,
     };
   } catch (err) {
     console.error("[pipeline] count threw", {

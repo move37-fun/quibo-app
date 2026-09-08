@@ -46,7 +46,11 @@ beforeEach(() => {
     PIPELINE_TOKEN: "pipeline-secret",
   };
   h.fetch.mockReset();
-  h.fetch.mockResolvedValue({ ok: true, status: 202 });
+  h.fetch.mockResolvedValue({
+    ok: true,
+    status: 202,
+    json: async () => ({ scheduled: true }),
+  });
   h.notifyOpsPipelineStalled.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", h.fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -66,15 +70,6 @@ describe("kickOffStatementPipeline", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("swallows a rejected dispatch", async () => {
-    // The files are already in the bucket and the row is already inserted when this
-    // fires. An alert or trigger failure must never be reported to the subbie as a
-    // failed upload.
-    h.fetch.mockRejectedValue(new Error("network"));
-
-    await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
-  });
-
   it("swallows a non-2xx dispatch, but LOGS AND ALERTS it", async () => {
     // Hop 0 is the dispatch most likely to fail on enablement day — a wrong
     // PIPELINE_TOKEN (401) or the flag set in one environment only (404) — and it
@@ -92,10 +87,66 @@ describe("kickOffStatementPipeline", () => {
     });
   });
 
-  it("does not alert on a hop 0 the route accepted", async () => {
+  it("does not alert on a hop 0 the route confirms it SCHEDULED", async () => {
+    // Narrowed from "does not alert on any accepted response" — a bodyless or
+    // scheduled:false 202 must still alert; see the cases below. Only a definite
+    // `scheduled: true` is silence.
     await kickOffStatementPipeline(BATCH);
 
     expect(h.notifyOpsPipelineStalled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the route says it was not scheduled",
+      { ok: true, status: 202, json: async () => ({ scheduled: false }) },
+    ],
+    [
+      "the body omits `scheduled` altogether",
+      { ok: true, status: 202, json: async () => ({}) },
+    ],
+    [
+      "the body is not readable as JSON",
+      {
+        ok: true,
+        status: 202,
+        json: async () => {
+          throw new Error("not json");
+        },
+      },
+    ],
+  ])(
+    "alerts hop_not_scheduled on an accepted hop 0 that will never run, when %s",
+    async (_label, response) => {
+      // Unlike a later hop, an unscheduled hop 0 means the batch never starts AT
+      // ALL — zero files parse, not one — so this must alert exactly like
+      // dispatchNextHop does for every later hop. "We could not tell" and "it did
+      // not run" cost the same thing here.
+      h.fetch.mockResolvedValue(response);
+
+      await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
+
+      expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
+        batchId: BATCH,
+        leadId: null,
+        reason: "hop_not_scheduled",
+      });
+    },
+  );
+
+  it("alerts kickoff_threw — a DISTINCT reason from kickoff_failed — on a throwing dispatch", async () => {
+    // Distinct from "kickoff_failed" (the route answered and refused) so an
+    // operator can tell a dispatch that never reached the route (network/DNS) apart
+    // from one that did and said no.
+    h.fetch.mockRejectedValue(new Error("network"));
+
+    await expect(kickOffStatementPipeline(BATCH)).resolves.toBeUndefined();
+
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith({
+      batchId: BATCH,
+      leadId: null,
+      reason: "kickoff_threw",
+    });
   });
 
   it("does not alert when it never dispatched at all", async () => {
