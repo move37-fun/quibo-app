@@ -443,5 +443,99 @@ describe("buildExpenseForm", () => {
       const card = form.cards.find((c) => c.id === "travis perkins");
       expect(card?.status).toBe("ready_for_draft");
     });
+
+    // ── Controller fix: staleness is decided ONCE PER GROUP, never per
+    // question — a mixed state (one member of a group in scope, the other
+    // out) is only safe in one direction and is not a rule to keep.
+    describe("a group's answers go stale TOGETHER, never independently", () => {
+      // The group as it stood when `group_work_amount` was answered: one
+      // £100 line. A second upload then added a £50 line, and the subbie
+      // RE-ANSWERED the confirm choice against the new total but never
+      // re-gave the work amount — so the two answers now carry DIFFERENT
+      // recorded scopes for the same merchant.
+      const originalLines = [line("2025-04-13", "TRAVIS PERKINS", 10_000)];
+      const currentLines = [
+        ...originalLines,
+        line("2025-05-13", "TRAVIS PERKINS", 5_000),
+      ];
+      const confirmGroup: Answer = {
+        questionId: "confirm_group:travis perkins",
+        kind: "confirm_group",
+        accepted: true,
+        category: "materials",
+      };
+      // The subbie declared only the ORIGINAL £100 as work, not the group's
+      // (now £150) total.
+      const workAmount: Answer = {
+        questionId: "group_work_amount:travis perkins",
+        kind: "group_work_amount",
+        merchantKey: "travis perkins",
+        workPence: 10_000,
+      };
+      const GROUP_TOTAL_PENCE = 15_000;
+
+      it("re-asks the WHOLE group when confirm_group is in scope but its amount is out of scope", () => {
+        // ⚠️ THE OVER-CLAIM THIS RULE EXISTS TO PREVENT. Filtering the amount
+        // answer ALONE would leave `confirm_group` (accepted, in scope) still
+        // applied. `priorAnswersForGroup` cannot tell "accepted with no
+        // amount answer" apart from the ALL state, so the card would claim
+        // the group's FULL £150 rather than the £100 the subbie actually
+        // declared as work — a real-looking over-claim built entirely out of
+        // real figures.
+        const form = buildExpenseForm({
+          proposals: [
+            proposalWithLines("travis perkins", "materials", currentLines),
+          ],
+          answers: [confirmGroup, workAmount],
+          answerScopes: new Map([
+            // confirm_group's OWN recorded scope covers the CURRENT lines.
+            [
+              "confirm_group:travis perkins",
+              scopeDigest(lineKeys(currentLines)),
+            ],
+            // group_work_amount's OWN recorded scope covers only the OLD
+            // (pre-upload) lines — it was never re-answered.
+            [
+              "group_work_amount:travis perkins",
+              scopeDigest(lineKeys(originalLines)),
+            ],
+          ]),
+          taxYear: TAX_YEAR,
+        });
+
+        const card = form.cards.find((c) => c.id === "travis perkins");
+        expect(card?.status).not.toBe("ready_for_draft");
+        expect(form.draftTotalPence).not.toBe(GROUP_TOTAL_PENCE);
+        expect(form.draftTotalPence).toBe(0);
+      });
+
+      it("also re-asks the whole group in the reverse direction — confirm_group out of scope, its amount in scope", () => {
+        // Symmetric by construction, not merely "harmless": grouping first
+        // means BOTH directions of a mixed state behave the same way (fully
+        // re-asked), rather than one direction happening to be safe and the
+        // other silently over-claiming.
+        const form = buildExpenseForm({
+          proposals: [
+            proposalWithLines("travis perkins", "materials", currentLines),
+          ],
+          answers: [confirmGroup, workAmount],
+          answerScopes: new Map([
+            [
+              "confirm_group:travis perkins",
+              scopeDigest(lineKeys(originalLines)), // stale
+            ],
+            [
+              "group_work_amount:travis perkins",
+              scopeDigest(lineKeys(currentLines)), // fresh
+            ],
+          ]),
+          taxYear: TAX_YEAR,
+        });
+
+        const card = form.cards.find((c) => c.id === "travis perkins");
+        expect(card?.status).not.toBe("ready_for_draft");
+        expect(form.draftTotalPence).toBe(0);
+      });
+    });
   });
 });

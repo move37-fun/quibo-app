@@ -73,6 +73,15 @@ function isGroupScopedQuestionId(id: string): boolean {
 }
 
 /**
+ * `questionId` is `${kind}:${merchantKey}` (lib/live-questions/types.ts
+ * `questionId`) — the merchant key is everything after the first colon.
+ * Only ever called on an id that has already passed `isGroupScopedQuestionId`.
+ */
+function merchantKeyFromQuestionId(id: string): string {
+  return id.slice(id.indexOf(":") + 1);
+}
+
+/**
  * ⚠️ THE DEFECT THIS CLOSES (see lib/expense-form/scope.ts and the migration
  * it reads back). A second statement upload can add lines to a merchant group
  * that already has a `confirm_group`/`group_work_amount`/`apportionment`
@@ -82,18 +91,38 @@ function isGroupScopedQuestionId(id: string): boolean {
  *
  * Splits `answers` into what still counts (`inScope`, fed to BOTH
  * `buildQuestions` and `applyAnswers` — see the caller) and what a
- * since-changed group's answer used to say (`stale`, offered back as a
+ * since-changed group's answers used to say (`stale`, offered back as a
  * `CardField.suggestion` rather than applied). Only a group-scoped question id
  * is ever filtered; everything else is copied into `inScope` unconditionally.
  *
+ * ⚠️ STALENESS IS DECIDED ONCE PER MERCHANT GROUP, NEVER PER QUESTION. A
+ * group's `confirm_group`/`group_work_amount`/`apportionment` answers are
+ * given together about ONE line set, so a later upload must age them out
+ * together too — deciding per question lets them go stale in different
+ * directions, and one of those directions over-claims:
+ *
+ *   confirm_group IN scope + group_work_amount OUT of scope (filtered alone)
+ *   → `priorAnswersForGroup` sees `accepted: true` with NO amount answer,
+ *     which is indistinguishable from the ALL state, so the card claims the
+ *     group's FULL total instead of the smaller figure the subbie actually
+ *     declared as work. Every individual figure involved is real, so this
+ *     reconciles perfectly — it is exactly the class of error this whole
+ *     mechanism exists to prevent, reintroduced by filtering too finely.
+ *
+ * (The reverse — confirm_group stale, amount fresh — is harmless on its own,
+ * since no confirmation means no claim at all. But a rule that is safe in
+ * one direction and unsafe in the other is not a rule to keep; grouping
+ * first makes both directions behave the same way: fully re-asked.)
+ *
  * `answerScopes` absent, or missing an entry for a given question id, means
- * "no scope information available" and the answer is treated as still
- * covering — the pre-existing behaviour, and the direction that cannot widen
- * a claim on its own. A recorded `null` scope, by contrast, is the "answer
- * predates the scope columns" case, and `scopeStillCovers` treats that as
- * NOT covering (re-ask) — the safe direction, since the alternative is
- * assuming an unknown scope still applies, which is exactly the silent
- * widening this whole mechanism exists to prevent.
+ * "no scope information available" for THAT answer and contributes nothing
+ * toward the group's staleness — the pre-existing behaviour, and the
+ * direction that cannot widen a claim on its own. A recorded `null` scope,
+ * by contrast, is the "answer predates the scope columns" case, and
+ * `scopeStillCovers` treats that as NOT covering (re-ask) — the safe
+ * direction, since the alternative is assuming an unknown scope still
+ * applies, which is exactly the silent widening this whole mechanism exists
+ * to prevent.
  */
 function splitByScope(
   answers: readonly Answer[],
@@ -111,21 +140,40 @@ function splitByScope(
     proposals.map((p) => [p.group.merchantKey, lineKeys(p.group.lines)]),
   );
 
+  // Pass 1: bucket every group-scoped answer by merchant key. A merchant
+  // group can carry up to three answers (confirm_group, group_work_amount,
+  // apportionment) and they must be judged together.
+  const scopedByMerchant = new Map<string, Answer[]>();
+  for (const answer of answers) {
+    if (!isGroupScopedQuestionId(answer.questionId)) continue;
+    const merchantKey = merchantKeyFromQuestionId(answer.questionId);
+    const bucket = scopedByMerchant.get(merchantKey);
+    if (bucket) bucket.push(answer);
+    else scopedByMerchant.set(merchantKey, [answer]);
+  }
+
+  // Pass 2: decide staleness ONCE per merchant key — stale if ANY member's
+  // own recorded scope fails to cover the group's current transaction set.
+  const staleMerchantKeys = new Set<string>();
+  for (const [merchantKey, groupAnswers] of scopedByMerchant) {
+    const currentIds = currentLineKeysByMerchant.get(merchantKey);
+    if (currentIds === undefined) continue; // group no longer known — nothing to compare, not stale
+
+    const anyMemberStale = groupAnswers.some((answer) => {
+      if (!answerScopes.has(answer.questionId)) return false;
+      const storedDigest = answerScopes.get(answer.questionId) ?? null;
+      return !scopeStillCovers(storedDigest, currentIds);
+    });
+    if (anyMemberStale) staleMerchantKeys.add(merchantKey);
+  }
+
+  // Pass 3: filter using the GROUP-level verdict, preserving the original
+  // answer order in `inScope`.
   const stale = new Map<string, Answer>();
   const inScope = answers.filter((answer) => {
     if (!isGroupScopedQuestionId(answer.questionId)) return true;
-    if (!answerScopes.has(answer.questionId)) return true;
-
-    // `questionId` is `${kind}:${merchantKey}` (lib/live-questions/types.ts
-    // `questionId`) — the merchant key is everything after the first colon.
-    const merchantKey = answer.questionId.slice(
-      answer.questionId.indexOf(":") + 1,
-    );
-    const currentIds = currentLineKeysByMerchant.get(merchantKey);
-    if (currentIds === undefined) return true; // group no longer known — nothing to compare
-
-    const storedDigest = answerScopes.get(answer.questionId) ?? null;
-    if (scopeStillCovers(storedDigest, currentIds)) return true;
+    const merchantKey = merchantKeyFromQuestionId(answer.questionId);
+    if (!staleMerchantKeys.has(merchantKey)) return true;
 
     stale.set(answer.questionId, answer);
     return false;
