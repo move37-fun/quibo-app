@@ -214,6 +214,64 @@ async function parseAndReconcile<
 }
 
 /**
+ * ONE LITERAL BINDING PER DOCUMENT FAMILY — the transport door, the parser, the
+ * gate, and the `sourceType` to record, all four written together in a SINGLE
+ * object literal per family.
+ *
+ * This is what the earlier draft of this dispatch got only half right. Reading
+ * `sourceType` once and branching on it (the mechanism `runParseFile` already
+ * used) type-checks the parser↔gate pairing — `parseAndReconcile`'s generic
+ * constraint makes handing it a mismatched pair a compile error. But writing the
+ * transport-door choice and the recorded-`sourceType` choice as SEPARATE
+ * `sourceType === "credit_card" ? … : …` expressions left both of those
+ * un-checked: nothing stops one such expression being edited (or mutated) without
+ * the other, and it still compiles, because they are independent ternaries that
+ * merely happen to test the same condition. Collapsing all four into ONE literal
+ * per family removes the independent edit points: there is exactly one place
+ * that names "bank"'s transport, parser, gate and recorded label, and one place
+ * for "credit_card"'s.
+ *
+ * `send`'s signature (`SendInput` → `Promise<TransportResult>`) is IDENTICAL
+ * across every transport door in lib/anthropic/parse-statement.ts, so
+ * `PARSE_FAMILY[sourceType].send` type-checks even while `sourceType` is still
+ * the unnarrowed `StatementSourceType` union — TypeScript collapses the two
+ * (structurally identical) `send` types into one. `parse` and `reconcile` are
+ * NOT shared — each family's statement type differs — so `runParseFile` narrows
+ * on `family.sourceType` (the same discriminant recorded here) before reading
+ * either of those two fields; see the comment at that narrowing point.
+ *
+ * EACH ENTRY IS A GETTER, NOT A PLAIN PROPERTY — deliberately, not for style. A
+ * plain-property literal evaluates BOTH entries' function references as soon as
+ * this module loads (or, if built inside `runParseFile`, on every call), which
+ * touches `sendCardStatementForParse` even for a request that only ever uses the
+ * bank family. A test that mocks `@/lib/anthropic/parse-statement` and only
+ * stubs the bank export (a bank-only test has no reason to know about the card
+ * one) then fails to import this module at all — not a wrong answer, a crash
+ * before any test body runs. A getter defers evaluating its own body until that
+ * specific key is actually read, so `PARSE_FAMILY.credit_card` — and the
+ * `sendCardStatementForParse` reference inside it — is never touched by a call
+ * that only ever resolves to `PARSE_FAMILY.bank`.
+ */
+const PARSE_FAMILY = {
+  get bank() {
+    return {
+      sourceType: "bank" as const,
+      send: sendStatementForParse,
+      parse: parseBankStatementResponse,
+      reconcile: reconcileBankStatement,
+    };
+  },
+  get credit_card() {
+    return {
+      sourceType: "credit_card" as const,
+      send: sendCardStatementForParse,
+      parse: parseCardStatementResponse,
+      reconcile: reconcileCardStatement,
+    };
+  },
+};
+
+/**
  * Transcribe the file at `index` in `batchId`, or refuse.
  *
  * Order is the contract: re-send guard → signed URL → fetch bytes → audit → transmit.
@@ -438,8 +496,17 @@ export async function runParseFile(
     subjectType: "file",
     subjectId: `bank-statements/${file.path}`,
     leadId: batch.leadId,
-    // Metadata: size, type, model. NEVER contents or a transcribed figure.
-    metadata: { bytes: file.size, mime: file.type, model: PARSE_MODEL },
+    // Metadata: size, type, model, sourceType. NEVER contents or a transcribed
+    // figure. sourceType is the document FAMILY (e.g. "bank"/"credit_card"), not
+    // a figure — recording it is what lets admin_audit_log say which prompt a
+    // file was sent under, on a change whose entire subject is which door was
+    // used.
+    metadata: {
+      bytes: file.size,
+      mime: file.type,
+      model: PARSE_MODEL,
+      sourceType,
+    },
   });
   if (!recorded) {
     console.error(
@@ -449,12 +516,14 @@ export async function runParseFile(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  // The SAME sourceType chosen above selects the transport door — a card file goes
-  // to sendCardStatementForParse, never sendStatementForParse, and vice versa.
-  const sent =
-    sourceType === "credit_card"
-      ? await sendCardStatementForParse({ bytes, mime: file.type, apiKey })
-      : await sendStatementForParse({ bytes, mime: file.type, apiKey });
+  // ONE lookup binds transport door, parser, gate and recorded sourceType — see
+  // PARSE_FAMILY's own doc comment for why this replaced two independent
+  // `sourceType === "credit_card" ? … : …` expressions. `family.send` type-checks
+  // here even though `sourceType` (and so `family`) is not yet narrowed, because
+  // every transport door shares the same `SendInput → Promise<TransportResult>`
+  // shape.
+  const family = PARSE_FAMILY[sourceType];
+  const sent = await family.send({ bytes, mime: file.type, apiKey });
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
@@ -463,24 +532,35 @@ export async function runParseFile(
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { model: PARSE_MODEL },
+      // sourceType, so admin_audit_log can say which door a failed attempt used
+      // — see the equivalent metadata on the pre-transmit row above.
+      metadata: { model: PARSE_MODEL, sourceType },
     });
     return { kind: "ok", report: await fail("transport_failed", sent.error) };
   }
 
-  // And the same sourceType selects the parser/gate pair, via parseAndReconcile.
+  // `family.parse`/`family.reconcile` are NOT shared across families (each
+  // family's statement type differs), so — unlike `family.send` above — reading
+  // them needs `family` narrowed first. Narrowing on `family.sourceType` (the
+  // SAME discriminant PARSE_FAMILY recorded for this entry) rather than the
+  // outer `sourceType` variable makes it visible that this is the identical
+  // binding `send` just used, not a second, independently-drivable decision.
+  //
   // A card response whose `parseCardStatementResponse` reports `source_mismatch`
   // (the model read a different document kind than the drop zone promised) fails
   // here as an ordinary invalid_response — never caught and retried against the
-  // bank parser, which is exactly the silent re-route this dispatch exists to rule
-  // out. See parseAndReconcile's own doc comment.
+  // bank parser, which is exactly the silent re-route this dispatch exists to
+  // rule out. The bank side now carries the mirror-image check (see
+  // parseBankStatementResponse's own `documentKind` handling) for a card
+  // statement mis-filed in the BANK zone. See parseAndReconcile's own doc
+  // comment for the rest of this argument.
   const report =
-    sourceType === "credit_card"
+    family.sourceType === "credit_card"
       ? await parseAndReconcile({
-          sourceType,
+          sourceType: family.sourceType,
           raw: sent.text,
-          parse: parseCardStatementResponse,
-          reconcile: reconcileCardStatement,
+          parse: family.parse,
+          reconcile: family.reconcile,
           fail,
           filePath: file.path,
           batchId,
@@ -488,10 +568,10 @@ export async function runParseFile(
           usage: sent.usage,
         })
       : await parseAndReconcile({
-          sourceType,
+          sourceType: family.sourceType,
           raw: sent.text,
-          parse: parseBankStatementResponse,
-          reconcile: reconcileBankStatement,
+          parse: family.parse,
+          reconcile: family.reconcile,
           fail,
           filePath: file.path,
           batchId,

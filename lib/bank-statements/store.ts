@@ -364,10 +364,12 @@ function validateCaseSubmission(
 }
 
 /**
- * Metadata recorded per file (never the bytes) so the future parse task knows what to
+ * Metadata recorded per file (never the bytes) so the parse task knows what to
  * fetch. `sourceType` defaults to "bank" for callers that never set it (the token and
- * dashboard doors, which are bank-only today) — persisted here but NOT consumed here:
- * wiring the parse step to dispatch on it is a separate, later task.
+ * dashboard doors, which are bank-only today). `lib/bank-statements/pipeline.ts`'s
+ * `runParseFile` reads this field to dispatch each file to its own family's transport
+ * door, parser and reconciliation gate — the "later task" this comment used to point
+ * to is done.
  */
 function fileMetadata(file: UploadFile, path: string) {
   return {

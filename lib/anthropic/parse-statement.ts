@@ -109,8 +109,9 @@ interface ParseRequest extends SendInput {
 /**
  * The shared send. Everything about the MODEL — pinning, the token ceiling, effort,
  * document encoding, stop-reason handling, truncation, usage — lives here once, so the
- * two document types (bank, CIS) cannot drift on any of it. What differs between them
- * is exactly the two fields `ParseRequest` adds: the prompt and the schema.
+ * three document types (bank, CIS, credit card) cannot drift on any of it. What
+ * differs between them is exactly the two fields `ParseRequest` adds: the prompt and
+ * the schema.
  *
  * Every error string is an operator-facing diagnostic and never contains file
  * contents, the encoded payload, or any transcribed figure.
