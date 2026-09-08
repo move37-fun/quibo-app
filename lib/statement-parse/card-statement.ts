@@ -7,18 +7,255 @@
  *
  * Aaron's ruling of 2026-09-04 is what makes this family necessary at all:
  * "we need to take them from the transactions on the credit card statement."
+ *
+ * Same three-part shape as bank-statement.ts, in the same order:
+ *   1. `buildCardStatementPrompt` — what we ask the model for.
+ *   2. `parseCardStatementResponse` — strict validation of what comes back,
+ *      including the REFUSAL when the model reports a different document kind.
+ *   3. `reconcileCardStatement` / `reconcileCardBatch` — the independent proof.
  */
-import { formatPence, sumPence } from "./money";
-import { isoDateToUtcDays } from "./protocol";
+import { z } from "zod";
+import { formatPence, type Pence, parseAmountToPence, sumPence } from "./money";
+import {
+  buildPrompt,
+  describeSchemaError,
+  extractJsonObject,
+  isIsoDate,
+  isoDateToUtcDays,
+  toUnreadableNotes,
+  unreadableSchema,
+} from "./protocol";
 import type {
   CardBatchReconCode,
   CardBatchReconOutcome,
   CardReconCode,
   ParsedCardStatement,
+  ParsedCardTransaction,
+  ParseResult,
   Reconciled,
   ReconIssue,
   ReconOutcome,
 } from "./types";
+
+/* ────────────────────────────────── prompt ────────────────────────────────── */
+
+const CARD_SHAPE = `{
+  "documentKind": "credit_card_statement" | "bank_statement" | "other",
+  "cardLabel": string | null,
+  "periodStart": "YYYY-MM-DD" | null,
+  "periodEnd": "YYYY-MM-DD" | null,
+  "previousBalance": string | null,
+  "newBalance": string | null,
+  "transactions": [
+    { "date": "YYYY-MM-DD", "description": string, "purchase": string | null, "paymentOrCredit": string | null }
+  ],
+  "unreadable": [{ "where": string, "reason": string }]
+}`;
+
+/**
+ * Rules specific to a credit-card statement.
+ *
+ * Two things earn their own paragraph. The purchase-vs-posting-date rule exists
+ * because a card statement — unlike a bank one — routinely prints both dates for
+ * the same line, and the wrong one shifts a purchase into the wrong tax month.
+ * The single-column "CR" rule exists because UK card statements vary more in
+ * layout than current accounts: many print one amount column with credits
+ * marked "CR" rather than two labelled columns, and a model left to infer
+ * direction from a number's sign will guess — which is the inversion arriving
+ * one line at a time (see the warning on `ParsedCardTransaction` in types.ts).
+ */
+const CARD_RULES = `Credit card specific rules:
+- "documentKind": say what this document actually is. If it is not a credit card statement, set it accordingly and return an empty "transactions" array. Do not try to transcribe it as one.
+- "date" is the PURCHASE or TRANSACTION date printed for that line, NOT the posting date. Many statements print both; use the purchase date. If only a posting date is printed for a line, record that line in "unreadable" instead.
+- "purchase" is a purchase, charge, fee or interest — anything that INCREASES the amount owed.
+- "paymentOrCredit" is a payment, refund or credit — anything that REDUCES the amount owed. Statements often mark these "CR".
+- Exactly one of "purchase" and "paymentOrCredit" per line. Never both, never neither.
+- Some statements print a single amount column with credits marked "CR" rather than two columns. Use the "CR" marker to decide which field a line belongs in. If a line's direction is not marked and not otherwise clear, record it in "unreadable" rather than choosing.
+- "previousBalance" is the balance brought forward; "newBalance" is the balance carried forward.`;
+
+/** The prompt for one credit-card statement image or PDF page. */
+export function buildCardStatementPrompt(): string {
+  return buildPrompt({
+    role: "You are transcribing a UK CREDIT CARD statement. Record only what is printed on the document.",
+    shape: CARD_SHAPE,
+    specificRules: CARD_RULES,
+  });
+}
+
+/* ─────────────────────────────── response parse ─────────────────────────────── */
+
+/**
+ * Exported so lib/statement-parse/response-schema.ts can derive the structured-output
+ * JSON schema from it rather than hand-mirroring it, exactly as the bank and CIS
+ * schemas are — amounts are `z.string()` here too, so no separate document can
+ * disagree about the exact-integer-pence contract.
+ *
+ * `documentKind` is the identity check: REQUIRED, not defaulted, because the
+ * customer's drop zone tells us which family to expect and a value other than
+ * "credit_card_statement" means that expectation was wrong — see the refusal
+ * in `parseCardStatementResponse` below.
+ */
+export const cardResponseSchema = z.object({
+  documentKind: z.enum(["credit_card_statement", "bank_statement", "other"]),
+  cardLabel: z.string().nullable(),
+  periodStart: z.string().nullable(),
+  periodEnd: z.string().nullable(),
+  previousBalance: z.string().nullable(),
+  newBalance: z.string().nullable(),
+  transactions: z.array(
+    z.object({
+      date: z.string(),
+      description: z.string(),
+      purchase: z.string().nullish(),
+      paymentOrCredit: z.string().nullish(),
+    }),
+  ),
+  unreadable: unreadableSchema,
+});
+
+/**
+ * Parse an optional amount field.
+ *
+ * Mirrors `optionalAmount` in bank-statement.ts. Absent, null or blank means
+ * "not printed" and yields null; present but malformed is an ERROR, never a
+ * silent null, because a figure we cannot parse is a figure we misread and
+ * dropping it would quietly unbalance the statement.
+ */
+function optionalAmount(
+  raw: string | null | undefined,
+  field: string,
+): { ok: true; value: Pence | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+
+  const pence = parseAmountToPence(raw);
+  if (pence === null)
+    return { ok: false, error: `${field} was not a valid amount` };
+  return { ok: true, value: pence };
+}
+
+/** Validate an optional ISO date field the same way. */
+function optionalIsoDate(
+  raw: string | null | undefined,
+  field: string,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+
+  const value = raw.trim();
+  if (!isIsoDate(value))
+    return { ok: false, error: `${field} was not a YYYY-MM-DD date` };
+  return { ok: true, value };
+}
+
+/**
+ * Validate and convert a raw model response into a `ParsedCardStatement`.
+ *
+ * Fails closed on anything unexpected: a wrong shape, an unparseable amount, a
+ * line carrying both directions or neither, or a document the model itself
+ * says is not a credit-card statement. Nothing is repaired or defaulted — a
+ * response we cannot read exactly is a response we do not use.
+ */
+export function parseCardStatementResponse(
+  raw: string,
+): ParseResult<ParsedCardStatement> {
+  const extracted = extractJsonObject(raw);
+  if (!extracted.ok) return extracted;
+
+  const validated = cardResponseSchema.safeParse(extracted.value);
+  if (!validated.success) {
+    return { ok: false, error: describeSchemaError(validated.error) };
+  }
+  const body = validated.data;
+
+  // A card statement parsed as a bank statement (or the reverse) is how the wrong
+  // arithmetic identity gets applied to a document, so a disagreement between the
+  // drop zone the customer used and what the model actually read is a REFUSAL.
+  // Never a silent re-route.
+  if (body.documentKind !== "credit_card_statement") {
+    return {
+      ok: false,
+      error: `source_mismatch: the model read this as "${body.documentKind}", not a credit card statement`,
+    };
+  }
+
+  const periodStart = optionalIsoDate(body.periodStart, "periodStart");
+  if (!periodStart.ok) return { ok: false, error: periodStart.error };
+  const periodEnd = optionalIsoDate(body.periodEnd, "periodEnd");
+  if (!periodEnd.ok) return { ok: false, error: periodEnd.error };
+
+  const previous = optionalAmount(body.previousBalance, "previousBalance");
+  if (!previous.ok) return { ok: false, error: previous.error };
+  const next = optionalAmount(body.newBalance, "newBalance");
+  if (!next.ok) return { ok: false, error: next.error };
+
+  const transactions: ParsedCardTransaction[] = [];
+  for (const [index, line] of body.transactions.entries()) {
+    const where = `transactions[${index}]`;
+
+    if (!isIsoDate(line.date.trim())) {
+      return { ok: false, error: `${where}.date was not a YYYY-MM-DD date` };
+    }
+
+    const purchase = optionalAmount(line.purchase, `${where}.purchase`);
+    if (!purchase.ok) return { ok: false, error: purchase.error };
+    const paymentOrCredit = optionalAmount(
+      line.paymentOrCredit,
+      `${where}.paymentOrCredit`,
+    );
+    if (!paymentOrCredit.ok) return { ok: false, error: paymentOrCredit.error };
+
+    // Exactly one direction per line, exactly as the bank parser enforces for
+    // moneyIn/moneyOut. Both set means the model was confused about the
+    // columns; neither means it emitted a line with no figure. Either way the
+    // transcription is unusable, and both would corrupt the gate's sums.
+    if (purchase.value !== null && paymentOrCredit.value !== null) {
+      return {
+        ok: false,
+        error: `${where} had both purchase and paymentOrCredit; a statement line is one or the other`,
+      };
+    }
+    if (purchase.value === null && paymentOrCredit.value === null) {
+      return {
+        ok: false,
+        error: `${where} had neither purchase nor paymentOrCredit`,
+      };
+    }
+
+    // Direction is carried by the field (or the printed "CR" marker), so a
+    // signed figure means the model fell back on a sign convention despite
+    // being told not to.
+    const amount = (purchase.value ?? paymentOrCredit.value) as Pence;
+    if (amount < 0) {
+      return {
+        ok: false,
+        error: `${where} had a negative amount; direction is carried by the field, not a sign`,
+      };
+    }
+
+    transactions.push({
+      date: line.date.trim(),
+      description: line.description,
+      purchasePence: purchase.value,
+      paymentOrCreditPence: paymentOrCredit.value,
+    });
+  }
+
+  return {
+    ok: true,
+    value: {
+      cardLabel: body.cardLabel?.trim() || null,
+      periodStart: periodStart.value,
+      periodEnd: periodEnd.value,
+      previousBalancePence: previous.value,
+      newBalancePence: next.value,
+      transactions,
+      unreadable: toUnreadableNotes(body.unreadable),
+    },
+  };
+}
 
 /**
  * Prove a card statement against the identity printed on its face:

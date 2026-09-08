@@ -1,14 +1,15 @@
 /**
- * The structured-output JSON schemas for a bank-statement parse and a CIS-statement
- * parse.
+ * The structured-output JSON schemas for a bank-statement parse, a CIS-statement
+ * parse, and a credit-card-statement parse.
  *
- * DERIVED, never hand-written. `bankResponseSchema` and `cisResponseSchema` are
- * already the authority on their response shapes, and each already types every
- * amount as a STRING — because a JSON number becomes an IEEE-754 double the instant
- * it is parsed, which would destroy the exact-integer-pence guarantee that makes the
- * reconciliation/deduction gates' tolerances affordable. Deriving from them means no
- * second document can ever disagree, and the amounts-are-strings rule holds by
- * construction rather than by someone remembering it.
+ * DERIVED, never hand-written. `bankResponseSchema`, `cisResponseSchema` and
+ * `cardResponseSchema` are already the authority on their response shapes, and
+ * each already types every amount as a STRING — because a JSON number becomes an
+ * IEEE-754 double the instant it is parsed, which would destroy the
+ * exact-integer-pence guarantee that makes the reconciliation/deduction gates'
+ * tolerances affordable. Deriving from them means no second document can ever
+ * disagree, and the amounts-are-strings rule holds by construction rather than
+ * by someone remembering it.
  *
  * This module stays PURE — it imports zod and the schemas it derives from, nothing
  * else. It is inside lib/statement-parse/ deliberately, next to the schemas it
@@ -16,12 +17,14 @@
  *
  * NOTE this constrains the response only. It does NOT replace validation: the model
  * can still transcribe a wrong figure in a well-formed shape, so
- * parseBankStatementResponse/parseCisStatementResponse and
- * reconcileBankStatement/reconcileCisStatement remain the authority.
+ * parseBankStatementResponse/parseCisStatementResponse/parseCardStatementResponse
+ * and reconcileBankStatement/reconcileCisStatement/reconcileCardStatement remain
+ * the authority.
  */
 
 import { z } from "zod";
 import { bankResponseSchema } from "@/lib/statement-parse/bank-statement";
+import { cardResponseSchema } from "@/lib/statement-parse/card-statement";
 import { cisResponseSchema } from "@/lib/statement-parse/cis-statement";
 
 /**
@@ -152,3 +155,12 @@ export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
  */
 export const CIS_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
   buildSchema(cisResponseSchema);
+
+/**
+ * The credit-card equivalent, derived the same way. `documentKind` is a plain
+ * `z.enum`, which `z.toJSONSchema` emits as a closed `enum` node with no
+ * expansion needed — it carries no free-text description, so it cannot leak the
+ * reconciliation rule the way a hand-written field description could.
+ */
+export const CARD_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
+  buildSchema(cardResponseSchema);
