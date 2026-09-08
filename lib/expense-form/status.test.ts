@@ -152,4 +152,41 @@ describe("cardStatusFor", () => {
     expect(result.status).toBe("ready_for_draft");
     expect(result.claimablePence).toBe(178_800);
   });
+
+  it("prefers an outstanding question over an existing claim on the same vehicle card", () => {
+    // One merchant group settled, another still open — a vehicle card must not
+    // report ready_for_draft while a question about it remains unanswered, or
+    // the claimable figure it shows would be a partial one dressed as final.
+    const result = cardStatusFor({
+      ...NONE,
+      merchantKeys: ["shell", "kwik fit"],
+      vehicleId: "veh-van",
+      confirmed: [claim("shell", 148_800)],
+      outstanding: [
+        {
+          id: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicle: { id: "veh-van", label: "White Transit", kind: "van" },
+          locked: null,
+        },
+      ],
+    });
+    expect(result.status).toBe("needs_answer");
+    expect(result.claimablePence).toBeNull();
+  });
+
+  it("is needs_answer when nothing at all is known about the card", () => {
+    // Nothing outstanding, claimed, excluded or under review: the group
+    // reached the form but produced none of the four bucket outcomes. This
+    // must land on needs_answer, not fall through silently — a card that
+    // vanishes here would be indistinguishable from one that was approved.
+    const result = cardStatusFor({
+      ...NONE,
+      merchantKeys: ["some merchant"],
+      vehicleId: null,
+    });
+    expect(result.status).toBe("needs_answer");
+    expect(result.claimablePence).toBeNull();
+    expect(result.possiblePence).toBeNull();
+  });
 });

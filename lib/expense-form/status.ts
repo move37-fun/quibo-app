@@ -57,9 +57,14 @@ function touchesCard(q: Question, input: StatusInput): boolean {
 export function cardStatusFor(input: StatusInput): StatusResult {
   const keys = new Set(input.merchantKeys);
 
-  // An outstanding question wins over everything except an existing claim,
-  // because it is the one state the SUBBIE can act on. Checked before
-  // reviewReasons for exactly that reason.
+  // An outstanding question wins over EVERYTHING, including an existing
+  // claim — checked first, before `claims` below — because it is the one
+  // state the SUBBIE can act on. This also covers a vehicle card: it
+  // aggregates several merchant groups, so one group can be confirmed while
+  // another still has a question open. Reporting that card ready_for_draft
+  // would tell the subbie their van costs are settled while a question they
+  // still have to answer sits unasked, and `claimablePence` would be a
+  // partial figure presented as a complete one.
   const claims = input.confirmed.filter((c) =>
     keys.has(c.proposal.group.merchantKey),
   );
