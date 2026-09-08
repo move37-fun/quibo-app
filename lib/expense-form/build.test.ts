@@ -210,6 +210,53 @@ describe("buildExpenseForm", () => {
     ).toEqual({ kind: "choice", value: "business_accounts" });
   });
 
+  // Named explicitly per coordinator review: the accountancy card's money
+  // field is `business_fee_minor`, not `work_amount_minor` (the id
+  // tools_materials/clothing/other use) — resolution 2's literal text named
+  // only the latter, which would have prefilled the amount onto a field that
+  // does not exist on this card.
+  it("prefills the accountancy amount onto business_fee_minor, never work_amount_minor", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "confirm_group:hmrc accountants",
+        kind: "confirm_group",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: "group_work_amount:hmrc accountants",
+        kind: "group_work_amount",
+        merchantKey: "hmrc accountants",
+        workPence: 30_000,
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "hmrc accountants");
+    expect(card?.fields.find((f) => f.id === "service")?.answer).toEqual({
+      kind: "choice",
+      value: "both",
+    });
+    expect(
+      card?.fields.find((f) => f.id === "business_fee_minor")?.answer,
+    ).toEqual({ kind: "money", pence: 30_000 });
+    // work_amount_minor belongs to the tools/clothing/other cards; it must
+    // never appear on the accountancy card, prefilled or not.
+    expect(
+      card?.fields.find((f) => f.id === "work_amount_minor"),
+    ).toBeUndefined();
+  });
+
   // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
   it("never mints a __vehicle__ field id or question id anywhere on the form", () => {
     const form = buildExpenseForm({
@@ -224,5 +271,28 @@ describe("buildExpenseForm", () => {
         expect(field.questionId ?? "").not.toContain("__vehicle__");
       }
     }
+  });
+
+  // ── Resolution 3, corrected on review: motorcycle is honest, not coerced ──
+  // `VehicleKind` has THREE members (car/van/motorcycle), not the two the
+  // original brief assumed. HMRC's approved mileage rate for a motorcycle is
+  // 24p, not the 45p/25p car-and-van tiers this product holds — the same
+  // reason `VehicleRosterDraft` in lib/live-questions/types.ts refuses to
+  // default a vehicle's kind ("defaulting is how a motorcycle lands on the
+  // 45p car rate silently"). Coercing a motorcycle into "car" or "van" to
+  // title its card would reintroduce that exact failure one layer up: a
+  // subbie with a motorcycle would see "Van costs", which is simply false.
+  // `vehicleCardTitle` must stay generic ("Vehicle costs") for a motorcycle,
+  // matching Aaron's rule that an unknown or unsupported kind is stated
+  // plainly rather than guessed.
+  it("titles a motorcycle's vehicle card generically, never guessing car or van", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 20_000)],
+      answers: [],
+      knownVehicles: [{ id: "bike-1", label: "The Bike", kind: "motorcycle" }],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.presentationCategory === "vehicle");
+    expect(card?.title).toBe("Vehicle costs");
   });
 });

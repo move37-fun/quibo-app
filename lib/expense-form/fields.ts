@@ -26,6 +26,7 @@
  * but is not answerable until the subbie names the vehicle, exactly like
  * `vehicle_arrangement`'s existing null-when-unnamed case below.
  */
+import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import { questionId } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { CHOICE_OPTIONS, formatPence } from "./copy";
@@ -38,8 +39,14 @@ export interface FieldContext {
   statementTotalPence: Pence;
   /** Null for a non-vehicle card. */
   vehicleId: string | null;
-  /** Suppresses the kind question when already established. */
-  vehicleKind: "car" | "van" | null;
+  /**
+   * Suppresses the "which vehicle" question once ANY kind is already
+   * established — including `"motorcycle"`, which this screen's own choice
+   * options never offer (`CHOICE_OPTIONS.vehicleKind` is car/van only). A
+   * motorcycle is still "established" in the sense this field checks: nothing
+   * here re-asks a question whose answers could not represent it anyway.
+   */
+  vehicleKind: VehicleKind | null;
   /** Suppresses the arrangement question when already established. */
   arrangementEstablished: boolean;
   /** Prior answers, keyed by field id. */

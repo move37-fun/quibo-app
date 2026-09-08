@@ -10,6 +10,7 @@
  * file a return, and nothing here may imply that it does. An amount shown is
  * spending found, not an approved deduction.
  */
+import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import type { ChoiceOption, PresentationCategory } from "./types";
 
 export const FORM_COPY = {
@@ -48,8 +49,20 @@ export const CARD_TITLES: Record<PresentationCategory, string> = {
   other: "Other work costs",
 };
 
-/** "Van costs" / "Car costs" / "Vehicle costs". Never guesses a kind. */
-export function vehicleCardTitle(kind: "car" | "van" | null): string {
+/**
+ * "Van costs" / "Car costs" / "Vehicle costs". Never guesses a kind.
+ *
+ * Takes the REAL `VehicleKind` (car, van OR motorcycle), not a narrower
+ * two-member union — a motorcycle is unusual enough here that a caller must
+ * not be able to coerce it into "car" or "van" just to satisfy this
+ * signature. `null` AND `"motorcycle"` both fall through to the generic
+ * `CARD_TITLES.vehicle`: there is no signed-off "Motorcycle costs" copy (Aaron
+ * ruled out building the motorcycle mileage rate on 2026-08-10 as "extremely
+ * rare"), and "Vehicle costs" is accurate where "Van costs" would be a false
+ * statement on a customer's screen. A dedicated motorcycle title would read
+ * better, but customer-facing wording is Rich's call, not ours to invent.
+ */
+export function vehicleCardTitle(kind: VehicleKind | null): string {
   if (kind === "van") return "Van costs";
   if (kind === "car") return "Car costs";
   return CARD_TITLES.vehicle;

@@ -10,11 +10,7 @@
  */
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
-import type {
-  MethodLock,
-  Vehicle,
-  VehicleKind,
-} from "@/lib/live-questions/method-lock";
+import type { MethodLock, Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 import { questionId } from "@/lib/live-questions/types";
@@ -201,16 +197,6 @@ function priorAnswersForVehicle(
   return out;
 }
 
-/**
- * `Vehicle.kind` has three members (`VehicleKind` adds `motorcycle`, ruled out
- * for mileage-rate reasons Aaron gave 2026-08-10), but the title and field
- * helpers only know car/van — a motorcycle reads as unknown here rather than
- * mis-titling the card or guessing a rate we do not hold.
- */
-function carOrVan(kind: VehicleKind | undefined): "car" | "van" | null {
-  return kind === "car" || kind === "van" ? kind : null;
-}
-
 function merchantNames(groups: readonly MerchantGroup[]): readonly string[] {
   return [...new Set(groups.map((g) => g.exampleDescription))];
 }
@@ -340,7 +326,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // ⚠️ NEVER index CARD_TITLES.vehicle directly for a vehicle card — only
       // `vehicleCardTitle` knows to fall back to the generic "Vehicle costs"
       // rather than guessing a kind.
-      title: vehicleCardTitle(carOrVan(vehicle?.kind)),
+      title: vehicleCardTitle(vehicle?.kind ?? null),
       merchants: merchantNames(groups),
       groups,
       statementTotalPence: total,
@@ -360,7 +346,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         merchants: merchantNames(groups),
         statementTotalPence: total,
         vehicleId: vehicle?.id ?? null,
-        vehicleKind: carOrVan(vehicle?.kind),
+        vehicleKind: vehicle?.kind ?? null,
         arrangementEstablished: arrangement,
         answers: prior,
       }),
