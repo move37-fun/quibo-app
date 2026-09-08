@@ -48,4 +48,43 @@ describe("matchCardBillPayment", () => {
     expect(group.merchantKey).toBe("amex online");
     expect(matchCardBillPayment(group)).not.toBeNull();
   });
+
+  // Round 1 fix-round narratives. The original four settlement shapes were
+  // overfit to the brief's five positive fixtures above and missed two
+  // realistic ones caught only by RUNNING held-out narratives through the
+  // matcher, not by inspecting it — "TFR TO"/"TRF TO" (a common UK-bank
+  // abbreviation for "transfer to") and a card issuer's own branded product
+  // name sitting between the issuer and "payment" ("AQUA CARD PAYMENT" —
+  // Aqua's product is literally branded "Aqua Card"). A missed match here is
+  // NOT the safe direction: the group falls through to an ordinary
+  // high-confidence proposal a customer can confirm via the ONE-CLICK batch
+  // sweep, which is the over-claim on a filed return Aaron's ruling exists to
+  // prevent — and it reconciles perfectly, so nothing on screen looks wrong.
+  it.each([
+    "DD BARCLAYCARD",
+    "TFR TO MBNA CREDIT CARD",
+    "AQUA CARD PAYMENT",
+    "TRF TO BARCLAYCARD",
+    "STD ORD CAPITAL ONE",
+  ])("recognises %s as settling a card", (narrative) => {
+    expect(matchCardBillPayment(groupOf(narrative))).not.toBeNull();
+  });
+
+  it.each(["CARD FACTORY LEEDS", "AMEX HOTELS LTD", "TRAVIS PERKINS"])(
+    "still does NOT catch %s once the settlement verbs are widened",
+    (narrative) => {
+      expect(matchCardBillPayment(groupOf(narrative))).toBeNull();
+    },
+  );
+
+  // The deliberately undecided case from the fix-round brief, decided here:
+  // an intervening word between the issuer and "payment" is accepted ONLY
+  // when it is the issuer's own card-product name ("card"/"credit card"),
+  // never an arbitrary word — so a plausible supplier invoice that happens to
+  // end in "payment" stays excluded from the deny list. Widening the gap to
+  // "any one word" would have caught this genuine supplier as collateral
+  // damage while fixing nothing else the tests above don't already cover.
+  it("does NOT catch a supplier invoice that merely ends in 'payment'", () => {
+    expect(matchCardBillPayment(groupOf("AMEX HOTELS LTD PAYMENT"))).toBeNull();
+  });
 });

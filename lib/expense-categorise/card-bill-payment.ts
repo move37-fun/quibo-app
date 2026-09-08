@@ -42,30 +42,63 @@ const CARD_ISSUERS = [
 ] as const;
 
 /**
+ * Prefixes a UK bank prints ahead of the payee on a direct debit, standing
+ * order or transfer — including the abbreviations banks actually use, not
+ * only the words spelled out in full. Round 1 review (a held-out narrative
+ * check, not inspection) found `TFR TO MBNA CREDIT CARD` unmatched: the
+ * regex recognised only the literal "transfer to", missing the far more
+ * common bank abbreviation. Fixed by widening the VERB side only — the
+ * issuer side stays exactly as strict as before (see the module doc).
+ */
+const SETTLEMENT_PREFIXES = [
+  "dd",
+  "direct debit",
+  "standing order",
+  "std ord",
+  "tfr to",
+  "tfr",
+  "trf to",
+  "trf",
+  "card payment to",
+  "payment to",
+  "transfer to",
+] as const;
+
+/**
  * True when `text` shows one of the narrative shapes a UK bank statement
  * actually prints for a direct debit, standing order or transfer that settles a
  * card bill — never a bare issuer-name SUBSTRING, which is what would catch
  * "AMEX HOTELS LTD" (a supplier whose name happens to contain an issuer's).
  *
- * Four shapes, in the order a real statement produces them:
+ * Three shapes:
  *  - the WHOLE line is nothing but the issuer's name. That is exactly how a bank
  *    prints a direct debit/standing order payee with no narrative of its own, and
  *    no genuine supplier trades under an identical name to a card issuer's brand
  *    — unlike a mere substring match, which "AMEX HOTELS LTD" would pass.
- *  - "DD"/"direct debit"/"standing order" immediately followed by the issuer.
- *  - the issuer immediately followed by "payment" ("AMEX PAYMENT").
- *  - "card payment to"/"payment to"/"transfer to" immediately followed by the
- *    issuer — the shape a manual bill payment leaves.
+ *  - one of `SETTLEMENT_PREFIXES` immediately followed by the issuer — the shape
+ *    a direct debit, standing order or manual transfer/payment leaves.
+ *  - the issuer, OPTIONALLY followed by its own product name ("card" or
+ *    "credit card" — Aqua's own product is branded "Aqua Card", so
+ *    "AQUA CARD PAYMENT" is issuer-then-product-then-verb), immediately
+ *    followed by "payment".
  *
- * Every issuer name here is a plain literal (letters and a single space), so
- * none needs escaping before it goes into a `RegExp`.
+ * That third shape is deliberately narrower than "the issuer plus a
+ * settlement word anywhere in the line": it allows only a card-product-name
+ * token between the issuer and "payment", never an arbitrary word. That is
+ * what keeps "AMEX HOTELS LTD PAYMENT" — a plausible supplier invoice whose
+ * narrative also happens to end in "payment" — OUT. Widening the gap to "any
+ * one word" would have fixed "AQUA CARD PAYMENT" too, but would have caught
+ * that supplier as collateral damage; this is the deliberate choice to lose
+ * generality there rather than gain a false exclusion on a real invoice.
+ *
+ * Every literal here (issuers and prefixes) is plain text — letters, digits
+ * and single spaces — so none needs escaping before it goes into a `RegExp`.
  */
 function isCardSettlementNarrative(text: string, issuer: string): boolean {
   const pattern = new RegExp(
     `^${issuer}$` +
-      `|\\b(?:dd|direct debit|standing order)\\s+${issuer}\\b` +
-      `|\\b${issuer}\\s+payment\\b` +
-      `|\\b(?:card payment to|payment to|transfer to)\\s+${issuer}\\b`,
+      `|\\b(?:${SETTLEMENT_PREFIXES.join("|")})\\s+${issuer}\\b` +
+      `|\\b${issuer}(?:\\s+(?:credit\\s+card|card))?\\s+payment\\b`,
   );
   return pattern.test(text);
 }
