@@ -45,6 +45,19 @@ export interface SaveAnswerInput {
   /** The tax year this answer applies to, e.g. "2025/26". */
   taxYear: string;
   answer: Answer;
+  /**
+   * What the answer was ABOUT — a digest of the group's sorted transaction ids
+   * (see lib/expense-form/scope.ts `scopeDigest(lineKeys(group.lines))`).
+   * Null for a case-level answer (turnover, disposal) that has no group, and
+   * for a caller that does not know. Null re-asks — see that module's
+   * `scopeStillCovers`, and the migration this column was added by
+   * (20260908130000) for the defect it closes.
+   */
+  scopeDigest?: string | null;
+  /** Diagnostic line count matching `scopeDigest`. Never used for a decision. */
+  scopeLineCount?: number | null;
+  /** The expense-form rule version in force when the answer was given, e.g. "3.3". */
+  ruleVersion?: string | null;
 }
 
 export interface LiveQuestionStore {
@@ -84,7 +97,17 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
   private vehicles: (Vehicle & { profileId: string })[] = [];
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
-    this.answers.push({ ...input, answeredAt: new Date().toISOString() });
+    // Normalise an omitted (undefined) scope field to explicit `null` at write
+    // time, mirroring the Supabase path — an unset field must read back as
+    // null, never as an empty string or as undefined (which a caller could
+    // mistake for "field not present" rather than "no scope given").
+    this.answers.push({
+      ...input,
+      scopeDigest: input.scopeDigest ?? null,
+      scopeLineCount: input.scopeLineCount ?? null,
+      ruleVersion: input.ruleVersion ?? null,
+      answeredAt: new Date().toISOString(),
+    });
     return true;
   }
 
@@ -203,6 +226,15 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       kind: input.answer.kind,
       answer: input.answer,
       tax_year: input.taxYear,
+      // Explicit `null` (never an omitted key or an empty string) when a
+      // caller doesn't know the scope — see the migration
+      // (20260908130000_live_question_answers_scope.sql) for why NULL is the
+      // one value that means "re-ask": an empty string would compare unequal
+      // to every future digest and re-ask forever too, but for a different,
+      // harder-to-spot reason than the defect this column exists to close.
+      scope_digest: input.scopeDigest ?? null,
+      scope_line_count: input.scopeLineCount ?? null,
+      rule_version: input.ruleVersion ?? null,
     });
 
     if (error) {

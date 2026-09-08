@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
+import type { SaveAnswerInput } from "./store";
 import { createInMemoryLiveQuestionStore, getLiveQuestionStore } from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
@@ -199,6 +200,59 @@ describe("the in-memory store", () => {
       { id: bike?.id, label: "Honda", kind: "motorcycle" },
     ]);
   });
+
+  describe("saveAnswer — scope columns", () => {
+    // No public read surface exposes scope yet (listAnswers returns only the
+    // Answer union, never the row's metadata) — a later task adds the re-ask
+    // check that consumes it. These reach into the stub's private `answers`
+    // array to pin that the fields are actually RETAINED rather than
+    // silently dropped, since "must round-trip them" has nothing else to
+    // assert against yet.
+    const baseInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_group:acme",
+        kind: "confirm_group",
+        accepted: true,
+        category: "materials",
+      },
+    };
+
+    it("round-trips scopeDigest, scopeLineCount and ruleVersion", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        ...baseInput,
+        scopeDigest: "digest-abc",
+        scopeLineCount: 4,
+        ruleVersion: "3.3",
+      });
+
+      const stored = (store as unknown as { answers: SaveAnswerInput[] })
+        .answers[0];
+      expect(stored.scopeDigest).toBe("digest-abc");
+      expect(stored.scopeLineCount).toBe(4);
+      expect(stored.ruleVersion).toBe("3.3");
+    });
+
+    it("stores no scope as null — not an empty string, not undefined", async () => {
+      // An empty string compares unequal to every future digest and re-asks
+      // forever, the same symptom as the defect this column exists to close,
+      // from a different cause; `undefined` (an omitted key) would be
+      // ambiguous with "this build predates the field" in a way `null`
+      // deliberately is not.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer(baseInput);
+
+      const stored = (store as unknown as { answers: SaveAnswerInput[] })
+        .answers[0];
+      expect(stored.scopeDigest).toBeNull();
+      expect(stored.scopeDigest).not.toBe("");
+      expect(stored.scopeLineCount).toBeNull();
+      expect(stored.ruleVersion).toBeNull();
+    });
+  });
 });
 
 /**
@@ -239,6 +293,27 @@ function fakeLockClient(result: {
     order: () => chain,
   });
   return { from: () => chain } as unknown as SupabaseClient;
+}
+
+/**
+ * Fake covering `saveAnswer`'s single `.insert(row)` call. Captures the exact
+ * row object passed to `insert` — same pattern as
+ * lib/bank-statements/store.test.ts's `fakeClient` `captured.row` — so a test
+ * can assert what would actually be written, including that an omitted scope
+ * is sent as explicit `null` rather than an empty string or a dropped key.
+ */
+function fakeInsertClient(opts: {
+  captured?: { row?: Record<string, unknown> };
+  error?: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      insert: async (row: Record<string, unknown>) => {
+        if (opts.captured) opts.captured.row = row;
+        return { error: opts.error ?? null };
+      },
+    }),
+  } as unknown as SupabaseClient;
 }
 
 describe("the Supabase-backed store (mocked client, no live database)", () => {
@@ -386,6 +461,58 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       await expect(
         getLiveQuestionStore().listMethodLocks("p-1"),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("saveAnswer — scope columns", () => {
+    // Task 12: a saved answer's scope is what closes the defect where a
+    // second upload silently widens an earlier "all for work" answer. These
+    // pin what actually reaches the insert row, since the whole point is
+    // invisible in the schema otherwise.
+    const baseInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_group:acme",
+        kind: "confirm_group" as const,
+        accepted: true,
+        category: "materials" as const,
+      },
+    };
+
+    it("round-trips scopeDigest, scopeLineCount and ruleVersion onto the insert row", async () => {
+      const captured: { row?: Record<string, unknown> } = {};
+      mockGetClient.mockReturnValue(fakeInsertClient({ captured }));
+
+      const ok = await getLiveQuestionStore().saveAnswer({
+        ...baseInput,
+        scopeDigest: "digest-abc",
+        scopeLineCount: 4,
+        ruleVersion: "3.3",
+      });
+
+      expect(ok).toBe(true);
+      expect(captured.row).toMatchObject({
+        scope_digest: "digest-abc",
+        scope_line_count: 4,
+        rule_version: "3.3",
+      });
+    });
+
+    it("writes null — not an empty string, not an omitted key — when no scope is given", async () => {
+      // The trap this pins: an empty string compares unequal to every future
+      // digest and re-asks forever, the same symptom as the defect this
+      // column exists to close, from a different cause.
+      const captured: { row?: Record<string, unknown> } = {};
+      mockGetClient.mockReturnValue(fakeInsertClient({ captured }));
+
+      await getLiveQuestionStore().saveAnswer(baseInput);
+
+      expect(captured.row?.scope_digest).toBeNull();
+      expect(captured.row?.scope_digest).not.toBe("");
+      expect(captured.row?.scope_line_count).toBeNull();
+      expect(captured.row?.rule_version).toBeNull();
     });
   });
 });
