@@ -1,0 +1,671 @@
+{
+  "caseId": "quibo-specimen-2025-26",
+  "isSpecimen": true,
+  "ruleVersion": "3.3",
+  "cards": [
+    {
+      "id": "materials",
+      "category": "tools_materials",
+      "title": "Tools and materials",
+      "statementTotalMinor": 1020000,
+      "currency": "GBP",
+      "sourceTransactionIds": [
+        "bank-01-t01",
+        "bank-01-t04",
+        "bank-02-t01",
+        "bank-02-t04",
+        "bank-03-t01",
+        "bank-03-t04",
+        "bank-04-t01",
+        "bank-04-t04",
+        "bank-05-t01",
+        "bank-05-t04",
+        "bank-06-t01",
+        "bank-06-t04",
+        "bank-07-t01",
+        "bank-07-t04",
+        "bank-08-t01",
+        "bank-08-t04",
+        "bank-09-t01",
+        "bank-09-t04",
+        "bank-10-t01",
+        "bank-10-t04",
+        "bank-11-t01",
+        "bank-11-t04",
+        "bank-12-t01",
+        "bank-12-t04"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t01",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 72000
+        },
+        {
+          "transactionId": "bank-01-t04",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 21000
+        },
+        {
+          "transactionId": "bank-02-t01",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 54000
+        },
+        {
+          "transactionId": "bank-02-t04",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 18500
+        },
+        {
+          "transactionId": "bank-03-t01",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 61000
+        },
+        {
+          "transactionId": "bank-03-t04",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 19500
+        },
+        {
+          "transactionId": "bank-04-t01",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 78000
+        },
+        {
+          "transactionId": "bank-04-t04",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 23000
+        },
+        {
+          "transactionId": "bank-05-t01",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 65000
+        },
+        {
+          "transactionId": "bank-05-t04",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        },
+        {
+          "transactionId": "bank-06-t01",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 59000
+        },
+        {
+          "transactionId": "bank-06-t04",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 20000
+        },
+        {
+          "transactionId": "bank-07-t01",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 70000
+        },
+        {
+          "transactionId": "bank-07-t04",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 19000
+        },
+        {
+          "transactionId": "bank-08-t01",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 62000
+        },
+        {
+          "transactionId": "bank-08-t04",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 20500
+        },
+        {
+          "transactionId": "bank-09-t01",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 56000
+        },
+        {
+          "transactionId": "bank-09-t04",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 18000
+        },
+        {
+          "transactionId": "bank-10-t01",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 81000
+        },
+        {
+          "transactionId": "bank-10-t04",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 22000
+        },
+        {
+          "transactionId": "bank-11-t01",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 64000
+        },
+        {
+          "transactionId": "bank-11-t04",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        },
+        {
+          "transactionId": "bank-12-t01",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 64000
+        },
+        {
+          "transactionId": "bank-12-t04",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        }
+      ],
+      "fields": [
+        {
+          "id": "business_use",
+          "label": "Were these purchases for work?",
+          "control": "choice",
+          "help": "We found £10,200.00 at Travis Perkins and Screwfix. Leave out anything bought for personal use.",
+          "options": [
+            "all",
+            "some",
+            "none",
+            "not_sure"
+          ]
+        },
+        {
+          "id": "work_amount_minor",
+          "label": "How much was for work?",
+          "control": "money",
+          "help": "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
+          "when": {
+            "field": "business_use",
+            "equals": "some"
+          },
+          "minMinor": 0,
+          "maxMinor": 1020000
+        }
+      ],
+      "answers": {
+        "business_use": "all"
+      },
+      "amountMeaning": "Spending found; not an approved tax deduction."
+    },
+    {
+      "id": "van",
+      "category": "vehicle_running",
+      "title": "Shell fuel",
+      "statementTotalMinor": 186000,
+      "currency": "GBP",
+      "sourceTransactionIds": [
+        "bank-01-t02",
+        "bank-02-t02",
+        "bank-03-t02",
+        "bank-04-t02",
+        "bank-05-t02",
+        "bank-06-t02",
+        "bank-07-t02",
+        "bank-08-t02",
+        "bank-09-t02",
+        "bank-10-t02",
+        "bank-11-t02",
+        "bank-12-t02"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t02",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15500
+        },
+        {
+          "transactionId": "bank-02-t02",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14800
+        },
+        {
+          "transactionId": "bank-03-t02",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16200
+        },
+        {
+          "transactionId": "bank-04-t02",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15000
+        },
+        {
+          "transactionId": "bank-05-t02",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15800
+        },
+        {
+          "transactionId": "bank-06-t02",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14500
+        },
+        {
+          "transactionId": "bank-07-t02",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16000
+        },
+        {
+          "transactionId": "bank-08-t02",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15200
+        },
+        {
+          "transactionId": "bank-09-t02",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14900
+        },
+        {
+          "transactionId": "bank-10-t02",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16800
+        },
+        {
+          "transactionId": "bank-11-t02",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15600
+        },
+        {
+          "transactionId": "bank-12-t02",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15700
+        }
+      ],
+      "fields": [
+        {
+          "id": "work_percent",
+          "label": "What percentage was for work?",
+          "control": "percentage",
+          "help": "Give the work-use share so we can leave out personal use.",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "id": "vehicle_arrangement",
+          "label": "How do you pay for this vehicle?",
+          "control": "choice",
+          "help": "This tells us whether to check rental payments or the cost of buying it.",
+          "options": [
+            "hp_or_finance",
+            "bought_outright",
+            "ordinary_rental",
+            "other_or_not_sure"
+          ]
+        }
+      ],
+      "answers": {
+        "work_percent": 80
+      },
+      "amountMeaning": "Spending found; not an approved tax deduction."
+    },
+    {
+      "id": "phone",
+      "category": "phone_internet",
+      "title": "Vodafone mobile",
+      "statementTotalMinor": 45600,
+      "currency": "GBP",
+      "sourceTransactionIds": [
+        "bank-01-t05",
+        "bank-02-t05",
+        "bank-03-t05",
+        "bank-04-t05",
+        "bank-05-t05",
+        "bank-06-t05",
+        "bank-07-t05",
+        "bank-08-t05",
+        "bank-09-t05",
+        "bank-10-t05",
+        "bank-11-t05",
+        "bank-12-t05"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t05",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-02-t05",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-03-t05",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-04-t05",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-05-t05",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-06-t05",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-07-t05",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-08-t05",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-09-t05",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-10-t05",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-11-t05",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-12-t05",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        }
+      ],
+      "fields": [
+        {
+          "id": "work_percent",
+          "label": "What percentage was for work?",
+          "control": "percentage",
+          "help": "Choose the share used for work calls and data. We calculate the personal share for you.",
+          "min": 0,
+          "max": 100
+        }
+      ],
+      "answers": {
+        "work_percent": 70
+      },
+      "amountMeaning": "Spending found; not an approved tax deduction."
+    },
+    {
+      "id": "clothes",
+      "category": "clothing_laundry",
+      "title": "Arco boots and clothes",
+      "statementTotalMinor": 37200,
+      "currency": "GBP",
+      "sourceTransactionIds": [
+        "bank-01-t07",
+        "bank-03-t08",
+        "bank-09-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t07",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 13800
+        },
+        {
+          "transactionId": "bank-03-t08",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 11700
+        },
+        {
+          "transactionId": "bank-09-t07",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 11700
+        }
+      ],
+      "fields": [
+        {
+          "id": "qualifying_clothing",
+          "label": "Were these safety boots, protective clothing or uniform?",
+          "control": "choice",
+          "help": "These can qualify for work. Everyday clothes do not qualify just because you wear them on site.",
+          "options": [
+            "all",
+            "some",
+            "none",
+            "not_sure"
+          ]
+        },
+        {
+          "id": "work_amount_minor",
+          "label": "Cost of safety clothing or uniform only",
+          "control": "money",
+          "help": "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
+          "when": {
+            "field": "qualifying_clothing",
+            "equals": "some"
+          },
+          "minMinor": 0,
+          "maxMinor": 37200
+        }
+      ],
+      "answers": {},
+      "amountMeaning": "Spending found; not an approved tax deduction."
+    },
+    {
+      "id": "accountant",
+      "category": "accountancy_legal",
+      "title": "Accountant",
+      "statementTotalMinor": 54000,
+      "currency": "GBP",
+      "sourceTransactionIds": [
+        "bank-07-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-07-t07",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-26",
+          "description": "ABLM ACCOUNTANTS LTD",
+          "amountMinor": 54000
+        }
+      ],
+      "fields": [
+        {
+          "id": "service",
+          "label": "What did the accountant do?",
+          "control": "choice",
+          "help": "The fee may cover business accounts, your personal tax return or both.",
+          "options": [
+            "business_accounts",
+            "personal_tax_return",
+            "both",
+            "not_sure"
+          ]
+        },
+        {
+          "id": "business_fee_minor",
+          "label": "Business accounts part of the fee",
+          "control": "money",
+          "help": "Use only the amount for the business accounts or bookkeeping.",
+          "when": {
+            "field": "service",
+            "equals": "both"
+          },
+          "minMinor": 0,
+          "maxMinor": 54000
+        }
+      ],
+      "answers": {},
+      "amountMeaning": "Spending found; not an approved tax deduction."
+    },
+    {
+      "id": "missing_expenses",
+      "title": "Anything else?",
+      "optional": true,
+      "fields": [
+        {
+          "id": "items",
+          "label": "Item and work cost",
+          "control": "item_amount_rows",
+          "help": "Add a work cost missing from these statements. Leave this blank if there is nothing else."
+        }
+      ],
+      "answers": {}
+    }
+  ],
+  "notice": "Only relevant categories appear. Saved answers should render as editable summaries. This is question generation, not a tax calculation."
+}
