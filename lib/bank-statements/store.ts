@@ -54,7 +54,10 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+} from "@/config/uploads";
 // The upload token lives on `cis_documents`, so the CIS store owns what one means —
 // this module asks it rather than re-implementing expiry against another module's table.
 import {
@@ -64,6 +67,7 @@ import {
 import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
+  type StatementSourceType,
   sanitiseFilename,
   type UploadFile,
   validateStatementFiles,
@@ -161,7 +165,14 @@ export interface SubmitStatementsResult {
 export interface BatchRow {
   id: string;
   leadId: string | null;
-  files: { name: string; type: string; size: number; path: string }[];
+  files: {
+    name: string;
+    type: string;
+    size: number;
+    path: string;
+    /** See StatementSourceType. Rows written before this field existed have none. */
+    sourceType?: StatementSourceType;
+  }[];
 }
 
 export interface BankStatementStore {
@@ -276,9 +287,42 @@ function validatePayload(input: {
   files: UploadFile[];
 }): string | null {
   if (!input.consent) return "Please tick the box to agree before uploading.";
+
+  // Split by sourceType and validate EACH ONE against its own cap — never the combined
+  // count against a single cap, which would let a 12-bank+12-card batch (24 files)
+  // fail as "too many" against the 12-file bank limit even though neither sourceType
+  // alone exceeds it. An untagged/missing sourceType defaults to "bank", matching
+  // fileMetadata's default for the two doors that never set it.
+  const bankFiles = input.files.filter(
+    (f) => (f.sourceType ?? "bank") === "bank",
+  );
+  const cardFiles = input.files.filter((f) => f.sourceType === "credit_card");
+
+  // Rich, 2026-09-04 ("also/instead"): a card statement is accepted with NO bank
+  // statement at all, so neither sourceType is individually required — only that the
+  // batch as a whole isn't empty. validateStatementFiles on an empty array returns
+  // "at least one statement" on its own, which is what a single-zone form wanted;
+  // here that check only fires once, for the whole batch.
+  if (bankFiles.length === 0 && cardFiles.length === 0) {
+    return "Please attach at least one statement.";
+  }
   // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
   // or files 9–12 the route accepted would be silently rejected here.
-  return validateStatementFiles(input.files, MAX_BANK_STATEMENT_FILES);
+  if (bankFiles.length > 0) {
+    const bankError = validateStatementFiles(
+      bankFiles,
+      MAX_BANK_STATEMENT_FILES,
+    );
+    if (bankError) return bankError;
+  }
+  if (cardFiles.length > 0) {
+    const cardError = validateStatementFiles(
+      cardFiles,
+      MAX_CARD_STATEMENT_FILES,
+    );
+    if (cardError) return cardError;
+  }
+  return null;
 }
 
 /** Server-side shape validation for the SESSION door (never trusts the client). */
@@ -312,13 +356,19 @@ function validateCaseSubmission(
   return validatePayload(input);
 }
 
-/** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
+/**
+ * Metadata recorded per file (never the bytes) so the future parse task knows what to
+ * fetch. `sourceType` defaults to "bank" for callers that never set it (the token and
+ * dashboard doors, which are bank-only today) — persisted here but NOT consumed here:
+ * wiring the parse step to dispatch on it is a separate, later task.
+ */
 function fileMetadata(file: UploadFile, path: string) {
   return {
     name: sanitiseFilename(file.name),
     type: file.type,
     size: file.size,
     path,
+    sourceType: file.sourceType ?? "bank",
   };
 }
 

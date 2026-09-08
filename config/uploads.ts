@@ -62,9 +62,24 @@ export const MAX_STATEMENT_FILES = 24;
 export const MAX_BANK_STATEMENT_FILES = 12;
 
 /**
+ * Credit-card-statement cap, on page 5 alongside bank statements (Rich, 2026-09-04:
+ * "and c[redit] card if they use also/instead"). Same calendar bound as
+ * MAX_BANK_STATEMENT_FILES — twelve monthly statements is a full tax year — kept as its
+ * own constant rather than reusing that one so the two can move independently if a real
+ * subbie ever needs more of one than the other.
+ *
+ * ⚠️ Raising this changes MAX_PIPELINE_STEPS_PER_BATCH's derivation in
+ * config/auto-pipeline.ts, which must move in the SAME commit — that ceiling assumes a
+ * batch holds at most MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES statements.
+ */
+export const MAX_CARD_STATEMENT_FILES = 12;
+
+/**
  * Aggregate size ceiling per submission, in megabytes. Bounds the request below the
  * Cloudflare Workers request-body cap (~100MB) for BOTH flows: 8 × 15MB (CIS) and
  * 12 × 15MB (bank) both exceed it in the worst case, so the total-size check — not the
- * file count — is what keeps a submission inside the body limit.
+ * file count — is what keeps a submission inside the body limit. A batch that also
+ * carries a full set of card statements (12 more × 15MB) exceeds it even more clearly,
+ * so this ceiling is doing the same job for a mixed bank+card batch as it always did.
  */
 export const MAX_STATEMENT_TOTAL_MB = 90;

@@ -46,6 +46,25 @@ export interface FileLike {
 }
 
 /**
+ * Which real-world account a bank-statement-flow file came from. The upload form's zone
+ * the file was dropped in IS its family — chosen over a per-file client tag because it is
+ * one decision per submission rather than N, and because a batch still carries only one
+ * `accountLabel`/period for the whole thing, which cannot describe a mixed batch on its own.
+ *
+ * Named (and valued) to MATCH `StatementSourceType` in lib/bank-statements/parsed-store.ts
+ * — the column Task 7 added on `parsed_statements` for exactly this discriminator — rather
+ * than re-declaring an equivalent type under a different name. Not imported from there:
+ * that module is a downstream parse-layer concern and this one is upload-agnostic (the CIS
+ * flow shares it too), so re-declaring the same literal union here avoids a bad-direction
+ * dependency while keeping the two names and values identical for whoever wires the parse
+ * step to read this field (a later task).
+ *
+ * Optional on `UploadFile` because the CIS document flow shares this module and has no
+ * such distinction — only the bank-statement store reads this field.
+ */
+export type StatementSourceType = "bank" | "credit_card";
+
+/**
  * A file to store, decoupled from the browser `File` type so the stores stay portable
  * (the server route reads bytes off the multipart body into this shape).
  */
@@ -54,6 +73,8 @@ export interface UploadFile {
   type: string;
   size: number;
   bytes: Uint8Array;
+  /** See StatementSourceType. Bank-statement-flow only; absent files default to "bank". */
+  sourceType?: StatementSourceType;
 }
 
 /**

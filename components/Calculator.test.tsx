@@ -838,7 +838,9 @@ describe("Calculator — step ordering around the cis step", () => {
       fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     });
 
-    expect(screen.getByText(/send us your bank statements/i)).toBeTruthy();
+    // Page 5's heading now states the tax year rather than saying "bank statements"
+    // (it also offers a credit-card zone) — see StatementUploadForm.test.tsx.
+    expect(screen.getByText(/6 April 2025/)).toBeTruthy();
   });
 });
 

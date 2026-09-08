@@ -19,7 +19,7 @@
  */
 
 import { readEnv } from "@/lib/env";
-import { MAX_BANK_STATEMENT_FILES } from "./uploads";
+import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
 /**
  * Global gate. Set the non-secret var AUTO_PIPELINE_ENABLED="true" per
@@ -55,8 +55,16 @@ export const PIPELINE_STEP_PATH = "/api/internal/statement-pipeline/step";
  * UI; what it computes is assessBatchForGrouping, which the pipeline calls in
  * process. The two spare cover a manual admin retry or a lease takeover, each of
  * which appends a claim row. This build has no automatic retry.
+ *
+ * ⚠️ MUST count BOTH families, not just MAX_BANK_STATEMENT_FILES. A batch can now hold
+ * bank AND credit-card statements together (page 5, "also/instead") — a batch that used
+ * only the bank cap here would let a full 12+12 batch run out of steps at file 15 of 24,
+ * stopping the chain at `hop_ceiling` with the rest unparsed and the batch reading
+ * `incomplete` with nothing on screen to explain why. This constant and
+ * MAX_CARD_STATEMENT_FILES move together for exactly that reason.
  */
-export const MAX_PIPELINE_STEPS_PER_BATCH = MAX_BANK_STATEMENT_FILES + 3;
+export const MAX_PIPELINE_STEPS_PER_BATCH =
+  MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES + 3;
 
 /**
  * Batches per lead per day, THIS ONE INCLUDED. A subbie re-uploading repeatedly must

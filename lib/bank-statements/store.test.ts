@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+} from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
 
 // Both side effects `writeBatch` fires are mocked here so the door-coverage tests
@@ -115,6 +118,8 @@ function fakeClient(opts: {
   lead: { id: string; session_id: string | null } | null;
   uploadError?: boolean;
   insertError?: boolean;
+  /** Captures the inserted row so a test can assert what was actually written. */
+  captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
     from(table: string) {
@@ -129,14 +134,17 @@ function fakeClient(opts: {
       }
       // bank_statement_uploads insert
       return {
-        insert: (row: { id: string }) => ({
-          select: () => ({
-            single: async () =>
-              opts.insertError
-                ? { data: null, error: { message: "insert failed" } }
-                : { data: { id: row.id }, error: null },
-          }),
-        }),
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () =>
+                opts.insertError
+                  ? { data: null, error: { message: "insert failed" } }
+                  : { data: { id: row.id }, error: null },
+            }),
+          };
+        },
       };
     },
     storage: {
@@ -186,6 +194,102 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
     const res = await store.submitStatements(input());
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/couldn't upload/i);
+  });
+});
+
+/**
+ * The PER-FILE sourceType marker (page 5, "also/instead" — Rich, 2026-09-04). A batch can
+ * now hold bank AND credit-card statements together, so the marker is what a later parse
+ * task will use to pick a prompt — persisted here, not consumed (this store never reads
+ * it back).
+ */
+describe("SupabaseBankStatementStore — per-file sourceType marker", () => {
+  it("persists the sourceType tagged on each file", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    await store.submitStatements(
+      input({
+        files: [
+          pdf({ name: "jan.pdf", sourceType: "bank" }),
+          pdf({ name: "visa.pdf", sourceType: "credit_card" }),
+        ],
+      }),
+    );
+
+    const files = captured.row?.files as { name: string; sourceType: string }[];
+    expect(files.find((f) => f.name === "jan.pdf")?.sourceType).toBe("bank");
+    expect(files.find((f) => f.name === "visa.pdf")?.sourceType).toBe(
+      "credit_card",
+    );
+  });
+
+  it("defaults an untagged file to bank — the token/dashboard doors never set sourceType", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    await store.submitStatements(input({ files: [pdf()] }));
+
+    const files = captured.row?.files as { sourceType: string }[];
+    expect(files[0].sourceType).toBe("bank");
+  });
+
+  it("accepts a card-only batch — Rich's 'also/instead': no bank statement required", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const res = await store.submitStatements(
+      input({ files: [pdf({ sourceType: "credit_card" })] }),
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it("still rejects an empty batch when BOTH families are empty", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const res = await store.submitStatements(input({ files: [] }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/at least one/i);
+  });
+
+  it("validates EACH sourceType against its OWN cap, not the combined count", async () => {
+    // 12 bank + 12 card = 24 files, well over MAX_BANK_STATEMENT_FILES (12) if the two
+    // were checked together — but neither sourceType alone exceeds its own cap.
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const bank = Array.from({ length: MAX_BANK_STATEMENT_FILES }, (_, i) =>
+      pdf({ name: `bank-${i}.pdf`, sourceType: "bank" }),
+    );
+    const card = Array.from({ length: MAX_CARD_STATEMENT_FILES }, (_, i) =>
+      pdf({ name: `card-${i}.pdf`, sourceType: "credit_card" }),
+    );
+    const res = await store.submitStatements(
+      input({ files: [...bank, ...card] }),
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it("rejects too many card files against the CARD cap, even with zero bank files", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const tooManyCards = Array.from(
+      { length: MAX_CARD_STATEMENT_FILES + 1 },
+      () => pdf({ sourceType: "credit_card" }),
+    );
+    const res = await store.submitStatements(input({ files: tooManyCards }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/no more than/i);
   });
 });
 
