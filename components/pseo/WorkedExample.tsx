@@ -8,7 +8,7 @@
  *  The engine is pure and runs fine server-side, so this stays a server component. */
 
 import { avgExpensePctFor, RATES_SIGNED_OFF } from "@/config/trade-rates";
-import type { Trade } from "@/config/trades";
+import { type Trade, withArticle } from "@/config/trades";
 import { calculateRefund } from "@/lib/engine/calculator";
 import { formatGBP } from "@/lib/format";
 
@@ -49,9 +49,9 @@ function SignedOffExample({ trade }: { trade: Trade }) {
   return (
     <>
       <p className="text-muted-foreground mt-2 max-w-xl">
-        Say you were paid {formatGBP(ILLUSTRATIVE_TOTAL)} over the year as a{" "}
-        {trade.name}, with CIS deducted at the standard 20% and a typical{" "}
-        {trade.name} expense profile. Here’s roughly how it works out.
+        Say you were paid {formatGBP(ILLUSTRATIVE_TOTAL)} over the year as{" "}
+        {withArticle(trade.name)}, with CIS deducted at the standard 20% and a
+        typical {trade.name} expense profile. Here’s roughly how it works out.
       </p>
 
       <dl className="bg-muted mt-6 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm sm:grid-cols-3">

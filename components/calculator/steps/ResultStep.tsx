@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { TAX_YEAR } from "@/config/tax-rates";
-import type { Trade } from "@/config/trades";
+import { type Trade, withArticle } from "@/config/trades";
 import {
   multiYearBandFor,
   shouldShowLowFigureNudge,
@@ -176,7 +176,7 @@ function ResultStep({
       {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
         <p className="text-muted-foreground mt-3 text-xs">
           {estimate.expensesWereDefaulted &&
-            `Expenses estimated using a ${trade.name} average. `}
+            `Expenses estimated using ${withArticle(trade.name)} average. `}
           {estimate.cisWasDefaulted && "CIS assumed at the standard 20%. "}
           Add your real figures for a tighter estimate.
         </p>
