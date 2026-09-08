@@ -117,6 +117,32 @@ export function validateStatementFiles(
 }
 
 /**
+ * Check ONLY the aggregate size ceiling, across a combined set of files that may have
+ * already been validated in SEPARATE calls to `validateStatementFiles` (one per
+ * StatementSourceType — see lib/bank-statements/store.ts's validatePayload).
+ *
+ * Why this exists as its own function rather than trusting the per-family calls: each
+ * call to `validateStatementFiles` sums only the array IT was handed, so two families
+ * can each sit comfortably under MAX_STATEMENT_TOTAL_MB while their COMBINED bytes —
+ * what actually crosses the wire in one POST — exceed it. A batch with 90MB of bank
+ * files and 90MB of card files would pass both per-family calls and still blow past
+ * the ~100MB Cloudflare Workers request-body cap this ceiling exists to stay under,
+ * failing the whole request at the edge with no useful error reaching the client.
+ * Callers that validate more than one family must call this too, over the UNION of
+ * every family's files, in addition to (not instead of) the per-family calls above.
+ */
+export function validateCombinedTotalSize(
+  files: readonly FileLike[],
+): string | null {
+  const totalBytes = MAX_STATEMENT_TOTAL_MB * 1024 * 1024;
+  const sum = files.reduce((acc, file) => acc + file.size, 0);
+  if (sum > totalBytes) {
+    return `Your files add up to too much — keep the total under ${MAX_STATEMENT_TOTAL_MB}MB.`;
+  }
+  return null;
+}
+
+/**
  * A file size for display: "18 KB", "2.4 MB".
  *
  * Shared so the pre-submit list (what you are about to send) and CaseDocuments

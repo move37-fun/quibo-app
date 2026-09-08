@@ -202,12 +202,22 @@ describe("StatementUploadForm — credit-card zone", () => {
     ).toBeTruthy();
   });
 
-  it("does NOT render the card zone on the token/dashboard doors", () => {
-    // Those two routes don't read a `cardFiles` field yet (see
+  it("does NOT render the card zone on the token door", () => {
+    // Neither of the two non-session routes reads a `cardFiles` field yet (see
     // lib/bank-statements/store.ts) — showing the zone there would silently drop
     // whatever a subbie attached to it.
     render(
       <StatementUploadForm ownership={{ kind: "token", token: "tok-1" }} />,
+    );
+    expect(screen.queryByLabelText(/credit card statements/i)).toBeNull();
+  });
+
+  it("does NOT render the card zone on the dashboard (case) door either", () => {
+    // The gate is `ownership.kind === "session"`, which excludes BOTH "token" and
+    // "case" — the dashboard door is the second one the requirement named, so it
+    // gets its own assertion rather than being assumed from the token case above.
+    render(
+      <StatementUploadForm ownership={{ kind: "case", leadId: "lead-1" }} />,
     );
     expect(screen.queryByLabelText(/credit card statements/i)).toBeNull();
   });

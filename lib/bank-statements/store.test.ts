@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
+  MAX_STATEMENT_TOTAL_MB,
 } from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
 
@@ -290,6 +291,50 @@ describe("SupabaseBankStatementStore — per-file sourceType marker", () => {
     const res = await store.submitStatements(input({ files: tooManyCards }));
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/no more than/i);
+  });
+
+  it("rejects a batch whose COMBINED bytes exceed the ceiling, even though EACH family sits under it alone", async () => {
+    // The defect this pins: validatePayload used to call validateStatementFiles once
+    // per family, and each call sums only the array it was handed — so a bank set
+    // sitting comfortably under the 90MB ceiling, plus a card set ALSO comfortably
+    // under it, passed both calls while their COMBINED total blew past the ~100MB
+    // Cloudflare Workers request-body cap MAX_STATEMENT_TOTAL_MB exists to stay
+    // under. Every file here stays under the per-file cap (15MB) and the per-family
+    // count caps (6 < 12 for each), so only a COMBINED total check can catch this.
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    // Two-thirds of the ceiling per family (60MB each here) — each comfortably under
+    // MAX_STATEMENT_TOTAL_MB (90MB) alone, but their sum (120MB) is well over it.
+    // Spread across 6 files per family keeps every individual file under the 15MB
+    // per-file cap (10MB each).
+    const perFamilyBytes = Math.floor(
+      ((MAX_STATEMENT_TOTAL_MB * 2) / 3) * 1024 * 1024,
+    );
+    const perFileBytes = Math.floor(perFamilyBytes / 6);
+    const bank = Array.from({ length: 6 }, (_, i) =>
+      pdf({ name: `bank-${i}.pdf`, sourceType: "bank", size: perFileBytes }),
+    );
+    const card = Array.from({ length: 6 }, (_, i) =>
+      pdf({
+        name: `card-${i}.pdf`,
+        sourceType: "credit_card",
+        size: perFileBytes,
+      }),
+    );
+    // Sanity-check the fixture proves what the test claims: each family alone is
+    // under the ceiling, but the two combined are over it.
+    const bankTotalMb = bank.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
+    const combinedTotalMb =
+      [...bank, ...card].reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
+    expect(bankTotalMb).toBeLessThan(MAX_STATEMENT_TOTAL_MB);
+    expect(combinedTotalMb).toBeGreaterThan(MAX_STATEMENT_TOTAL_MB);
+
+    const res = await store.submitStatements(
+      input({ files: [...bank, ...card] }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/add up to too much/i);
   });
 });
 

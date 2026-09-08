@@ -70,6 +70,7 @@ import {
   type StatementSourceType,
   sanitiseFilename,
   type UploadFile,
+  validateCombinedTotalSize,
   validateStatementFiles,
 } from "@/lib/uploads/files";
 import { kickOffStatementPipeline } from "./pipeline-kickoff";
@@ -322,6 +323,12 @@ function validatePayload(input: {
     );
     if (cardError) return cardError;
   }
+  // The two calls above each sum only THEIR OWN family against MAX_STATEMENT_TOTAL_MB,
+  // so a batch could pass both while its COMBINED bytes still exceed the ceiling that
+  // bounds the request under the Cloudflare Workers body cap. Check the union, once,
+  // in addition to (not instead of) the per-family calls above.
+  const combinedError = validateCombinedTotalSize(input.files);
+  if (combinedError) return combinedError;
   return null;
 }
 

@@ -33,7 +33,11 @@ import {
   MAX_CARD_STATEMENT_FILES,
 } from "@/config/uploads";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
+import {
+  type UploadFile,
+  validateCombinedTotalSize,
+  validateStatementFiles,
+} from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -115,6 +119,24 @@ export async function POST(request: Request) {
   if (fileEntries.length === 0 && cardFileEntries.length === 0) {
     return NextResponse.json(
       { ok: false, error: "Please attach at least one statement." },
+      { status: 400 },
+    );
+  }
+  // The two per-family checks above each sum only their OWN field against
+  // MAX_STATEMENT_TOTAL_MB, so up to 90MB of bank files plus up to 90MB of card files
+  // would each pass while their COMBINED bytes — what the Workers body-size cap
+  // actually bounds — blow past it. Check the union of both fields, once, before
+  // reading any bytes.
+  const combinedError = validateCombinedTotalSize(
+    [...fileEntries, ...cardFileEntries].map((f) => ({
+      name: f.name,
+      size: f.size,
+      type: f.type,
+    })),
+  );
+  if (combinedError) {
+    return NextResponse.json(
+      { ok: false, error: combinedError },
       { status: 400 },
     );
   }

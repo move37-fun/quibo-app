@@ -78,8 +78,16 @@ export const MAX_CARD_STATEMENT_FILES = 12;
  * Aggregate size ceiling per submission, in megabytes. Bounds the request below the
  * Cloudflare Workers request-body cap (~100MB) for BOTH flows: 8 × 15MB (CIS) and
  * 12 × 15MB (bank) both exceed it in the worst case, so the total-size check — not the
- * file count — is what keeps a submission inside the body limit. A batch that also
- * carries a full set of card statements (12 more × 15MB) exceeds it even more clearly,
- * so this ceiling is doing the same job for a mixed bank+card batch as it always did.
+ * file count — is what keeps a submission inside the body limit.
+ *
+ * ⚠️ MUST be checked against the COMBINED bytes of every family in one submission, via
+ * `validateCombinedTotalSize` (lib/uploads/files.ts) — NOT satisfied by calling
+ * `validateStatementFiles` once per family. A mixed bank+card batch calls that function
+ * TWICE (once per family, each against its own file-count cap), and each call sums
+ * only the array it was handed: 90MB of bank files plus 90MB of card files each pass
+ * their own call while the actual combined total — up to ~180MB — blows straight past
+ * the ~100MB platform limit this constant exists to stay under. See
+ * lib/bank-statements/store.ts's validatePayload and the submit route's pre-check,
+ * which both call validateCombinedTotalSize in addition to the per-family calls.
  */
 export const MAX_STATEMENT_TOTAL_MB = 90;
