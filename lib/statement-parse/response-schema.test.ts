@@ -66,6 +66,20 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     expect(required).toContain("transactions");
   });
 
+  it("never requires documentKind — the bank/card asymmetry is deliberate", () => {
+    // The bank contract's `documentKind` is OPTIONAL on purpose: it is live in
+    // production, and a required field would fail every live bank parse the
+    // first time the model omitted it, for a check the bank side never needed
+    // before credit-card intake existed (unlike the card contract, which is
+    // brand new and REQUIRES it — see CARD_RESPONSE_JSON_SCHEMA's own test).
+    // A future ".nullish()" → "z.enum()" "tidy-up" on the bank schema would put
+    // this key back in `required` and oblige the model to classify — this pins
+    // it out.
+    expect(BANK_RESPONSE_JSON_SCHEMA.required as string[]).not.toContain(
+      "documentKind",
+    );
+  });
+
   it("closes every object to additional properties", () => {
     // Structured outputs require additionalProperties: false on all objects.
     const open: string[] = [];
@@ -282,10 +296,14 @@ describe("CARD_RESPONSE_JSON_SCHEMA", () => {
   });
 
   it("closes every object to additional properties", () => {
-    expect(
-      (CARD_RESPONSE_JSON_SCHEMA as { additionalProperties?: unknown })
-        .additionalProperties,
-    ).toBe(false);
+    // Walks every node, like the bank block above — checking only the top level
+    // would miss an open nested object (e.g. an item in `transactions`).
+    const open: string[] = [];
+    walk(CARD_RESPONSE_JSON_SCHEMA, (key, value) => {
+      if (value.type !== "object") return;
+      if (value.additionalProperties !== false) open.push(key);
+    });
+    expect(open).toEqual([]);
   });
 
   it("carries no top-level $schema keyword", () => {

@@ -64,9 +64,14 @@ function closeObjects(node: unknown): void {
  *
  * THROWS on a type array carrying sibling keywords rather than guessing where they
  * belong — `properties`/`items` are per-type and would have to move into the matching
- * branch, while an annotation like `description` would stay outside. Nothing in
- * bankResponseSchema produces that today (all eight are bare nullable strings), so
- * the case is refused loudly instead of half-implemented.
+ * branch, while an annotation like `description` would stay outside. `bankResponseSchema`
+ * now has NINE nullish fields, not the eight this comment used to claim — the ninth is
+ * `documentKind` (added for the credit-card family), and it is a `z.enum`, not a bare
+ * nullable string like its eight siblings — the only type here that could plausibly
+ * carry a sibling keyword alongside a type array and trip this throw. Verified against
+ * the installed zod that it still does not: the conclusion holds, but the reason above
+ * no longer follows from "all bare strings" — it now rests on having checked the enum
+ * case specifically, not on there being nothing else to check.
  */
 function expandTypeArrays(node: unknown): void {
   if (typeof node !== "object" || node === null) return;

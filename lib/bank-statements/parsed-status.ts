@@ -138,6 +138,15 @@ export function summariseParsedFiles(
   return filePaths.map((_, index) => {
     const bank = bankStatuses[index];
     const card = cardStatuses[index];
+    // The bank-first check below reads like a tie-break between two statements
+    // that could both be reconciled — it is not. A file's `sourceType` is set
+    // ONCE, in `fileMetadata` at upload (lib/bank-statements/store.ts), and no
+    // writer ever rewrites it — not even a re-parse, which reads the existing
+    // batch row and writes a new `parsed_statements` row under the SAME
+    // `sourceType`. So a given index can be `reconciled` under AT MOST ONE of
+    // `bankStatuses`/`cardStatuses`, never both, regardless of how many times it
+    // is re-parsed: the preference below is UNREACHABLE-AMBIGUOUS by
+    // construction, not merely unlikely to matter in practice.
     if (bank.kind === "reconciled") {
       return { kind: "reconciled", source: "bank", statement: bank.statement };
     }
