@@ -17,8 +17,32 @@ twelve specimen CIS statements covering 6 April 2025 to 5 April 2026.
 | `customer-answers.json` | `quibo-sample-input/customer-answers.json` — the demonstration answer set |
 | `bank-form-output.json` | `quibo-bank-form-output.json` — the form Rich's reference module generates from the input, kept as a cross-check on our own card shapes |
 
-The 24 source PDFs are **not** committed (~1.6MB). They are the acceptance corpus for the
-*parser*, which is a separate pre-launch exercise — see the design doc's §15.
+| `bank/*.pdf` | `quibo-sample-input/bank/` — twelve specimen bank statements, one per CIS month |
+| `cis/*.pdf` | `quibo-sample-input/cis/` — twelve specimen CIS statements |
+
+The 24 PDFs (~1.6MB) are committed **as a parser test corpus**. They are the only documents in
+this repo with published expected extraction values, and the parse prompt has never met a real
+document — quibo-live has run zero parses of any kind, so the first production parse would
+otherwise be the first proof the prompt works. Exercising them is a **pre-launch step, not CI**:
+it needs a live model call. See the design doc's §15.
+
+Expected values for that exercise, from the question-rules doc §12:
+
+| Check | Value |
+| --- | --- |
+| Bank transactions | 95 |
+| Total credits | £33,600 |
+| Total debits | £31,936 |
+| Opening / closing balance | £5,400 / £7,064 (movement £1,664) |
+| CIS gross / deductions / net | £42,000 / £8,400 / £33,600 |
+| CIS stated materials | £0 |
+
+⚠️ Two extraction quirks Rich flags explicitly: the statements contain **wrapped date years**
+and the month spelling **"Sept"**. All twelve match his extraction reference only after both are
+handled, so a mismatch there is a parser bug, not bad fixtures.
+
+⚠️ These PDFs carry **specimen/test markers in the documents themselves**. A production run must
+detect them and refuse to treat the result as a real claim.
 
 ## Why these are committed
 

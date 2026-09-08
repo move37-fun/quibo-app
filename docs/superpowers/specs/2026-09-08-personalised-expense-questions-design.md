@@ -644,8 +644,11 @@ items present.
 - `CategoriseReviewTable` stays admin-only. This design does not mount the customer review
   table; the final "what's included and what's left out" review Rich describes is the next page.
 - `.claude/rules/expense-pipeline.md` says eighteen `Question` kinds; there are 22.
-- Whether to commit the 24 sample PDFs (~1.6MB) as a parse corpus is Gabriel's call. This
-  branch commits only the two small JSON fixtures.
+- Rich's 24 sample PDFs (~1.6MB) **are** committed, under `test/fixtures/rich-specimen/bank/`
+  and `.../cis/`, as a parser test corpus (Gabriel, 8 Sep 2026). Exercising them against the
+  real parser stays a **pre-launch step, not CI** — it needs a live model call. The expected
+  extraction values and the two documented quirks (wrapped date years, the "Sept" spelling) are
+  in that directory's README.
 
 ## 17. Corrections this spec makes to earlier statements in its own design conversation
 
