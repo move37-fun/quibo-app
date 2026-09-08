@@ -253,20 +253,21 @@ describe("/dashboard/questions", () => {
     // the backstop, not the only guard).
     //
     // But the QUESTIONS are a different matter, and this is the state every new
-    // Facebook lead is in. turnover_declared, use_of_home_hours,
-    // cis_materials_declared, disposal_proceeds and vehicle_roster are asked
-    // unconditionally and answerable now — none derives from a proposal — so
-    // suppressing the runner stranded the subbie AND made /dashboard's
-    // "5 questions waiting / Answer them now" a link to a dead end.
+    // Facebook lead is in. turnover_declared, cis_materials_declared,
+    // disposal_proceeds and vehicle_roster are asked unconditionally and
+    // answerable now — none derives from a proposal — so suppressing the
+    // runner stranded the subbie AND made /dashboard's "4 questions waiting /
+    // Answer them now" a link to a dead end. (use_of_home_hours left this set
+    // on 8 Sep 2026 — see questions.ts — and is reached through "Anything
+    // else?" instead.)
     loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // The runner renders, with exactly the five unconditional questions the
+    // The runner renders, with exactly the four unconditional questions the
     // overview counted.
     const asked = screen.getByTestId("questions");
-    expect(asked.textContent).toContain("use_of_home_hours");
     expect(asked.textContent).toContain("turnover_declared");
     expect(asked.textContent).toContain("cis_materials_declared");
     expect(asked.textContent).toContain("disposal_proceeds");
@@ -335,8 +336,8 @@ describe("/dashboard/questions", () => {
     render(element);
     // confirm_batch (high confidence) keyed on the merchant, per buildQuestions.
     expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
-    // Plus the unconditional case-level question — proposals don't gate it.
-    expect(screen.getByText("use_of_home_hours")).toBeTruthy();
+    // Plus an unconditional case-level question — proposals don't gate it.
+    expect(screen.getByText("turnover_declared")).toBeTruthy();
     // No unusable rows this time, so no notice.
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
   });
@@ -562,9 +563,17 @@ describe("/dashboard/questions", () => {
     });
 
     it("does NOT offer the empty roster as something to change", async () => {
-      // `replaceability` keeps it out: an entry with no id mints a vehicle row,
-      // so re-answering would leave the subbie owning a duplicate. Asserted at
-      // the page level too, because this is the surface a customer sees.
+      // `replaceability` keeps the roster out: an entry with no id mints a
+      // vehicle row, so re-answering would leave the subbie owning a
+      // duplicate. Asserted at the page level too, because this is the
+      // surface a customer sees.
+      //
+      // THREE rows, not four: `allAnswered()`'s use_of_home_hours answer is no
+      // longer offered either, since 8 Sep 2026 — `editableAnswers` re-derives
+      // via `buildQuestions`, which never asks for it any more (it is reached
+      // only through "Anything else?"), so property 2 (an answer the deriver
+      // would no longer ask is not offered) silently drops it, same as the
+      // roster.
       allAnswered();
 
       const element = await QuestionsPage({
@@ -575,7 +584,7 @@ describe("/dashboard/questions", () => {
       const rows = container.querySelectorAll(
         '[data-slot="change-answer-row"]',
       );
-      expect(rows.length).toBe(4);
+      expect(rows.length).toBe(3);
       expect(
         [...rows].some((row) => /vehicle/i.test(row.textContent ?? "")),
       ).toBe(false);

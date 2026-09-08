@@ -371,17 +371,22 @@ export function buildQuestions(
 
   // Case-level questions, after the per-merchant work.
   //
-  // UNCONDITIONAL — no bank line can ever answer this, so it is not gated on
-  // any proposal existing (see needsCustomerHours in expense-categories.ts:
-  // "no bank line reveals how many hours someone worked at their kitchen
-  // table"). Gating it on a proposal would mean a subbie with a clean or
-  // empty statement never gets asked and silently loses a legitimate claim —
-  // an extra tap to answer "fewer than 25 hours" is cheap; an unasked
-  // question costs money and looks like nothing is wrong. Do not "fix" this
-  // back into a gated question.
+  // ⛔ NO LONGER ASKED UNPROMPTED. v3.3 takes the home-office prompt off the
+  // standard flow (spec §10); it is reached through the "Anything else?" card,
+  // which is a real trigger a new subbie can pull.
+  //
+  // The comment that used to sit here argued the opposite, and it argued it
+  // correctly on the merits: an unasked question costs money and looks like
+  // nothing is wrong. That trade was made deliberately by Gabriel on 8 Sep 2026
+  // and the direction of harm — an UNDER-claim for anyone who does paperwork at
+  // home and does not mention it — is recorded in the spec. If it proves to cost
+  // real claims, put the question back on the page.
+  //
+  // ⛔ DO NOT "fix" this by gating it on whether a prior answer exists. That
+  // question is the ONLY writer of its own answer, so no answer can ever exist,
+  // and the gate would ship as permanently dead code that looks like a working
+  // conditional.
   const homeId = questionId("use_of_home_hours");
-  if (!answered.has(homeId))
-    questions.push({ id: homeId, kind: "use_of_home_hours" });
 
   // The month count, asked ONLY once the hours answer actually yields a rate.
   //

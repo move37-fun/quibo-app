@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
@@ -26,6 +27,38 @@ const motor = proposal("shell", {
   confidence: "high",
   reason: "Fuel.",
 });
+
+/**
+ * A LOW-confidence materials group — the fixture Task 8's "Some" tests are
+ * built on. Low confidence is deliberate: `confirmGroup` below writes a
+ * `confirm_group` answer, and `decidingAnswer`/`effectiveCategory` key that
+ * question id on the proposal's OWN confidence, so the fixture and the helper
+ * must agree about which of `confirm_batch`/`confirm_group` is in play.
+ */
+const materials = proposal(
+  "travis perkins",
+  {
+    kind: "proposed",
+    category: "materials",
+    confidence: "low",
+    reason: "Builders' merchant.",
+  },
+  1_020_000,
+);
+
+/** A confirm_group answer accepting (or declining) a group under `category`. */
+function confirmGroup(
+  merchantKey: string,
+  accepted: boolean,
+  category: ExpenseCategoryId | null,
+): Answer {
+  return {
+    questionId: questionId("confirm_group", merchantKey),
+    kind: "confirm_group",
+    accepted,
+    category,
+  };
+}
 /**
  * The single-vehicle case, which is what almost every test below is about.
  *
@@ -164,6 +197,92 @@ describe("applyAnswers", () => {
       grossPence: 10_000,
       declaredSpentPence: null,
       privateUsePercent: 10,
+    });
+  });
+
+  it("claims only the declared work part of a partly-personal group", () => {
+    // Rich's "Some" answer: £10,200 found at builders' merchants, £7,860 of it for
+    // work. The claim is the declared part, and the basis records the gross so the
+    // customer can still check it against the lines they see.
+    const applied = applyAnswers(
+      [materials],
+      [
+        confirmGroup("travis perkins", true, "materials"),
+        {
+          questionId: questionId("group_work_amount", "travis perkins"),
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 786_000,
+        },
+      ],
+    );
+    const claim = applied.confirmed.find(
+      (c) => c.proposal.group.merchantKey === "travis perkins",
+    );
+    expect(claim?.claimablePence).toBe(786_000);
+    expect(claim?.basis?.grossPence).toBe(1_020_000);
+    expect(claim?.basis?.declaredSpentPence).toBe(786_000);
+  });
+
+  it("does not treat an absent work amount as zero", () => {
+    // ⚠️ Absent means PENDING. Reading it as zero would silently drop a real cost
+    // while the screen showed the group as answered.
+    const applied = applyAnswers(
+      [materials],
+      [confirmGroup("travis perkins", true, "materials")],
+    );
+    const claim = applied.confirmed.find(
+      (c) => c.proposal.group.merchantKey === "travis perkins",
+    );
+    expect(claim?.claimablePence).toBe(1_020_000);
+  });
+
+  it("reduces a claim ONCE when both a declared work amount and an apportionment answer exist for the same group, choosing the declared amount", () => {
+    // ⚠️ `claimFrom` would happily apply BOTH reductions in sequence — a double
+    // reduction that reconciles and under-claims. The form never renders both
+    // controls for one group, but nothing in the code stopped a future call
+    // site supplying both, so this pins the precedence: declared wins outright,
+    // and the apportionment answer is not even consulted.
+    const phone = proposal(
+      "vodafone",
+      {
+        kind: "proposed",
+        category: "phone_and_internet",
+        confidence: "high",
+        reason: "Mobile.",
+      },
+      10_000,
+    );
+    const applied = applyWith(
+      [phone],
+      [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: null,
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 10,
+        },
+        {
+          questionId: questionId("group_work_amount", "vodafone"),
+          kind: "group_work_amount",
+          merchantKey: "vodafone",
+          workPence: 8_000,
+        },
+      ],
+      actuals,
+    );
+    // NOT afterPrivateUse(8_000, 10) = 7_200 — a double reduction. The declared
+    // £8,000 IS the claim.
+    expect(applied.confirmed[0]?.claimablePence).toBe(8_000);
+    expect(applied.confirmed[0]?.basis).toEqual({
+      grossPence: 10_000,
+      declaredSpentPence: 8_000,
+      privateUsePercent: null,
     });
   });
 

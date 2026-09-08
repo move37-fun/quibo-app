@@ -140,10 +140,12 @@ export default async function QuestionsPage({
   // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
   // version returned the "checking" card here and rendered nothing else, which
   // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
-  // asks turnover_declared, use_of_home_hours, cis_materials_declared,
-  // disposal_proceeds and vehicle_roster UNCONDITIONALLY — none of them derive
-  // from a proposal — so blocking the runner stranded the subbie on questions
-  // they could have answered while their statements sat in the queue. It also
+  // asks turnover_declared, cis_materials_declared, disposal_proceeds and
+  // vehicle_roster UNCONDITIONALLY (use_of_home_hours left this set on 8 Sep
+  // 2026 — see questions.ts — and is reached through "Anything else?" instead)
+  // — none of them derive from a proposal — so blocking the runner stranded
+  // the subbie on questions they could have answered while their statements
+  // sat in the queue. It also
   // put this page in direct contradiction with app/dashboard/page.tsx, which
   // counts those same questions and offers "Answer them now": the overview's
   // count and the runner it links to must never disagree, and keeping the

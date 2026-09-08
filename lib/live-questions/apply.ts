@@ -127,7 +127,14 @@ function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
  *
  * `declaredSpentPence` is the CASH portion (null for every other claim), passed
  * in rather than looked up because only the caller's branch knows it came from a
- * `cash_withdrawal` answer.
+ * `cash_withdrawal` answer. It DOES combine with apportionment — see the £400
+ * withdrawn / £300 declared / 20% private use example on `ClaimBasis` — because
+ * a cash declaration and a private-use share answer two different questions.
+ *
+ * A declared WORK AMOUNT (`group_work_amount`, Rich's "Some" box) is different:
+ * it is looked up HERE rather than threaded through `declaredSpentPence`,
+ * because unlike cash it must NEVER also apply an apportionment on top — see
+ * `hasDeclaredWorkAmount` below.
  */
 function claimFrom(
   group: MerchantGroup,
@@ -136,9 +143,26 @@ function claimFrom(
   byId: ReadonlyMap<string, Answer>,
 ): { claimablePence: number; basis: ClaimBasis | null } {
   const basePence = declaredSpentPence ?? group.totalPence;
-  const apportion = expenseCategoryById(category)?.needsCustomerApportionment
-    ? byId.get(questionId("apportionment", group.merchantKey))
-    : undefined;
+
+  // ⚠️ PRECEDENCE, MADE EXPLICIT AND CHECKED DIRECTLY, not inferred from
+  // `declaredSpentPence` being non-null: a cash withdrawal's declared portion
+  // legitimately COMBINES with apportionment (both reductions on `ClaimBasis`
+  // exist for exactly that case), so gating on `declaredSpentPence` alone would
+  // also suppress apportionment for cash — wrong. A declared WORK AMOUNT is the
+  // one answer that must never also take an apportionment cut: `claimFrom`
+  // would otherwise happily double-reduce a group that has already been cut
+  // down to its business portion, and the result reconciles perfectly while
+  // under-claiming. The form never renders both controls for one group, but
+  // that is a presentation fact, not a guarantee this function could otherwise
+  // rely on.
+  const hasDeclaredWorkAmount =
+    byId.get(questionId("group_work_amount", group.merchantKey))?.kind ===
+    "group_work_amount";
+  const apportion =
+    !hasDeclaredWorkAmount &&
+    expenseCategoryById(category)?.needsCustomerApportionment
+      ? byId.get(questionId("apportionment", group.merchantKey))
+      : undefined;
   const privateUsePercent =
     apportion?.kind === "apportionment" ? apportion.privateUsePercent : null;
 
@@ -160,6 +184,22 @@ function claimFrom(
             privateUsePercent,
           },
   };
+}
+
+/**
+ * The work part the customer declared for an ordinary group, or null.
+ *
+ * Reuses `claimFrom`'s existing `declaredSpentPence` parameter — the same one
+ * cash withdrawals use — so a partial group is reduced by exactly the same
+ * arithmetic as every other claim. Null means ABSENT, which claims the whole
+ * group: the customer said "all for work" and gave no reduction.
+ */
+function declaredWorkPence(
+  group: MerchantGroup,
+  byId: ReadonlyMap<string, Answer>,
+): number | null {
+  const answer = byId.get(questionId("group_work_amount", group.merchantKey));
+  return answer?.kind === "group_work_amount" ? answer.workPence : null;
 }
 
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
@@ -392,9 +432,16 @@ export function applyAnswers(
       continue;
     }
 
-    // No declared portion on this path — a confirmed merchant group claims the
-    // whole group total, so the only reduction available is apportionment.
-    const { claimablePence, basis } = claimFrom(group, null, category, byId);
+    // The declared work part of a partly-personal group ("Some" of it was for
+    // work), or null when absent — which claims the whole group total, not
+    // zero. Apportionment remains the only OTHER reduction available, and
+    // `claimFrom`'s own precedence stops the two ever stacking.
+    const { claimablePence, basis } = claimFrom(
+      group,
+      declaredWorkPence(group, byId),
+      category,
+      byId,
+    );
 
     confirmed.push({
       proposal: asConfirmed(proposal, answer),

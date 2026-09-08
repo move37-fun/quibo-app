@@ -193,25 +193,27 @@ describe("/dashboard", () => {
   });
 
   it("N1 FIX: shows the CTA for the unconditional question even when nothing is categorised yet", async () => {
-    // buildQuestions asks use_of_home_hours unconditionally, with ZERO
-    // proposals (lib/live-questions/questions.ts) — before the fix,
+    // buildQuestions asks turnover_declared (among others) unconditionally,
+    // with ZERO proposals (lib/live-questions/questions.ts) — before the fix,
     // CaseOverview hid the CTA whenever proposalCount === 0, so a real
     // customer with an uncategorised (or clean) statement — every customer,
     // while EXPENSE_CATEGORISE_ENABLED defaults off — was told there was
-    // nothing to answer while this one question sat unreachable.
+    // nothing to answer while these questions sat unreachable.
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await DashboardPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // FIVE unconditional questions with zero proposals: use_of_home_hours,
-    // turnover_declared, cis_materials_declared, disposal_proceeds and — since
-    // 2026-08-25 — vehicle_roster. None can be answered by a bank line: a sale
-    // is money IN, so the categoriser never sees it; the CIS materials figure is
-    // on paper we never read; and a vehicle bought or run in cash leaves no
-    // merchant group at all, which is exactly why the roster stopped being gated
-    // on categorised motor spend.
-    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
+    // FOUR unconditional questions with zero proposals: turnover_declared,
+    // cis_materials_declared, disposal_proceeds and — since 2026-08-25 —
+    // vehicle_roster. (use_of_home_hours left this unconditional set on 8 Sep
+    // 2026 — see questions.ts — and is now reached through "Anything else?".)
+    // None of the four can be answered by a bank line: a sale is money IN, so
+    // the categoriser never sees it; the CIS materials figure is on paper we
+    // never read; and a vehicle bought or run in cash leaves no merchant group
+    // at all, which is exactly why the roster stopped being gated on
+    // categorised motor spend.
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -273,7 +275,7 @@ describe("/dashboard", () => {
     // yet parsed/categorised, so loadCaseProposals says `awaiting_processing`.
     //
     // This page deliberately does NOT special-case that — `proposals` falls
-    // through to [] and buildQuestions asks the five unconditional questions,
+    // through to [] and buildQuestions asks the four unconditional questions,
     // none of which derives from a proposal. The invariant documented on this
     // page (the count and the runner it links to must never disagree) is held
     // on the OTHER side: app/dashboard/questions/page.tsx renders the runner in
@@ -285,7 +287,7 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -304,11 +306,12 @@ describe("/dashboard", () => {
     });
     render(element);
     // buildQuestions([proposal], [], null) => confirm_batch +
-    // use_of_home_hours + turnover_declared + cis_materials_declared +
-    // disposal_proceeds + vehicle_roster = 6. The roster joined the
-    // unconditional set on 2026-08-25; this proposal is a builders' merchant,
-    // so there is no motor spend and the roster is offered with a way out.
-    expect(screen.getByText(/6 questions waiting for you/i)).toBeTruthy();
+    // turnover_declared + cis_materials_declared + disposal_proceeds +
+    // vehicle_roster = 5. The roster joined the unconditional set on
+    // 2026-08-25; this proposal is a builders' merchant, so there is no motor
+    // spend and the roster is offered with a way out. (use_of_home_hours left
+    // the unconditional set on 8 Sep 2026 — see questions.ts.)
+    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
