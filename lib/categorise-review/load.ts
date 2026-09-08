@@ -123,12 +123,17 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
     candidateLinesForVerdict(verdict, resolveSourceIndex),
   );
 
-  // Money in has no analogue on a credit-card statement — a card has no income
-  // column, only purchases and payments — so the review's money-in lines can
-  // only ever come from the BANK chain. A batch with no bank statements at all
-  // (card-only) simply contributes none.
+  // Money-in has no analogue on a credit-card statement, so it can only ever come
+  // from the BANK chain. A batch with no bank statements at all (card-only) simply
+  // contributes none.
   const bankStatements =
     verdict.chains.find((chain) => chain.source === "bank")?.statements ?? [];
+  // A card statement's own OUT-OF-SCOPE column: payments/credits, not spend, but
+  // (unlike bank money-in before this fix) previously invisible on this screen
+  // altogether. A batch with no card statements simply contributes none.
+  const cardStatements =
+    verdict.chains.find((chain) => chain.source === "credit_card")
+      ?.statements ?? [];
 
   const proposalRows = await getProposalsForBatch(batchId);
   if (proposalRows === null) return { kind: "unavailable" };
@@ -139,10 +144,13 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
       groups,
       proposalRows,
       resolveSourceIndex,
-      // The reconciled BANK statements are the ONLY source of the money-in
-      // lines — `groupCandidates` has already discarded every spend line by
-      // this point, and a card statement has no money-in concept at all.
+      // The reconciled BANK statements are the source of the money-in lines —
+      // `groupCandidates` has already discarded every spend line by this point.
       statements: bankStatements,
+      // The reconciled CARD statements are the source of the payment/credit
+      // lines — see buildCategoriseReview's own doc for why these must render
+      // as `income` lines without ever becoming claimable spend.
+      cardStatements,
     }),
   };
 }
