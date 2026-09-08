@@ -959,3 +959,75 @@ describe("POST /api/dashboard/answers", () => {
     expect(body.ok).not.toBe(true);
   });
 });
+
+describe("isValidAnswer — the new expense-form kinds", () => {
+  // Reached through the route, since isValidAnswer is module-private.
+  async function post(answer: unknown) {
+    return await POST(
+      new Request("http://localhost/api/dashboard/answers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leadId: "lead-1", answer }),
+      }),
+    );
+  }
+
+  it("accepts a group work amount in whole pence", async () => {
+    const res = await post({
+      questionId: "group_work_amount:travis perkins",
+      kind: "group_work_amount",
+      merchantKey: "travis perkins",
+      workPence: 786_000,
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("refuses a fractional or negative group work amount", async () => {
+    for (const workPence of [1.5, -1]) {
+      const res = await post({
+        questionId: "group_work_amount:travis perkins",
+        kind: "group_work_amount",
+        merchantKey: "travis perkins",
+        workPence,
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("accepts additional expense rows and an empty list", async () => {
+    for (const items of [[], [{ label: "Site radio", workPence: 4_500 }]]) {
+      const res = await post({
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items,
+      });
+      expect(res.status).toBe(201);
+    }
+  });
+
+  it("refuses an additional expense row with no label", async () => {
+    const res = await post({
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [{ label: "  ", workPence: 4_500 }],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  // ⚠️ The drafts must NOT be accepted as answers. They carry a WORK-use
+  // percentage, and everything downstream stores PRIVATE use — storing one where
+  // a private-use percentage belongs is the four-fold under-claim.
+  // isValidAnswer returns false for them exactly as it does for vehicle_roster;
+  // the route converts them separately.
+  it("refuses a work-use draft as if it were an answer", async () => {
+    const res = await post({
+      questionId: "apportionment:vodafone",
+      kind: "apportionment_work_use",
+      merchantKey: "vodafone",
+      workUsePercent: 70,
+    });
+    // Rejected by isValidAnswer, then accepted by the draft path in Task 13.
+    // Until that task lands this is a 400, which is the safe direction.
+    expect(res.status).toBe(400);
+  });
+});

@@ -258,6 +258,37 @@ function isValidAnswer(value: unknown): value is Answer {
     // `default` and is REJECTED rather than stored — the right direction, since
     // an acknowledged-only answer mints no claim and would leave the spend
     // neither claimed nor excluded.
+    // Integer pence, never nullable — a blank box is an ABSENT answer, which is
+    // still pending. Accepting null here would let "I don't know" be stored as a
+    // decided figure. No upper bound against the group total at this layer: the
+    // shape check cannot see the group, so Task 13's visibility-and-bounds check
+    // owns that.
+    case "group_work_amount":
+      return (
+        isNonEmptyString(v.merchantKey) && isNonNegativeInteger(v.workPence)
+      );
+    // An EMPTY array is valid and is how the card is closed. Each row needs a
+    // non-blank label and whole pence — item and work cost are enough to save.
+    case "additional_expenses":
+      return (
+        Array.isArray(v.items) &&
+        v.items.every(
+          (row: unknown) =>
+            typeof row === "object" &&
+            row !== null &&
+            isNonEmptyString((row as Record<string, unknown>).label) &&
+            ((row as Record<string, unknown>).label as string).trim().length >
+              0 &&
+            isNonNegativeInteger((row as Record<string, unknown>).workPence),
+        )
+      );
+    // Not accepted here, exactly like `vehicle_roster` above: these carry a
+    // WORK-use percentage and are converted to private use by the route before
+    // anything is stored. Accepting one as an answer would store 80 where 20
+    // belongs — a four-fold under-claim that errors nowhere.
+    case "apportionment_work_use":
+    case "vehicle_work_use":
+      return false;
     default:
       return false;
   }
