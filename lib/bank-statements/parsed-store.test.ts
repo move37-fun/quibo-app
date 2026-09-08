@@ -37,6 +37,7 @@ describe("buildParsedStatementInsert", () => {
       filePath: "l1/b1/jan.pdf",
       outcome: "reconciled",
       reconCode: null,
+      sourceType: "bank",
       detail: null,
       parsed: emptyParsedStatement,
       model: "claude-opus-5",
@@ -45,17 +46,22 @@ describe("buildParsedStatementInsert", () => {
     expect(row.batch_id).toBe("b1");
     expect(row.outcome).toBe("reconciled");
     expect(row.recon_code).toBeNull();
+    expect(row.source_type).toBe("bank");
     expect(row.model).toBe("claude-opus-5");
     expect(row.usage).toEqual({ inputTokens: 10, outputTokens: 2 });
   });
 
-  it("carries the recon code and detail on a failure", () => {
+  it("carries the recon code and detail on a failure, for the credit-card family too", () => {
+    // sourceType: "credit_card" here (rather than repeating "bank") is what proves
+    // buildParsedStatementInsert carries EITHER value of the CHECK constraint through
+    // to the insert payload, not just the default.
     const row = buildParsedStatementInsert({
       batchId: "b1",
       leadId: null,
       filePath: "l1/b1/mar.pdf",
       outcome: "failed",
       reconCode: "balance_mismatch",
+      sourceType: "credit_card",
       detail: "Discrepancy of 4250 pence",
       parsed: null,
       model: "claude-opus-5",
@@ -63,6 +69,7 @@ describe("buildParsedStatementInsert", () => {
     });
     expect(row.outcome).toBe("failed");
     expect(row.recon_code).toBe("balance_mismatch");
+    expect(row.source_type).toBe("credit_card");
     expect(row.detail).toBe("Discrepancy of 4250 pence");
     expect(row.lead_id).toBeNull();
   });
@@ -75,6 +82,7 @@ describe("buildParsedStatementInsert", () => {
       filePath: "p",
       outcome: "reconciled",
       reconCode: null,
+      sourceType: "bank",
       detail: null,
       parsed: emptyParsedStatement,
       model: "claude-opus-5",
@@ -130,7 +138,10 @@ describe("getParsedStatementsForBatch", () => {
     expect(rows).toEqual([]);
   });
 
-  it("maps snake_case columns to the domain shape, oldest first", async () => {
+  it("maps snake_case columns to the domain shape, oldest first, including source_type", async () => {
+    // "credit_card" here (not "bank") is what proves the READ side actually
+    // carries the column through, rather than merely matching a coincidental
+    // default.
     mockGetClient.mockReturnValue(
       fakeClient({
         data: [
@@ -140,6 +151,7 @@ describe("getParsedStatementsForBatch", () => {
             file_path: "l1/b1/jan.pdf",
             outcome: "reconciled",
             recon_code: null,
+            source_type: "credit_card",
             detail: null,
             parsed: emptyParsedStatement,
             model: "claude-opus-5",
@@ -161,6 +173,7 @@ describe("getParsedStatementsForBatch", () => {
       filePath: "l1/b1/jan.pdf",
       outcome: "reconciled",
       reconCode: null,
+      sourceType: "credit_card",
       detail: null,
       parsed: emptyParsedStatement,
       model: "claude-opus-5",

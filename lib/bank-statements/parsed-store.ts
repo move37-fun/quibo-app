@@ -23,6 +23,13 @@
 import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
+/**
+ * Which document family a row came from. Mirrors the `source_type` CHECK
+ * constraint (see the migration) exactly, so an invalid string is a compile
+ * error here rather than a constraint violation at insert time.
+ */
+export type StatementSourceType = "bank" | "credit_card";
+
 export interface ParsedStatementRow {
   batchId: string;
   leadId: string | null;
@@ -30,6 +37,13 @@ export interface ParsedStatementRow {
   outcome: "reconciled" | "failed";
   /** BankReconCode when the gate failed, or a transport-stage reason. */
   reconCode: string | null;
+  /**
+   * Which document family this row is. NEVER inferred from `parsed`'s shape —
+   * every caller states it explicitly, because a future reader (the family
+   * discriminator Task 5 wires through) must be able to trust it even when a
+   * distinguishing field on the payload itself failed to parse.
+   */
+  sourceType: StatementSourceType;
   /**
    * Operator-facing diagnostic. MAY contain a transcribed figure — a balance-mismatch
    * issue names the printed closing balance, and the route stores that string verbatim.
@@ -59,6 +73,7 @@ export function buildParsedStatementInsert(
     file_path: row.filePath,
     outcome: row.outcome,
     recon_code: row.reconCode,
+    source_type: row.sourceType,
     detail: row.detail,
     parsed: row.parsed,
     model: row.model,
@@ -162,7 +177,7 @@ export async function getParsedStatementsForBatch(
     const { data, error } = await svc
       .from("parsed_statements")
       .select(
-        "batch_id, lead_id, file_path, outcome, recon_code, detail, parsed, model, usage, parsed_at",
+        "batch_id, lead_id, file_path, outcome, recon_code, source_type, detail, parsed, model, usage, parsed_at",
       )
       .eq("batch_id", batchId)
       .order("parsed_at", { ascending: true });
@@ -179,6 +194,7 @@ export async function getParsedStatementsForBatch(
       filePath: row.file_path,
       outcome: row.outcome as "reconciled" | "failed",
       reconCode: row.recon_code,
+      sourceType: row.source_type as StatementSourceType,
       detail: row.detail,
       parsed: row.parsed as ParsedBankStatement | null,
       model: row.model,

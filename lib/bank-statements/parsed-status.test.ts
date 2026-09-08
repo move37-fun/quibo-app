@@ -47,6 +47,9 @@ function row(over: Partial<ParsedStatementRecord>): ParsedStatementRecord {
     filePath: "l1/jan.pdf",
     outcome: "reconciled",
     reconCode: null,
+    // Every fixture here is a bank statement — matches the column's own default,
+    // which exists precisely because every row predating this branch was one.
+    sourceType: "bank",
     detail: null,
     parsed: null,
     model: "m",
