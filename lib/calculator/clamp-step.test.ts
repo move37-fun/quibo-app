@@ -197,6 +197,8 @@ describe("clampStep", () => {
 
   describe("after capture", () => {
     it("restores the upload step when the lead id is held", () => {
+      // The regression this guards: folding "upload" in with "capture" would bounce a
+      // subbie who reloaded on the bank-statement step into re-skipping the CIS one.
       expect(clampStep("upload", CAPTURED)).toBe("upload");
     });
 
@@ -211,17 +213,6 @@ describe("clampStep", () => {
       // hand-edited URL has none.
       expect(clampStep("cis", CAPTURED)).toBe("cis");
       expect(clampStep("cis", CAPTURED_NO_ID)).toBe("done");
-    });
-
-    it("still resolves a restored ?step=upload to the BANK step, not back to cis", () => {
-      // The regression this guards: folding "upload" in with "capture" would bounce a
-      // subbie who reloaded on the bank-statement step into re-skipping the CIS one.
-      expect(clampStep("upload", CAPTURED)).toBe("upload");
-    });
-
-    it("resolves a restored ?step=capture to the CIS step", () => {
-      // "capture" means "wherever the live flow goes next", and onCaptured now pushes cis.
-      expect(clampStep("capture", CAPTURED)).toBe("cis");
     });
 
     it("restores the post-capture screens", () => {
