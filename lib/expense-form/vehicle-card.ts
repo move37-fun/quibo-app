@@ -15,10 +15,19 @@
  * 6. An existing vehicle record
  * 7. A customer-declared vehicle cost
  *
- * The first six all reach us as `motor_and_fuel` proposals — our categoriser
- * does not distinguish fuel from a garage bill, and it does not need to: any
- * one of them triggers the section. The seventh is an existing vehicle record,
- * which triggers it with no motor spend at all.
+ * Signals 1–5 — fuel; garage, repairs, servicing or MOT; insurance, vehicle tax
+ * or breakdown cover; rental; purchase or finance — all reach us as `motor_and_fuel`
+ * proposals. Our categoriser does not distinguish a fuel receipt from a garage bill,
+ * and does not need to: any one of them triggers the section.
+ *
+ * Signal 6, an existing vehicle record, arrives as a `knownVehicles` row and
+ * triggers the section with no motor spend at all.
+ *
+ * Signal 7, a customer-declared vehicle cost, is deliberately not detected by
+ * this predicate. A cost the subbie raises that we never found reaches the return
+ * through the "Anything else?" card instead — the same route home working takes.
+ * Trying to detect it here would be circular: the subbie can only declare a vehicle
+ * cost on a vehicle section they have already been shown.
  *
  * Rich is explicit about why this is a disjunction: "absence of a garage bill
  * alone does not establish absence of vehicle costs". A fuel-only subbie still
