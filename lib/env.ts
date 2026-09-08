@@ -149,13 +149,26 @@ export interface AppEnv {
   TWILIO_SMS_FROM?: string;
   /**
    * Twilio Content SID (HX…) of the APPROVED WhatsApp template the Facebook
-   * lead-form automation sends: "{{1}}, here's your Quibo upload link: {{2}}".
+   * lead-form automation sends when it has NO refund figure to quote:
+   * "{{1}}, here's your Quibo upload link: {{2}}".
    * NON-secret, but per environment — a Content SID is approved against one
    * WhatsApp Business account, so staging and production do not share one.
    * Absent ⇒ the intake still captures the lead and mints the link, and only
    * the send fails (see config/lead-form.ts).
    */
   LEAD_FORM_TEMPLATE_SID?: string;
+  /**
+   * Twilio Content SID (HX…) of the approved lead-form template that QUOTES THE
+   * REFUND RANGE — three variables: {{1}} first name, {{2}} the range, {{3}} the
+   * tokenised estimate link. NON-secret, per environment, same WABA caveat as
+   * LEAD_FORM_TEMPLATE_SID above.
+   *
+   * ⚠️ ABSENT IS THE DEFAULT AND THE SAFE STATE: every lead then falls through to
+   * LEAD_FORM_TEMPLATE_SID and no message quotes a figure. Only set this to a
+   * THREE-variable template — pointing it at the two-variable SID would render
+   * the link into the amount placeholder ("owed a CIS refund of £https://…").
+   */
+  LEAD_FORM_ESTIMATE_TEMPLATE_SID?: string;
   /**
    * Plaid application client id — the PRIMARY bank-feed provider. NON-secret, but
    * still set per environment (sandbox and production credentials differ). Absent ⇒

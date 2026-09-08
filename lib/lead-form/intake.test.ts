@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
+import { formatGBP } from "@/lib/format";
 import { IMPORTED_PRODUCT } from "@/lib/leads/cohort-import";
 
 /**
@@ -29,6 +31,12 @@ const h = vi.hoisted(() => ({
   logAdminAction: vi.fn(),
   sendWhatsAppTemplate: vi.fn(),
   templateSid: "HX_intake" as string | undefined,
+  /**
+   * The three-variable template that quotes a refund range. UNDEFINED BY DEFAULT, so
+   * every test that does not opt in asserts the pre-routing behaviour — which is what
+   * pins the guarantee that an unset LEAD_FORM_ESTIMATE_TEMPLATE_SID changes nothing.
+   */
+  estimateTemplateSid: undefined as string | undefined,
   /** Rows the shared opt-in lookup sees — the real filter and merge run over them. */
   leadRows: [] as {
     id: string;
@@ -67,6 +75,7 @@ vi.mock("@/lib/whatsapp/send", () => ({
 }));
 vi.mock("@/config/lead-form", () => ({
   intakeTemplateSid: () => h.templateSid,
+  estimateTemplateSid: () => h.estimateTemplateSid,
 }));
 // Only the CLIENT is faked: whatsAppOptInFor and whatsAppSendAllowed run for real, so
 // the decline-wins merge is actually exercised rather than assumed.
@@ -121,6 +130,7 @@ beforeEach(() => {
   h.env = { BASE_URL: "https://quibo.co.uk" };
   h.account = { ok: true, userId: "user-1" };
   h.templateSid = "HX_intake";
+  h.estimateTemplateSid = undefined;
   h.save.mockReset().mockResolvedValue({ ok: true, id: LEAD_ID });
   h.createUploadLink.mockReset().mockResolvedValue({ ok: true, link: LINK });
   h.logAdminAction.mockReset().mockResolvedValue(true);
@@ -619,5 +629,83 @@ describe("runLeadFormIntake — which link is sent", () => {
       via: "lead_form_automation",
     });
     expect(JSON.stringify(minted)).not.toContain("tok-1");
+  });
+});
+
+/**
+ * The routing driven through the real sequence, with the real engine behind it — the
+ * per-outcome mapping is unit-tested in lib/lead-form/intake-template.test.ts, so what
+ * these add is that `declaredMonthlyPay` actually reaches it and that the chosen
+ * template (not the configured default) is what gets sent and audited.
+ */
+describe("runLeadFormIntake — which template is sent", () => {
+  const ESTIMATE_LINK = "https://quibo.co.uk/estimate/tok-1";
+
+  beforeEach(() => {
+    h.createUploadLink.mockResolvedValue({
+      ok: true,
+      link: LINK,
+      token: "tok-1",
+    });
+    // Opt IN to the range-quoting template; every other test leaves it unset.
+    h.estimateTemplateSid = "HX_estimate";
+  });
+
+  it("quotes the calculated range when the declared pay produces one", async () => {
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
+
+    // Derived from the engine, never hardcoded: this is the same call the estimate
+    // page makes, so the assertion breaks if the two ever stop agreeing.
+    const outcome = declaredEstimateFrom("3000");
+    if (outcome.kind !== "estimate") throw new Error("fixture must estimate");
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_estimate",
+      {
+        "1": "Dave",
+        "2": `${formatGBP(outcome.estimate.low)} – ${formatGBP(outcome.estimate.high)}`,
+        "3": ESTIMATE_LINK,
+      },
+    );
+  });
+
+  it("keeps the figure-free template for a VAT-gated lead", async () => {
+    // £6,000/month is the £90k threshold — out of scope for a self-serve figure. They
+    // still get a message, and still get the estimate link, because the page they land
+    // on is what shows them the gate and offers a human.
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 6000 });
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_intake",
+      { "1": "Dave", "2": ESTIMATE_LINK },
+    );
+  });
+
+  it("keeps the figure-free template and the upload link when the form never asked", async () => {
+    await runLeadFormIntake(input);
+
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_intake",
+      { "1": "Dave", "2": LINK },
+    );
+  });
+
+  it("audits the template that actually went out, not the configured default", async () => {
+    // With two possible templates the audit row's `templateSid` is the only durable
+    // record of whether this subbie was quoted a figure — sendAuditMetadata stores the
+    // body's LENGTH and never its text.
+    await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
+
+    const sent = h.logAdminAction.mock.calls
+      .map(
+        ([entry]) =>
+          entry as { action?: string; metadata?: Record<string, unknown> },
+      )
+      .find((entry) => entry.action === "message_sent");
+
+    expect(sent?.metadata?.templateSid).toBe("HX_estimate");
   });
 });
