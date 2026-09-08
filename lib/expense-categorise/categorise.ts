@@ -20,6 +20,7 @@ import {
   extractJsonObject,
 } from "@/lib/statement-parse/protocol";
 import type { ParseResult } from "@/lib/statement-parse/types";
+import { matchCardBillPayment } from "./card-bill-payment";
 import type { MerchantGroup, Proposal } from "./types";
 import { asProposal } from "./types";
 
@@ -173,8 +174,14 @@ export function categoriseGroups(
       };
     }
 
-    // Deny list first, so confidence cannot override it.
-    const denied = matchNeverAllowable(group);
+    // Deny list first, so confidence cannot override it. Two lists checked as
+    // one gate: Aaron's regulated `NEVER_ALLOWABLE` content, and — since
+    // card-statement intake landed — his ruling that a bill payment settling a
+    // credit card is not a business cost at all (see card-bill-payment.ts for
+    // why that ruling is a dedicated matcher rather than more entries here).
+    // Both emit the same `never_allowable` outcome, so nothing downstream needs
+    // to tell them apart.
+    const denied = matchNeverAllowable(group) ?? matchCardBillPayment(group);
     if (denied !== null) {
       proposals.push(
         asProposal({
