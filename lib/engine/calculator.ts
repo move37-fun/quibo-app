@@ -195,10 +195,15 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
   // different band table. Class 4 NIC and the personal allowance are reserved
   // UK-wide, so only this one line is region-aware.
   const region = input.region ?? DEFAULT_TAX_REGION;
-  const incomeTax = incomeTaxOn(
-    atLeastZero(profit - PERSONAL_ALLOWANCE),
-    region,
-  );
+  // Named rather than inlined into the `incomeTaxOn` call because it is also
+  // reported on the breakdown: the result panel shows the allowance as its own
+  // row, and deriving it a second time in the JSX would put a tax rule in the
+  // view layer where it could drift from this one.
+  const taxableIncome = atLeastZero(profit - PERSONAL_ALLOWANCE);
+  const incomeTax = incomeTaxOn(taxableIncome, region);
+  // NB: Class 4 NIC is charged on `profit`, NOT on `taxableIncome` — its bands
+  // carry their own lower profits limit. Passing the post-allowance figure here
+  // would deduct the allowance twice and under-state the NIC.
   const class4Nic = class4NicOn(profit);
   const taxDue = incomeTax + class4Nic;
   const refund = cisDeducted - taxDue;
@@ -218,6 +223,8 @@ export function calculateRefund(input: RefundInput): RefundEstimate {
       expenses: roundPounds(expenses),
       profit: roundPounds(profit),
       region,
+      personalAllowance: roundPounds(PERSONAL_ALLOWANCE),
+      taxableIncome: roundPounds(taxableIncome),
       incomeTax: roundPounds(incomeTax),
       class4Nic: roundPounds(class4Nic),
       taxDue: roundPounds(taxDue),

@@ -32,6 +32,8 @@ function estimateWith(
     expenses: 6_600,
     profit: 23_400,
     region: "rest_of_uk",
+    personalAllowance: 12570,
+    taxableIncome: 10830,
     incomeTax: 0,
     class4Nic: 0,
     taxDue: 0,

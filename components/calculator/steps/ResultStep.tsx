@@ -124,7 +124,24 @@ function ResultStep({
           />
         )}
         <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
+        {/* THE ALLOWANCE IS SHOWN, NOT IMPLIED. This row used to read "Taxable
+            profit £32,400" with no allowance line, so the panel looked like we
+            had taxed the whole profit and forgotten everyone's £12,570 (James,
+            8 Sep 2026, reading it as a fundamental error). We hadn't — income
+            tax has always been charged on profit − allowance — but a figure the
+            subbie can't see is a figure they can't check, and this is the screen
+            whose entire job is to be believed. Both figures come off the
+            breakdown rather than being re-derived here, so the £12,570 stays in
+            config/tax-rates.ts and cannot drift from the engine's. */}
+        <Row label="Profit" value={formatGBP(breakdown.profit)} />
+        <Row
+          label="Tax-free allowance"
+          value={`−${formatGBP(breakdown.personalAllowance)}`}
+        />
+        <Row
+          label="Taxable income"
+          value={formatGBP(breakdown.taxableIncome)}
+        />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
         <Row
@@ -135,10 +152,18 @@ function ResultStep({
 
       {/* Shows our working for the one row the subbie did not type. Rendered only
           when the monthly figure parses, so a restored session that somehow lacks
-          it degrades to silence rather than to "from £NaN a month". */}
+          it degrades to silence rather than to "from £NaN a month".
+
+          ⚠️ "AFTER CIS came off", not before: `monthlyNet` is the figure the subbie
+          typed, which is pay AS RECEIVED — the contractor's 20% has already gone.
+          It said "before" until 8 Sep 2026 (James), which described the grossed-up
+          annual figure in the row above, not this one. EstimatePanel's version of
+          this sentence names `totalPaidBeforeDeductions` and so correctly says
+          "before" — the two captions are about different figures and must not be
+          made to match. */}
       {monthlyNet !== null && (
         <p className="text-muted-foreground mt-2 text-xs">
-          Worked out from {formatGBP(monthlyNet)} a month, before CIS came off.
+          Worked out from {formatGBP(monthlyNet)} a month, after CIS came off.
           Not right? Edit your numbers below.
         </p>
       )}

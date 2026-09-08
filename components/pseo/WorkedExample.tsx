@@ -63,7 +63,20 @@ function SignedOffExample({ trade }: { trade: Trade }) {
           label="Expenses (trade avg)"
           value={formatGBP(breakdown.expenses)}
         />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
+        {/* Same three rows as the calculator's result panel, for the same reason:
+            "Taxable profit" alone read as though no personal allowance had been
+            given (James, 8 Sep 2026). Keep the two surfaces telling one story —
+            this is the public page a subbie sees BEFORE they trust us with a
+            figure. */}
+        <Row label="Profit" value={formatGBP(breakdown.profit)} />
+        <Row
+          label="Tax-free allowance"
+          value={`−${formatGBP(breakdown.personalAllowance)}`}
+        />
+        <Row
+          label="Taxable income"
+          value={formatGBP(breakdown.taxableIncome)}
+        />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
         <Row
