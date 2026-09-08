@@ -2,7 +2,12 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fileInputIn, pdf, pick } from "../../test/stubs/file-picker";
+import {
+  fileInputIn,
+  listedNames,
+  pdf,
+  pick,
+} from "../../test/stubs/file-picker";
 import { CisStatementUploadForm } from "./CisStatementUploadForm";
 
 const onDone = vi.fn();
@@ -10,17 +15,21 @@ const onSkip = vi.fn();
 
 afterEach(cleanup);
 
-/** Render and return the one file input, as both upload-form tests do. */
-function renderForm() {
-  const { container } = render(
+/** The rendered container, for the tests that need the drop box as well as the input. */
+function renderIn() {
+  return render(
     <CisStatementUploadForm
       leadId="lead-1"
       sessionId="sid-1"
       onDone={onDone}
       onSkip={onSkip}
     />,
-  );
-  return fileInputIn(container);
+  ).container;
+}
+
+/** Render and return the one file input, as both upload-form tests do. */
+function renderForm() {
+  return fileInputIn(renderIn());
 }
 
 beforeEach(() => {
@@ -40,6 +49,20 @@ describe("CisStatementUploadForm", () => {
     // A subbie who has never filed does not recognise the term.
     renderForm();
     expect(screen.getByText(/deduction/i)).toBeTruthy();
+  });
+
+  it("takes statements dropped on the box, not only picked ones", () => {
+    // The wiring test for the dropzone that replaced the stock file input: a drop
+    // has to reach the same `useSelectedFiles` instance the picker does, or it
+    // would look accepted and send nothing.
+    // The box is the label WRAPPING the input, so it is reached from the input —
+    // FormControl's data-slot rides the input, not the box (see FileDropzone).
+    const box = fileInputIn(renderIn()).closest("label");
+    if (!box) throw new Error("no drop box rendered");
+
+    fireEvent.drop(box, { dataTransfer: { files: [pdf("cis-april.pdf")] } });
+
+    expect(listedNames()).toEqual(["cis-april.pdf"]);
   });
 
   it("offers a way to skip", () => {
