@@ -54,6 +54,21 @@ export async function POST(request: Request) {
   }
 
   const consent = asString(form.get("consent")) === "true";
+  // Checked here, BEFORE reading any file bytes into memory, alongside the cheap
+  // file-shape pre-check below — the store rejects an unticked box too, but only
+  // after the full payload has already been buffered. Without this, a consent=false
+  // post carrying tens of megabytes of files would buffer all of it for nothing in a
+  // 128MB Worker. Message kept identical to the store's so the customer sees no
+  // difference between the two rejection points.
+  if (!consent) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Please tick the box so we can store and check your statements.",
+      },
+      { status: 400 },
+    );
+  }
 
   const fileEntries = form
     .getAll("files")
@@ -94,7 +109,12 @@ export async function POST(request: Request) {
 
   // Ops alert only on success, and only after the files are actually stored — a
   // "documents received" text for a failed upload sends someone looking for nothing.
-  if (result.ok) await notifyOpsDocumentsReceived(leadId, "cis");
+  // The .catch() is belt-and-braces so a violation of notifyOpsDocumentsReceived's
+  // never-rejects contract can never turn this already-successful upload into a
+  // failed response — mirrors the identical guard on the identity-bearing submit
+  // route (app/api/cis-documents/submit/route.ts).
+  if (result.ok)
+    await notifyOpsDocumentsReceived(leadId, "cis").catch(() => {});
 
   // Most non-ok results are client-correctable (bad files, session mismatch), so 400.
   return NextResponse.json(result, { status: result.ok ? 201 : 400 });

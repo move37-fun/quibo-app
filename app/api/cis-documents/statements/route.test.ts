@@ -88,4 +88,21 @@ describe("POST /api/cis-documents/statements", () => {
     expect(res.status).toBe(400);
     expect(h.notify).not.toHaveBeenCalled();
   });
+
+  it("still returns 201 when the ops alert rejects — a failed alert must never turn an already-successful upload into a failed response", async () => {
+    h.notify.mockRejectedValueOnce(new Error("twilio down"));
+    const res = await POST(req(valid, [pdf()]));
+    expect(res.status).toBe(201);
+  });
+
+  it("refuses an unticked consent box WITHOUT reading any file bytes, and reaches neither the store nor ops", async () => {
+    const res = await POST(req({ ...valid, consent: "false" }, [pdf()]));
+    const body = await res.json();
+    expect(res.status).toBe(400);
+    expect(body.error).toBe(
+      "Please tick the box so we can store and check your statements.",
+    );
+    expect(h.recordStatements).not.toHaveBeenCalled();
+    expect(h.notify).not.toHaveBeenCalled();
+  });
 });
