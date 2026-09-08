@@ -1,10 +1,13 @@
 /**
  * Domain types for statement parsing and the reconciliation gate.
  *
- * Two document families, two gates, one shared vocabulary:
+ * Three document families, three gates, one shared vocabulary:
  *   - a BANK statement reconciles on its running balance;
  *   - a CIS payment-and-deduction statement has no running balance, so it
- *     reconciles on the two arithmetic identities printed on its face.
+ *     reconciles on the two arithmetic identities printed on its face;
+ *   - a CREDIT-CARD statement reconciles on its own running balance too, but
+ *     the identity is INVERTED relative to the bank one — see the warning on
+ *     `ParsedCardTransaction`.
  *
  * Every money field is `Pence` (exact integer) — see money.ts for why nothing
  * here is a pounds-and-pence float.
@@ -69,6 +72,57 @@ export interface ParsedBankStatement {
   closingBalancePence: Pence | null;
   transactions: ParsedBankTransaction[];
   unreadable: UnreadableNote[];
+}
+
+/**
+ * One transcribed credit-card statement line.
+ *
+ * ⚠️ THE MONEY FIELDS ARE DELIBERATELY NOT NAMED `moneyIn` / `moneyOut`, AND
+ * RENAMING THEM RE-OPENS A DEFECT THAT RECONCILES PERFECTLY.
+ *
+ * A bank statement's identity is `opening + moneyIn − moneyOut = closing`. A
+ * card's is `previous + purchases − payments = new`. The two are INVERTED: on a
+ * card, a purchase increases what is owed. Map a card's two printed columns onto
+ * the bank field names and the arithmetic still closes — while recording every
+ * material purchase as INCOME and the card bill payment as the EXPENSE. It would
+ * earn the `Reconciled` brand, which exists to stop exactly that.
+ *
+ * Distinct names make the wrong reading a type error instead of a convention
+ * somebody has to remember.
+ */
+export interface ParsedCardTransaction {
+  /**
+   * The PURCHASE date as printed — Aaron's ruling of 2026-09-04, thread "Two
+   * quick ones — monthly pay, and credit cards". NEVER the posting date, and
+   * never inferred: a line showing only a posting date goes in `unreadable`.
+   */
+  date: string;
+  /** Narrative exactly as printed. */
+  description: string;
+  /** A purchase or charge. Increases what is owed. Unsigned, or null. */
+  purchasePence: Pence | null;
+  /**
+   * A payment or refund. Reduces what is owed. Unsigned, or null.
+   *
+   * NEVER AN EXPENSE. Aaron: "The repayment of the credit card is just settling
+   * the credit card liability." `candidateLinesFromCard` emits nothing for these.
+   */
+  paymentOrCreditPence: Pence | null;
+}
+
+/** One credit-card statement, transcribed. Nothing here is computed. */
+export interface ParsedCardStatement {
+  /** Card label as printed, e.g. "Barclaycard Platinum". */
+  cardLabel: string | null;
+  /** Statement period, ISO dates. Needed to order a chain — see reconcileCardBatch. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** Balance brought forward, as printed. */
+  previousBalancePence: Pence | null;
+  /** Balance carried forward, as printed. */
+  newBalancePence: Pence | null;
+  transactions: readonly ParsedCardTransaction[];
+  unreadable: readonly UnreadableNote[];
 }
 
 /**
@@ -162,6 +216,15 @@ export type CisReconCode =
   | "missing_figures"
   /** The model declared a gap. */
   | "declared_unreadable";
+
+/** Why a credit-card statement failed its own balance gate. */
+export type CardReconCode =
+  /** previous + purchases − payments ≠ new. Carries the signed discrepancy. */
+  | "balance_mismatch"
+  /** The model declared a gap. Fails even if the arithmetic happens to close. */
+  | "declared_unreadable"
+  /** No previous and/or new balance printed — "cannot reconcile", not "failed". */
+  | "missing_balances";
 
 /** One reason a gate failed, with a human-readable detail and, where meaningful, the gap. */
 export interface ReconIssue<Code extends string> {
