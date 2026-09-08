@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import {
+  asProposal,
+  type CandidateLine,
+  type Proposal,
+} from "@/lib/expense-categorise/types";
 import type { Answer } from "@/lib/live-questions/types";
 import { buildExpenseForm } from "./build";
+import { lineKeys, scopeDigest } from "./scope";
 
 function proposal(
   merchantKey: string,
@@ -16,6 +21,48 @@ function proposal(
       kind: "proposed",
       category,
       confidence: "high",
+      reason: "Test proposal.",
+    },
+  });
+}
+
+/** One candidate line, for building a group whose scope digest is meaningful. */
+function line(
+  date: string,
+  description: string,
+  moneyOutPence: number,
+): CandidateLine {
+  return { date, description, moneyOutPence };
+}
+
+/**
+ * A proposal built from real lines, so `scopeDigest(lineKeys(...))` differs
+ * when the line set changes — `proposal()` above always uses `lines: []`,
+ * which cannot exercise the scope filter.
+ *
+ * ⚠️ Confidence is deliberately "medium", not "high". `decidingAnswer`
+ * (lib/live-questions/effective-category.ts) looks a HIGH-confidence
+ * proposal's answer up under `confirm_batch:<key>`, not `confirm_group:<key>`
+ * — this file's `confirm_group:...` answers would silently orphan against a
+ * high-confidence proposal and read as "unanswered" for an unrelated reason.
+ */
+function proposalWithLines(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+  lines: readonly CandidateLine[],
+  exampleDescription = merchantKey.toUpperCase(),
+): Proposal {
+  return asProposal({
+    group: {
+      merchantKey,
+      exampleDescription,
+      lines,
+      totalPence: lines.reduce((sum, l) => sum + l.moneyOutPence, 0),
+    },
+    outcome: {
+      kind: "proposed",
+      category,
+      confidence: "medium",
       reason: "Test proposal.",
     },
   });
@@ -294,5 +341,107 @@ describe("buildExpenseForm", () => {
     });
     const card = form.cards.find((c) => c.presentationCategory === "vehicle");
     expect(card?.title).toBe("Vehicle costs");
+  });
+
+  // ── Task 16: the read side of the answer-scope fix ─────────────────────────
+  // Task 12/13 stamp `scope_digest` on every group-scoped answer, but nothing
+  // read it back — `scopeStillCovers` had no caller and the re-ask could never
+  // fire. These pin that `buildExpenseForm` now filters a group-scoped answer
+  // whose recorded scope no longer matches its group's CURRENT transaction
+  // set, before either `buildQuestions` or `applyAnswers` sees it.
+  describe("stale group scope — re-ask when transactions change", () => {
+    const answered: Answer = {
+      questionId: "confirm_group:travis perkins",
+      kind: "confirm_group",
+      accepted: true,
+      category: "materials",
+    };
+    const twoLines = [line("2025-04-13", "TRAVIS PERKINS", 10_000)];
+    const threeLines = [
+      ...twoLines,
+      line("2025-05-13", "TRAVIS PERKINS", 5_000),
+    ];
+
+    function staleForm() {
+      return buildExpenseForm({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        // The digest recorded when only the first line existed — a second
+        // statement upload has since added the £50 line above.
+        answerScopes: new Map([
+          ["confirm_group:travis perkins", scopeDigest(lineKeys(twoLines))],
+        ]),
+        taxYear: TAX_YEAR,
+      });
+    }
+
+    it("re-asks a group whose transaction set has changed since it was answered", () => {
+      // ⚠️ THE DEFECT THIS CLOSES. The subbie answered "all for work" about the
+      // first line. A second upload added a second. The old answer must NOT
+      // cover it.
+      const stale = staleForm();
+      const card = stale.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).not.toBe("ready_for_draft");
+      expect(stale.draftTotalPence).toBe(0);
+    });
+
+    it("offers the stale answer as a suggestion rather than applying it", () => {
+      const stale = staleForm();
+      const card = stale.cards.find((c) => c.id === "travis perkins");
+      const choice = card?.fields.find((f) => f.id === "business_use");
+      expect(choice?.answer).toBeNull();
+      expect(choice?.suggestion).toEqual({ kind: "choice", value: "all" });
+    });
+
+    it("still applies an answer whose transaction set is unchanged", () => {
+      // The guard must not re-ask everything on every upload — that would look
+      // exactly like the feature working while making it useless.
+      const form = buildExpenseForm({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        answerScopes: new Map([
+          ["confirm_group:travis perkins", scopeDigest(lineKeys(threeLines))],
+        ]),
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).toBe("ready_for_draft");
+      expect(form.draftTotalPence).toBeGreaterThan(0);
+    });
+
+    it("re-asks when the recorded scope is null", () => {
+      // An answer predating the columns has an unknown scope, and unknown
+      // re-asks — friction, not a wrong claim.
+      const form = buildExpenseForm({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        answerScopes: new Map([["confirm_group:travis perkins", null]]),
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).not.toBe("ready_for_draft");
+      expect(form.draftTotalPence).toBe(0);
+    });
+
+    it("leaves every answer alone when no scope map is supplied at all", () => {
+      // Absent `answerScopes` means "treat everything as in-scope" — the
+      // behaviour every existing caller relied on before this parameter
+      // existed, so an omitted map must never re-ask anything on its own.
+      const form = buildExpenseForm({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).toBe("ready_for_draft");
+    });
   });
 });

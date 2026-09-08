@@ -23,9 +23,11 @@ import {
   workUsePercentFromPrivate,
 } from "./percent";
 import { isSuppressed, presentationCategoryFor } from "./presentation-category";
+import { lineKeys, scopeStillCovers } from "./scope";
 import { cardStatusFor } from "./status";
 import {
   type CardAnswerValue,
+  type CardField,
   EXPENSE_FORM_RULE_VERSION,
   type ExpenseCard,
   type ExpenseForm,
@@ -41,6 +43,95 @@ export interface BuildExpenseFormInput {
   taxYear: string;
   /** Rich's specimen. Blocks authorisation downstream. */
   isSpecimen?: boolean;
+  /**
+   * From `LiveQuestionStore.listAnswerScopes`. Absent means every answer is
+   * treated as in-scope (unfiltered) — the behaviour every caller had before
+   * this parameter existed, so an omitted map never re-asks anything on its
+   * own.
+   */
+  answerScopes?: ReadonlyMap<string, string | null>;
+}
+
+/**
+ * The three question KINDS that are keyed on a merchant group and therefore
+ * carry a scope (see `fields.ts` — these are the only `questionId` calls that
+ * take a `merchantKey`). Everything else (turnover, disposal, use-of-home,
+ * "anything else", the vehicle roster, `vehicle_private_use`, ...) is
+ * case-level or per-vehicle, has no group to go stale against, and must pass
+ * through this filter untouched.
+ */
+const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
+  "confirm_group:",
+  "group_work_amount:",
+  "apportionment:",
+] as const;
+
+function isGroupScopedQuestionId(id: string): boolean {
+  return GROUP_SCOPED_QUESTION_ID_PREFIXES.some((prefix) =>
+    id.startsWith(prefix),
+  );
+}
+
+/**
+ * ⚠️ THE DEFECT THIS CLOSES (see lib/expense-form/scope.ts and the migration
+ * it reads back). A second statement upload can add lines to a merchant group
+ * that already has a `confirm_group`/`group_work_amount`/`apportionment`
+ * answer. The `question_id` is unchanged, so the "already answered?" check
+ * would pass and an old "All for work" would silently cover transactions the
+ * customer has never seen — the claim grows with nothing on screen to say so.
+ *
+ * Splits `answers` into what still counts (`inScope`, fed to BOTH
+ * `buildQuestions` and `applyAnswers` — see the caller) and what a
+ * since-changed group's answer used to say (`stale`, offered back as a
+ * `CardField.suggestion` rather than applied). Only a group-scoped question id
+ * is ever filtered; everything else is copied into `inScope` unconditionally.
+ *
+ * `answerScopes` absent, or missing an entry for a given question id, means
+ * "no scope information available" and the answer is treated as still
+ * covering — the pre-existing behaviour, and the direction that cannot widen
+ * a claim on its own. A recorded `null` scope, by contrast, is the "answer
+ * predates the scope columns" case, and `scopeStillCovers` treats that as
+ * NOT covering (re-ask) — the safe direction, since the alternative is
+ * assuming an unknown scope still applies, which is exactly the silent
+ * widening this whole mechanism exists to prevent.
+ */
+function splitByScope(
+  answers: readonly Answer[],
+  proposals: readonly Proposal[],
+  answerScopes: ReadonlyMap<string, string | null> | undefined,
+): { inScope: readonly Answer[]; stale: ReadonlyMap<string, Answer> } {
+  if (!answerScopes) return { inScope: answers, stale: new Map() };
+
+  // Every merchant group's CURRENT transaction-id set, so a stored digest can
+  // be checked against what the group looks like now rather than when it was
+  // answered. Built from every proposal (not only `proposed` ones) so a
+  // group that has since been excluded still has a real scope to compare
+  // against, rather than being silently treated as "unknown group".
+  const currentLineKeysByMerchant = new Map<string, readonly string[]>(
+    proposals.map((p) => [p.group.merchantKey, lineKeys(p.group.lines)]),
+  );
+
+  const stale = new Map<string, Answer>();
+  const inScope = answers.filter((answer) => {
+    if (!isGroupScopedQuestionId(answer.questionId)) return true;
+    if (!answerScopes.has(answer.questionId)) return true;
+
+    // `questionId` is `${kind}:${merchantKey}` (lib/live-questions/types.ts
+    // `questionId`) — the merchant key is everything after the first colon.
+    const merchantKey = answer.questionId.slice(
+      answer.questionId.indexOf(":") + 1,
+    );
+    const currentIds = currentLineKeysByMerchant.get(merchantKey);
+    if (currentIds === undefined) return true; // group no longer known — nothing to compare
+
+    const storedDigest = answerScopes.get(answer.questionId) ?? null;
+    if (scopeStillCovers(storedDigest, currentIds)) return true;
+
+    stale.set(answer.questionId, answer);
+    return false;
+  });
+
+  return { inScope, stale };
 }
 
 /**
@@ -205,10 +296,42 @@ function sumPence(groups: readonly MerchantGroup[]): Pence {
   return groups.reduce((sum, g) => sum + g.totalPence, 0);
 }
 
+/**
+ * Reattach a merchant group's suggestion values onto the fields `fieldsFor`
+ * already built for it. `fieldsFor` (and its `field()` helper) knows nothing
+ * about staleness, so every field it returns carries `suggestion: null` by
+ * default — this overrides that default only for the field ids a stale
+ * confirm_group/group_work_amount/apportionment answer would have set.
+ */
+function withSuggestions(
+  fields: readonly CardField[],
+  suggestions: ReadonlyMap<string, CardAnswerValue>,
+): readonly CardField[] {
+  if (suggestions.size === 0) return fields;
+  return fields.map((f) =>
+    suggestions.has(f.id)
+      ? { ...f, suggestion: suggestions.get(f.id) ?? null }
+      : f,
+  );
+}
+
 export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
-  const { proposals, answers, taxYear } = input;
+  const { proposals, taxYear } = input;
   const locks = input.locks ?? [];
   const knownVehicles = input.knownVehicles ?? [];
+
+  // ⚠️ THE READ SIDE OF THE SCOPE FIX. `answers` is split here, ONCE, into
+  // what still counts (`answers`, reassigned below) and what a since-changed
+  // group's answer used to say (`staleAnswers`). Both `buildQuestions` and
+  // `applyAnswers` below MUST see the filtered list — filtering only the
+  // question derivation would leave `applyAnswers` still minting a claim from
+  // a stale answer, so the card would ask again while the money was already
+  // counted, and the screen and the total would disagree.
+  const { inScope: answers, stale: staleAnswers } = splitByScope(
+    input.answers,
+    proposals,
+    input.answerScopes,
+  );
 
   const outstanding = buildQuestions(proposals, answers, locks, knownVehicles);
   const applied = applyAnswers(proposals, answers, locks, knownVehicles);
@@ -249,6 +372,15 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     if (isSuppressed(presentation)) continue;
 
     const prior = priorAnswersForGroup(p.group.merchantKey, presentation, byId);
+    // What a STALE (filtered-out) confirm_group/group_work_amount/apportionment
+    // answer for this exact merchant would have rendered as — computed from
+    // `staleAnswers` alone, which is disjoint from `byId` above, so a field
+    // never carries both a real `answer` and a `suggestion` at once.
+    const suggestions = priorAnswersForGroup(
+      p.group.merchantKey,
+      presentation,
+      staleAnswers,
+    );
     const status = cardStatusFor({
       merchantKeys: [p.group.merchantKey],
       vehicleId: null,
@@ -278,16 +410,19 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         workShare?.kind !== "work_use_percent"
           ? status.possiblePence
           : applyWorkUse(p.group.totalPence, workShare.percent),
-      fields: fieldsFor({
-        presentation,
-        merchantKey: p.group.merchantKey,
-        merchants: [p.group.exampleDescription],
-        statementTotalPence: p.group.totalPence,
-        vehicleId: null,
-        vehicleKind: null,
-        arrangementEstablished: false,
-        answers: prior,
-      }),
+      fields: withSuggestions(
+        fieldsFor({
+          presentation,
+          merchantKey: p.group.merchantKey,
+          merchants: [p.group.exampleDescription],
+          statementTotalPence: p.group.totalPence,
+          vehicleId: null,
+          vehicleKind: null,
+          arrangementEstablished: false,
+          answers: prior,
+        }),
+        suggestions,
+      ),
       lines: p.group.lines,
     });
   }
@@ -378,6 +513,8 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         help: FORM_COPY.anythingElseHelp,
         when: null,
         answer: null,
+        // Case-level (no merchant group), so never subject to the scope filter.
+        suggestion: null,
       },
       {
         id: "works_from_home",
@@ -391,6 +528,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           { value: "no", label: "No" },
         ],
         answer: null,
+        suggestion: null,
       },
       {
         id: "use_of_home_hours",
@@ -402,6 +540,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         min: 0,
         max: 400,
         answer: null,
+        suggestion: null,
       },
     ],
     lines: [],

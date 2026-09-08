@@ -253,6 +253,98 @@ describe("the in-memory store", () => {
       expect(stored.ruleVersion).toBeNull();
     });
   });
+
+  describe("listAnswerScopes — task 16, the read side of the scope defect", () => {
+    // Nothing read `scope_digest` back until this method existed, so
+    // `scopeStillCovers` (lib/expense-form/scope.ts) had no caller and the
+    // re-ask this whole mechanism exists for could never fire. These pin that
+    // the scope now comes back keyed by question id, and that a NULL scope is
+    // reported as present-but-null rather than collapsed into "no answer".
+    it("returns the recorded scope of each answer, keyed by question id", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:travis perkins",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+        scopeDigest: "abc123",
+        scopeLineCount: 22,
+        ruleVersion: "3.3",
+      });
+
+      const scopes = await store.listAnswerScopes("lead-1");
+      expect(scopes.get("confirm_group:travis perkins")).toBe("abc123");
+    });
+
+    it("reports a null scope for an answer saved without one", async () => {
+      // ⚠️ NULL means the answer predates the scope columns. It must come back
+      // as null rather than absent, because null RE-ASKS while absent means
+      // "no answer at all" — collapsing the two would silently keep the
+      // widening defect for every pre-existing row.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 1,
+          cisDeductedPence: 0,
+        },
+      });
+
+      const scopes = await store.listAnswerScopes("lead-1");
+      expect(scopes.has("turnover_declared")).toBe(true);
+      expect(scopes.get("turnover_declared")).toBeNull();
+    });
+
+    it("returns an empty map for a lead with no answers", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      const scopes = await store.listAnswerScopes("lead-none");
+      expect(scopes.size).toBe(0);
+    });
+
+    it("returns only the LATEST row's scope per question, agreeing with listAnswers", async () => {
+      // A re-answer writes a new append-only row with its OWN scope. If this
+      // disagreed with listAnswers about which row is current, an answer could
+      // be applied from one row while a stale scope from an earlier row
+      // decided whether it still counts.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:acme",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+        scopeDigest: "old-digest",
+      });
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:acme",
+          kind: "confirm_group",
+          accepted: true,
+          category: "tools_and_equipment",
+        },
+        scopeDigest: "new-digest",
+      });
+
+      const scopes = await store.listAnswerScopes("lead-1");
+      expect(scopes.get("confirm_group:acme")).toBe("new-digest");
+    });
+  });
 });
 
 /**
@@ -388,6 +480,69 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       await expect(
         getLiveQuestionStore().listAnswers("lead-1"),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("listAnswerScopes", () => {
+    it("collapses newest-first rows to the CURRENT scope per question_id — agreeing with listAnswers", async () => {
+      // Same fixture shape as "collapses newest-first rows..." above: the
+      // superseded row's scope ("old-digest") must not survive alongside the
+      // current row's ("new-digest") — the two methods must resolve "current"
+      // identically or an answer could be applied from one row while a
+      // different row's scope decides whether it still counts.
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: [
+            {
+              question_id: "confirm_group:acme",
+              scope_digest: "new-digest",
+              answered_at: "2026-08-10T09:00:00.000Z",
+            },
+            {
+              question_id: "confirm_group:acme",
+              scope_digest: "old-digest",
+              answered_at: "2026-08-10T08:00:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+
+      expect(scopes.get("confirm_group:acme")).toBe("new-digest");
+    });
+
+    it("reports a null scope as present rather than absent", async () => {
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: [
+            {
+              question_id: "turnover_declared",
+              scope_digest: null,
+              answered_at: "2026-08-10T09:00:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+
+      expect(scopes.has("turnover_declared")).toBe(true);
+      expect(scopes.get("turnover_declared")).toBeNull();
+    });
+
+    it("returns an empty map (not throwing) when the query errors", async () => {
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: null,
+          error: { message: "JWT expired" },
+        }),
+      );
+
+      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+      expect(scopes.size).toBe(0);
     });
   });
 

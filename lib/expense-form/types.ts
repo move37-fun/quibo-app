@@ -79,6 +79,20 @@ export interface CardField {
   max?: number;
   /** Prefilled prior answer, rendered as an editable summary. */
   answer: CardAnswerValue | null;
+  /**
+   * A prior answer whose SCOPE no longer matches this group, offered as a
+   * suggestion rather than applied.
+   *
+   * The product owner: "A saved percentage can be suggested where applicable,
+   * with its scope clear." When this is set, `answer` is null — the question
+   * is outstanding again, and the old value is shown as something the subbie
+   * may reuse, not as something already recorded. See
+   * lib/expense-form/scope.ts and `buildExpenseForm`'s stale-scope filter for
+   * the defect this closes: a second statement upload that adds lines to a
+   * merchant group must not let the group's earlier "all for work" answer
+   * silently cover transactions the customer has never seen.
+   */
+  suggestion: CardAnswerValue | null;
 }
 
 /** Rich's §6 statuses. Only `ready_for_draft` reaches the draft total. */

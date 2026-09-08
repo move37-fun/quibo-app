@@ -63,6 +63,25 @@ export interface SaveAnswerInput {
 export interface LiveQuestionStore {
   /** The current answer to every question asked on this lead — latest wins. */
   listAnswers(leadId: string): Promise<readonly Answer[]>;
+  /**
+   * The recorded scope of each CURRENT answer, keyed by question id — the read
+   * side of the scope columns Task 12/13 added and stamped. `buildExpenseForm`
+   * (lib/expense-form/build.ts) uses this to tell a group-scoped answer that
+   * still covers its group from one a later upload has silently outgrown.
+   *
+   * A SEPARATE METHOD rather than a change to `listAnswers`' return type,
+   * which would break every existing caller for the sake of one. `null` means
+   * the answer predates the scope columns (still re-asks — see
+   * lib/expense-form/scope.ts `scopeStillCovers`); an ABSENT key means no
+   * answer exists at all. Collapsing those two would silently keep the
+   * widening defect alive for every pre-existing row.
+   *
+   * MUST agree with `listAnswers` about which row is "current" per
+   * `(lead_id, question_id)` — same latest-wins ordering
+   * (`answered_at desc, seq desc`) — or an answer could be applied while a
+   * different row's scope is consulted.
+   */
+  listAnswerScopes(leadId: string): Promise<ReadonlyMap<string, string | null>>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
   /**
    * The original mileage-vs-actuals choice for each of this person's vehicles.
@@ -128,6 +147,24 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
       answers.push(row.answer);
     }
     return answers;
+  }
+
+  async listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null>> {
+    // SAME walk as listAnswers above (newest-first, first sighting per
+    // question_id) — the two must agree about which row is current, or an
+    // answer could be applied while a different row's scope is consulted.
+    const seen = new Set<string>();
+    const scopes = new Map<string, string | null>();
+    for (let i = this.answers.length - 1; i >= 0; i--) {
+      const row = this.answers[i];
+      if (row.leadId !== leadId) continue;
+      if (seen.has(row.answer.questionId)) continue;
+      seen.add(row.answer.questionId);
+      scopes.set(row.answer.questionId, row.scopeDigest ?? null);
+    }
+    return scopes;
   }
 
   async saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean> {
@@ -216,6 +253,43 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       answers.push(row.answer as Answer);
     }
     return answers;
+  }
+
+  async listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null>> {
+    // SAME query shape and SAME ordering as listAnswers above — the two must
+    // resolve "which row is current" identically, or a group's answer could
+    // be applied while a stale (or a different current) row's scope decides
+    // whether it still counts.
+    const { data, error } = await this.client
+      .from("live_question_answers")
+      .select("question_id, scope_digest")
+      .eq("lead_id", leadId)
+      .order("answered_at", { ascending: false })
+      .order("seq", { ascending: false });
+
+    if (error) {
+      console.error(
+        "[live-questions] answer scopes select failed",
+        error.message,
+      );
+      return new Map();
+    }
+
+    // Latest-per-question, same reduction as listAnswers: keep the first
+    // (newest) sighting of each question_id. `scope_digest` reads back as
+    // `null` both for a genuinely case-level answer and for one saved before
+    // these columns existed — `scopeStillCovers` treats both the same way
+    // (re-ask), so no further distinction is made here.
+    const seen = new Set<string>();
+    const scopes = new Map<string, string | null>();
+    for (const row of data ?? []) {
+      if (seen.has(row.question_id)) continue;
+      seen.add(row.question_id);
+      scopes.set(row.question_id, row.scope_digest ?? null);
+    }
+    return scopes;
   }
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {

@@ -59,8 +59,17 @@ function listMerchants(merchants: readonly string[]): string {
   return `${merchants.slice(0, -1).join(", ")} and ${merchants[merchants.length - 1]}`;
 }
 
-function field(ctx: FieldContext, f: Omit<CardField, "answer">): CardField {
-  return { ...f, answer: ctx.answers.get(f.id) ?? null };
+function field(
+  ctx: FieldContext,
+  f: Omit<CardField, "answer" | "suggestion">,
+): CardField {
+  // `suggestion` defaults to null here — none of `fieldsFor`'s per-category
+  // builders know about a stale group-scoped answer. `buildExpenseForm`
+  // overrides it afterwards, per field, for a group-scoped card whose
+  // recorded answer no longer covers the group's current transactions (see
+  // lib/expense-form/scope.ts); every other field, including every case-level
+  // one, keeps this null default untouched.
+  return { ...f, answer: ctx.answers.get(f.id) ?? null, suggestion: null };
 }
 
 /**
