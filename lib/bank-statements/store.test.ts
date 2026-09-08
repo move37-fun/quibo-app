@@ -339,6 +339,117 @@ describe("SupabaseBankStatementStore — per-file sourceType marker", () => {
 });
 
 /**
+ * Fake client that captures EVERY `storage.upload` call (path + bytes), not just the
+ * inserted row — needed to prove the two files actually landed at distinct objects,
+ * not merely that the row claims two distinct paths.
+ */
+function uploadCapturingFakeClient(opts: {
+  lead: { id: string; session_id: string | null };
+  uploads: { path: string; bytes: Uint8Array }[];
+  captured?: { row?: Record<string, unknown> };
+}): SupabaseClient {
+  return {
+    from(table: string) {
+      if (table === "leads") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: opts.lead, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: row.id }, error: null }),
+            }),
+          };
+        },
+      };
+    },
+    storage: {
+      from: () => ({
+        upload: async (path: string, bytes: Uint8Array) => {
+          opts.uploads.push({ path, bytes });
+          return { error: null };
+        },
+      }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore — duplicate filename across the two upload zones", () => {
+  // THE CRITICAL fix this pins: page 5 runs two independent drop zones (bank + card),
+  // each deduping client-side WITHIN its own zone only, so nothing stops a bank
+  // "statement.pdf" and a card "statement.pdf" arriving in the SAME submission. The
+  // storage path used to be derived from the filename alone under `upsert: true`, so
+  // the second upload silently overwrote the first one's bytes and BOTH `files`
+  // entries then pointed at the survivor — index 0 (bank) and index 1 (credit_card)
+  // resolved to identical bytes, so `createSignedUrl` handed the CARD statement to the
+  // bank pipeline under the bank sourceType. The fix keys the stored path on the
+  // file's own index, so a same-name collision can no longer overwrite anything.
+  it("stores two distinct objects — one per index — for two same-named files in different families", async () => {
+    const bankBytes = new Uint8Array([1, 1, 1]);
+    const cardBytes = new Uint8Array([9, 9, 9]);
+    const uploads: { path: string; bytes: Uint8Array }[] = [];
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      uploadCapturingFakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        uploads,
+        captured,
+      }),
+    );
+
+    const res = await store.submitStatements(
+      input({
+        files: [
+          pdf({ name: "statement.pdf", sourceType: "bank", bytes: bankBytes }),
+          pdf({
+            name: "statement.pdf",
+            sourceType: "credit_card",
+            bytes: cardBytes,
+          }),
+        ],
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+    // Two uploads actually happened, at two DIFFERENT paths — no overwrite.
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0].path).not.toBe(uploads[1].path);
+    // Each object holds its OWN bytes — the collision this pins previously let the
+    // second upload's bytes answer for both entries.
+    expect(uploads[0].bytes).toBe(bankBytes);
+    expect(uploads[1].bytes).toBe(cardBytes);
+
+    // The recorded batch row is index-aligned with what was actually stored, and
+    // each index still carries its own sourceType.
+    const files = captured.row?.files as {
+      path: string;
+      sourceType: string;
+    }[];
+    expect(files[0].path).toBe(uploads[0].path);
+    expect(files[1].path).toBe(uploads[1].path);
+    expect(files[0].sourceType).toBe("bank");
+    expect(files[1].sourceType).toBe("credit_card");
+
+    // And a signed URL minted per index resolves to that index's own object, never
+    // the other family's — the downstream consequence the whole bug produced.
+    const signedClient = signedUrlsFakeClient({
+      paths: [files[0].path, files[1].path],
+    });
+    const signedStore = new SupabaseBankStatementStore(signedClient);
+    const bankUrl = await signedStore.createSignedUrl("batch-1", 0);
+    const cardUrl = await signedStore.createSignedUrl("batch-1", 1);
+    expect(bankUrl).not.toBe(cardUrl);
+  });
+});
+
+/**
  * Fake client for the TOKEN door: a `cis_documents` lookup instead of a `leads` one,
  * plus capture of the inserted row so the tests can assert what was actually written.
  */

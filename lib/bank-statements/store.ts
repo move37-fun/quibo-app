@@ -586,12 +586,28 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     const batchId = crypto.randomUUID();
 
     // Upload files sequentially to bound Worker memory. upsert:true keeps a retry
-    // idempotent per filename. Do this BEFORE inserting the row so a failed upload never
-    // leaves a batch row pointing at missing objects.
+    // idempotent per filename WITHIN one entry — see the index prefix below for why
+    // that is no longer the same thing as "per file". Do this BEFORE inserting the
+    // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: ReturnType<typeof fileMetadata>[] = [];
-    for (const file of input.files) {
+    for (const [index, file] of input.files.entries()) {
       const safeName = sanitiseFilename(file.name);
-      const path = `${leadId}/${batchId}/${safeName}`;
+      // The index is part of the path, not just the filename, because the page 5
+      // upload form runs TWO independent drop zones (bank + card), each deduping
+      // client-side by name:size:lastModified WITHIN its own zone only — nothing
+      // stops a bank "statement.pdf" and a card "statement.pdf" landing in the same
+      // submission. Both used to derive their path from the filename alone under
+      // upsert:true, so the second upload silently overwrote the first one's bytes
+      // and BOTH entries in `files` then pointed at the survivor: index 0 (bank) and
+      // index 1 (credit_card) resolved to the identical object, so createSignedUrl
+      // handed the card statement to the bank pipeline under the bank sourceType —
+      // the inverted-identity defect this whole feature exists to prevent, reached
+      // with no code defect, by a filename collision. Prefixing the path with this
+      // entry's own index makes every stored object unique BY CONSTRUCTION, so the
+      // server is never able to overwrite one customer document with another —
+      // fixing this client-side (a cross-zone name check) would be a courtesy, not
+      // a guarantee, since a route can always be called directly.
+      const path = `${leadId}/${batchId}/${index}-${safeName}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
