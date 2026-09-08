@@ -63,6 +63,34 @@ const captureSchema = z.object({
 
 type CaptureValues = z.infer<typeof captureSchema>;
 
+/**
+ * What a successful capture hands back to the container.
+ *
+ * WIDENED FROM A BARE LEAD ID (Task 4). The capture response carries two things
+ * that exist nowhere else in the browser: the 90-day upload token and whether the
+ * auth account was actually created (app/api/leads → lib/leads/provision.ts). An
+ * object rather than three positional arguments so both ends read the same at the
+ * call site, and so a fourth field never depends on argument order.
+ */
+export interface CaptureOutcome {
+  /** The new lead's id — empty string when the insert reported none. */
+  leadId: string;
+  /**
+   * The upload token minted for this lead, absent when minting failed.
+   *
+   * ⚠️ A CREDENTIAL. It is passed in memory to the container, which posts it to our
+   * own sign-in-link route; it must never be logged or persisted (resume.ts's
+   * allow-list exists to keep exactly this out of sessionStorage).
+   */
+  token?: string;
+  /**
+   * Whether an auth account now exists for this address. REPORTED, never assumed:
+   * provisioning is best-effort and never throws, so a 201 with no account is a
+   * real outcome, and the done screen may only promise an account on `true`.
+   */
+  account: boolean;
+}
+
 function CaptureStep({
   trade,
   town,
@@ -89,8 +117,12 @@ function CaptureStep({
   assetPurchases?: number;
   assetDisposals?: number;
   onBack: () => void;
-  /** Called with the new lead id so the caller can bind the follow-on upload step. */
-  onCaptured: (leadId: string) => void;
+  /**
+   * Called with everything the capture produced: the lead id (to bind the follow-on
+   * upload step), the upload token and whether the account was created. See
+   * `CaptureOutcome` — the token is a credential and reaches the browser only here.
+   */
+  onCaptured: (outcome: CaptureOutcome) => void;
 }) {
   const form = useForm<CaptureValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -126,7 +158,16 @@ function CaptureStep({
     // anything. See lib/session.ts.
     const sessionId = getOrCreateFunctionalSessionId();
 
-    let result: { ok: boolean; id?: string; error?: string };
+    // `token` and `account` are what provisioning reported, minted server-side for
+    // this insert (see CaptureOutcome). Both are read straight out of the response
+    // and handed up — neither is stored here.
+    let result: {
+      ok: boolean;
+      id?: string;
+      error?: string;
+      token?: string;
+      account?: boolean;
+    };
     try {
       const res = await fetch("/api/leads", {
         method: "POST",
@@ -203,8 +244,16 @@ function CaptureStep({
       window.fbq?.("track", CONSENT.LEAD_EVENT);
     }
 
-    // Hand the new lead id up so the caller can bind the bank-statement upload step.
-    onCaptured(result.id ?? "");
+    // Hand the outcome up: the lead id binds the bank-statement upload step, the
+    // token authenticates the on-demand sign-in link, and the account flag decides
+    // what the done screen is allowed to promise. `account` is compared to `true`
+    // rather than coerced, so a missing field reads as "no account" — the honest
+    // direction, since the alternative promises one that may not exist.
+    onCaptured({
+      leadId: result.id ?? "",
+      token: result.token,
+      account: result.account === true,
+    });
   }
 
   return (

@@ -32,3 +32,25 @@ A **single attended pull** of up to 24 months of transactions at connect time, t
 - **Routes** — `POST /api/bank-feed/link` (ops-only, Bearer `CIS_OPS_TOKEN`) mints a connect link for a lead and **stamps the provider id explicitly** (the `provider` column's `'truelayer'` default was dropped — it was a lie once a second provider existed); `GET /api/bank-feed/start?token=` validates the link, mints the short-lived state, asks the provider for a session, **persists any `sessionRef` BEFORE redirecting** (a fast callback would otherwise find no handle), and 302s; `GET /api/bank-feed/callback` claims the state **atomically in SQL** (`claim_bank_feed_state` — a replayed callback loses the race, which is why it is not re-implemented in TS; it returns the session handle in the same statement so no second SELECT reintroduces the race), does the pull inline while the customer is present, persists via [store.ts](lib/bank-feed/store.ts), tears down, and redirects to `/connect/result`. The access token is never persisted or logged.
 - **The customer-facing provider name comes from config** — `BANK_FEED_PROVIDER_NAME`, used by [app/connect/[token]/page.tsx](app/connect/%5Btoken%5D/page.tsx). Telling someone they are being handed to one FCA-regulated firm and sending them to another is a compliance problem, not a cosmetic one.
 - Env in [lib/env.ts](lib/env.ts): `PLAID_SECRET` / `TRUELAYER_CLIENT_SECRET` (secrets) + `PLAID_CLIENT_ID` / `PLAID_ENVIRONMENT` / `TRUELAYER_CLIENT_ID` / `TRUELAYER_ENVIRONMENT` / `BANK_FEED_SANDBOX_ROUTES_ENABLED` (non-secret). Environment absent ⇒ **sandbox**, the safe direction. `isSandbox()` accepts **both** `"live"` (TrueLayer's word) and `"production"` (Plaid's) as the real environment — matching only one would make `PLAID_ENVIRONMENT="production"` silently resolve to sandbox. `BASE_URL` must be set for `/start`.
+
+
+## Bank feed summary (from CLAUDE.md)
+
+> Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026 to get it under the ~40,000-char size at
+> which a single loaded memory file warns. CLAUDE.md keeps the current state and the warnings; the
+> detail lives here and loads with the code it describes.
+
+A **single attended pull** of up to 24 months of transactions at connect time, then nothing — no background
+refresh, no consent renewal, no token-refresh scheduling. Built end-to-end but **dark in every environment**:
+`BANK_FEED_ENABLED` in [config/bank-feed.ts](config/bank-feed.ts) defaults **false** and stays false until
+the provider confirms the data-recipient model **in writing**; nothing in the customer journey links to it.
+The narrower routes gate is sandbox-only, so the override is **inert against real bank data**. The manual
+bank-statement upload remains the shipping intake path.
+
+**Two providers behind one seam.** **Plaid** is primary (FRN 804718) after **TrueLayer declined Quibo's
+application in July 2026, giving no reason**; TrueLayer's implementation is kept working as the fallback, so
+`BANK_FEED_PROVIDER` is a one-line switch. Plaid's flow is **sandbox-proven** (`npm run probe:plaid`, green
+2026-07-29) — but that proves the plumbing, NOT that any real bank returns the 24 months the estimate needs;
+the sandbox returned ~1 month and cannot answer that question.
+
+> Full detail (flows, endpoints, stores, invariants) → [.claude/rules/bank-feed.md](.claude/rules/bank-feed.md) — loaded automatically when you work in these files.

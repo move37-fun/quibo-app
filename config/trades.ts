@@ -22,6 +22,30 @@ export interface Trade {
   subhead: string;
 }
 
+/**
+ * Catch-all for any CIS subcontractor whose trade isn't named below (window
+ * fitter, scaffolder, plasterer, …). No trade-specific expense average exists,
+ * so the engine falls back to DEFAULT_EXPENSE_RATE — kept out of
+ * TRADE_EXPENSE_RATES on purpose. Listed last in TRADES so the named trades
+ * lead the picker.
+ *
+ * Exported by NAME, not just reachable through `getTradeById("other")`, because
+ * the landing page mounts the calculator without asking for a trade (Rich,
+ * 4 Sep 2026: "There is no need for trade selection or location") and so needs a
+ * non-optional `Trade` at that call site. A lookup there would hand the page a
+ * `Trade | undefined` and invite either a throw or a silent wrong-trade
+ * fallback, both worse than a named constant.
+ */
+export const CATCH_ALL_TRADE: Trade = {
+  id: "other",
+  slug: "other-tax-calculator",
+  name: "subcontractor",
+  plural: "any other trade",
+  headline: "Any CIS trade — how much tax are you owed back?",
+  subhead:
+    "Window fitter, scaffolder, plasterer — whatever you do, if CIS came off your pay you've likely overpaid. Check your estimate in 60 seconds.",
+};
+
 export const TRADES: readonly Trade[] = [
   {
     id: "plumber",
@@ -68,20 +92,10 @@ export const TRADES: readonly Trade[] = [
     subhead:
       "Heavy plant, travel and gear add up. Conservative estimate, no jargon.",
   },
-  {
-    // Catch-all for any CIS subcontractor whose trade isn't listed above
-    // (window fitter, scaffolder, plasterer, …). No trade-specific expense
-    // average exists, so the engine falls back to DEFAULT_EXPENSE_RATE — kept
-    // out of TRADE_EXPENSE_RATES on purpose. Listed last so the named trades
-    // lead the picker.
-    id: "other",
-    slug: "other-tax-calculator",
-    name: "subcontractor",
-    plural: "any other trade",
-    headline: "Any CIS trade — how much tax are you owed back?",
-    subhead:
-      "Window fitter, scaffolder, plasterer — whatever you do, if CIS came off your pay you've likely overpaid. Check your estimate in 60 seconds.",
-  },
+  // Referenced, not repeated: the catch-all is defined once above so that
+  // `getTradeById("other")` and CATCH_ALL_TRADE can never describe different
+  // trades. Still last, so the named trades lead the picker.
+  CATCH_ALL_TRADE,
 ] as const;
 
 const BY_SLUG = new Map(TRADES.map((t) => [t.slug, t]));

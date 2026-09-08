@@ -130,21 +130,35 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   cis_documents: {
     title: "CIS documents",
     table: "cis_documents",
+    // Two markers, not one: `submitted_at` is the identity-bearing tokenised
+    // submission (UTR/NI, claims the token); `statements_received_at` is the
+    // files-only in-flow calculator upload, which never claims the token. A
+    // row can carry either, both, or neither — checking only `submitted_at`
+    // wrongly reports "outstanding" for a subbie who has already sent files
+    // through the calculator.
     description:
-      "Tokenised CIS document uploads. Submitted means the subbie sent their documents; a live link that is unsubmitted is still outstanding.",
+      "Tokenised and in-flow CIS document uploads. Submitted means the identity-bearing submission was claimed; statements received means files-only statements arrived through the calculator. A row with neither is still outstanding.",
     icon: FileText,
     orderBy: "created_at",
     // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.
     // `revoked_at` IS projected: a revoked link and a lapsed one look identical to
     // the customer by design, and staff are the only people who can tell them apart.
     select:
-      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, consent_at, revoked_at",
+      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, revoked_at",
     columns: [
       { key: "created_at", label: "Created", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
       { key: "upload_token", label: "Token", kind: "token" },
       { key: "token_expires_at", label: "Expires", kind: "datetime" },
       { key: "submitted_at", label: "Submitted", kind: "datetime" },
+      // Shown alongside Submitted, never instead of it — an operator has to be able
+      // to tell a files-only upload (this column) from a full identity-bearing
+      // submission at a glance.
+      {
+        key: "statements_received_at",
+        label: "Statements in",
+        kind: "datetime",
+      },
       // Selected but never rendered until now. It is the consent evidence for a
       // document upload, so "was there consent, and when" should be answerable
       // from the list rather than only from the row.

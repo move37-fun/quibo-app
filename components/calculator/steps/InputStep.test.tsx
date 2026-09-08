@@ -82,7 +82,7 @@ describe("InputStep", () => {
   it("asks for monthly pay and says it is the figure after CIS", () => {
     render(<Harness />);
     expect(
-      screen.getByText(/what do you usually get paid a month/i, {
+      screen.getByText(/what's your average monthly pay/i, {
         selector: "label",
       }),
     ).toBeTruthy();
@@ -111,7 +111,7 @@ describe("InputStep", () => {
     expect(screen.queryByText(/CIS tax already deducted/i)).toBe(null);
     // Still the input step: the hero question survives the close.
     expect(
-      screen.getByLabelText(/what do you usually get paid a month/i),
+      screen.getByLabelText(/what's your average monthly pay/i),
     ).toBeTruthy();
   });
 
@@ -149,7 +149,7 @@ describe("InputStep", () => {
     // height would be 0 for both and would pass on the bug.
     render(<Harness advanced />);
     const hero = screen.getByLabelText(
-      /what do you usually get paid a month/i,
+      /what's your average monthly pay/i,
     ).className;
     expect(hero).not.toContain("h-12");
     expect(hero).not.toContain("text-lg");

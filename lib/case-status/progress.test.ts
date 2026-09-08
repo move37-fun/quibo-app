@@ -9,7 +9,7 @@ import {
 
 function artefacts(over: Partial<CaseArtefacts> = {}): CaseArtefacts {
   return {
-    cisDocumentSubmitted: false,
+    cisDocumentsReceived: false,
     statementBatchCount: 0,
     parsedStatementCount: 0,
     ...over,
@@ -25,7 +25,7 @@ describe("caseStageFrom", () => {
   // lead sat at `new` while five had uploaded. Telling someone who has done the
   // work that we have nothing is the worst thing this screen could say.
   it("says documents received on a CIS submission alone", () => {
-    expect(caseStageFrom(artefacts({ cisDocumentSubmitted: true }))).toBe(
+    expect(caseStageFrom(artefacts({ cisDocumentsReceived: true }))).toBe(
       "documents_received",
     );
   });
@@ -49,7 +49,7 @@ describe("caseStageFrom", () => {
   it("reaches checking even when no CIS document was ever submitted", () => {
     expect(
       caseStageFrom(
-        artefacts({ cisDocumentSubmitted: false, parsedStatementCount: 2 }),
+        artefacts({ cisDocumentsReceived: false, parsedStatementCount: 2 }),
       ),
     ).toBe("checking");
   });
@@ -61,10 +61,10 @@ describe("caseStageFrom", () => {
     const steps: CaseArtefacts[] = [
       artefacts(),
       artefacts({ statementBatchCount: 1 }),
-      artefacts({ statementBatchCount: 1, cisDocumentSubmitted: true }),
+      artefacts({ statementBatchCount: 1, cisDocumentsReceived: true }),
       artefacts({
         statementBatchCount: 2,
-        cisDocumentSubmitted: true,
+        cisDocumentsReceived: true,
         parsedStatementCount: 1,
       }),
     ];

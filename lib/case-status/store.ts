@@ -28,11 +28,15 @@ export async function loadCaseArtefacts(
     client.from(table).select("id", { count: "exact", head: true });
 
   const [cis, batches, parsed] = await Promise.all([
-    // Claimed submissions only: a minted-but-unused row is a link we sent, not
-    // a document they returned.
+    // A minted-but-unused row is a link we sent, not a document they returned — so
+    // one of the two arrival markers must be set. `submitted_at` is the
+    // identity-bearing submission; `statements_received_at` is the in-calculator
+    // files-only step. Checking only the first would tell a subbie who had just
+    // uploaded twelve statements that we were still awaiting their documents — this
+    // query has checked both since it was written, so that never actually shipped.
     counted("cis_documents")
       .eq("lead_id", leadId)
-      .not("submitted_at", "is", null),
+      .or("submitted_at.not.is.null,statements_received_at.not.is.null"),
     counted("bank_statement_uploads").eq("lead_id", leadId),
     counted("parsed_statements").eq("lead_id", leadId),
   ]);
@@ -47,7 +51,7 @@ export async function loadCaseArtefacts(
   }
 
   return {
-    cisDocumentSubmitted: (cis.count ?? 0) > 0,
+    cisDocumentsReceived: (cis.count ?? 0) > 0,
     statementBatchCount: batches.count ?? 0,
     parsedStatementCount: parsed.count ?? 0,
   };

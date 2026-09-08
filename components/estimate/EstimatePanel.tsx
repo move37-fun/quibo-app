@@ -111,7 +111,7 @@ function EstimatePanel({
 
           {/* THE DERIVED YEAR, STATED. The engine works on the year's pay before CIS,
               which is a figure the subbie never gave us — we grossed their monthly
-              take-home up to it. An unexplained £43,200 against a remembered "£3,000"
+              take-home up to it. An unexplained £45,000 against a remembered "£3,000"
               reads as us having got it wrong, and this page's entire job is to be
               believed. ResultStep shows it for the same reason. */}
           <p className="text-muted-foreground mt-4 text-xs">
@@ -133,9 +133,19 @@ function EstimatePanel({
           {/* THE ACCOUNT MOMENT (campaign-3 decision 4). Rich's abandonment worry was
               that nobody ever logs in, so "if I come back will this still be there?"
               has no answer on screen — and half an hour of uploading is exactly what
-              someone won't risk twice. The account already exists (createCustomerAccount
-              runs at lead-form intake, lib/lead-form/intake.ts), so this TELLS them
+              someone won't risk twice. The account already exists, so this TELLS them
               rather than asking them to sign up.
+
+              BOTH CAPTURE PATHS NOW CREATE IT, so do not read the claim as naming a
+              path. `createCustomerAccount` used to have a single call site — the
+              Facebook lead-form intake (lib/lead-form/intake.ts), which is how this
+              page's visitors are invited (its WhatsApp link, chosen there by whether a
+              monthly pay was declared). Since 7 Sep 2026 the calculator's own web
+              capture provisions the account too, after the insert
+              (lib/leads/provision.ts, from app/api/leads). The sentence below stays
+              true either way — and it has to, because the tokens are interchangeable:
+              nothing links a web capture here, but a web-minted token resolves on this
+              page perfectly well, with `declared` simply null.
 
               EVERY CLAIM HERE IS SCOPED TO SOMETHING DURABLE, and the scoping is the
               point. The link is real: UPLOAD_TOKEN_TTL_HOURS is 2160h / 90 days
@@ -160,7 +170,7 @@ function EstimatePanel({
 
       {/* Reused verbatim, not re-authored: this is a regulated refusal that offers a
           human, and it must read identically wherever the threshold is crossed. It is
-          reachable here — £6,250 a month grosses up past the £90k threshold. */}
+          reachable here — £6,000 a month grosses up to the £90k threshold. */}
       {outcome.kind === "vat" && <VatGateStep onEdit={revealField} />}
 
       {/* UNREACHABLE TODAY AND HANDLED ANYWAY. No region is asked on the estimate
@@ -210,10 +220,10 @@ function EstimatePanel({
             className="text-sm font-semibold"
             htmlFor="estimate-monthly-pay"
           >
-            What do you usually get paid a month?
+            What&apos;s your average monthly pay?
           </label>
           <p className="text-muted-foreground mt-1 text-sm">
-            what actually lands in your bank, after CIS comes off
+            What actually lands in your bank, after CIS comes off
           </p>
           <Input
             id="estimate-monthly-pay"

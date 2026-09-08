@@ -21,7 +21,7 @@ test("calculator returns a refund range with the estimate disclaimer", async ({
   // Located by LABEL, not placeholder: "e.g. 3,000" is also the placeholder on the
   // optional "assets sold" field, so it is unique on this screen only because that
   // section starts closed. The label is what identifies the field to a subbie.
-  const monthlyPay = calc.getByLabel(/what do you usually get paid a month/i);
+  const monthlyPay = calc.getByLabel(/what's your average monthly pay/i);
   await expect(monthlyPay).toBeVisible();
   await monthlyPay.fill("3000");
 

@@ -286,7 +286,7 @@ describe("estimateFrom", () => {
     if (outcome.kind !== "estimate") return;
     expect(outcome.estimate).toEqual(
       calculateRefund({
-        totalPaidBeforeDeductions: 43200,
+        totalPaidBeforeDeductions: 45000,
         cisDeducted: 8400,
         materials: undefined,
         annualExpenses: 3500,

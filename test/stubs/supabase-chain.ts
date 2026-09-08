@@ -14,6 +14,8 @@ export interface ChainResult {
   error: unknown;
   /** Reject instead of resolving, to exercise a helper's catch branch. */
   throws?: boolean;
+  /** For `{ count: "exact", head: true }` reads — the exact row count. */
+  count?: number;
 }
 
 export interface ChainCall {
@@ -31,6 +33,12 @@ const METHODS = [
   "limit",
   "maybeSingle",
   "update",
+  // Added for the two-marker CIS-arrival reads (lib/case-status/store.ts,
+  // lib/admin/overview.ts): both filter on `.or("submitted_at.not.is.null,
+  // statements_received_at.not.is.null")`, and the admin one also excludes null
+  // lead ids with `.not()`.
+  "or",
+  "not",
 ] as const;
 
 export function chainClient(queue: ChainResult[], calls: ChainCall[]) {
