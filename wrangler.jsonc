@@ -151,7 +151,9 @@
         // safe default — absent, every lead falls through to LEAD_FORM_TEMPLATE_SID above
         // and no message quotes a figure. Set it only to a THREE-variable template: the
         // two-variable sid here would render the link into the amount placeholder
-        // ("owed a CIS refund of £https://…"). See config/lead-form.ts.
+        // ("owed a CIS refund of £https://…"). ⛔ And never to a MARKETING one —
+        // nothing in code stops that; see the preview block's note for why.
+        // See config/lead-form.ts.
         // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
@@ -277,13 +279,33 @@
         // wording to real subbies.
         "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
         // The range-quoting sibling of the sid above (three variables: first name,
-        // range, estimate link). DELIBERATELY UNSET — two candidate wordings were
-        // submitted for WhatsApp approval on 8 Sep 2026 and neither has been chosen:
-        //   HXc5065301036f7f6220fb628f10c620bd  lead_form_intake_estimate_asserted
-        //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  lead_form_intake_estimate_hedged
+        // range, estimate link). DELIBERATELY UNSET — three candidate wordings were
+        // submitted for WhatsApp approval on 8 Sep 2026 and none has been chosen.
+        // Status as at 8 Sep, and it is NOT static — re-read it before setting this:
+        //   HXc5065301036f7f6220fb628f10c620bd  …_asserted    approved, UTILITY
+        //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  …_hedged      pending, MARKETING
+        //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed  pending, UTILITY asked
         // Unset leaves every lead on the figure-free wording above, so setting this one
-        // value is the whole enablement step. Check the template is APPROVED (not just
-        // submitted) and still categorised UTILITY before setting it.
+        // value is the whole enablement step.
+        //
+        // ⛔ NEVER SET IT TO A **MARKETING** SID. Meta reclassified …_hedged from the
+        // UTILITY we requested, and it can do the same to any of these
+        // (`allow_category_change` is true on all three). The `category === "UTILITY"`
+        // rule in lib/whatsapp/templates.ts does NOT protect this path — it filters
+        // only the admin inbox picker, while runLeadFormIntake passes whatever sid it
+        // is given straight to Twilio. Marketing carries stricter opt-in requirements
+        // than the lead-form consent covers, so that check is yours to make here.
+        //
+        // ⚠️ A PENDING TEMPLATE'S CATEGORY IS WHAT WE ASKED FOR, NOT META'S ANSWER —
+        // …_hedged sat at pending AND MARKETING, so the reclassification lands before
+        // approval does. Require `approved`, then re-read the category.
+        //
+        // ⚠️ APPROVAL IS NOT PERMISSION TO SHIP. None of the three yet carries Rich's
+        // expectation-setting points (30 minutes not "two minutes", the April 2025 to
+        // April 2026 tax year, check the junk folder, do it sat down with the
+        // documents), and all three inherited "takes about two minutes" from the
+        // template above, which contradicts him. See the Things task "Load James's
+        // expectation-setting WhatsApp copy into Twilio".
         // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
