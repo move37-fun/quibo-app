@@ -1,0 +1,144 @@
+// lib/expense-form/fields.test.ts
+import { describe, expect, it } from "vitest";
+import { fieldsFor, visibleCardFields } from "./fields";
+import type { CardAnswerValue } from "./types";
+
+function ctx(over: Partial<Parameters<typeof fieldsFor>[0]> = {}) {
+  return {
+    presentation: "tools_materials" as const,
+    merchantKey: "travis perkins",
+    merchants: ["Travis Perkins", "Screwfix"],
+    statementTotalPence: 1_020_000,
+    vehicleId: null,
+    vehicleKind: null,
+    arrangementEstablished: false,
+    answers: new Map<string, CardAnswerValue>(),
+    ...over,
+  };
+}
+
+describe("fieldsFor", () => {
+  it("names the merchants and the total in the tools helper text", () => {
+    const [choice] = fieldsFor(ctx());
+    expect(choice.label).toBe("Were these purchases for work?");
+    expect(choice.help).toBe(
+      "We found £10,200.00 at Travis Perkins and Screwfix. Leave out anything bought for personal use.",
+    );
+  });
+
+  // Every visible question carries one or two short sentences — Rich requires it,
+  // and `help` is non-optional so an un-helped field cannot be constructed.
+  it("gives every field helper text", () => {
+    for (const presentation of [
+      "tools_materials",
+      "clothing",
+      "phone",
+      "vehicle",
+      "accountancy",
+      "accommodation",
+      "other",
+    ] as const) {
+      for (const field of fieldsFor(ctx({ presentation }))) {
+        expect(field.help.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("reveals the work-amount box only on Some, bounded by the group total", () => {
+    const fields = fieldsFor(ctx());
+    const amount = fields.find((f) => f.id === "work_amount_minor");
+    expect(amount?.when).toEqual({ field: "business_use", equals: "some" });
+    expect(amount?.minMinor).toBe(0);
+    expect(amount?.maxMinor).toBe(1_020_000);
+
+    expect(visibleCardFields(fields, new Map()).map((f) => f.id)).toEqual([
+      "business_use",
+    ]);
+    expect(
+      visibleCardFields(
+        fields,
+        new Map([["business_use", { kind: "choice", value: "some" }]]),
+      ).map((f) => f.id),
+    ).toEqual(["business_use", "work_amount_minor"]);
+  });
+
+  it("relabels the clothing amount away from the generic wording", () => {
+    const fields = fieldsFor(ctx({ presentation: "clothing" }));
+    const amount = fields.find((f) => f.id === "work_amount_minor");
+    expect(amount?.label).toBe("Cost of safety clothing or uniform only");
+  });
+
+  it("asks the accountant what the fee covered, revealing one box on Both", () => {
+    const fields = fieldsFor(ctx({ presentation: "accountancy" }));
+    expect(fields[0].label).toBe("What did the accountant do?");
+    expect(fields[1].when).toEqual({ field: "service", equals: "both" });
+  });
+
+  // ⚠️ THE SUPPRESSION ASYMMETRY. A STRUCTURAL fact already established omits the
+  // field entirely; an ANSWERED VALUE still renders, prefilled, as an editable
+  // summary. Rich's own output emits work_percent for the van and the phone
+  // despite both being answered.
+  it("omits the vehicle kind and arrangement questions once established", () => {
+    const unknown = fieldsFor(
+      ctx({ presentation: "vehicle", vehicleId: "veh-1" }),
+    ).map((f) => f.id);
+    expect(unknown).toContain("vehicle_kind");
+    expect(unknown).toContain("vehicle_arrangement");
+
+    const known = fieldsFor(
+      ctx({
+        presentation: "vehicle",
+        vehicleId: "veh-1",
+        vehicleKind: "van",
+        arrangementEstablished: true,
+      }),
+    ).map((f) => f.id);
+    expect(known).not.toContain("vehicle_kind");
+    expect(known).not.toContain("vehicle_arrangement");
+    expect(known).toContain("work_use_percent");
+  });
+
+  it("still renders an answered percentage, prefilled", () => {
+    const fields = fieldsFor(
+      ctx({
+        presentation: "phone",
+        merchantKey: "vodafone",
+        merchants: ["Vodafone"],
+        statementTotalPence: 45_600,
+        answers: new Map([
+          [
+            "work_use_percent",
+            { kind: "work_use_percent", percent: 70 as never },
+          ],
+        ]),
+      }),
+    );
+    const percent = fields.find((f) => f.id === "work_use_percent");
+    expect(percent).toBeDefined();
+    expect(percent?.answer).toEqual({ kind: "work_use_percent", percent: 70 });
+  });
+
+  it("asks an unplaceable group what the payment was for", () => {
+    const fields = fieldsFor(
+      ctx({ presentation: "other", merchants: ["AMZN Mktp"] }),
+    );
+    expect(fields.some((f) => f.control === "choice")).toBe(true);
+  });
+
+  // Resolution 1 (override of this task's brief): a vehicle card's work-use
+  // percentage has no meaning without a named vehicle, so on a vehicle card
+  // with `vehicleId: null` the field must render (display-only) with a NULL
+  // questionId — never a synthetic "__vehicle__" merchant key, which would mint
+  // an id (`apportionment:__vehicle__`) that no real answer can ever match.
+  it("gives an unnamed vehicle's work-use percentage a null questionId, never a synthetic merchant key", () => {
+    const fields = fieldsFor(ctx({ presentation: "vehicle", vehicleId: null }));
+    const percent = fields.find((f) => f.id === "work_use_percent");
+    expect(percent).toBeDefined();
+    expect(percent?.questionId).toBeNull();
+
+    for (const f of fields) {
+      expect(f.questionId ?? "").not.toContain("__vehicle__");
+      expect(f.id).not.toContain("__vehicle__");
+    }
+  });
+});

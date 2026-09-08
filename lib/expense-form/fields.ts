@@ -1,0 +1,286 @@
+/**
+ * Which fields each card carries, and which of them are visible right now.
+ *
+ * Ported from Rich's reference module (`quibo-code-for-gabriel.txt`,
+ * `ruleVersion: '3.3'`) with our question ids substituted for his field names,
+ * so an answer lands on the existing append-only `live_question_answers` row
+ * rather than a parallel store.
+ *
+ * ⚠️ TWO SUPPRESSION BEHAVIOURS THAT LOOK LIKE ONE:
+ *  - a STRUCTURAL fact already established OMITS the field (vehicle kind,
+ *    arrangement) — Rich's `if (!g.vehicleType)` / `if (!g.arrangementEstablished)`;
+ *  - an ANSWERED VALUE still renders, PREFILLED, as an editable summary — his
+ *    own output emits `work_percent` for the van and phone despite both being
+ *    answered.
+ * Conflating them either hides answers the subbie must be able to change, or
+ * re-asks facts we already hold.
+ *
+ * ⚠️ DELIBERATE DEPARTURE FROM RICH'S REFERENCE (task-9 resolution 1): his
+ * `workUsePercent` helper picks `questionId` as "apportionment when
+ * `vehicleId` is null, else `vehicle_private_use`" — on a vehicle card with no
+ * named vehicle that mints `apportionment:__vehicle__`, an id keyed on a
+ * merchant that does not exist. Here the rule has THREE cases, keyed on the
+ * card's presentation category as well as the vehicle id: a named vehicle uses
+ * `vehicle_private_use`; a non-vehicle card (phone) uses `apportionment`; an
+ * un-named vehicle gets a NULL questionId — the field renders (display-only)
+ * but is not answerable until the subbie names the vehicle, exactly like
+ * `vehicle_arrangement`'s existing null-when-unnamed case below.
+ */
+import { questionId } from "@/lib/live-questions/types";
+import type { Pence } from "@/lib/statement-parse/money";
+import { CHOICE_OPTIONS, formatPence } from "./copy";
+import type { CardAnswerValue, CardField, PresentationCategory } from "./types";
+
+export interface FieldContext {
+  presentation: PresentationCategory;
+  merchantKey: string;
+  merchants: readonly string[];
+  statementTotalPence: Pence;
+  /** Null for a non-vehicle card. */
+  vehicleId: string | null;
+  /** Suppresses the kind question when already established. */
+  vehicleKind: "car" | "van" | null;
+  /** Suppresses the arrangement question when already established. */
+  arrangementEstablished: boolean;
+  /** Prior answers, keyed by field id. */
+  answers: ReadonlyMap<string, CardAnswerValue>;
+}
+
+/** "Travis Perkins and Screwfix" / "Travis Perkins, Screwfix and Arco". */
+function listMerchants(merchants: readonly string[]): string {
+  if (merchants.length <= 1) return merchants[0] ?? "these payments";
+  return `${merchants.slice(0, -1).join(", ")} and ${merchants[merchants.length - 1]}`;
+}
+
+function field(ctx: FieldContext, f: Omit<CardField, "answer">): CardField {
+  return { ...f, answer: ctx.answers.get(f.id) ?? null };
+}
+
+/**
+ * Rich's `split()` — an all/some/none/not_sure choice plus one work-amount box
+ * revealed on "some". `amountLabel` exists because clothing relabels it (he
+ * mutates `card.fields[1].label`; we pass it in — mutating an array index is
+ * how that relabel silently attaches to the wrong field when a field is
+ * added).
+ */
+function split(
+  ctx: FieldContext,
+  choiceId: string,
+  label: string,
+  help: string,
+  options: readonly { value: string; label: string }[],
+  amountLabel = "How much was for work?",
+): CardField[] {
+  return [
+    field(ctx, {
+      id: choiceId,
+      questionId: questionId("confirm_group", ctx.merchantKey),
+      label,
+      control: "choice",
+      help,
+      when: null,
+      options,
+    }),
+    field(ctx, {
+      id: "work_amount_minor",
+      questionId: questionId("group_work_amount", ctx.merchantKey),
+      label: amountLabel,
+      control: "money",
+      help: "Enter only the work part of these payments. Leave it blank if you need help checking the amount.",
+      when: { field: choiceId, equals: "some" },
+      minMinor: 0,
+      // Bounded by what was actually spent: a work part cannot exceed the total.
+      maxMinor: ctx.statementTotalPence,
+    }),
+  ];
+}
+
+/**
+ * The `work_use_percent` field's questionId — resolution 1's three cases.
+ * See the file-header note for why this is not Rich's original two-case rule.
+ */
+function workUsePercentQuestionId(ctx: FieldContext): string | null {
+  if (ctx.vehicleId !== null) {
+    return questionId("vehicle_private_use", ctx.vehicleId);
+  }
+  if (ctx.presentation !== "vehicle") {
+    // The phone case (and any other non-vehicle caller): one merchant group,
+    // one apportionment question.
+    return questionId("apportionment", ctx.merchantKey);
+  }
+  // A vehicle card with no named vehicle yet: a per-vehicle percentage has no
+  // meaning without a vehicle id. Display-only until the subbie names it —
+  // the save route already refuses a null-questionId field.
+  return null;
+}
+
+/** The work-use percentage. Reaches a private-use answer via a server-side draft. */
+function workUsePercent(ctx: FieldContext, help: string): CardField {
+  return field(ctx, {
+    id: "work_use_percent",
+    questionId: workUsePercentQuestionId(ctx),
+    label: "What percentage was for work?",
+    control: "percentage",
+    help,
+    when: null,
+    min: 0,
+    max: 100,
+  });
+}
+
+export function fieldsFor(ctx: FieldContext): readonly CardField[] {
+  const found = `We found ${formatPence(ctx.statementTotalPence)} at ${listMerchants(ctx.merchants)}.`;
+
+  switch (ctx.presentation) {
+    case "tools_materials":
+      return split(
+        ctx,
+        "business_use",
+        "Were these purchases for work?",
+        `${found} Leave out anything bought for personal use.`,
+        CHOICE_OPTIONS.toolsBusinessUse,
+      );
+
+    case "clothing":
+      return split(
+        ctx,
+        "qualifying_clothing",
+        "Were these safety boots, protective clothing or uniform?",
+        "These can qualify for work. Everyday clothes do not qualify just because you wear them on site.",
+        CHOICE_OPTIONS.qualifyingClothing,
+        "Cost of safety clothing or uniform only",
+      );
+
+    case "phone":
+      return [
+        workUsePercent(
+          ctx,
+          "Choose the share used for work calls and data. We work out the personal share for you.",
+        ),
+      ];
+
+    case "vehicle": {
+      const fields: CardField[] = [];
+      // STRUCTURAL: omitted entirely once known. Rich is explicit that an
+      // unknown kind is asked rather than guessed, because the kind changes the
+      // tax treatment — a car's allowance reaches box 24.1 or 25, never box 20.
+      if (ctx.vehicleKind === null) {
+        fields.push(
+          field(ctx, {
+            id: "vehicle_kind",
+            questionId: questionId("vehicle_roster"),
+            label: "Which vehicle were these payments for?",
+            control: "choice",
+            help: "This helps us use the right rules for the vehicle.",
+            when: null,
+            options: CHOICE_OPTIONS.vehicleKind,
+          }),
+        );
+      }
+      fields.push(
+        workUsePercent(
+          ctx,
+          `${found} Give the work-use share so we can leave out personal use.`,
+        ),
+      );
+      // STRUCTURAL, and never inferred from a merchant name: "a payment to a
+      // finance company does not by itself prove an ordinary lease."
+      if (!ctx.arrangementEstablished) {
+        fields.push(
+          field(ctx, {
+            id: "vehicle_arrangement",
+            questionId:
+              ctx.vehicleId === null
+                ? null
+                : questionId("vehicle_finance_type", ctx.vehicleId),
+            label: "How do you pay for this vehicle?",
+            control: "choice",
+            help: "This tells us whether to check rental payments or the cost of buying it.",
+            when: null,
+            options: CHOICE_OPTIONS.vehicleArrangement,
+          }),
+        );
+      }
+      return fields;
+    }
+
+    case "accountancy":
+      return [
+        field(ctx, {
+          id: "service",
+          questionId: questionId("confirm_group", ctx.merchantKey),
+          label: "What did the accountant do?",
+          control: "choice",
+          help: "The fee may cover business accounts, your personal tax return or both.",
+          when: null,
+          options: CHOICE_OPTIONS.accountancyService,
+        }),
+        field(ctx, {
+          id: "business_fee_minor",
+          questionId: questionId("group_work_amount", ctx.merchantKey),
+          label: "Business accounts part of the fee",
+          control: "money",
+          help: "Use only the amount for the business accounts or bookkeeping.",
+          when: { field: "service", equals: "both" },
+          minMinor: 0,
+          maxMinor: ctx.statementTotalPence,
+        }),
+      ];
+
+    case "accommodation":
+      return [
+        field(ctx, {
+          id: "overnight_work",
+          questionId: questionId("confirm_group", ctx.merchantKey),
+          label: "Was this an overnight work trip?",
+          control: "choice",
+          help: `${found} Confirm whether it was for staying away for work.`,
+          when: null,
+          options: CHOICE_OPTIONS.overnightWork,
+        }),
+        field(ctx, {
+          id: "trip_costs",
+          questionId: null,
+          label: "Any travel or meals for this trip?",
+          control: "linked_costs",
+          help: "Confirm costs for this particular trip. Add a missing item only if it is not already listed.",
+          when: { field: "overnight_work", equals: "yes" },
+        }),
+      ];
+
+    // Everything else, including an unmatched professional fee, insurance,
+    // training and parking. Rich: "do not make a new questionnaire for each
+    // category."
+    case "other":
+      return split(
+        ctx,
+        "business_use",
+        "Were these payments for work?",
+        `${found} Leave out anything that was personal.`,
+        CHOICE_OPTIONS.toolsBusinessUse,
+      );
+
+    // Never rendered — `isSuppressed` keeps this category off the page.
+    case "subsistence":
+      return [];
+  }
+}
+
+/**
+ * Rich's `visibleFields` — a field with a `when` shows only when that field's
+ * answer matches.
+ *
+ * ⚠️ The SERVER recomputes this on save and refuses an answer to a field that is
+ * not visible. The client reveals live for responsiveness only; without the
+ * server check a group answered "None for work" could still carry a work amount.
+ */
+export function visibleCardFields(
+  fields: readonly CardField[],
+  answers: ReadonlyMap<string, CardAnswerValue>,
+): readonly CardField[] {
+  return fields.filter((f) => {
+    if (f.when === null) return true;
+    const gate = answers.get(f.when.field);
+    return gate?.kind === "choice" && gate.value === f.when.equals;
+  });
+}
