@@ -114,9 +114,9 @@ export function buildQuestions(
   // "what did you choose?" has nothing to hang on until "which vehicles?" is
   // answered.
   //
-  // UNCONDITIONAL, like use_of_home_hours and turnover_declared below, and for
-  // the same reason: NO BANK LINE CAN ANSWER IT. Owning a vehicle is not a
-  // merchant group, so gating the roster on `motorSpend` — the categoriser
+  // UNCONDITIONAL, like turnover_declared below, and for the same reason:
+  // NO BANK LINE CAN ANSWER IT. Owning a vehicle is not a merchant group, so
+  // gating the roster on `motorSpend` — the categoriser
   // having produced a `motor_and_fuel` group — answered "does this subbie
   // drive?" with evidence that cannot contain the answer. A subbie who buys fuel
   // in cash, or whose car predates the statements, was never asked, got no

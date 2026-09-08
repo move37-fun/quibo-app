@@ -132,7 +132,7 @@ describe("applyAnswers", () => {
 
     const unasked = applyWith([motor], [], actuals);
     // Never asked: nothing is excluded, and the merchant is STILL being asked about.
-    // Asserted per-merchant, not by count — case-level questions (use_of_home_hours,
+    // Asserted per-merchant, not by count — case-level questions (turnover_declared,
     // missing_vehicle_costs) are always present, so a count assertion here would pass
     // even if the merchant question vanished.
     expect(unasked.excluded).toHaveLength(0);
