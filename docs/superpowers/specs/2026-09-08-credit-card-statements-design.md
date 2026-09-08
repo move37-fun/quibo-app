@@ -504,3 +504,41 @@ year's expenses. Nothing here answers that, and nothing here needs to.
    parser" was never the small option it appeared to be. The third-family shape is the
    *smaller* change, because it adds surface instead of altering a gate three customer-
    facing surfaces already depend on.
+
+## 14. Corrections discovered during implementation
+
+Recorded so this spec does not silently read as though it was right all along.
+
+1. **This plan omitted the parse-dispatch task entirely.** Tasks 3 and 8 built the card
+   parse contract (`parseCardStatementResponse`, `reconcileCardStatement`) and the card
+   upload zone, but no task in this plan connected them to `runParseFile`
+   ([lib/bank-statements/pipeline.ts](../../../lib/bank-statements/pipeline.ts)), which
+   hardcoded the bank transport, parser, gate and recorded `sourceType` on every call.
+   A controller review (Ruling 4, 2026-09-08) caught the gap before ship and added
+   **Task 10**, outside the numbered plan, to wire the dispatch. Until that task landed,
+   any card file — including one uploaded through the Task 8 zone — would have been sent
+   to the bank prompt and reconciled on the bank identity: the exact inversion §3 exists
+   to prevent, reached not by a code defect but by a **missing task**. The lesson is
+   structural, not a one-off miss: a plan that adds a third value to a discriminated
+   union across N call sites needs a task that greps every existing branch on the first
+   two values, not only tasks that add the third value's own code.
+
+2. **Three implementation-time corrections to how this design should be read**, each
+   guarding against the tempting-but-wrong edit to prose about this feature:
+   - **Do not increment the upload-door count.** A "door" is a route with its own
+     authorisation path and ownership proof; the card zone is the *existing*
+     bank-statement session door accepting a second document family, not a new one.
+     CLAUDE.md's door count stays at four.
+   - **The `never_allowable` deny list (`matchNeverAllowable` / `matchCardBillPayment`)
+     does not save a model call.** `categoriseGroups(groups, rawResponse)` runs at the
+     categorise step of `lib/bank-statements/pipeline.ts`, strictly *after* every group
+     has already been transmitted (`sendGroupsForCategorise` runs first). The deny lists
+     **override** the model's answer on the way back; they never withhold a merchant
+     from the request.
+   - **`PARSE_FAMILY` (the one-literal-per-family dispatch table added in Task 10) is a
+     LOCALITY improvement, not a type-safety one.** Only the parser↔gate pairing is a
+     compile error, via `parseAndReconcile`'s generic constraint. A mismatched transport
+     door or a mismatched recorded `sourceType` compiles clean — proven by mutation
+     testing swapping either independently — and is caught only by
+     `pipeline.test.ts`'s "family dispatch" suite. Never describe those two axes as
+     "compile-enforced".
