@@ -51,8 +51,18 @@ export interface AppliedAnswers {
   outstanding: readonly Question[];
 }
 
-/** Reduce `pence` by a private-use percentage. Rounds to whole pence. */
-function afterPrivateUse(pence: number, privateUsePercent: number): number {
+/**
+ * Reduce `pence` by a private-use percentage. Rounds to whole pence.
+ *
+ * EXPORTED so `lib/expense-form/build.ts` can show a held card's "possible"
+ * amount using the identical arithmetic. A second copy of this rounding would
+ * be free to drift, and the two figures it produces sit on the same screen —
+ * one as "we could claim £1,488" and one as the claim itself.
+ */
+export function afterPrivateUse(
+  pence: number,
+  privateUsePercent: number,
+): number {
   return Math.round((pence * (100 - privateUsePercent)) / 100);
 }
 

@@ -20,6 +20,9 @@
  * in the JSON that reaches the database.
  */
 
+import { afterPrivateUse } from "@/lib/live-questions/apply";
+import type { Pence } from "@/lib/statement-parse/money";
+
 declare const workBrand: unique symbol;
 declare const privateBrand: unique symbol;
 
@@ -65,4 +68,16 @@ export function workUsePercentFromPrivate(
   priv: PrivateUsePercent,
 ): WorkUsePercent {
   return (100 - priv) as WorkUsePercent;
+}
+
+/**
+ * What a work-use share claims out of a total — the figure a held card shows as
+ * "possible".
+ *
+ * Delegates to `afterPrivateUse` rather than computing `pence * work / 100`
+ * itself. The two are arithmetically identical, which is exactly why the
+ * duplicate would never be noticed if one of them changed.
+ */
+export function applyWorkUse(pence: Pence, work: WorkUsePercent): Pence {
+  return afterPrivateUse(pence, privateUsePercentFromWorkUse(work));
 }

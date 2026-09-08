@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import { asProposal, type Proposal } from "@/lib/expense-categorise/types";
+import type { Answer } from "@/lib/live-questions/types";
+import { buildExpenseForm } from "./build";
+
+function proposal(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+  totalPence: number,
+  exampleDescription = merchantKey.toUpperCase(),
+): Proposal {
+  return asProposal({
+    group: { merchantKey, exampleDescription, lines: [], totalPence },
+    outcome: {
+      kind: "proposed",
+      category,
+      confidence: "high",
+      reason: "Test proposal.",
+    },
+  });
+}
+
+const TAX_YEAR = "2025/26";
+
+describe("buildExpenseForm", () => {
+  it("always appends the optional Anything else? card, even with no spend", () => {
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(form.cards.map((c) => c.id)).toEqual(["additional_expenses"]);
+    expect(form.draftTotalPence).toBe(0);
+    expect(form.heldTotalPence).toBe(0);
+    expect(form.ruleVersion).toBe("3.3");
+  });
+
+  it("titles a card from its category and names merchants in the helper", () => {
+    // ⚠️ Explicit exampleDescription: `proposal()`'s default upper-cases the
+    // merchant key ("TRAVIS PERKINS"), which the brief's own assertion below
+    // could never match against title case — a bug in the brief's fixture,
+    // not a resolution. Fixed here at the call site rather than in the shared
+    // default, which the rest of this file (and status.test.ts,
+    // vehicle-card.test.ts, categorise.test.ts) relies on staying upper-cased.
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("travis perkins", "materials", 1_020_000, "Travis Perkins"),
+      ],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    expect(card?.title).toBe("Tools & materials");
+    expect(card?.statementTotalPence).toBe(1_020_000);
+    expect(card?.amountMeaning).toBe(
+      "Spending found; not an approved tax deduction.",
+    );
+    expect(card?.fields[0].help).toContain("Travis Perkins");
+  });
+
+  it("produces no card for suppressed food spending, and no claim either", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("tesco", "travel_and_subsistence", 283_800)],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(form.cards.map((c) => c.id)).not.toContain("tesco");
+    expect(form.draftTotalPence).toBe(0);
+    // ⚠️ Suppressed is NOT approved. It contributes nothing in either direction.
+    expect(form.heldTotalPence).toBe(0);
+  });
+
+  it("aggregates every motor group onto one vehicle card", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("shell", "motor_and_fuel", 186_000),
+        proposal("kwik fit", "motor_and_fuel", 30_000),
+      ],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const vehicle = form.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(vehicle?.groups).toHaveLength(2);
+    expect(vehicle?.statementTotalPence).toBe(216_000);
+    // The kind is unknown, so the title must not guess.
+    expect(vehicle?.title).toBe("Vehicle costs");
+  });
+
+  it("shows a held card's possible amount once a percentage is known", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "apportionment:vodafone",
+        kind: "apportionment",
+        privateUsePercent: 30,
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "vodafone");
+    // 70% of £456 — and the same rounding applyAnswers would use.
+    expect(card?.possiblePence).toBe(31_920);
+  });
+
+  it("keeps the two totals apart and offers no combined figure", () => {
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(Object.keys(form)).not.toContain("totalPence");
+    expect(Object.keys(form)).toContain("draftTotalPence");
+    expect(Object.keys(form)).toContain("heldTotalPence");
+  });
+
+  // ── Resolution 1: per-category choice mapping ──────────────────────────────
+  // The brief's `priorAnswers` mapped every stored `confirm_group` answer onto
+  // the field id `business_use` alone, which is right for tools/materials and
+  // "other" but wrong for clothing, accountancy and accommodation — each uses
+  // its own field id and, for accountancy, a four-valued choice a boolean
+  // cannot represent. These pin the per-category table built to replace it.
+
+  it("prefills a stored clothing answer onto qualifying_clothing, not business_use", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "confirm_group:arco",
+        kind: "confirm_group",
+        accepted: true,
+        category: "protective_clothing",
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [proposal("arco", "protective_clothing", 12_000)],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "arco");
+    const choiceField = card?.fields.find(
+      (f) => f.id === "qualifying_clothing",
+    );
+    expect(choiceField?.answer).toEqual({ kind: "choice", value: "all" });
+    // The wrong field id from the brief's original mapping must stay unfilled.
+    expect(card?.fields.find((f) => f.id === "business_use")).toBeUndefined();
+  });
+
+  it("prefills an accountancy answer with an amount as 'both', and without one as 'business_accounts'", () => {
+    const withAmount: Answer[] = [
+      {
+        questionId: "confirm_group:hmrc accountants",
+        kind: "confirm_group",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: "group_work_amount:hmrc accountants",
+        kind: "group_work_amount",
+        merchantKey: "hmrc accountants",
+        workPence: 30_000,
+      },
+    ];
+    const formWithAmount = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers: withAmount,
+      taxYear: TAX_YEAR,
+    });
+    const cardWithAmount = formWithAmount.cards.find(
+      (c) => c.id === "hmrc accountants",
+    );
+    expect(
+      cardWithAmount?.fields.find((f) => f.id === "service")?.answer,
+    ).toEqual({ kind: "choice", value: "both" });
+
+    const withoutAmount: Answer[] = [
+      {
+        questionId: "confirm_group:hmrc accountants",
+        kind: "confirm_group",
+        accepted: true,
+        category: "professional_fees",
+      },
+    ];
+    const formWithoutAmount = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers: withoutAmount,
+      taxYear: TAX_YEAR,
+    });
+    const cardWithoutAmount = formWithoutAmount.cards.find(
+      (c) => c.id === "hmrc accountants",
+    );
+    expect(
+      cardWithoutAmount?.fields.find((f) => f.id === "service")?.answer,
+    ).toEqual({ kind: "choice", value: "business_accounts" });
+  });
+
+  // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
+  it("never mints a __vehicle__ field id or question id anywhere on the form", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 50_000)],
+      answers: [],
+      knownVehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+      taxYear: TAX_YEAR,
+    });
+    for (const card of form.cards) {
+      for (const field of card.fields) {
+        expect(field.id).not.toContain("__vehicle__");
+        expect(field.questionId ?? "").not.toContain("__vehicle__");
+      }
+    }
+  });
+});
