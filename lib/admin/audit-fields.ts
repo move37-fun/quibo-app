@@ -27,7 +27,7 @@ export function isUuid(value: unknown): value is string {
  *
  * Both admin buckets prefix every object with the lead id — `cis-statements` is
  * `{lead_id}/{token}/{filename}` (lib/admin/files.ts) and `bank-statements` is
- * `{lead_id}/{batch_id}/{filename}` (lib/bank-statements/store.ts). So the trail gets
+ * `{lead_id}/{batch_id}/{index}-{filename}` (lib/bank-statements/store.ts). So the trail gets
  * its lead reference from the path we already have: no extra query, and no new trust
  * in a client-supplied lead id.
  *

@@ -36,9 +36,10 @@ import type { Pence } from "@/lib/statement-parse/money";
  *  - `not_categorised` — the merchant is in the batch but has no usable stored row.
  *    This is `missingMerchantKeys`: spend that is neither proposed nor excluded, so it
  *    silently vanishes from the tax year while nothing on screen looks wrong.
- *  - `income` — a money-IN line. `groupMoneyOut` skips these entirely, so a table
- *    claiming to show every row would simply lose them. Showing them as explicitly
- *    out of scope is honest; omitting them looks like a parse that missed lines.
+ *  - `income` — a money-IN line. `candidateLinesFromBank` skips these entirely before
+ *    a line is even built, so a table claiming to show every row would simply lose
+ *    them. Showing them as explicitly out of scope is honest; omitting them looks
+ *    like a parse that missed lines.
  */
 export type LineStatus =
   | {

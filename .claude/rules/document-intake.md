@@ -32,7 +32,7 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
   to say two and enumerate only the first two below, which was stale the moment the
   dashboard door shipped), because the ownership proof differs across doors and none can
   satisfy another's check. [components/bank-statements/StatementUploadForm.tsx](../../components/bank-statements/StatementUploadForm.tsx) serves the first two, taking a **discriminated `ownership` prop** rather than two optional ids, and deriving its endpoint from the same value so proof and door cannot drift apart.
-  - **Session door** — the optional `"upload"` step inside [components/Calculator.tsx](../../components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](../../app/api/bank-statements/submit/route.ts), which validates the lead+session binding.
+  - **Session door** — the optional `"upload"` step inside [components/Calculator.tsx](../../components/Calculator.tsx), after lead capture and before the done screen; the user can skip it. POSTs (leadId, sessionId, period, files) to [app/api/bank-statements/submit/route.ts](../../app/api/bank-statements/submit/route.ts), which validates the lead+session binding. ⚠️ **This is the ONLY door with a second family.** Since 2026-09-08 the form renders a **second, independent drop zone** ([components/bank-statements/CardStatementZone.tsx](../../components/bank-statements/CardStatementZone.tsx), `showCardZone = ownership.kind === "session"`) that takes credit-card statements alongside bank statements — a card statement is accepted with **no** bank statement present and vice versa (Rich, 2026-09-04: "also/instead"). Card files ride a second `cardFiles` field on the **same** POST to the **same** route; this did **not** add a fourth upload door, a new route, a new auth path or a new ownership proof — it is the existing session door accepting a second document family. The route checks the **combined** bank+card byte total **in addition to each family's own**, so a large mixed batch cannot smuggle past the Workers request-body ceiling even when neither family alone exceeds its per-family cap. **The token door and the dashboard door remain bank-only** — their routes read no card field, so the zone is deliberately not rendered there rather than shown and silently dropped; a subbie returning via their emailed link cannot send card statements. Decided for this launch, not an oversight.
   - **Token door** — the bank-statement section on the tokenised `/upload/[token]` page, POSTing (token, period, files) to [app/api/bank-statements/submit-by-token/route.ts](../../app/api/bank-statements/submit-by-token/route.ts). **The body carries no lead id and must never be given one**: the token resolves to a lead server-side via `CisDocumentStore.findLeadForUnexpiredToken`, so this door discloses strictly less than the session one, whose client already holds its leadId.
   - **Dashboard door** — `POST /api/dashboard/bank-statements/submit`, the signed-in
     customer's own door for a returning subbie who has neither an anonymous calculator
@@ -102,7 +102,46 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
 
-[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), reached through **two** admin routes — `POST /api/admin/bank-statements/[batchId]/parse` for bank statements and `POST /api/admin/cis-documents/[documentId]/parse` for CIS statements — both gated by the same `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default but is now set in both staging and production. Both routes are admin-triggered only, with no automatic trigger on upload — that is separate, unbuilt work (see the design spec's §3/§7). Parsed output lands in `parsed_statements` for bank statements and `parsed_cis_statements` for CIS statements. A parsed figure now reaches exactly ONE customer surface: `/dashboard/questions` renders each transaction's amount and narrative alongside its category question ([components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx), [components/dashboard/GroupLines.tsx](../../components/dashboard/GroupLines.tsx)) — deliberately, since Aaron's sign-off on per-merchant-group confirmation (below) is conditional on the subbie being able to see the individual payments behind a group before answering for it. That is showing the subbie their own transcribed data to check, not stating a return figure — the distinction the `Proposal`/`Confirmed` brand exists to hold open.
+[lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), reached through **two** admin routes — `POST /api/admin/bank-statements/[batchId]/parse` for bank statements **and credit-card statements** (see below) and `POST /api/admin/cis-documents/[documentId]/parse` for CIS statements — both gated by the same `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default but is now set in both staging and production. Both routes are admin-triggered only, with no automatic trigger on upload — that is separate, unbuilt work (see the design spec's §3/§7). Parsed output lands in `parsed_statements` for bank **and** credit-card statements (one table, `parsed_statements.source_type` and `.parsed`'s widened union tell them apart — see below) and `parsed_cis_statements` for CIS statements. A parsed figure now reaches exactly ONE customer surface: `/dashboard/questions` renders each transaction's amount and narrative alongside its category question ([components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx), [components/dashboard/GroupLines.tsx](../../components/dashboard/GroupLines.tsx)) — deliberately, since Aaron's sign-off on per-merchant-group confirmation (below) is conditional on the subbie being able to see the individual payments behind a group before answering for it. That is showing the subbie their own transcribed data to check, not stating a return figure — the distinction the `Proposal`/`Confirmed` brand exists to hold open.
+
+**A third document family — credit-card statements (2026-09-08).** A card statement's
+arithmetic identity is **inverted** against a bank statement's: `opening + moneyIn −
+moneyOut = closing` for a bank statement, `previous + purchases − payments = new` for a
+card (see the fifth trap in [CLAUDE.md](../../CLAUDE.md)'s "wrong tax return that
+reconciles perfectly" list). Mapping a card onto the bank field names would reconcile
+and invert every figure at once, so the card family has its **own** type
+(`ParsedCardStatement`, `purchasePence`/`paymentOrCreditPence` — distinct names on
+purpose, see [types.ts](../../lib/statement-parse/types.ts)), its own prompt and JSON
+schema ([card-statement.ts](../../lib/statement-parse/card-statement.ts)), its own
+single-statement gate (`reconcileCardStatement`) and chain gate
+(`reconcileCardBatch`), and its own transport door (`sendCardStatementForParse`,
+[lib/anthropic/parse-statement.ts](../../lib/anthropic/parse-statement.ts)).
+`runParseFile` ([lib/bank-statements/pipeline.ts](../../lib/bank-statements/pipeline.ts))
+selects transport, parser, gate and the recorded `sourceType` from **one** literal per
+family (`PARSE_FAMILY`), read once — see that constant's own doc comment for why it is a
+locality improvement, not a type-safety one (only the parser↔gate pairing is a compile
+error; a mismatched transport door or a mismatched recorded `sourceType` compiles clean
+and is caught by `pipeline.test.ts`'s "family dispatch" suite, proven by mutation
+testing). ⚠️ **This dispatch had no caller for one commit** — the card prompt and gate
+were built (Task 3 of this feature) before `runParseFile` was taught to use them (Task
+10, added after controller review found the gap): until then every file, card included,
+was transcribed with the bank prompt and reconciled on the bank identity.
+
+⚠️ **The identity check is two-sided, and DELIBERATELY asymmetric.** The card contract's
+`documentKind` is **required** — the model must say what it read, and an answer other
+than `"credit_card_statement"` refuses with `source_mismatch` rather than transcribing
+anyway. The bank contract's `documentKind` is **optional** — refusing only when the
+model states one AND it contradicts the zone. The bank path is **live in production**;
+making its field required would fail every live bank parse the first time the model
+omitted it, for a check the bank side never needed before this feature. Never "tidy" the
+bank side into a required field to match the card side — the asymmetry is the point, not
+a gap.
+
+⚠️ **No card statement has ever been parsed.** The card family has never met a real
+document. `ANTHROPIC_API_KEY` is proven non-empty in both environments (see the flag-state
+note in [CLAUDE.md](../../CLAUDE.md)), which proves length, not validity, and quibo-live
+has run zero parses of any kind — so the first real card parse in production is also the
+first proof the card prompt works.
 
 **The parse routes now have a UI trigger.** `components/admin/StatementParseRunner.tsx`
 sits in the Bank statements card on `/admin/leads/[id]` and drives
@@ -188,6 +227,7 @@ imply a return figure is blocked on it.
 | [money.ts](../../lib/statement-parse/money.ts) | Exact integer-pence parsing and totalling |
 | [protocol.ts](../../lib/statement-parse/protocol.ts) | Shared prompt scaffolding, strict JSON extraction, leak markers |
 | [bank-statement.ts](../../lib/statement-parse/bank-statement.ts) | Bank prompt, response validation, balance gate, batch chain |
+| [card-statement.ts](../../lib/statement-parse/card-statement.ts) | Card prompt, response validation, balance gate, chain — the inverted identity, kept separate on purpose |
 | [cis-statement.ts](../../lib/statement-parse/cis-statement.ts) | CIS prompt, response validation, deduction gate |
 | [types.ts](../../lib/statement-parse/types.ts) | Domain types and the `Reconciled<T>` brand |
 
@@ -198,7 +238,7 @@ imply a return figure is blocked on it.
 3. **Forbidding invention requires providing an alternative action** — hence `unreadable[]`. "Be complete" and "don't guess" are contradictory without an escape hatch, and completeness wins. A declared gap fails the gate *even when the arithmetic balances*, because that means the model silently absorbed it.
 4. **The document's own columns, not a signed amount.** Separate `moneyIn`/`moneyOut`, mirroring the printed statement — see the sign warning on `BankTransaction` in [lib/bank-feed/types.ts](../../lib/bank-feed/types.ts).
 
-**Three gates.** A bank statement reconciles on its running balance (tolerance zero). A **batch** additionally chains: each statement's closing balance must be the next one's opening balance, *and* the periods must join up — the two are complementary, because a missing month whose transactions net to zero leaves the balances matching and only the dates reveal it. A CIS statement has no running balance, so it checks the two identities printed on its face: `liable === gross − materials` (exact) and `deducted === liable × rate` (±1p for contractors' rounding conventions). The CIS gate is a **misread detector, not a recomputation** — the contractor's printed figure is what they reported to HMRC and is never overwritten.
+**Four gates.** A bank statement reconciles on its running balance (tolerance zero): `opening + moneyIn − moneyOut = closing`. A card statement reconciles the same way structurally but on its **inverted** identity: `previous + purchases − payments = new` — a separate gate (`reconcileCardStatement`), never the bank one fed card figures. Both kinds additionally **chain** as a batch: each statement's closing/new balance must be the next one's opening/previous balance, *and* the periods must join up — the two are complementary, because a missing month whose transactions net to zero leaves the balances matching and only the dates reveal it (`reconcileBankBatch` / `reconcileCardBatch`). A CIS statement has no running balance, so it checks the two identities printed on its face: `liable === gross − materials` (exact) and `deducted === liable × rate` (±1p for contractors' rounding conventions). The CIS gate is a **misread detector, not a recomputation** — the contractor's printed figure is what they reported to HMRC and is never overwritten.
 
 An unreconciled statement cannot reach a downstream step: `reconcile*()` is the only thing that can mint a `Reconciled<T>`, so passing raw parse output to a function that demands one is a **compile error**.
 
@@ -238,6 +278,27 @@ belongs to this area.
   swearing it never would; that is acceptable in that table only (the sibling `parsed`
   column holds the whole transcription) and must never be copied into
   `admin_audit_log.metadata`, whose no-figures rule is real.
+
+- **Renaming `ParsedCardTransaction`'s money fields to match the bank ones, or merging the
+  two statement types into one** — both read as tidying and each re-opens the inversion.
+  `purchasePence`/`paymentOrCreditPence` are deliberately NOT `moneyIn`/`moneyOut`: a bank
+  statement closes on `opening + moneyIn − moneyOut = closing`, a card on `previous +
+  purchases − payments = new` — the two identities are **inverted**, so a shared field name
+  would let a card statement satisfy the bank gate while recording every purchase as
+  income and the bill payment as an expense. The distinct names make the wrong reading a
+  type error rather than a convention to remember; see the warning on
+  `ParsedCardTransaction` in [types.ts](../../lib/statement-parse/types.ts) and the fifth
+  trap in [CLAUDE.md](../../CLAUDE.md)'s reconciling-return list.
+
+- **Requiring the bank contract's `documentKind`, "to match the card side"** — the two are
+  asymmetric on purpose. The card contract requires it and refuses unconditionally on a
+  mismatch, because the card family is brand new and has never faced a real document. The
+  bank contract takes it as optional, refusing only when the model states one AND it
+  contradicts the zone, because the bank path is **live in production** and a required
+  field would fail every live bank parse the moment the model omitted it — for a check the
+  bank side never needed before credit-card intake existed. Tightening the bank side to
+  match breaks a working path to guard against a risk the card side, not the bank side,
+  actually carries.
 
 > The categorisation, live-questions, recompute and second-check traps moved to
 > [expense-pipeline.md](expense-pipeline.md) on 7 Sep 2026 — they load with that code instead.

@@ -112,9 +112,15 @@ vi.mock("@/lib/bank-statements/proposal-status", () => ({
     summariseProposals(groups, rows),
 }));
 
-const groupMoneyOut = vi.fn();
+const candidateLinesForVerdict = vi.fn();
+vi.mock("@/lib/expense-categorise/candidate-lines", () => ({
+  candidateLinesForVerdict: (verdict: unknown, resolveSourceIndex: unknown) =>
+    candidateLinesForVerdict(verdict, resolveSourceIndex),
+}));
+
+const groupCandidates = vi.fn();
 vi.mock("@/lib/expense-categorise/merchant", () => ({
-  groupMoneyOut: (statements: unknown) => groupMoneyOut(statements),
+  groupCandidates: (lines: unknown) => groupCandidates(lines),
 }));
 
 const categoriseGroups = vi.fn();
@@ -161,9 +167,15 @@ function callPostRaw(
   }) as unknown as Promise<Response>;
 }
 
-/** A statement opaque to every mock here — groupMoneyOut is mocked directly,
- * so nothing ever inspects its shape. */
+/** A statement opaque to every mock here — candidateLinesForVerdict/groupCandidates
+ * are mocked directly, so nothing ever inspects its shape. */
 const RECONCILED_STATEMENT = { sentinel: "reconciled-statement" };
+
+/** A "ready" verdict wrapping one bank chain holding the given statements —
+ * the shape every test that needs a groupable batch builds. */
+function readyVerdict(statements: unknown[]) {
+  return { kind: "ready", chains: [{ source: "bank", statements }] };
+}
 
 /**
  * Sentinels distinct from `[]`, mirroring parse/route.test.ts's ROWS_FIXTURE.
@@ -183,6 +195,11 @@ const GROUP = {
   lines: [],
   totalPence: 1000,
 };
+
+/** The normalised lines candidateLinesForVerdict hands to groupCandidates —
+ * opaque and distinct-by-reference, since what those two functions actually do
+ * with a statement is covered by their own suites. */
+const LINES = [{ sentinel: "lines" }];
 
 const PROPOSED_PROPOSAL = {
   group: GROUP,
@@ -234,14 +251,11 @@ beforeEach(() => {
 
   summariseParsedFiles.mockReset();
   summariseParsedFiles.mockReturnValue([
-    { kind: "reconciled", statement: RECONCILED_STATEMENT },
+    { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
   ]);
 
   assessBatchForGrouping.mockReset();
-  assessBatchForGrouping.mockReturnValue({
-    kind: "ready",
-    statements: [RECONCILED_STATEMENT],
-  });
+  assessBatchForGrouping.mockReturnValue(readyVerdict([RECONCILED_STATEMENT]));
 
   getProposalsForBatch.mockReset();
   getProposalsForBatch.mockResolvedValue(PROPOSAL_ROWS_FIXTURE);
@@ -256,8 +270,11 @@ beforeEach(() => {
     attempted: false,
   });
 
-  groupMoneyOut.mockReset();
-  groupMoneyOut.mockReturnValue([GROUP]);
+  candidateLinesForVerdict.mockReset();
+  candidateLinesForVerdict.mockReturnValue(LINES);
+
+  groupCandidates.mockReset();
+  groupCandidates.mockReturnValue([GROUP]);
 
   categoriseGroups.mockReset();
   categoriseGroups.mockReturnValue({ ok: true, value: [PROPOSED_PROPOSAL] });
@@ -361,7 +378,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       ],
     });
     const STATUSES = [
-      { kind: "reconciled", statement: RECONCILED_STATEMENT },
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
       { kind: "unparsed" },
     ];
     summariseParsedFiles.mockReturnValue(STATUSES);
@@ -388,7 +405,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
   it("409s batch_unchained when every file reconciled but the batch does not join up", async () => {
     // A MISSING MONTH (April–June plus August–March passes every individual
     // balance gate while silently understating a year of trading) and an OVERLAP
-    // (the same statement under two filenames, whose lines groupMoneyOut counts
+    // (the same statement under two filenames, whose lines groupCandidates counts
     // twice) reach this route as the SAME `unchained` verdict — one under-claims,
     // one over-claims, and neither is safe to group. The two are told apart with
     // real statements where the rule lives, lib/bank-statements/parsed-status.test.ts;
@@ -405,7 +422,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     // No detail in the body: a chain issue quotes a closing balance and carries a
     // discrepancy in pence, and this route's vocabulary is closed-set codes.
     await expect(res.json()).resolves.toEqual({ error: "batch_unchained" });
-    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(candidateLinesForVerdict).not.toHaveBeenCalled();
     expect(sendGroupsForCategorise).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
   });
@@ -427,7 +444,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     await expect(res.json()).resolves.toEqual({
       error: "batch_period_unreadable",
     });
-    expect(groupMoneyOut).not.toHaveBeenCalled();
+    expect(candidateLinesForVerdict).not.toHaveBeenCalled();
     expect(sendGroupsForCategorise).not.toHaveBeenCalled();
     expect(logAdminAction).not.toHaveBeenCalled();
   });
@@ -438,15 +455,16 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     // would work by accident today and stop being period-ordered the moment a
     // batch's files are uploaded out of order.
     const ORDERED = [{ sentinel: "period-ordered" }];
-    assessBatchForGrouping.mockReturnValue({
-      kind: "ready",
-      statements: ORDERED,
-    });
+    assessBatchForGrouping.mockReturnValue(readyVerdict(ORDERED));
 
     const res = await callPost();
 
     expect(res.status).toBe(200);
-    expect(groupMoneyOut).toHaveBeenCalledWith(ORDERED);
+    // No resolver: runCategorise never needs to point a line back at its file.
+    expect(candidateLinesForVerdict).toHaveBeenCalledWith(
+      readyVerdict(ORDERED),
+      undefined,
+    );
   });
 
   it("409s batch_superseded when a newer batch exists, before transmitting anything", async () => {
@@ -586,7 +604,11 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       ["lead-1/batch-1/a.pdf"],
       PARSED_ROWS_FIXTURE,
     );
-    expect(groupMoneyOut).toHaveBeenCalledWith([RECONCILED_STATEMENT]);
+    expect(candidateLinesForVerdict).toHaveBeenCalledWith(
+      readyVerdict([RECONCILED_STATEMENT]),
+      undefined,
+    );
+    expect(groupCandidates).toHaveBeenCalledWith(LINES);
     expect(summariseProposals).toHaveBeenCalledWith(
       [GROUP],
       PROPOSAL_ROWS_FIXTURE,
@@ -616,8 +638,8 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
     );
   });
 
-  it("409s no_money_out when groupMoneyOut finds nothing, before any transmission", async () => {
-    groupMoneyOut.mockReturnValue([]);
+  it("409s no_money_out when groupCandidates finds nothing, before any transmission", async () => {
+    groupCandidates.mockReturnValue([]);
 
     const res = await callPost();
 
@@ -699,7 +721,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorise", () => {
       group: { ...GROUP, merchantKey: "hmrc-fine" },
       outcome: { kind: "never_allowable" as const, matched: "fine" },
     };
-    groupMoneyOut.mockReturnValue([
+    groupCandidates.mockReturnValue([
       GROUP,
       unplaceable.group,
       neverAllowable.group,

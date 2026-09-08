@@ -33,7 +33,13 @@ export interface CandidateLine {
   date: string;
   /** Narrative exactly as printed. */
   description: string;
-  /** Money out, unsigned, exact pence. */
+  /**
+   * Money out, unsigned, exact pence. A bank money-out line OR a card
+   * PURCHASE — never a card payment or credit, which settles the card's own
+   * liability rather than spending anything (see `candidateLinesFromCard`).
+   * That is the field a future reader would most plausibly mistake for
+   * "money out": it is, after all, cash leaving the card account.
+   */
   moneyOutPence: Pence;
   /**
    * Which file of the batch this line was transcribed from, as an INDEX into that

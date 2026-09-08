@@ -324,6 +324,36 @@ describe("categoriseGroups", () => {
       matched: "parking fine",
     });
   });
+
+  // Aaron ruled, 2026-09-04: a bank line that settles a credit card is not a
+  // business cost, full stop — see card-bill-payment.ts for why this is its
+  // own matcher rather than more `NEVER_ALLOWABLE` entries. `never_allowable`
+  // rather than `personal` is the point: `personal` would ASK the customer
+  // whether a payment Aaron has already ruled on was a business cost, and
+  // invite a "yes" on a settled question.
+  it("returns never_allowable for a card bill payment, so it is STATED and not asked", () => {
+    const key = normaliseNarrative("BARCLAYCARD PAYMENT");
+    const result = categoriseGroups(
+      [group(key, "BARCLAYCARD PAYMENT")],
+      response([
+        {
+          merchantKey: key,
+          // Even a confident, on-topic model answer must not survive — the
+          // matcher decides before this field is ever read for this group.
+          category: "motor_and_fuel",
+          confidence: "high",
+          reason: "Fuel and running costs.",
+        },
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toEqual({
+      kind: "never_allowable",
+      matched: "barclaycard repayment",
+    });
+  });
 });
 
 describe("the deny list", () => {

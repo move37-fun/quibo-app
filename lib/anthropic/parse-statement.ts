@@ -20,9 +20,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
 import { buildBankStatementPrompt } from "@/lib/statement-parse/bank-statement";
+import { buildCardStatementPrompt } from "@/lib/statement-parse/card-statement";
 import { buildCisStatementPrompt } from "@/lib/statement-parse/cis-statement";
 import {
   BANK_RESPONSE_JSON_SCHEMA,
+  CARD_RESPONSE_JSON_SCHEMA,
   CIS_RESPONSE_JSON_SCHEMA,
 } from "@/lib/statement-parse/response-schema";
 
@@ -107,8 +109,9 @@ interface ParseRequest extends SendInput {
 /**
  * The shared send. Everything about the MODEL — pinning, the token ceiling, effort,
  * document encoding, stop-reason handling, truncation, usage — lives here once, so the
- * two document types (bank, CIS) cannot drift on any of it. What differs between them
- * is exactly the two fields `ParseRequest` adds: the prompt and the schema.
+ * three document types (bank, CIS, credit card) cannot drift on any of it. What
+ * differs between them is exactly the two fields `ParseRequest` adds: the prompt and
+ * the schema.
  *
  * Every error string is an operator-facing diagnostic and never contains file
  * contents, the encoded payload, or any transcribed figure.
@@ -228,5 +231,22 @@ export async function sendCisStatementForParse(
     ...input,
     prompt: buildCisStatementPrompt(),
     schema: CIS_RESPONSE_JSON_SCHEMA,
+  });
+}
+
+/**
+ * Send one CREDIT-CARD statement for transcription. Returns raw model text; the caller
+ * passes it to parseCardStatementResponse.
+ *
+ * A third named door, for the same reason the CIS one is separate: the bank call site is
+ * live, and a parameter on it could change what the working path sends.
+ */
+export async function sendCardStatementForParse(
+  input: SendInput,
+): Promise<TransportResult> {
+  return sendForParse({
+    ...input,
+    prompt: buildCardStatementPrompt(),
+    schema: CARD_RESPONSE_JSON_SCHEMA,
   });
 }

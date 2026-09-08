@@ -125,7 +125,7 @@ that item 16 added.
 The hard part is not the arithmetic, it is **naming a transaction durably**, and it
 should be understood before anyone promises this.
 
-A bank line has no id. `groupMoneyOut` builds `CandidateLine`s from the parsed
+A bank line has no id. `candidateLinesFromBank` builds `CandidateLine`s from the parsed
 statements, and a merchant can legitimately bill the same amount on the same day twice —
 which is why the React key in `GroupLines` is `date + amount + index` and is documented
 as safe only because the list is never reordered or filtered. That reasoning does **not**

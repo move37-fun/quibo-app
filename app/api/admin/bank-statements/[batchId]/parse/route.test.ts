@@ -63,11 +63,21 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 
 const sendStatementForParse = vi.fn();
+// sendCardStatementForParse is stubbed even though this route never exercises the
+// card family: pipeline.ts's PARSE_FAMILY table references it while building the
+// (currently getter-deferred) credit_card entry, and vi.mock's proxy throws on any
+// access to an export the factory didn't define — an incomplete double, not a
+// correct one that merely goes unused. Keeping this test double complete is the
+// fix-at-cause for that crash; it must not depend on PARSE_FAMILY staying shaped as
+// getters, which is an implementation detail this file has no business assuming.
+const sendCardStatementForParse = vi.fn();
 vi.mock("@/lib/anthropic/parse-statement", () => ({
   // A fixed test value distinct from the real PARSE_MODEL — if a test ever asserted
   // against the real constant by accident, a drift there wouldn't mask a drift here.
   PARSE_MODEL: "claude-opus-5-test",
   sendStatementForParse: (input: unknown) => sendStatementForParse(input),
+  sendCardStatementForParse: (input: unknown) =>
+    sendCardStatementForParse(input),
 }));
 
 const recordParsedStatement = vi.fn(async (_row: unknown) => true);

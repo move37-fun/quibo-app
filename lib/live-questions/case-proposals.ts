@@ -59,10 +59,12 @@ import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store"
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorise/merchant";
 import type { Proposal } from "@/lib/expense-categorise/types";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 
@@ -168,16 +170,21 @@ export async function loadCaseProposals(
   //
   // A file the batch lists with no path is skipped rather than mapped to its
   // position: its index would address a document that cannot be opened.
-  const indexByStatement = new Map<Reconciled<ParsedBankStatement>, number>();
+  const indexByStatement = new Map<
+    Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+    number
+  >();
   statuses.forEach((status, index) => {
     if (status.kind === "reconciled" && filePaths[index]) {
       indexByStatement.set(status.statement, index);
     }
   });
 
-  const groups = groupMoneyOut(
-    verdict.statements,
-    (statement) => indexByStatement.get(statement) ?? null,
+  const groups = groupCandidates(
+    candidateLinesForVerdict(
+      verdict,
+      (statement) => indexByStatement.get(statement) ?? null,
+    ),
   );
   // Exception to the rule above: this batch DID parse and reconcile cleanly,
   // and genuinely has no outgoings — a processed batch with an empty result,

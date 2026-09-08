@@ -6,13 +6,13 @@ import { describe, expect, it, vi } from "vitest";
  * reconciliation gate, which has its own suite. The mock keys off a marker field on
  * the fake statement.
  *
- * `reconcileBankBatch` is deliberately left REAL (the spread of the original
- * module). The whole reason `assessBatchForGrouping` exists is that the chain
- * catches what per-file reconciliation cannot, so mocking the chain would leave the
- * gap and overlap cases below asserting nothing but a stub's opinion. The real
- * function re-runs the module's OWN `reconcileBankStatement` internally, which the
- * mock does not intercept, so the statements in those tests must genuinely
- * reconcile — as they do.
+ * `reconcileBankBatch` (and `reconcileCardBatch`, below) are deliberately left REAL
+ * (the spread of the original module). The whole reason `assessBatchForGrouping`
+ * exists is that the chain catches what per-file reconciliation cannot, so mocking
+ * the chain would leave the gap and overlap cases below asserting nothing but a
+ * stub's opinion. The real function re-runs the module's OWN `reconcileBankStatement`
+ * internally, which the mock does not intercept, so the statements in those tests
+ * must genuinely reconcile — as they do.
  */
 vi.mock("@/lib/statement-parse/bank-statement", async (importOriginal) => ({
   ...(await importOriginal<
@@ -36,6 +36,7 @@ import {
 import type { ParsedStatementRecord } from "@/lib/bank-statements/parsed-store";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 
@@ -47,6 +48,9 @@ function row(over: Partial<ParsedStatementRecord>): ParsedStatementRecord {
     filePath: "l1/jan.pdf",
     outcome: "reconciled",
     reconCode: null,
+    // Every fixture here is a bank statement — matches the column's own default,
+    // which exists precisely because every row predating this branch was one.
+    sourceType: "bank",
     detail: null,
     parsed: null,
     model: "m",
@@ -59,6 +63,24 @@ function row(over: Partial<ParsedStatementRecord>): ParsedStatementRecord {
 /** A fake statement the mocked gate will accept or reject. */
 function stmt(good: boolean) {
   return { good } as unknown as ParsedStatementRecord["parsed"];
+}
+
+/**
+ * A genuinely reconciling card statement — `reconcileCardStatement` is REAL
+ * (unmocked, unlike `reconcileBankStatement` above), so a row claiming to be a
+ * card statement needs an actual arithmetic identity to pass its gate, not the
+ * opaque `{ good: boolean }` marker `stmt()` uses for the bank family.
+ */
+function cardStmt() {
+  return {
+    cardLabel: "Barclaycard",
+    periodStart: "2026-03-06",
+    periodEnd: "2026-04-05",
+    previousBalancePence: 10_000,
+    newBalancePence: 10_000,
+    transactions: [],
+    unreadable: [],
+  } as unknown as ParsedStatementRecord["parsed"];
 }
 
 describe("summariseParsedFiles", () => {
@@ -186,6 +208,30 @@ describe("summariseParsedFiles", () => {
     );
     expect(statuses[0].kind).toBe("failed");
   });
+
+  it("routes a row by its PERSISTED sourceType, never by sniffing the parsed shape", () => {
+    // A bank row and a card row for two different files, both genuinely valid
+    // statements. Each must come back tagged with ITS OWN family — proving the
+    // combinator dispatches by the stored column, not by which balance fields
+    // happen to be present (a card row here carries no bank-shaped fields at
+    // all, since `stmt()` is opaque; sniffing would have nothing to sniff).
+    const statuses = summariseParsedFiles(
+      ["l1/jan.pdf", "l1/card.pdf"],
+      [
+        row({ filePath: "l1/jan.pdf", sourceType: "bank", parsed: stmt(true) }),
+        row({
+          filePath: "l1/card.pdf",
+          sourceType: "credit_card",
+          parsed: cardStmt(),
+        }),
+      ],
+    );
+    expect(statuses[0]).toMatchObject({ kind: "reconciled", source: "bank" });
+    expect(statuses[1]).toMatchObject({
+      kind: "reconciled",
+      source: "credit_card",
+    });
+  });
 });
 
 /* ───────────────────────── the batch-grouping verdict ───────────────────────── */
@@ -212,6 +258,23 @@ function bankStatement(
   } as unknown as Reconciled<ParsedBankStatement>;
 }
 
+/** A card statement that reconciles on its own — same reasoning as `bankStatement`,
+ * against the REAL `reconcileCardBatch`/`reconcileCardStatement`. */
+function cardStatement(
+  over: Partial<ParsedCardStatement> = {},
+): Reconciled<ParsedCardStatement> {
+  return {
+    cardLabel: "Barclaycard Platinum",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalancePence: 50_000,
+    newBalancePence: 50_000,
+    transactions: [],
+    unreadable: [],
+    ...over,
+  } as unknown as Reconciled<ParsedCardStatement>;
+}
+
 /** April, May and June: 1000 → 1000 → 1000, contiguous periods. */
 const APRIL = bankStatement({
   periodStart: "2025-04-06",
@@ -226,22 +289,28 @@ const JUNE = bankStatement({
   periodEnd: "2025-07-05",
 });
 
-function reconciledStatus(
-  statement: Reconciled<ParsedBankStatement>,
-): FileParseStatus {
-  return { kind: "reconciled", statement };
+function bankStatus(over: Partial<ParsedBankStatement> = {}): FileParseStatus {
+  return { kind: "reconciled", source: "bank", statement: bankStatement(over) };
+}
+
+function cardStatus(over: Partial<ParsedCardStatement> = {}): FileParseStatus {
+  return {
+    kind: "reconciled",
+    source: "credit_card",
+    statement: cardStatement(over),
+  };
 }
 
 describe("assessBatchForGrouping", () => {
   it("is ready for a complete run whose periods and balances join up", () => {
-    const verdict = assessBatchForGrouping(
-      [APRIL, MAY, JUNE].map(reconciledStatus),
-    );
+    const verdict = assessBatchForGrouping([APRIL, MAY, JUNE].map(bankStatus));
     expect(verdict.kind).toBe("ready");
     if (verdict.kind !== "ready") return;
+    expect(verdict.chains).toHaveLength(1);
+    const [chain] = verdict.chains;
     // Period-ordered, which is what makes any figure derived from it read the run
     // in the order it happened.
-    expect(verdict.statements.map((s) => s.periodStart)).toEqual([
+    expect(chain.statements.map((s) => s.periodStart)).toEqual([
       "2025-04-06",
       "2025-05-06",
       "2025-06-06",
@@ -254,17 +323,15 @@ describe("assessBatchForGrouping", () => {
     // the year is short a month. Grouping it would total a partial year, the
     // customer would confirm understated merchant spend, and box 20 would quietly
     // miss a month — an UNDER-claim with nothing on screen looking wrong.
-    const verdict = assessBatchForGrouping([APRIL, JUNE].map(reconciledStatus));
+    const verdict = assessBatchForGrouping([APRIL, JUNE].map(bankStatus));
     expect(verdict.kind).toBe("unchained");
   });
 
   it("is UNCHAINED for the same month uploaded twice — the over-claim direction", () => {
     // Two filenames, one statement. Each reconciles individually, and
-    // groupMoneyOut has no dedup, so that month's lines would be counted TWICE
+    // groupCandidates has no dedup, so that month's lines would be counted TWICE
     // and the customer would confirm a doubled merchant total.
-    const verdict = assessBatchForGrouping(
-      [APRIL, APRIL, MAY].map(reconciledStatus),
-    );
+    const verdict = assessBatchForGrouping([APRIL, APRIL, MAY].map(bankStatus));
     expect(verdict.kind).toBe("unchained");
   });
 
@@ -274,7 +341,7 @@ describe("assessBatchForGrouping", () => {
       { kind: "no_file" } as const,
       { kind: "failed", reconCode: "balance_mismatch", detail: null } as const,
     ]) {
-      expect(assessBatchForGrouping([reconciledStatus(APRIL), other])).toEqual({
+      expect(assessBatchForGrouping([bankStatus(APRIL), other])).toEqual({
         kind: "incomplete",
         reconciled: 1,
         files: 2,
@@ -288,30 +355,30 @@ describe("assessBatchForGrouping", () => {
     // false on its face and sends an operator to look for a missing month that
     // was never missing. The gate still holds (period dates are what prove the
     // batch covers the year it claims to), but the reason has to be accurate.
-    const undated = bankStatement({ periodStart: null, periodEnd: null });
-    expect(assessBatchForGrouping([undated].map(reconciledStatus))).toEqual({
-      kind: "unchained",
-      reason: "period_unreadable",
-    });
+    expect(
+      assessBatchForGrouping([
+        bankStatus({ periodStart: null, periodEnd: null }),
+      ]),
+    ).toEqual({ kind: "unchained", reason: "period_unreadable" });
   });
 
   it("still reports a real hole as a broken chain, not an unreadable period", () => {
     // The two must not collapse into one message: this one IS a missing month.
-    expect(assessBatchForGrouping([APRIL, JUNE].map(reconciledStatus))).toEqual(
-      {
-        kind: "unchained",
-        reason: "broken",
-      },
-    );
+    expect(assessBatchForGrouping([APRIL, JUNE].map(bankStatus))).toEqual({
+      kind: "unchained",
+      reason: "broken",
+    });
   });
 
   it("reports a dated statement alongside an undated one as a broken chain", () => {
     // Mixed causes resolve to the more serious reading: something here genuinely
     // cannot be ordered against its neighbour, so "unreadable period" alone would
     // understate it.
-    const undated = bankStatement({ periodStart: null, periodEnd: null });
     expect(
-      assessBatchForGrouping([APRIL, undated].map(reconciledStatus)),
+      assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus({ periodStart: null, periodEnd: null }),
+      ]),
     ).toEqual({ kind: "unchained", reason: "broken" });
   });
 
@@ -322,6 +389,87 @@ describe("assessBatchForGrouping", () => {
       kind: "incomplete",
       reconciled: 0,
       files: 0,
+    });
+  });
+
+  /* ─────────────────── chain-awareness: the credit-card family ─────────────────── */
+
+  describe("assessBatchForGrouping — chains", () => {
+    it("is ready for a CARD-ONLY batch", () => {
+      // Rich, 2026-09-04: "bank statements, and c card if they use also/instead".
+      // Before chains this returned empty_batch and nothing reached categorisation.
+      const verdict = assessBatchForGrouping([cardStatus()]);
+      expect(verdict.kind).toBe("ready");
+    });
+
+    it("NEVER chains a bank statement to a card statement", () => {
+      // Balances chosen so they WOULD join if the two were treated as one run.
+      // Joining a card's new balance to a current account's opening balance is
+      // meaningless arithmetic that can coincidentally pass.
+      const verdict = assessBatchForGrouping([
+        bankStatus({
+          openingBalancePence: 45_000,
+          closingBalancePence: 45_000,
+        }),
+        cardStatus({ previousBalancePence: 45_000, newBalancePence: 45_000 }),
+      ]);
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains).toHaveLength(2);
+    });
+
+    it("still catches a missing month WITHIN a chain", () => {
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE),
+      ]);
+      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+    });
+
+    it("reports period_unreadable per CHAIN, not per batch", () => {
+      // One bank statement + one card statement is a batch of TWO and two chains
+      // of ONE, neither with a neighbour to gap against. Assessed at batch level
+      // this reported `broken`, sending an operator to find a month that does not
+      // exist.
+      const verdict = assessBatchForGrouping([
+        bankStatus({ periodStart: null, periodEnd: null }),
+        cardStatus({ periodStart: null, periodEnd: null }),
+      ]);
+      expect(verdict).toEqual({
+        kind: "unchained",
+        reason: "period_unreadable",
+      });
+    });
+
+    it("is incomplete when a file is unparsed, whatever its family", () => {
+      expect(
+        assessBatchForGrouping([cardStatus(), { kind: "unparsed" }]).kind,
+      ).toBe("incomplete");
+    });
+
+    it("a broken BANK chain vetoes the whole batch even though the CARD chain is fine", () => {
+      // The card chain here reconciles cleanly on its own — this proves a
+      // failure in ONE family's chain refuses the batch outright rather than
+      // grouping the healthy family and silently dropping the broken one.
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE), // May missing — the bank chain is broken
+        cardStatus(), // reconciles fine on its own
+      ]);
+      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+    });
+
+    it("broken wins over period_unreadable when the two chains fail differently", () => {
+      // The bank chain has a real hole (broken); the card chain is a lone
+      // statement with no period dates (period_unreadable). `broken` must win
+      // — it is the more serious reading and sends an operator to look for
+      // something real, rather than the narrower "couldn't read a date".
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE),
+        cardStatus({ periodStart: null, periodEnd: null }),
+      ]);
+      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
     });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RECONCILIATION_LEAK_MARKERS } from "@/lib/statement-parse/protocol";
 import {
   BANK_RESPONSE_JSON_SCHEMA,
+  CARD_RESPONSE_JSON_SCHEMA,
   CIS_RESPONSE_JSON_SCHEMA,
 } from "@/lib/statement-parse/response-schema";
 
@@ -63,6 +64,20 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     const required = BANK_RESPONSE_JSON_SCHEMA.required as string[];
     expect(required).toContain("unreadable");
     expect(required).toContain("transactions");
+  });
+
+  it("never requires documentKind — the bank/card asymmetry is deliberate", () => {
+    // The bank contract's `documentKind` is OPTIONAL on purpose: it is live in
+    // production, and a required field would fail every live bank parse the
+    // first time the model omitted it, for a check the bank side never needed
+    // before credit-card intake existed (unlike the card contract, which is
+    // brand new and REQUIRES it — see CARD_RESPONSE_JSON_SCHEMA's own test).
+    // A future ".nullish()" → "z.enum()" "tidy-up" on the bank schema would put
+    // this key back in `required` and oblige the model to classify — this pins
+    // it out.
+    expect(BANK_RESPONSE_JSON_SCHEMA.required as string[]).not.toContain(
+      "documentKind",
+    );
   });
 
   it("closes every object to additional properties", () => {
@@ -214,5 +229,97 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
   it("is deep-frozen, so no caller can reopen an amount to number", () => {
     expect(Object.isFrozen(CIS_RESPONSE_JSON_SCHEMA)).toBe(true);
     expect(Object.isFrozen(props.grossAmountPaid)).toBe(true);
+  });
+});
+
+describe("CARD_RESPONSE_JSON_SCHEMA", () => {
+  const props = (
+    CARD_RESPONSE_JSON_SCHEMA as { properties: Record<string, unknown> }
+  ).properties;
+
+  it("describes every field the card response carries, including documentKind", () => {
+    expect(Object.keys(props).sort()).toEqual(
+      [
+        "cardLabel",
+        "documentKind",
+        "newBalance",
+        "periodEnd",
+        "periodStart",
+        "previousBalance",
+        "transactions",
+        "unreadable",
+      ].sort(),
+    );
+  });
+
+  it("requires documentKind, so a response cannot omit the identity check", () => {
+    // documentKind is what makes the source_mismatch refusal possible — an
+    // absent key here would be indistinguishable from "the model forgot to say".
+    const required = CARD_RESPONSE_JSON_SCHEMA.required as string[];
+    expect(required).toContain("documentKind");
+  });
+
+  it("closes documentKind to the three known values, never a free string", () => {
+    expect(props.documentKind).toEqual({
+      type: "string",
+      enum: ["credit_card_statement", "bank_statement", "other"],
+    });
+  });
+
+  it("types EVERY amount field as string, never number", () => {
+    // Same trap as the bank schema: an IEEE-754 double would destroy the
+    // exact-integer-pence guarantee the card gate's zero tolerance depends on.
+    const amountKeys = [
+      "previousBalance",
+      "newBalance",
+      "purchase",
+      "paymentOrCredit",
+    ];
+    const offenders: string[] = [];
+    (function walk(node: unknown, key = "$root"): void {
+      if (typeof node !== "object" || node === null) return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item, key);
+        return;
+      }
+      const obj = node as Record<string, unknown>;
+      if (amountKeys.includes(key)) {
+        const serialised = JSON.stringify(obj);
+        if (/"type"\s*:\s*"number"|"type"\s*:\s*"integer"/.test(serialised)) {
+          offenders.push(key);
+        }
+      }
+      for (const [childKey, child] of Object.entries(obj))
+        walk(child, childKey);
+    })(CARD_RESPONSE_JSON_SCHEMA);
+    expect(offenders).toEqual([]);
+  });
+
+  it("closes every object to additional properties", () => {
+    // Walks every node, like the bank block above — checking only the top level
+    // would miss an open nested object (e.g. an item in `transactions`).
+    const open: string[] = [];
+    walk(CARD_RESPONSE_JSON_SCHEMA, (key, value) => {
+      if (value.type !== "object") return;
+      if (value.additionalProperties !== false) open.push(key);
+    });
+    expect(open).toEqual([]);
+  });
+
+  it("carries no top-level $schema keyword", () => {
+    expect(CARD_RESPONSE_JSON_SCHEMA).not.toHaveProperty("$schema");
+  });
+
+  it("never leaks the reconciliation rule through a field description", () => {
+    const serialised = JSON.stringify(CARD_RESPONSE_JSON_SCHEMA).toLowerCase();
+    const leaked = RECONCILIATION_LEAK_MARKERS.filter((marker) =>
+      serialised.includes(marker.toLowerCase()),
+    );
+    expect(leaked).toEqual([]);
+  });
+
+  it("is deep-frozen, so no caller can reopen an amount to number", () => {
+    expect(Object.isFrozen(CARD_RESPONSE_JSON_SCHEMA)).toBe(true);
+    expect(Object.isFrozen(props.previousBalance)).toBe(true);
   });
 });

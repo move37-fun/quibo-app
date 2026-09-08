@@ -54,7 +54,10 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+} from "@/config/uploads";
 // The upload token lives on `cis_documents`, so the CIS store owns what one means —
 // this module asks it rather than re-implementing expiry against another module's table.
 import {
@@ -64,8 +67,10 @@ import {
 import { notifyOpsDocumentsReceived } from "@/lib/ops/notify";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
+  type StatementSourceType,
   sanitiseFilename,
   type UploadFile,
+  validateCombinedTotalSize,
   validateStatementFiles,
 } from "@/lib/uploads/files";
 import { kickOffStatementPipeline } from "./pipeline-kickoff";
@@ -161,7 +166,14 @@ export interface SubmitStatementsResult {
 export interface BatchRow {
   id: string;
   leadId: string | null;
-  files: { name: string; type: string; size: number; path: string }[];
+  files: {
+    name: string;
+    type: string;
+    size: number;
+    path: string;
+    /** See StatementSourceType. Rows written before this field existed have none. */
+    sourceType?: StatementSourceType;
+  }[];
 }
 
 export interface BankStatementStore {
@@ -276,9 +288,48 @@ function validatePayload(input: {
   files: UploadFile[];
 }): string | null {
   if (!input.consent) return "Please tick the box to agree before uploading.";
+
+  // Split by sourceType and validate EACH ONE against its own cap — never the combined
+  // count against a single cap, which would let a 12-bank+12-card batch (24 files)
+  // fail as "too many" against the 12-file bank limit even though neither sourceType
+  // alone exceeds it. An untagged/missing sourceType defaults to "bank", matching
+  // fileMetadata's default for the two doors that never set it.
+  const bankFiles = input.files.filter(
+    (f) => (f.sourceType ?? "bank") === "bank",
+  );
+  const cardFiles = input.files.filter((f) => f.sourceType === "credit_card");
+
+  // Rich, 2026-09-04 ("also/instead"): a card statement is accepted with NO bank
+  // statement at all, so neither sourceType is individually required — only that the
+  // batch as a whole isn't empty. validateStatementFiles on an empty array returns
+  // "at least one statement" on its own, which is what a single-zone form wanted;
+  // here that check only fires once, for the whole batch.
+  if (bankFiles.length === 0 && cardFiles.length === 0) {
+    return "Please attach at least one statement.";
+  }
   // Authoritative check — must use the bank cap (12), not the validator's CIS default (8),
   // or files 9–12 the route accepted would be silently rejected here.
-  return validateStatementFiles(input.files, MAX_BANK_STATEMENT_FILES);
+  if (bankFiles.length > 0) {
+    const bankError = validateStatementFiles(
+      bankFiles,
+      MAX_BANK_STATEMENT_FILES,
+    );
+    if (bankError) return bankError;
+  }
+  if (cardFiles.length > 0) {
+    const cardError = validateStatementFiles(
+      cardFiles,
+      MAX_CARD_STATEMENT_FILES,
+    );
+    if (cardError) return cardError;
+  }
+  // The two calls above each sum only THEIR OWN family against MAX_STATEMENT_TOTAL_MB,
+  // so a batch could pass both while its COMBINED bytes still exceed the ceiling that
+  // bounds the request under the Cloudflare Workers body cap. Check the union, once,
+  // in addition to (not instead of) the per-family calls above.
+  const combinedError = validateCombinedTotalSize(input.files);
+  if (combinedError) return combinedError;
+  return null;
 }
 
 /** Server-side shape validation for the SESSION door (never trusts the client). */
@@ -312,13 +363,21 @@ function validateCaseSubmission(
   return validatePayload(input);
 }
 
-/** Metadata recorded per file (never the bytes) so the future parse task knows what to fetch. */
+/**
+ * Metadata recorded per file (never the bytes) so the parse task knows what to
+ * fetch. `sourceType` defaults to "bank" for callers that never set it (the token and
+ * dashboard doors, which are bank-only today). `lib/bank-statements/pipeline.ts`'s
+ * `runParseFile` reads this field to dispatch each file to its own family's transport
+ * door, parser and reconciliation gate — the "later task" this comment used to point
+ * to is done.
+ */
 function fileMetadata(file: UploadFile, path: string) {
   return {
     name: sanitiseFilename(file.name),
     type: file.type,
     size: file.size,
     path,
+    sourceType: file.sourceType ?? "bank",
   };
 }
 
@@ -523,16 +582,37 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     },
   ): Promise<SubmitStatementsResult> {
     // One row per batch — a fresh id doubles as the storage-path prefix so files and the
-    // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{filename}.
+    // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{index}-{filename}.
+    // The index prefix ensures uniqueness: the page mounts two drop zones (bank + card),
+    // each deduping by name:size:lastModified WITHIN its zone only, so identical
+    // filenames from both zones arrive in the same batch. Without the index, both
+    // statement.pdf entries would collide on the same path under upsert:true, destroying
+    // one file and leaving both entries pointing to the survivor.
     const batchId = crypto.randomUUID();
 
     // Upload files sequentially to bound Worker memory. upsert:true keeps a retry
-    // idempotent per filename. Do this BEFORE inserting the row so a failed upload never
-    // leaves a batch row pointing at missing objects.
+    // idempotent per filename WITHIN one entry — see the index prefix below for why
+    // that is no longer the same thing as "per file". Do this BEFORE inserting the
+    // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: ReturnType<typeof fileMetadata>[] = [];
-    for (const file of input.files) {
+    for (const [index, file] of input.files.entries()) {
       const safeName = sanitiseFilename(file.name);
-      const path = `${leadId}/${batchId}/${safeName}`;
+      // The index is part of the path, not just the filename, because the page 5
+      // upload form runs TWO independent drop zones (bank + card), each deduping
+      // client-side by name:size:lastModified WITHIN its own zone only — nothing
+      // stops a bank "statement.pdf" and a card "statement.pdf" landing in the same
+      // submission. Both used to derive their path from the filename alone under
+      // upsert:true, so the second upload silently overwrote the first one's bytes
+      // and BOTH entries in `files` then pointed at the survivor: index 0 (bank) and
+      // index 1 (credit_card) resolved to the identical object, so createSignedUrl
+      // handed the card statement to the bank pipeline under the bank sourceType —
+      // the inverted-identity defect this whole feature exists to prevent, reached
+      // with no code defect, by a filename collision. Prefixing the path with this
+      // entry's own index makes every stored object unique BY CONSTRUCTION, so the
+      // server is never able to overwrite one customer document with another —
+      // fixing this client-side (a cross-zone name check) would be a courtesy, not
+      // a guarantee, since a route can always be called directly.
+      const path = `${leadId}/${batchId}/${index}-${safeName}`;
       const { error: uploadError } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });

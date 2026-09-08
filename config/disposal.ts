@@ -8,10 +8,13 @@
  * WHY THIS EXISTS AT ALL. Under the cash basis the full cost of a tool was
  * deducted when it was paid for, so selling it later brings the proceeds back
  * into trading income — otherwise the subbie keeps both the deduction and the
- * untaxed sale. Nothing else in the pipeline can catch it: `groupMoneyOut`
- * classifies money OUT only, so a sale never reaches the categoriser, and
- * turnover comes from CIS statements and the customer's own declaration. A
- * disposal is invisible to every automated path — it can only be ASKED.
+ * untaxed sale. Nothing else in the pipeline can catch it, for EITHER family:
+ * `candidateLinesFromBank` classifies money OUT only (a sale is money in, so
+ * it is skipped before a line is even built), and `candidateLinesFromCard`
+ * skips a payment/credit the same way — so a sale never reaches the
+ * categoriser, and turnover comes from CIS statements and the customer's own
+ * declaration. A disposal is invisible to every automated path — it can only
+ * be ASKED.
  *
  * ⚠️ ANSWERED 2026-08-18 — BOX 10, NOT TURNOVER. Aaron: "Put the proceeds into
  * other business income rather than turnover. Keep it separate from the normal CIS

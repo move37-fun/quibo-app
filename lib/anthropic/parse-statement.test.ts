@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type MessageCreator,
   PARSE_MODEL,
+  sendCardStatementForParse,
   sendCisStatementForParse,
   sendStatementForParse,
 } from "@/lib/anthropic/parse-statement";
@@ -295,6 +296,75 @@ describe("sendCisStatementForParse", () => {
   it("refuses an unsupported file type without calling the model", async () => {
     const { seen, client } = capturingClient();
     const result = await sendCisStatementForParse({
+      bytes,
+      mime: "text/csv",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: "Unsupported file type: text/csv",
+    });
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe("sendCardStatementForParse", () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+
+  /** Capture the request the transport would send, and return a usable final message. */
+  function capturingClient() {
+    const seen: Record<string, unknown>[] = [];
+    const client = async (params: unknown) => {
+      seen.push(params as Record<string, unknown>);
+      return {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: "{}" }],
+        usage: { input_tokens: 1, output_tokens: 2 },
+      };
+    };
+    return { seen, client };
+  }
+
+  it("sends the CARD prompt and the CARD schema, not the bank ones", async () => {
+    // The load-bearing assertion for this whole task: a test that only checked the
+    // outcome would pass even if this door silently sent the bank prompt.
+    const { seen, client } = capturingClient();
+    const result = await sendCardStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(result.ok).toBe(true);
+
+    const body = JSON.stringify(seen[0]);
+    // The card prompt's own words — the bank prompt carries none of these field names.
+    expect(body).toContain("CREDIT CARD statement");
+    expect(body).toContain("paymentOrCredit");
+    expect(body).toContain("previousBalance");
+    // And never the bank shape's field names, which would mean this door silently
+    // sent the bank prompt/schema instead.
+    expect(body).not.toContain("openingBalance");
+    expect(body).not.toContain("moneyOut");
+  });
+
+  it("sends no sampling parameter", async () => {
+    const { seen, client } = capturingClient();
+    await sendCardStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "sk-ant-test",
+      client,
+    });
+    expect(seen[0]).not.toHaveProperty("temperature");
+    expect(seen[0]).not.toHaveProperty("top_p");
+    expect(seen[0]).not.toHaveProperty("top_k");
+  });
+
+  it("refuses an unsupported file type without calling the model", async () => {
+    const { seen, client } = capturingClient();
+    const result = await sendCardStatementForParse({
       bytes,
       mime: "text/csv",
       apiKey: "sk-ant-test",

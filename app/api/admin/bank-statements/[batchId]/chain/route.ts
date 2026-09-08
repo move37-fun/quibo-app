@@ -121,8 +121,12 @@ export async function POST(
     rows,
   );
 
+  // This route is scoped to the bank family only — it predates the credit-card
+  // family and its own name ("bank-statements") says so. A card statement in
+  // the same batch would need its own gate, which this route does not run; the
+  // chain-aware combined verdict other surfaces use is `assessBatchForGrouping`.
   const reconciledStatements = statuses.flatMap((s) =>
-    s.kind === "reconciled" ? [s.statement] : [],
+    s.kind === "reconciled" && s.source === "bank" ? [s.statement] : [],
   );
   const reconciledCount = reconciledStatements.length;
 

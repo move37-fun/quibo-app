@@ -23,7 +23,7 @@ describe("toBankParseFiles", () => {
   it("never carries the transcribed statement into the client shape", () => {
     const out = toBankParseFiles(
       [{ path: "l1/a.pdf", name: "Jan.pdf" }],
-      [{ kind: "reconciled", statement: BRANDED }],
+      [{ kind: "reconciled", source: "bank", statement: BRANDED }],
     );
     expect(out[0]).toEqual({
       path: "l1/a.pdf",

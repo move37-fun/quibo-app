@@ -143,7 +143,8 @@ export default async function DashboardPage({
   // awaits above them are a genuine dependency chain (email → cases → this case),
   // so the sanctioned remedies — cache or parallelise — are spent. What remains is
   // that `loadCaseProposals` re-reads the parsed_statements jsonb and re-runs
-  // `groupMoneyOut` here as well as on the questions page. Deriving the count any
+  // `candidateLinesForVerdict`/`groupCandidates` here as well as on the questions
+  // page. Deriving the count any
   // other way is exactly what would let this card say "3 questions waiting" while
   // the runner shows a different set, and it is what made the unconditional
   // use-of-home question reachable at all. At First-20 volumes (≤12 statements)

@@ -1,16 +1,12 @@
 /**
- * Narrative normalisation and money-out grouping.
+ * Narrative normalisation and merchant grouping.
  *
  * PURE and model-free — this is the stage that decides what gets classified,
  * and doing it in code rather than asking a model is what makes the grouping
- * deterministic. Two runs over the same statements produce the same groups.
+ * deterministic. Two runs over the same lines produce the same groups.
  */
 
 import { sumPence } from "@/lib/statement-parse/money";
-import type {
-  ParsedBankStatement,
-  Reconciled,
-} from "@/lib/statement-parse/types";
 import type { CandidateLine, MerchantGroup } from "./types";
 
 /** Payment-method noise banks prepend. Matched only as a leading prefix. */
@@ -78,67 +74,38 @@ export function normaliseNarrative(description: string): string {
 }
 
 /**
- * Group every money-out line across a batch of reconciled statements.
+ * Group normalised spend lines by merchant key.
  *
- * Money IN is skipped: it is income, and this step is about expenses. The two
- * arrive as separate unsigned fields on `ParsedBankTransaction` precisely so
- * nothing downstream has to guess a sign convention.
- *
- * Takes `Reconciled<ParsedBankStatement>` so unreconciled figures cannot reach
- * this stage — a compile error, not a convention.
+ * Renamed from `groupMoneyOut` when credit-card statements arrived: it no
+ * longer knows what a "money out" column is, because the two document
+ * families disagree about which of their columns is a cost (see the warning
+ * on `ParsedCardTransaction`). It receives lines that are already spend and
+ * already stamped with their source file index — see
+ * lib/expense-categorise/candidate-lines.ts, which does both per family
+ * before a line ever reaches here.
  *
  * Groups come back ordered by total spend, largest first: that is where a wrong
  * category costs the most, so it is what belongs at the top of a question list.
  */
-export function groupMoneyOut(
-  statements: readonly Reconciled<ParsedBankStatement>[],
-  /**
-   * Optional: which file of the batch each statement came from, as an INDEX into that
-   * batch's file list, so a line can point back at its source document. Called once
-   * per statement, not per transaction.
-   *
-   * A RESOLVER RATHER THAN A FIELD ON THE STATEMENT. `ParsedBankStatement` carries
-   * transcribed content and no file identity, and it is what gets stored — so the
-   * caller that happens to know the ordering passes it in, and callers that do not are
-   * unaffected. Two callers know, and both learn it the same way: `loadBatchReview`
-   * and `loadCaseProposals`, because `summariseParsedFiles` returns statuses
-   * index-aligned with the batch's own file list.
-   */
-  resolveSourceIndex?: (
-    statement: Reconciled<ParsedBankStatement>,
-  ) => number | null,
+export function groupCandidates(
+  lines: readonly CandidateLine[],
 ): readonly MerchantGroup[] {
   const byKey = new Map<string, { example: string; lines: CandidateLine[] }>();
 
-  for (const statement of statements) {
-    // Resolved once per statement: every line in it shares a source, and calling the
-    // resolver per transaction would be the same lookup a few hundred times.
-    const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
-
-    for (const transaction of statement.transactions) {
-      if (transaction.moneyOutPence === null) continue;
-
-      const key = normaliseNarrative(transaction.description);
-      const existing = byKey.get(key);
-      const line: CandidateLine = {
-        date: transaction.date,
-        description: transaction.description,
-        moneyOutPence: transaction.moneyOutPence,
-        sourceFileIndex,
-      };
-
-      if (existing) existing.lines.push(line);
-      else byKey.set(key, { example: transaction.description, lines: [line] });
-    }
+  for (const line of lines) {
+    const key = normaliseNarrative(line.description);
+    const existing = byKey.get(key);
+    if (existing) existing.lines.push(line);
+    else byKey.set(key, { example: line.description, lines: [line] });
   }
 
   const groups: MerchantGroup[] = [];
-  for (const [merchantKey, { example, lines }] of byKey) {
+  for (const [merchantKey, { example, lines: grouped }] of byKey) {
     groups.push({
       merchantKey,
       exampleDescription: example,
-      lines,
-      totalPence: sumPence(lines.map((line) => line.moneyOutPence)),
+      lines: grouped,
+      totalPence: sumPence(grouped.map((line) => line.moneyOutPence)),
     });
   }
 

@@ -201,6 +201,8 @@ A second factor on `/dashboard`, so an intercepted magic link is not on its own 
 
 Four upload doors hand documents over as **files + metadata only**: the calculator's optional bank-statement step, the calculator's in-flow `"cis"` step (files-only CIS statements, no identity, sits before the bank-statement step), the tokenised `/upload/[token]` page (single-use CIS submission **plus** a repeatable bank-statement one), and a signed-in customer's verified `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`. So bank statements have **three ownership proofs, not two** — `session_id` NULL marks the token or dashboard door. Files land in **private** Supabase Storage buckets; tables have RLS on with **no policies** (service-role only). **Nothing downstream feeds back into the calculator estimate**, which stays single-pass.
 
+⚠️ **The door count stays four — a third document family is not a fifth door.** The calculator's bank-statement step now carries a **second drop zone** that takes credit-card statements alongside bank statements (session door only; the token page and the signed-in dashboard remain bank-only). Same route, same auth, same ownership proof — only what the existing door accepts has changed. Do not increment the count when a family is added; re-derive it from routes, not from documents.
+
 ⚠️ **CIS documents now arrive through TWO doors and are marked by TWO columns.** The
 in-flow `"cis"` calculator step (files only, no identity, token NOT claimed) stamps
 `cis_documents.statements_received_at`; the tokenised identity-bearing submission stamps
@@ -225,11 +227,12 @@ The return-declaration gate **is mounted** (calculator `"declaration"` step behi
 
 Admin routes **remain as the fallback** wherever the auto pipeline is off — bypassed when on, never removed. `ANTHROPIC_API_KEY` is proven **non-empty in both** environments (18 Aug 2026), which proves **length, not validity**; quibo-live has run **zero** parses, so **the first real parse is still the first proof the key works**.
 
-⚠️ **Four traps, each producing a wrong tax return that reconciles perfectly:**
+⚠️ **Five traps, each producing a wrong tax return that reconciles perfectly:**
 - **Box 9 turnover is DECLARED by the customer** (`turnover_declared`), never derived from CIS statements — deriving it understates turnover and overstates the refund.
 - **A car's capital allowance reaches box 24.1 or box 25, NEVER box 20** — it reduces box 28, not the expense total. One predicate, `allowanceTreatment(gramsPerKm, newAndUnused)`, returns rate *and* box together; new-and-unused is necessary but **not sufficient** (only zero-emission reaches the 100%). `CapitalAllowanceComponents` carries **two totals and no combined one**.
 - **Disposal proceeds reach box 10 — EXCEPT for cars** (Aaron, 21 Aug 2026), whose cost never reached box 20. `disposalPlacement` is the one door. **A VAN IS ORDINARY KIT, not the exception.**
 - **A car's capital allowance is outside every second-check rule by construction**, so the largest deduction the product can produce is unexamined.
+- **A credit-card statement's identity is INVERTED against a bank statement's, and mapping one onto the other's field names still reconciles.** A bank statement closes on `opening + moneyIn − moneyOut = closing`; a card closes on `previous + purchases − payments = new`. Read a card's two columns as `moneyIn`/`moneyOut` and the arithmetic still balances — while recording every material and fuel purchase as INCOME and the card bill payment as the EXPENSE, earning the `Reconciled<T>` brand that exists to stop exactly that. `ParsedCardTransaction`'s distinct field names (`purchasePence` / `paymentOrCreditPence`) are the structural defence: the wrong reading is a type error, not a convention to remember.
 
 ⚠️ **The materials second-check fires on ANY shortfall (`1.0`) — Aaron's deliberate zero tolerance, not a placeholder.** He was given the alarm-fatigue counter-argument verbatim and overruled it. If it proves noisy against real data, take it **back to him**; never invent a tolerance he did not give.
 
