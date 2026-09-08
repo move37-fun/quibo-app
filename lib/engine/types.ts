@@ -58,6 +58,27 @@ export interface RefundBreakdown {
    * indistinguishable after the fact.
    */
   region: TaxRegion;
+  /**
+   * The personal allowance applied before income tax (£). Reserved UK-wide, so it
+   * is the same figure whatever `region` says.
+   *
+   * Echoed back so a surface can SHOW the allowance instead of re-deriving it.
+   * The result panel labelled `profit` "Taxable profit" and showed no allowance,
+   * which read as though none had been given (James, 8 Sep 2026) — it had, inside
+   * `incomeTax`. Exposing it here keeps the £12,570 in config/tax-rates.ts and out
+   * of the JSX, so the two cannot drift.
+   */
+  personalAllowance: number;
+  /**
+   * Profit after the personal allowance — the figure income tax is actually
+   * charged on (£). Never negative.
+   *
+   * ⚠️ NOT the base for Class 4 NIC: those bands are expressed against `profit`
+   * directly and start at their own lower profits limit. The two happen to
+   * coincide at 2025/26 rates because that limit equals the personal allowance;
+   * they are separate figures and must not be collapsed into one.
+   */
+  taxableIncome: number;
   /** Income tax due on (profit − personal allowance) (£). */
   incomeTax: number;
   /** Class 4 NIC due on profit (£). */

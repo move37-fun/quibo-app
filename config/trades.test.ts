@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { CATCH_ALL_TRADE, getTradeById, TRADES } from "./trades";
+import { CATCH_ALL_TRADE, getTradeById, TRADES, withArticle } from "./trades";
+
+/**
+ * Copy reads "as a {trade}" in three places, and a hard-coded "a" shipped
+ * "a electrician average" on every electrician page. The last case is the one that
+ * matters: it walks the real trade list, so adding a vowel-initial trade without
+ * routing its copy through this helper fails here rather than on the live page.
+ */
+describe("withArticle", () => {
+  it("uses 'an' before a vowel", () => {
+    expect(withArticle("electrician")).toBe("an electrician");
+  });
+
+  it("uses 'a' before a consonant", () => {
+    expect(withArticle("plumber")).toBe("a plumber");
+  });
+
+  it("picks the right article for every trade we actually ship", () => {
+    for (const trade of TRADES) {
+      const expected = /^[aeiou]/i.test(trade.name) ? "an" : "a";
+
+      expect(withArticle(trade.name)).toBe(`${expected} ${trade.name}`);
+    }
+  });
+});
 
 /**
  * CATCH_ALL_TRADE exists because the landing page mounts the calculator without

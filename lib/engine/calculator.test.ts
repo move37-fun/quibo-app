@@ -5,6 +5,7 @@ import {
   incomeTaxBandsFor,
   isSupportedTaxRegion,
   MAX_DEFAULT_EXPENSE_RATE,
+  PERSONAL_ALLOWANCE,
   SCOTTISH_INCOME_TAX_BANDS,
   SCOTTISH_RATES_SIGNED_OFF,
   type TaxBand,
@@ -722,6 +723,67 @@ describe("Scotland vs rest of UK — the crossover", () => {
     expect(scottish(CROSSOVER_TAXABLE + 1_000)).toBeGreaterThan(
       restOfUk(CROSSOVER_TAXABLE + 1_000),
     );
+  });
+});
+
+describe("calculateRefund — the allowance is reported, not just applied", () => {
+  // James's 8 Sep 2026 report read the result panel as taxing the whole profit,
+  // because the panel showed only `profit` and called it "Taxable profit". The
+  // allowance WAS applied; it just wasn't visible. These pin the two fields the
+  // panel now renders, so the figure it shows can never drift from the figure
+  // income tax was actually charged on.
+  const base = {
+    totalPaidBeforeDeductions: 43_200,
+    annualExpenses: 10_800,
+    trade: "plumber",
+  } satisfies RefundInput;
+
+  it("reports the allowance and the income actually taxed", () => {
+    const { breakdown } = calculateRefund(base);
+    expect(breakdown.profit).toBe(32_400);
+    expect(breakdown.personalAllowance).toBe(PERSONAL_ALLOWANCE);
+    // 32,400 − 12,570. This is the figure the panel's "Taxable income" row shows.
+    expect(breakdown.taxableIncome).toBe(19_830);
+    // …and the one income tax was charged on: 19,830 @ 20% = 3,966.
+    expect(breakdown.incomeTax).toBe(3_966);
+  });
+
+  it("keeps taxableIncome consistent with incomeTax", () => {
+    // The invariant behind the panel: what we display as taxed must BE what was
+    // taxed. Anything that changes one and not the other fails here.
+    const { breakdown } = calculateRefund(base);
+    expect(breakdown.taxableIncome).toBe(
+      Math.max(0, breakdown.profit - breakdown.personalAllowance),
+    );
+    expect(breakdown.incomeTax).toBe(
+      incomeTaxOn(breakdown.taxableIncome, breakdown.region),
+    );
+  });
+
+  it("does NOT charge Class 4 NIC on the post-allowance figure", () => {
+    // The trap the new field creates: Class 4 bands run against `profit` and carry
+    // their own lower profits limit, so charging them on `taxableIncome` would
+    // deduct the allowance twice. At 2025/26 rates the two bases coincide, which
+    // is exactly why this needs pinning — the bug would be invisible in the total.
+    const { breakdown } = calculateRefund(base);
+    // Rounded on the way onto the breakdown, so round the helper too — the point
+    // is the BASE it was charged on, not the rounding.
+    expect(breakdown.class4Nic).toBe(Math.round(class4NicOn(breakdown.profit)));
+    // 19,830 @ 6% = 1,189.80 → 1,190, and the panel's total stays £5,156.
+    expect(breakdown.class4Nic).toBe(1_190);
+    expect(breakdown.taxDue).toBe(5_156);
+  });
+
+  it("floors taxableIncome at zero below the allowance", () => {
+    // A subbie under the allowance owes no income tax; the panel must not show a
+    // negative "Taxable income".
+    const { breakdown } = calculateRefund({
+      ...base,
+      totalPaidBeforeDeductions: 10_000,
+      annualExpenses: 0,
+    });
+    expect(breakdown.taxableIncome).toBe(0);
+    expect(breakdown.incomeTax).toBe(0);
   });
 });
 

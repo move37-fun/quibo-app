@@ -42,6 +42,8 @@ function estimateWith(over: Partial<RefundEstimate> = {}): RefundEstimate {
       expenses: 9000,
       profit: 33000,
       region: "rest_of_uk",
+      personalAllowance: 12570,
+      taxableIncome: 20430,
       incomeTax: 4100,
       class4Nic: 2200,
       taxDue: 6300,
@@ -113,6 +115,26 @@ describe("ResultStep", () => {
     expect(
       screen.getByText(/No refund showing on these figures/i),
     ).toBeTruthy();
-    expect(screen.getByText("Taxable profit")).toBeTruthy();
+    expect(screen.getByText("Profit")).toBeTruthy();
+  });
+
+  // Pins the fix for the misreading in James's 8 Sep 2026 report: the allowance
+  // must be VISIBLE, not merely applied inside `incomeTax`. Asserts the figures
+  // too, not just the labels — a row showing the wrong number would still pass a
+  // label-only check, and this is the panel a subbie decides to trust.
+  it("shows the personal allowance and the income actually taxed", () => {
+    renderResult();
+    expect(screen.getByText("Tax-free allowance")).toBeTruthy();
+    expect(screen.getByText("−£12,570")).toBeTruthy();
+    expect(screen.getByText("Taxable income")).toBeTruthy();
+    // The fixture's profit is £33,000, so £33,000 − £12,570.
+    expect(screen.getByText("£20,430")).toBeTruthy();
+  });
+
+  // The typed monthly figure is pay AS RECEIVED, so the caption must not claim it
+  // is pre-CIS. It said "before" until James spotted it.
+  it("describes the monthly figure as after CIS", () => {
+    renderResult();
+    expect(screen.getByText(/a month, after CIS came off/i)).toBeTruthy();
   });
 });

@@ -23,6 +23,23 @@ export interface Trade {
 }
 
 /**
+ * A trade name with its indefinite article ("a plumber", "an electrician").
+ *
+ * Copy interpolates trade names after an article in three places, and a hard-coded
+ * "a" produced "a electrician average" on every electrician page. One helper rather
+ * than three fixes, so adding a vowel-initial trade cannot reintroduce it.
+ *
+ * Deliberately a plain vowel test, not a pronunciation one: it is correct for every
+ * name in TRADES and for the CATCH_ALL_TRADE. English disagrees with the letter test
+ * when a word STARTS with a consonant sound behind a vowel ("a useful…") or a vowel
+ * sound behind a consonant ("an hour"), so a trade like "upholsterer" would need a
+ * real exception list here — add one at that point rather than trusting this.
+ */
+export function withArticle(name: string): string {
+  return `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name}`;
+}
+
+/**
  * Catch-all for any CIS subcontractor whose trade isn't named below (window
  * fitter, scaffolder, plasterer, …). No trade-specific expense average exists,
  * so the engine falls back to DEFAULT_EXPENSE_RATE — kept out of
