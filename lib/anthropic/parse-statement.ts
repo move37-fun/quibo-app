@@ -20,9 +20,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
 import { buildBankStatementPrompt } from "@/lib/statement-parse/bank-statement";
+import { buildCardStatementPrompt } from "@/lib/statement-parse/card-statement";
 import { buildCisStatementPrompt } from "@/lib/statement-parse/cis-statement";
 import {
   BANK_RESPONSE_JSON_SCHEMA,
+  CARD_RESPONSE_JSON_SCHEMA,
   CIS_RESPONSE_JSON_SCHEMA,
 } from "@/lib/statement-parse/response-schema";
 
@@ -228,5 +230,22 @@ export async function sendCisStatementForParse(
     ...input,
     prompt: buildCisStatementPrompt(),
     schema: CIS_RESPONSE_JSON_SCHEMA,
+  });
+}
+
+/**
+ * Send one CREDIT-CARD statement for transcription. Returns raw model text; the caller
+ * passes it to parseCardStatementResponse.
+ *
+ * A third named door, for the same reason the CIS one is separate: the bank call site is
+ * live, and a parameter on it could change what the working path sends.
+ */
+export async function sendCardStatementForParse(
+  input: SendInput,
+): Promise<TransportResult> {
+  return sendForParse({
+    ...input,
+    prompt: buildCardStatementPrompt(),
+    schema: CARD_RESPONSE_JSON_SCHEMA,
   });
 }

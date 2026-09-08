@@ -62,11 +62,18 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 
 const sendStatementForParse = vi.fn();
+const sendCardStatementForParse = vi.fn();
 vi.mock("@/lib/anthropic/parse-statement", () => ({
   // A fixed test value distinct from the real PARSE_MODEL, so a drift in one cannot
   // mask a drift in the other.
   PARSE_MODEL: "claude-opus-5-test",
   sendStatementForParse: (input: unknown) => sendStatementForParse(input),
+  // A SEPARATE mock, not a second call recorded on the bank one — the whole point
+  // of Task 10's dispatch is that a card file goes through a DIFFERENT function, so
+  // a test asserting `sendCardStatementForParse` was (or was not) called only means
+  // something if the two are distinguishable spies.
+  sendCardStatementForParse: (input: unknown) =>
+    sendCardStatementForParse(input),
 }));
 
 const sendGroupsForCategorise = vi.fn();
@@ -264,10 +271,62 @@ const PROPOSALS_JSON = JSON.stringify({
   ],
 });
 
-/** One batch file, defaulting to a plausible PDF. */
-function makeFile(path: string, size = 100, type = "application/pdf") {
-  return { name: path.split("/").pop() as string, type, size, path };
+/**
+ * One batch file, defaulting to a plausible bank PDF with no `sourceType` set — the
+ * same untagged shape the token and dashboard doors persist (see
+ * lib/bank-statements/store.ts's `fileMetadata`), so the default here exercises the
+ * `?? "bank"` fallback rather than an explicit tag.
+ */
+function makeFile(
+  path: string,
+  size = 100,
+  type = "application/pdf",
+  sourceType?: "bank" | "credit_card",
+) {
+  return {
+    name: path.split("/").pop() as string,
+    type,
+    size,
+    path,
+    sourceType,
+  };
 }
+
+/**
+ * A well-formed CREDIT-CARD model response. £200.00 previous + £300.00 purchase −
+ * £50.00 payment = £450.00 new — reconciles on the CARD identity, which is the
+ * inverse of the bank one (see the warning on ParsedCardTransaction in
+ * lib/statement-parse/types.ts).
+ */
+function cardModelResponse(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    documentKind: "credit_card_statement",
+    cardLabel: "Barclaycard Platinum",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalance: "200.00",
+    newBalance: "450.00",
+    transactions: [
+      {
+        date: "2025-04-10",
+        description: "TRAVIS PERKINS",
+        purchase: "300.00",
+        paymentOrCredit: null,
+      },
+      {
+        date: "2025-04-20",
+        description: "PAYMENT RECEIVED THANK YOU",
+        purchase: null,
+        paymentOrCredit: "50.00",
+      },
+    ],
+    unreadable: [],
+    ...over,
+  });
+}
+
+/** Reconciles to the penny on the card identity. */
+const CARD_RECONCILING_JSON = cardModelResponse();
 
 beforeEach(() => {
   state.aiParseEnabled = true;
@@ -281,6 +340,12 @@ beforeEach(() => {
   sendStatementForParse.mockResolvedValue({
     ok: true,
     text: RECONCILING_JSON,
+    usage: null,
+  });
+  sendCardStatementForParse.mockReset();
+  sendCardStatementForParse.mockResolvedValue({
+    ok: true,
+    text: CARD_RECONCILING_JSON,
     usage: null,
   });
   recordParsedStatement.mockReset();
@@ -675,6 +740,168 @@ describe("runParseFile", () => {
       "mime",
       "model",
     ]);
+  });
+
+  /**
+   * Task 10: the dispatch that connects the card parser and gate (already built,
+   * previously with no caller) to the pipeline. Before this, EVERY file — however
+   * tagged — went through the bank transport, the bank parser and the bank gate.
+   *
+   * ⚠️ Each test below asserts on WHICH TRANSPORT WAS INVOKED, not merely on the
+   * outcome — a test that only checked the outcome would pass even if both families
+   * were silently sent through the bank door, which is the exact defect this task
+   * exists to fix.
+   */
+  describe("family dispatch (bank vs credit card)", () => {
+    it("sends a file with no sourceType through the BANK door — the regression guard on the live path", async () => {
+      // `makeFile(FILE_PATH)` (the suite's default fixture) sets no sourceType,
+      // matching the token/dashboard doors' untagged rows — see `?? \"bank\"` in
+      // both this pipeline and lib/bank-statements/store.ts's fileMetadata.
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendCardStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "bank", outcome: "reconciled" }),
+      );
+    });
+
+    it("sends a file explicitly tagged bank through the BANK door too", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "bank")],
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendCardStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "bank" }),
+      );
+    });
+
+    it("sends a file tagged credit_card through the CARD door, reconciles it on the card identity, and records sourceType credit_card", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      // The transport used — not merely the outcome — is the assertion that matters.
+      expect(sendCardStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "reconciled",
+        }),
+      );
+    });
+
+    it("fails a card file that does not close on the card identity, and still records it under sourceType credit_card", async () => {
+      // A plain reconciliation-failure regression: the card GATE (previous +
+      // purchases − payments = new) must still fire for a card file wired through
+      // this dispatch, and the failed row must still be attributed to the card
+      // family — nothing about routing a file to the card door should weaken the
+      // gate itself.
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+      sendCardStatementForParse.mockResolvedValue({
+        ok: true,
+        text: cardModelResponse({ newBalance: "999.00" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "balance_mismatch" },
+      });
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "failed",
+        }),
+      );
+    });
+
+    it("fails a card file whose response reports documentKind bank_statement as source_mismatch, WITHOUT retrying it as a bank statement", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+      sendCardStatementForParse.mockResolvedValue({
+        ok: true,
+        text: cardModelResponse({ documentKind: "bank_statement" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "invalid_response" },
+      });
+      if (result.kind === "ok") {
+        expect(result.report.detail).toMatch(/source_mismatch/);
+      }
+      // A silent re-route is exactly the defect this dispatch exists to rule out:
+      // the bank transport must never be reached for a file the drop zone tagged
+      // credit_card, whatever the model's response said.
+      expect(sendStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "failed",
+        }),
+      );
+    });
   });
 });
 

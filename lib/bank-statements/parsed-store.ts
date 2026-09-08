@@ -10,7 +10,8 @@
  * response ever reaches a column.
  *
  * Guarantee ledger for "no raw model text reaches a column" (Task 5's carried-forward
- * finding): `parsed` is typed `ParsedBankStatement | null`, so storing a raw string
+ * finding): `parsed` is typed `ParsedBankStatement | ParsedCardStatement | null` (widened
+ * by Task 10 to admit the card family alongside bank), so storing a raw string
  * there is a COMPILE ERROR, not a convention — nothing but a validated statement (or
  * null) type-checks. `detail` has no such backstop; it stays `string | null` because
  * constraining its content is the caller's job (the route decides what diagnostic text
@@ -20,7 +21,10 @@
  * nowhere wider.
  */
 
-import type { ParsedBankStatement } from "@/lib/statement-parse/types";
+import type {
+  ParsedBankStatement,
+  ParsedCardStatement,
+} from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
@@ -56,9 +60,15 @@ export interface ParsedStatementRow {
    * forbids at compile time.
    */
   detail: string | null;
-  /** The validated statement, or null when nothing usable came back. Typed (not
-   * `unknown`) so a raw model string cannot be assigned here without a type error. */
-  parsed: ParsedBankStatement | null;
+  /**
+   * The validated statement, or null when nothing usable came back. Typed as the
+   * union of BOTH families (not `unknown`) so a raw model string cannot be assigned
+   * here without a type error, while a card statement can be stored just as safely
+   * as a bank one. `sourceType` above says WHICH member of the union a given row
+   * holds — see toBankRecord/toCardRecord in parsed-status.ts, which read this
+   * field only downstream of a `sourceType` filter.
+   */
+  parsed: ParsedBankStatement | ParsedCardStatement | null;
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
 }
@@ -142,10 +152,11 @@ export interface ParsedStatementRecord extends ParsedStatementRow {
  * placed to decide what "latest" means for its purpose.
  *
  * ⚠️ The rows this returns are PLAIN JSON: `parsed` is typed `ParsedBankStatement |
- * null`, never `Reconciled<ParsedBankStatement>` — the reconciliation brand cannot
- * survive a round trip through jsonb. A caller must re-run `reconcileBankStatement`
- * over `parsed` before trusting it; the stored `outcome` column is a snapshot from
- * whenever the row was written, not a live guarantee.
+ * ParsedCardStatement | null`, never `Reconciled<...>` — the reconciliation brand
+ * cannot survive a round trip through jsonb. A caller must re-run the matching
+ * family's `reconcile*` function (per the row's own `sourceType`) over `parsed`
+ * before trusting it; the stored `outcome` column is a snapshot from whenever the
+ * row was written, not a live guarantee.
  *
  * Returns `null` when the read itself could not be performed (Supabase unconfigured,
  * or the query errored) — NEVER an empty array in that case. This distinction is
@@ -196,7 +207,7 @@ export async function getParsedStatementsForBatch(
       reconCode: row.recon_code,
       sourceType: row.source_type as StatementSourceType,
       detail: row.detail,
-      parsed: row.parsed as ParsedBankStatement | null,
+      parsed: row.parsed as ParsedBankStatement | ParsedCardStatement | null,
       model: row.model,
       usage: row.usage as { inputTokens: number; outputTokens: number } | null,
       parsedAt: row.parsed_at,

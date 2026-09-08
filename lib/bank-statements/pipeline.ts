@@ -34,6 +34,7 @@ import {
 } from "@/lib/anthropic/categorise-groups";
 import {
   PARSE_MODEL,
+  sendCardStatementForParse,
   sendStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import {
@@ -43,6 +44,7 @@ import {
 import {
   getParsedStatementsForBatch,
   recordParsedStatement,
+  type StatementSourceType,
 } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import {
@@ -59,6 +61,16 @@ import {
   parseBankStatementResponse,
   reconcileBankStatement,
 } from "@/lib/statement-parse/bank-statement";
+import {
+  parseCardStatementResponse,
+  reconcileCardStatement,
+} from "@/lib/statement-parse/card-statement";
+import type {
+  ParsedBankStatement,
+  ParsedCardStatement,
+  ParseResult,
+  ReconOutcome,
+} from "@/lib/statement-parse/types";
 
 /**
  * `FileReport` is NOT declared here. It lives in `@/lib/admin/parse-view` (#476), the
@@ -114,6 +126,92 @@ export type ParseFileResult =
       /** Human detail, when there is something a code cannot carry (a bad index). */
       message?: string;
     };
+
+/**
+ * Validate the model's raw text for ONE family and reconcile it on that family's own
+ * gate, recording a `parsed_statements` row either way.
+ *
+ * Generic over the statement/recon-code types so this one function serves both the
+ * bank and credit-card branches in `runParseFile` — the ONLY difference between a bank
+ * file and a card file downstream of the transport is exactly the pair of functions
+ * (`parse`, `reconcile`) passed in here, chosen from the same `sourceType` value that
+ * already chose which transport door sent the file. That is the mechanism that makes
+ * the four things — door, parser, gate, recorded `sourceType` — impossible to
+ * disagree: they are read off ONE variable at ONE call site (see `runParseFile`
+ * below), never re-derived separately for storage.
+ *
+ * A `source_mismatch` refusal from `parseCardStatementResponse` (the model reporting
+ * a different document kind than the drop zone promised) is just another
+ * `parse.ok === false` here — it surfaces through the ordinary `invalid_response`
+ * path below and is NEVER caught and retried against the other family's parser. A
+ * silent re-route is exactly how the wrong arithmetic identity would get applied.
+ */
+async function parseAndReconcile<
+  TStatement extends ParsedBankStatement | ParsedCardStatement,
+  TCode extends string,
+>(args: {
+  sourceType: StatementSourceType;
+  raw: string;
+  parse: (raw: string) => ParseResult<TStatement>;
+  reconcile: (statement: TStatement) => ReconOutcome<TStatement, TCode>;
+  fail: (reconCode: string, detail: string) => Promise<FileReport>;
+  filePath: string;
+  batchId: string;
+  leadId: string | null;
+  usage: { inputTokens: number; outputTokens: number };
+}): Promise<FileReport> {
+  const parsed = args.parse(args.raw);
+  if (!parsed.ok) {
+    return args.fail("invalid_response", parsed.error);
+  }
+
+  const outcome = args.reconcile(parsed.value);
+  if (outcome.status === "unreconciled") {
+    const first = outcome.issues[0];
+    const reconCode = first?.code ?? null;
+    const detail = first?.detail ?? null;
+    const stored = await recordParsedStatement({
+      batchId: args.batchId,
+      leadId: args.leadId,
+      filePath: args.filePath,
+      outcome: "failed",
+      reconCode,
+      sourceType: args.sourceType,
+      detail,
+      parsed: outcome.statement,
+      model: PARSE_MODEL,
+      usage: args.usage,
+    });
+    return {
+      path: args.filePath,
+      outcome: "failed",
+      reconCode,
+      detail,
+      stored,
+    };
+  }
+
+  const stored = await recordParsedStatement({
+    batchId: args.batchId,
+    leadId: args.leadId,
+    filePath: args.filePath,
+    outcome: "reconciled",
+    reconCode: null,
+    sourceType: args.sourceType,
+    detail: null,
+    parsed: outcome.statement,
+    model: PARSE_MODEL,
+    usage: args.usage,
+  });
+
+  return {
+    path: args.filePath,
+    outcome: "reconciled",
+    reconCode: null,
+    detail: null,
+    stored,
+  };
+}
 
 /**
  * Transcribe the file at `index` in `batchId`, or refuse.
@@ -247,6 +345,18 @@ export async function runParseFile(
   const file = batch.files[index];
 
   // ---------------------------------------------------------------------------
+  // THE ONE VALUE THAT SELECTS TRANSPORT DOOR, PARSER, GATE AND RECORDED sourceType.
+  // ---------------------------------------------------------------------------
+  // A card statement reconciles on an IDENTITY INVERTED relative to a bank one (see
+  // types.ts's warning on ParsedCardTransaction), so all four of those must agree —
+  // a card file transcribed with the card prompt but reconciled on the bank gate is
+  // the same defect arriving by a different route. Reading `sourceType` exactly once
+  // here, and dispatching everything below from this one binding, is what makes that
+  // impossible: `?? "bank"` matches `fileMetadata`'s own default in
+  // lib/bank-statements/store.ts for the two doors that never set it.
+  const sourceType: StatementSourceType = file.sourceType ?? "bank";
+
+  // ---------------------------------------------------------------------------
   // DO NOT RE-SEND A FILE THAT ALREADY RECONCILED.
   // ---------------------------------------------------------------------------
   // This runs BEFORE the signed URL, the audit row and the transmission, because the
@@ -294,8 +404,9 @@ export async function runParseFile(
       filePath: file.path,
       outcome: "failed",
       reconCode,
-      // This whole module is the bank-statement pipeline — see the header.
-      sourceType: "bank",
+      // The SAME sourceType that chose the transport door below — see the comment
+      // above its declaration. Never re-derived here.
+      sourceType,
       detail,
       parsed: null,
       model: PARSE_MODEL,
@@ -338,11 +449,12 @@ export async function runParseFile(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  const sent = await sendStatementForParse({
-    bytes,
-    mime: file.type,
-    apiKey,
-  });
+  // The SAME sourceType chosen above selects the transport door — a card file goes
+  // to sendCardStatementForParse, never sendStatementForParse, and vice versa.
+  const sent =
+    sourceType === "credit_card"
+      ? await sendCardStatementForParse({ bytes, mime: file.type, apiKey })
+      : await sendStatementForParse({ bytes, mime: file.type, apiKey });
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
@@ -356,63 +468,38 @@ export async function runParseFile(
     return { kind: "ok", report: await fail("transport_failed", sent.error) };
   }
 
-  const parsed = parseBankStatementResponse(sent.text);
-  if (!parsed.ok) {
-    return { kind: "ok", report: await fail("invalid_response", parsed.error) };
-  }
+  // And the same sourceType selects the parser/gate pair, via parseAndReconcile.
+  // A card response whose `parseCardStatementResponse` reports `source_mismatch`
+  // (the model read a different document kind than the drop zone promised) fails
+  // here as an ordinary invalid_response — never caught and retried against the
+  // bank parser, which is exactly the silent re-route this dispatch exists to rule
+  // out. See parseAndReconcile's own doc comment.
+  const report =
+    sourceType === "credit_card"
+      ? await parseAndReconcile({
+          sourceType,
+          raw: sent.text,
+          parse: parseCardStatementResponse,
+          reconcile: reconcileCardStatement,
+          fail,
+          filePath: file.path,
+          batchId,
+          leadId: batch.leadId,
+          usage: sent.usage,
+        })
+      : await parseAndReconcile({
+          sourceType,
+          raw: sent.text,
+          parse: parseBankStatementResponse,
+          reconcile: reconcileBankStatement,
+          fail,
+          filePath: file.path,
+          batchId,
+          leadId: batch.leadId,
+          usage: sent.usage,
+        });
 
-  const outcome = reconcileBankStatement(parsed.value);
-  if (outcome.status === "unreconciled") {
-    const first = outcome.issues[0];
-    const reconCode = first?.code ?? null;
-    const detail = first?.detail ?? null;
-    const stored = await recordParsedStatement({
-      batchId,
-      leadId: batch.leadId,
-      filePath: file.path,
-      outcome: "failed",
-      reconCode,
-      sourceType: "bank",
-      detail,
-      parsed: outcome.statement,
-      model: PARSE_MODEL,
-      usage: sent.usage,
-    });
-    return {
-      kind: "ok",
-      report: {
-        path: file.path,
-        outcome: "failed",
-        reconCode,
-        detail,
-        stored,
-      },
-    };
-  }
-
-  const stored = await recordParsedStatement({
-    batchId,
-    leadId: batch.leadId,
-    filePath: file.path,
-    outcome: "reconciled",
-    reconCode: null,
-    sourceType: "bank",
-    detail: null,
-    parsed: outcome.statement,
-    model: PARSE_MODEL,
-    usage: sent.usage,
-  });
-
-  return {
-    kind: "ok",
-    report: {
-      path: file.path,
-      outcome: "reconciled",
-      reconCode: null,
-      detail: null,
-      stored,
-    },
-  };
+  return { kind: "ok", report };
 }
 
 /** Report handed back on a successful categorise run. */

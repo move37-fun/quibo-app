@@ -70,12 +70,13 @@ export type FileParseStatus =
  *
  * Each cast is safe rather than a shortcut: both callers below filter `rows` on
  * `sourceType` before calling the matching one of these, so a row reaching
- * `toCardRecord` genuinely holds `ParsedCardStatement` JSON — even though
- * `ParsedStatementRecord.parsed` is still typed for the bank family only.
- * Widening that stored type is the parse-transmission side's job (a later
- * task; the writer still only ever stamps `sourceType: "bank"`), not this
- * summariser's. Routed through `unknown` because the two statement shapes do
- * not structurally overlap enough for TypeScript to allow a direct assertion.
+ * `toCardRecord` genuinely holds `ParsedCardStatement` JSON. `ParsedStatementRecord.parsed`
+ * is now typed as the union of both families (Task 10 widened it in parsed-store.ts,
+ * once the transmission side had a card door of its own to write through), so each
+ * cast below narrows a union member directly — no `unknown` hop needed any more, and
+ * a genuinely wrong member (e.g. casting a bank row's `parsed` to `ParsedCardStatement`
+ * with no `sourceType` filter first) is still the caller's mistake to avoid, not
+ * something the type system alone can catch.
  */
 function toBankRecord(
   row: ParsedStatementRecord,
@@ -84,7 +85,7 @@ function toBankRecord(
     filePath: row.filePath,
     reconCode: row.reconCode,
     detail: row.detail,
-    parsed: row.parsed as unknown as ParsedBankStatement | null,
+    parsed: row.parsed as ParsedBankStatement | null,
     parsedAt: row.parsedAt,
   };
 }
@@ -96,7 +97,7 @@ function toCardRecord(
     filePath: row.filePath,
     reconCode: row.reconCode,
     detail: row.detail,
-    parsed: row.parsed as unknown as ParsedCardStatement | null,
+    parsed: row.parsed as ParsedCardStatement | null,
     parsedAt: row.parsedAt,
   };
 }
