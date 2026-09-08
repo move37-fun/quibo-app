@@ -1,0 +1,145 @@
+// lib/expense-form/types.ts
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import type {
+  CandidateLine,
+  MerchantGroup,
+} from "@/lib/expense-categorise/types";
+import type { Pence } from "@/lib/statement-parse/money";
+import type { WorkUsePercent } from "./percent";
+
+/** Rich's rule version, stamped on every answer this form saves. */
+export const EXPENSE_FORM_RULE_VERSION = "3.3";
+
+/**
+ * What a card is ABOUT, for titling and question shape only.
+ *
+ * ⛔ NOT a claim category. The nine `ExpenseCategoryId` values decide
+ * allowability and are signed off behind `EXPENSE_TAXONOMY_SIGNED_OFF`; this
+ * type decides which words the subbie reads. Adding a value here is free;
+ * adding one to `ExpenseCategoryId` reopens an allowability sign-off.
+ */
+export type PresentationCategory =
+  | "tools_materials"
+  | "clothing"
+  | "phone"
+  | "vehicle"
+  | "accountancy"
+  | "accommodation"
+  | "subsistence"
+  | "other";
+
+export type FieldControl =
+  | "choice"
+  | "money"
+  | "percentage"
+  | "short_text"
+  | "linked_costs"
+  | "item_amount_rows";
+
+export interface ChoiceOption {
+  value: string;
+  label: string;
+}
+
+/** A stored answer, as the card renders it back for editing. */
+export type CardAnswerValue =
+  | { kind: "choice"; value: string }
+  | { kind: "money"; pence: Pence }
+  | { kind: "work_use_percent"; percent: WorkUsePercent }
+  | { kind: "text"; text: string }
+  | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
+  | { kind: "linked_costs"; transactionIds: readonly string[] };
+
+export interface CardField {
+  /** Stable within the card. Matches Rich's field ids where one exists. */
+  id: string;
+  /**
+   * The `live_question_answers` question id this field writes to, or null for a
+   * display-only field. The save route REFUSES a null-questionId field.
+   */
+  questionId: string | null;
+  label: string;
+  control: FieldControl;
+  /**
+   * One or two short sentences saying what was found and what the answer means.
+   *
+   * NON-OPTIONAL on purpose. Rich requires it — "Every visible question has one
+   * or two short sentences" — so the type makes an un-helped field impossible
+   * rather than merely discouraged.
+   */
+  help: string;
+  /** Reveal condition, evaluated against this card's answers. Null = always shown. */
+  when: { field: string; equals: string } | null;
+  options?: readonly ChoiceOption[];
+  /** money control: inclusive bounds, whole pence. `maxMinor` is the group total. */
+  minMinor?: Pence;
+  maxMinor?: Pence;
+  /** percentage control: always 0..100. */
+  min?: number;
+  max?: number;
+  /** Prefilled prior answer, rendered as an editable summary. */
+  answer: CardAnswerValue | null;
+}
+
+/** Rich's §6 statuses. Only `ready_for_draft` reaches the draft total. */
+export type CardStatus =
+  | "needs_answer"
+  | "needs_review"
+  | "ready_for_draft"
+  | "excluded";
+
+export interface ExpenseCard {
+  /** A merchant-group key, or a vehicle id for an aggregated vehicle card. */
+  id: string;
+  presentationCategory: PresentationCategory;
+  /** The nine signed-off categories decide the claim. Never derived from presentation. */
+  claimCategory: ExpenseCategoryId;
+  /** Category-level title, per the screenshot: "Van costs", not "Shell fuel". */
+  title: string;
+  /** Named in the HELPER TEXT, not the title. */
+  merchants: readonly string[];
+  /**
+   * A vehicle card aggregates several merchant groups — fuel, garage, insurer,
+   * DVLA all categorise as `motor_and_fuel` but arrive separately. Every other
+   * card holds exactly one.
+   */
+  groups: readonly MerchantGroup[];
+  /** The amount found. ALWAYS displayed, whatever the status. */
+  statementTotalPence: Pence;
+  /** Rich's constant. See `FORM_COPY.amountMeaning`. */
+  amountMeaning: string;
+  status: CardStatus;
+  /**
+   * What it WOULD claim, shown separately while held. Null when the card is not
+   * held — and ALSO null when held but not yet quantifiable: Arco with no
+   * clothing-type answer has no possible amount, only a `statementTotalPence`,
+   * while the van, whose percentage is answered, has £1,488.
+   */
+  possiblePence: Pence | null;
+  /** What it DOES claim. Non-null only when `ready_for_draft`. */
+  claimablePence: Pence | null;
+  fields: readonly CardField[];
+  /** For `GroupLines` expansion — an Aaron sign-off condition (7 Aug 2026). */
+  lines: readonly CandidateLine[];
+}
+
+export interface ExpenseForm {
+  taxYear: string;
+  ruleVersion: string;
+  /** True for Rich's specimen. Blocks authorisation. */
+  isSpecimen: boolean;
+  cards: readonly ExpenseCard[];
+  /** Σ `claimablePence` over `ready_for_draft` cards ONLY. */
+  draftTotalPence: Pence;
+  /**
+   * Σ `possiblePence` over held cards. Displayed separately, NEVER added in.
+   * Held cards with a null `possiblePence` contribute nothing: an unquantifiable
+   * hold cannot be totalled, and inventing a figure for it is exactly the
+   * fabrication Rich forbids.
+   *
+   * ⚠️ There is deliberately NO combined total. A combined figure is the number
+   * someone would put on a return, and it would be wrong — the same reason
+   * `CapitalAllowanceComponents` carries two totals and no sum.
+   */
+  heldTotalPence: Pence;
+}
