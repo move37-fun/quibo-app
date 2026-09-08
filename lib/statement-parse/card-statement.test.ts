@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileCardStatement } from "./card-statement";
+import { reconcileCardBatch, reconcileCardStatement } from "./card-statement";
 import type { ParsedCardStatement } from "./types";
 
 /** A card statement that reconciles on its own identity. Hand-built: generated
@@ -88,5 +88,76 @@ describe("reconcileCardStatement", () => {
       throw new Error("expected a failure");
     const mismatch = outcome.issues.find((i) => i.code === "balance_mismatch");
     expect(mismatch?.discrepancyPence).toBe(1_000);
+  });
+});
+
+describe("reconcileCardBatch", () => {
+  /** Two consecutive months whose balances join: 20000→45000→60000. */
+  function consecutive(): ParsedCardStatement[] {
+    return [
+      statement(),
+      statement({
+        periodStart: "2026-04-06",
+        periodEnd: "2026-05-05",
+        previousBalancePence: 45_000,
+        newBalancePence: 60_000,
+        transactions: [
+          {
+            date: "2026-04-10",
+            description: "SCREWFIX",
+            purchasePence: 15_000,
+            paymentOrCreditPence: null,
+          },
+        ],
+      }),
+    ];
+  }
+
+  it("reconciles a consecutive, joining chain", () => {
+    expect(reconcileCardBatch(consecutive()).status).toBe("reconciled");
+  });
+
+  it("fails closed on an empty chain", () => {
+    const outcome = reconcileCardBatch([]);
+    expect(outcome.status).toBe("unreconciled");
+    if (outcome.status !== "unreconciled") return;
+    expect(outcome.issues.map((i) => i.code)).toContain("empty_chain");
+  });
+
+  it("catches a broken balance join", () => {
+    const [first, second] = consecutive();
+    const outcome = reconcileCardBatch([
+      first,
+      { ...second, previousBalancePence: 44_000, newBalancePence: 59_000 },
+    ]);
+    expect(outcome.status).toBe("unreconciled");
+    if (outcome.status !== "unreconciled") return;
+    expect(outcome.issues.map((i) => i.code)).toContain("chain_break");
+  });
+
+  it("catches a missing month even when the balances happen to join", () => {
+    const [first] = consecutive();
+    // Skips April entirely: period starts in May, balances still line up.
+    const outcome = reconcileCardBatch([
+      first,
+      statement({
+        periodStart: "2026-05-06",
+        periodEnd: "2026-06-05",
+        previousBalancePence: 45_000,
+        newBalancePence: 45_000,
+        transactions: [],
+      }),
+    ]);
+    expect(outcome.status).toBe("unreconciled");
+    if (outcome.status !== "unreconciled") return;
+    expect(outcome.issues.map((i) => i.code)).toContain("period_gap");
+  });
+
+  it("catches overlapping periods, which would double-count purchases", () => {
+    const [first] = consecutive();
+    const outcome = reconcileCardBatch([first, statement()]);
+    expect(outcome.status).toBe("unreconciled");
+    if (outcome.status !== "unreconciled") return;
+    expect(outcome.issues.map((i) => i.code)).toContain("period_overlap");
   });
 });

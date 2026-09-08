@@ -226,6 +226,26 @@ export type CardReconCode =
   /** No previous and/or new balance printed — "cannot reconcile", not "failed". */
   | "missing_balances";
 
+/** Why a chain of credit-card statements failed to join into one continuous run. */
+export type CardBatchReconCode =
+  /** Nothing was supplied. Fails closed — an empty chain is not a reconciled year.
+   *  Named `empty_chain`, NOT `empty_batch`: a batch may legitimately hold zero
+   *  card statements (a subbie may send only bank statements), but a non-empty
+   *  card chain must still join end to end — the emptiness that fails closed
+   *  belongs to the chain, not the batch. Keep this distinct from the bank
+   *  family's own `empty_batch`. */
+  | "empty_chain"
+  /** A member statement did not pass its own gate. */
+  | "statement_unreconciled"
+  /** A statement lacks the period dates needed to order and chain it. */
+  | "missing_period"
+  /** One statement's new balance ≠ the next one's previous balance. */
+  | "chain_break"
+  /** Calendar days are missing between two statements — the missing-month case. */
+  | "period_gap"
+  /** Two statements cover overlapping days, so purchases may be double-counted. */
+  | "period_overlap";
+
 /** One reason a gate failed, with a human-readable detail and, where meaningful, the gap. */
 export interface ReconIssue<Code extends string> {
   code: Code;
@@ -268,6 +288,19 @@ export type BatchReconOutcome =
       status: "unreconciled";
       statements: readonly ParsedBankStatement[];
       issues: readonly ReconIssue<BatchReconCode>[];
+    };
+
+/** Outcome of chaining a whole card-statement chain, carrying the statements in period order. */
+export type CardBatchReconOutcome =
+  | {
+      status: "reconciled";
+      statements: readonly Reconciled<ParsedCardStatement>[];
+      issues: readonly [];
+    }
+  | {
+      status: "unreconciled";
+      statements: readonly ParsedCardStatement[];
+      issues: readonly ReconIssue<CardBatchReconCode>[];
     };
 
 /** Result of validating raw model output. Failure is a message, never a throw. */
