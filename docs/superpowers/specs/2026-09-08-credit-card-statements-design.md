@@ -181,12 +181,23 @@ export interface CandidateLine {
 }
 ```
 
-So it gains **one field** rather than acquiring a near-identical sibling:
+⛔ **CORRECTED 2026-09-08, while writing the implementation plan: `CandidateLine`
+gains NOTHING. Do not add a `source` field.** This section originally added one.
+Reading the field's own docblock disproved the need:
 
-```ts
-  /** Which document family this line was transcribed from. */
-  source: "bank" | "credit_card";
-```
+- `sourceFileIndex` already identifies the document a line came from, and that
+  file's row carries its `source_type` (§4.3) — so the family is **derivable**
+  rather than new information.
+- The docblock states the field is deliberately **not stored** and deliberately
+  **not part of what reaches the model**, and writes out "keep it that way". A
+  second provenance field is free to drift from the first.
+- Nothing downstream branches on the family after normalisation: grouping,
+  categorisation, the live questions and the recompute all treat a spend line as a
+  spend line.
+
+The two constructors below already encode the family, which is where that
+knowledge belongs. If a surface later genuinely needs to say "on your card",
+derive it from the file row then.
 
 ⚠️ **A separate `SpendLine` type was considered and rejected during spec review.** It
 would have duplicated `date`, `description` and the amount, differing only in the amount's
