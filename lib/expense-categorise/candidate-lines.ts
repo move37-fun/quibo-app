@@ -70,11 +70,23 @@ export function candidateLinesFromCard(
  * The one place a caller needs to know both families exist at once: everywhere
  * else, a bank statement and a card statement are handled by their own single-
  * family constructor above. `resolveSourceIndex` is threaded through unchanged
- * to whichever constructor a chain's statements belong to — see the resolver
- * note on `groupCandidates` for why it stays a parameter rather than a field.
+ * to whichever constructor a chain's statements belong to.
  */
 export function candidateLinesForVerdict(
   verdict: Extract<BatchGroupingVerdict, { kind: "ready" }>,
+  /**
+   * Optional: which file of the batch each statement came from, as an INDEX
+   * into that batch's file list. Called once per statement and handed
+   * straight to whichever constructor (`candidateLinesFromBank` or
+   * `candidateLinesFromCard`) that statement's chain belongs to.
+   *
+   * A RESOLVER RATHER THAN A FIELD ON THE STATEMENT, for both families —
+   * neither `ParsedBankStatement` nor `ParsedCardStatement` carries file
+   * identity, and both are what gets stored, so the caller that happens to
+   * know the ordering (from `summariseParsedFiles`, which is index-aligned
+   * with the batch's own file list) passes it in, and callers that do not
+   * are unaffected.
+   */
   resolveSourceIndex?: (
     statement:
       | Reconciled<ParsedBankStatement>

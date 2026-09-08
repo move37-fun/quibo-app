@@ -24,7 +24,7 @@ function reconciledCard(): Reconciled<ParsedCardStatement> {
     periodEnd: "2026-04-05",
     previousBalancePence: 20_000,
     newBalancePence: 45_000,
-    // 20000 + (30000 purchase) − (0 payment) = 50000... adjusted below to match.
+    // 20000 + (30000 purchase) − (5000 payment) = 45000
     transactions: [
       {
         date: "2026-03-20",
@@ -164,10 +164,14 @@ describe("candidateLinesForVerdict", () => {
 
     // One money-out line from the bank statement (income skipped) plus one
     // purchase line from the card (the payment skipped) — both families'
-    // exclusion rules held, and both landed in the same flat list.
-    expect(lines.map((l) => l.description).sort()).toEqual(
-      ["TRAVIS PERKINS", "TRAVIS PERKINS"].sort(),
-    );
+    // exclusion rules held, and both landed in the same flat list. Both
+    // fixtures happen to share a description ("TRAVIS PERKINS"), so the
+    // AMOUNTS are what actually prove which constructor ran: 4_599 only comes
+    // from the bank line's moneyOutPence, 30_000 only from the card's
+    // purchasePence — the card's 5_000 payment must be absent from both.
+    expect(lines.map((l) => l.moneyOutPence).sort((a, b) => a - b)).toEqual([
+      4_599, 30_000,
+    ]);
     expect(lines).toHaveLength(2);
   });
 
@@ -185,9 +189,15 @@ describe("candidateLinesForVerdict", () => {
       (statement) => (statement === bank ? 0 : 1),
     );
 
-    expect(
-      lines.every((l) => l.sourceFileIndex === 0 || l.sourceFileIndex === 1),
-    ).toBe(true);
+    // Asserted by AMOUNT, not just "every index is 0 or 1" — that weaker check
+    // would pass even if dispatch mapped everything to one value, or crossed
+    // the two families over. The bank line (4_599) must resolve to 0 and the
+    // card line (30_000) to 1, proving the resolver reached the RIGHT
+    // statement for each constructor.
+    const bankLine = lines.find((l) => l.moneyOutPence === 4_599);
+    const cardLine = lines.find((l) => l.moneyOutPence === 30_000);
+    expect(bankLine?.sourceFileIndex).toBe(0);
+    expect(cardLine?.sourceFileIndex).toBe(1);
   });
 
   it("contributes nothing for a family with no chain", () => {

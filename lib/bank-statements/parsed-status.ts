@@ -22,6 +22,8 @@ import {
   summariseFiles,
 } from "@/lib/statement-parse/file-status";
 import type {
+  BatchReconCode,
+  CardBatchReconCode,
   ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
@@ -57,21 +59,44 @@ export type FileParseStatus =
  * Reshape one stored row for the generic per-family summariser, narrowed to the
  * family its own persisted `sourceType` names.
  *
- * The cast is safe rather than a shortcut: callers below filter `rows` on
- * `sourceType` before this runs, so a row reaching here as (say) a card row
- * genuinely holds `ParsedCardStatement` JSON — even though
+ * TWO NON-GENERIC FUNCTIONS RATHER THAN ONE GENERIC `toGenericRecord<T>` —
+ * deliberately. A single `<T>` is chosen independently of the filter that makes
+ * its cast sound, so nothing stops a third call site passing `T =
+ * ParsedCardStatement` over a row already filtered to `sourceType === "bank"`;
+ * the compiler would accept it, and only the reconcile gate downstream would
+ * (today) catch the mismatch. This feature's whole point is that the wrong
+ * reading should be a type error, so the family and the type it produces are
+ * fixed together at each function's own call site instead.
+ *
+ * Each cast is safe rather than a shortcut: both callers below filter `rows` on
+ * `sourceType` before calling the matching one of these, so a row reaching
+ * `toCardRecord` genuinely holds `ParsedCardStatement` JSON — even though
  * `ParsedStatementRecord.parsed` is still typed for the bank family only.
  * Widening that stored type is the parse-transmission side's job (a later
  * task; the writer still only ever stamps `sourceType: "bank"`), not this
  * summariser's. Routed through `unknown` because the two statement shapes do
  * not structurally overlap enough for TypeScript to allow a direct assertion.
  */
-function toGenericRecord<T>(row: ParsedStatementRecord): ParsedFileRecord<T> {
+function toBankRecord(
+  row: ParsedStatementRecord,
+): ParsedFileRecord<ParsedBankStatement> {
   return {
     filePath: row.filePath,
     reconCode: row.reconCode,
     detail: row.detail,
-    parsed: row.parsed as unknown as T | null,
+    parsed: row.parsed as unknown as ParsedBankStatement | null,
+    parsedAt: row.parsedAt,
+  };
+}
+
+function toCardRecord(
+  row: ParsedStatementRecord,
+): ParsedFileRecord<ParsedCardStatement> {
+  return {
+    filePath: row.filePath,
+    reconCode: row.reconCode,
+    detail: row.detail,
+    parsed: row.parsed as unknown as ParsedCardStatement | null,
     parsedAt: row.parsedAt,
   };
 }
@@ -93,10 +118,10 @@ export function summariseParsedFiles(
 ): FileParseStatus[] {
   const bankRows = rows
     .filter((row) => row.sourceType === "bank")
-    .map((row) => toGenericRecord<ParsedBankStatement>(row));
+    .map(toBankRecord);
   const cardRows = rows
     .filter((row) => row.sourceType === "credit_card")
-    .map((row) => toGenericRecord<ParsedCardStatement>(row));
+    .map(toCardRecord);
 
   const bankStatuses = summariseFiles(
     filePaths,
@@ -162,9 +187,12 @@ export type ReconciledChain =
  *
  * Shared for the same reason `summariseParsedFiles` above is shared: FIVE
  * surfaces must reach the same verdict — the admin categorise route (which
- * transmits), the admin batch-review reader, `loadCaseProposals` (which shows
- * a customer the totals), `categoriseDisabledReason` (which decides whether to
- * offer the button at all), and the automatic pipeline's own step decider.
+ * transmits, `lib/bank-statements/pipeline.ts`'s `runCategorise`), the admin
+ * batch-review reader (`loadBatchReview`, `lib/categorise-review/load.ts`),
+ * `loadCaseProposals` (which shows a customer the totals), `summariseBatchParse`
+ * (`lib/admin/lead-detail.ts`, which feeds `categoriseDisabledReason` its
+ * `chain` label rather than calling this function itself), and the automatic
+ * pipeline's own step decider (`nextStep`, `lib/bank-statements/pipeline-steps.ts`).
  * (This used to say three, from before the automatic pipeline and the batch
  * reviewer existed — both read this verdict too, and the count was never
  * corrected.) What a second copy would drift about is whether a customer's
@@ -207,10 +235,17 @@ export type BatchGroupingVerdict =
  */
 export type BatchUnchainedReason = "broken" | "period_unreadable";
 
-/** Classify why one family's chain failed to join, from its own recon outcome. */
+/**
+ * Classify why one family's chain failed to join, from its own recon outcome.
+ *
+ * `ReconIssue<BatchReconCode | CardBatchReconCode>`, not `ReconIssue<string>` —
+ * with the wider type a typo in the `"missing_period"` literal compared below
+ * would compile silently and downgrade every `period_unreadable` chain to
+ * `broken`. The literal union catches that typo at compile time instead.
+ */
 function chainFailureReason(
   memberCount: number,
-  issues: readonly ReconIssue<string>[],
+  issues: readonly ReconIssue<BatchReconCode | CardBatchReconCode>[],
 ): BatchUnchainedReason {
   // Mirrors the single-statement argument above, but scoped to THIS chain's own
   // member count rather than the whole batch's — see `BatchUnchainedReason`.

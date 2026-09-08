@@ -9,8 +9,9 @@
  * and what it would drift about is which category a subbie is asked to confirm. So the
  * proposals come from that function and this file only reshapes them for display.
  *
- * The one thing it adds is the MONEY-IN lines. `groupMoneyOut` skips them by design, so
- * a view built from groups alone silently loses every credit on the statement — which
+ * The one thing it adds is the MONEY-IN lines. `groupCandidates` never sees them —
+ * `candidateLinesFromBank` drops money-in before a line is even built — so a view
+ * built from groups alone silently loses every credit on the statement, which
  * reads as a parse that missed rows, in a screen whose whole job is showing that
  * nothing was missed.
  */
@@ -87,16 +88,22 @@ function sameConclusion(a: LineStatus, b: LineStatus | null): boolean {
 export function buildCategoriseReview(input: {
   groups: readonly MerchantGroup[];
   proposalRows: readonly ProposalRecord[];
-  /** Every reconciled statement in the batch — the source of the money-in lines. */
+  /**
+   * The reconciled statements from the BATCH'S BANK CHAIN ONLY — the source of
+   * the money-in lines. A card statement has no money-in concept at all (only
+   * purchases and payments, see `ParsedCardTransaction`), so `load.ts` extracts
+   * just `verdict.chains`' bank member before calling this, and a card-only
+   * batch passes an empty array here rather than every chain's statements.
+   */
   statements: readonly Reconciled<ParsedBankStatement>[];
   /**
    * Which file of the batch each statement came from, as an index into that batch's
    * file list, so a line can link back to its source document.
    *
    * Optional and unused by the tests, which pass no statements. Pass the SAME resolver
-   * given to `groupMoneyOut`: the money-out lines are stamped there and the money-in
-   * lines here, and two different resolvers would have a line and its neighbour
-   * pointing at different files.
+   * given to `candidateLinesForVerdict`: the spend lines are stamped there and the
+   * money-in lines here, and two different resolvers would have a line and its
+   * neighbour pointing at different files.
    */
   resolveSourceIndex?: (
     statement: Reconciled<ParsedBankStatement>,
@@ -165,8 +172,9 @@ export function buildCategoriseReview(input: {
         direction: "out" as const,
         merchantKey: group.merchantKey,
         status,
-        // Stamped by `groupMoneyOut` when the caller passed a resolver; `?? null`
-        // because the field is optional there and absent for every other caller.
+        // Stamped by `candidateLinesFromBank`/`candidateLinesFromCard` when the
+        // caller passed a resolver; `?? null` because the field is optional
+        // there and absent for every other caller.
         sourceFileIndex: line.sourceFileIndex ?? null,
       })),
     };
@@ -176,8 +184,9 @@ export function buildCategoriseReview(input: {
   // spend, has no category, and must never be totalled with the money-out figures.
   const incomeLines: ReviewLine[] = [];
   for (const statement of statements) {
-    // Income lines never pass through `groupMoneyOut` — it discards money in — so this
-    // is the one place the resolver has to be called directly rather than read off an
+    // Income lines never pass through `candidateLinesFromBank`/`groupCandidates` —
+    // the former drops money in before a line is built — so this is the one place
+    // the resolver has to be called directly rather than read off an
     // already-stamped CandidateLine.
     const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
     for (const transaction of statement.transactions) {

@@ -446,5 +446,30 @@ describe("assessBatchForGrouping", () => {
         assessBatchForGrouping([cardStatus(), { kind: "unparsed" }]).kind,
       ).toBe("incomplete");
     });
+
+    it("a broken BANK chain vetoes the whole batch even though the CARD chain is fine", () => {
+      // The card chain here reconciles cleanly on its own — this proves a
+      // failure in ONE family's chain refuses the batch outright rather than
+      // grouping the healthy family and silently dropping the broken one.
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE), // May missing — the bank chain is broken
+        cardStatus(), // reconciles fine on its own
+      ]);
+      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+    });
+
+    it("broken wins over period_unreadable when the two chains fail differently", () => {
+      // The bank chain has a real hole (broken); the card chain is a lone
+      // statement with no period dates (period_unreadable). `broken` must win
+      // — it is the more serious reading and sends an operator to look for
+      // something real, rather than the narrower "couldn't read a date".
+      const verdict = assessBatchForGrouping([
+        bankStatus(APRIL),
+        bankStatus(JUNE),
+        cardStatus({ periodStart: null, periodEnd: null }),
+      ]);
+      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+    });
   });
 });
