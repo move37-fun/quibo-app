@@ -240,6 +240,25 @@ async function parseAndReconcile<
  * on `family.sourceType` (the same discriminant recorded here) before reading
  * either of those two fields; see the comment at that narrowing point.
  *
+ * ⚠️ THIS TABLE IS A LOCALITY IMPROVEMENT, NOT A TYPE-SAFETY ONE — do not read
+ * (or write) a comment implying otherwise. Only the parser↔gate pairing is
+ * compile-enforced, via `parseAndReconcile`'s generic constraint: handing it a
+ * mismatched `parse`/`reconcile` pair is a compile error. `send` and
+ * `sourceType` are NOT — proven by mutation: swapping the two `send` functions
+ * between the getters below, and separately swapping the two `sourceType`
+ * literals, both leave `npx tsc --noEmit` clean. `send`'s signature is
+ * identical across every door (that is WHY `family.send` type-checks pre-
+ * narrowing, per the paragraph above), and `sourceType: StatementSourceType`
+ * is a plain, unconstrained field with nothing tying its literal to
+ * `TStatement`. So a "bank" getter that wrongly held `sendCardStatementForParse`,
+ * or a "credit_card" getter that wrongly recorded `sourceType: "bank"`, would
+ * compile without complaint. What this table actually buys is REDUCING THE
+ * NUMBER OF PLACES a wrong edit could be made to one literal per family,
+ * instead of leaving `send`'s and `sourceType`'s choices as separate,
+ * independently-editable ternaries with no structural link to the parser/gate
+ * choice or to each other. Both of those two axes remain covered by TESTS
+ * only — see the "family dispatch" describe block in pipeline.test.ts.
+ *
  * EACH ENTRY IS A GETTER, NOT A PLAIN PROPERTY — deliberately, not for style. A
  * plain-property literal evaluates BOTH entries' function references as soon as
  * this module loads (or, if built inside `runParseFile`, on every call), which
