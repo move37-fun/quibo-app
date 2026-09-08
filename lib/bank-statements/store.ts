@@ -582,7 +582,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     },
   ): Promise<SubmitStatementsResult> {
     // One row per batch — a fresh id doubles as the storage-path prefix so files and the
-    // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{filename}.
+    // recorded batch line up: bank-statements/{lead_id}/{batch_id}/{index}-{filename}.
+    // The index prefix ensures uniqueness: the page mounts two drop zones (bank + card),
+    // each deduping by name:size:lastModified WITHIN its zone only, so identical
+    // filenames from both zones arrive in the same batch. Without the index, both
+    // statement.pdf entries would collide on the same path under upsert:true, destroying
+    // one file and leaving both entries pointing to the survivor.
     const batchId = crypto.randomUUID();
 
     // Upload files sequentially to bound Worker memory. upsert:true keeps a retry
