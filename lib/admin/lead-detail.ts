@@ -44,6 +44,8 @@ export interface CisDocSummary {
   uploadToken: string;
   tokenExpiresAt: string | null;
   submittedAt: string | null;
+  /** Set when statement files arrived via the in-calculator files-only step (submittedAt stays null). */
+  statementsReceivedAt: string | null;
   consentAt: string | null;
   createdAt: string | null;
   /** Whether encrypted PII is present — never the value itself. */
@@ -284,7 +286,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const { data: cisRaw } = await svc
     .from("cis_documents")
     .select(
-      "id, upload_token, token_expires_at, submitted_at, consent_at, created_at, utr_encrypted, ni_encrypted",
+      "id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, created_at, utr_encrypted, ni_encrypted",
     )
     .eq("lead_id", id)
     .order("created_at", { ascending: false });
@@ -295,6 +297,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       uploadToken: String(d.upload_token),
       tokenExpiresAt: (d.token_expires_at as string) ?? null,
       submittedAt: (d.submitted_at as string) ?? null,
+      statementsReceivedAt: (d.statements_received_at as string) ?? null,
       consentAt: (d.consent_at as string) ?? null,
       createdAt: (d.created_at as string) ?? null,
       utrProvided: d.utr_encrypted != null,

@@ -274,7 +274,7 @@ export interface ResumeContext {
   outcome: EstimateOutcome;
   /** A lead was captured in this session. */
   captured: boolean;
-  /** We hold the lead id, so the bank-statement upload step can bind to it. */
+  /** We hold the lead id, so the CIS and bank-statement upload steps can bind to it. */
   hasLeadId: boolean;
   /** The paper-post flow is enabled on this page (server-derived prop). */
   paperPostEnabled: boolean;
@@ -332,20 +332,25 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   if (requested === "capture" && !ctx.captured) return "capture";
   if (!ctx.captured) return "result";
 
-  // The upload has to bind to a lead; a capture that returned no id went straight
-  // to "done" on the live path, so a restore does the same. A POST-capture
-  // "capture" request resolves here too, deliberately NOT re-entering the
-  // capture form: onCaptured (Calculator.tsx) pushes "upload"/"done" rather than
-  // replacing the "capture" history entry, so the Back button can still land on
-  // a "capture" URL after a successful capture. Re-showing the blank form there
-  // would let a second submit create a duplicate `leads` row (app/api/leads/
-  // route.ts has no dedupe), a duplicate `lead_captured` event, and a duplicate
-  // Meta Pixel Lead conversion — corrupting ad-bid optimisation and reported
-  // CPA — and would overwrite the stored leadId, orphaning the first lead from
-  // any later statement upload. So a captured "capture" request is mapped onto
-  // the same step the live flow actually went to next, exactly like "upload".
-  if (requested === "upload" || requested === "capture") {
-    return ctx.hasLeadId ? "upload" : "done";
+  // A POST-capture "capture" request is deliberately NOT re-entered as the capture
+  // form: onCaptured (Calculator.tsx) pushes "cis"/"done" rather than replacing the
+  // "capture" history entry, so the Back button can still land on a "capture" URL
+  // after a successful capture. Re-showing the blank form there would let a second
+  // submit create a duplicate `leads` row (app/api/leads/route.ts has no dedupe), a
+  // duplicate `lead_captured` event, and a duplicate Meta Pixel Lead conversion —
+  // corrupting ad-bid optimisation and reported CPA — and would overwrite the
+  // stored leadId, orphaning the first lead from any later statement upload.
+  // "capture" resolves to wherever the live flow goes NEXT, which is the CIS step
+  // since onCaptured pushes it — that equivalence is the whole point of this arm.
+  if (requested === "capture") {
+    return ctx.hasLeadId ? "cis" : "done";
+  }
+  // The two upload steps each resolve to THEMSELVES. Deliberately not folded in with
+  // "capture" above: sending a restored ?step=upload back to "cis" would bounce a
+  // subbie who reloaded on the bank-statement step into re-skipping the CIS one, and
+  // both steps need the same thing (a lead to bind the upload to) and nothing more.
+  if (requested === "cis" || requested === "upload") {
+    return ctx.hasLeadId ? requested : "done";
   }
   if (
     requested === "done" ||

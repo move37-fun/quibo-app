@@ -135,6 +135,7 @@ beforeEach(() => {
     lead_id: "lead-1",
     upload_token: "tok-1",
     submitted_at: "2026-08-01T10:00:00Z",
+    statements_received_at: null,
   };
   state.cisFiles = [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }];
   state.signedUrl = "https://signed.example/a.pdf";
@@ -238,11 +239,34 @@ describe("POST /api/dashboard/documents/file-url", () => {
     expect(JSON.stringify(await res.json())).not.toContain("tok-1");
   });
 
-  it("404s a CIS row that was never submitted", async () => {
+  it("serves a files-only CIS batch, where the token was never claimed", async () => {
+    // The in-calculator door stamps `statements_received_at` and leaves
+    // `submitted_at` NULL. Gate this route on `submitted_at` alone and every
+    // download of a page-4 upload 404s while the dashboard still lists the files.
     state.cisRow = {
       lead_id: "lead-1",
       upload_token: "tok-1",
       submitted_at: null,
+      statements_received_at: "2026-09-07T10:00:00Z",
+    };
+
+    const res = await post({
+      leadId: "lead-1",
+      kind: "cis",
+      groupId: "cis-1",
+      index: 0,
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("404s a CIS row where NEITHER arrival marker is set", async () => {
+    // A minted-but-unused link: the row exists, no document ever arrived on it.
+    state.cisRow = {
+      lead_id: "lead-1",
+      upload_token: "tok-1",
+      submitted_at: null,
+      statements_received_at: null,
     };
 
     const res = await post({

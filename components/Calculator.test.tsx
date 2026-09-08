@@ -35,6 +35,7 @@ import {
 import { RESUME_STORAGE_KEY, type ResumeState } from "@/lib/calculator/resume";
 import { CookieConsentProvider } from "@/lib/consent/context";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
+import { fileInputIn, pdf, pick } from "../test/stubs/file-picker";
 
 // Declared type is Trade (not Trade | undefined) so the narrowing survives
 // capture by the closures below — TS reverts to a const's DECLARED type across
@@ -568,7 +569,11 @@ describe("Calculator — filing_route_chosen", () => {
 });
 
 /**
- * Drive a REAL capture through to the done screen.
+ * Drive a REAL capture through to the CIS step, stopping there.
+ *
+ * Split out of `captureThenSkipToDone` (below) so the same capture drive can be
+ * reused by a test that wants to land on "cis" itself, without also performing the
+ * two skip clicks that walk past both upload steps to "done".
  *
  * The restore-based `skipUploadToDone` in the describe below cannot be used for the
  * sign-in-link tests: it rehydrates from sessionStorage, and the upload token
@@ -576,7 +581,7 @@ describe("Calculator — filing_route_chosen", () => {
  * Calculator.tsx). Only a genuine capture response carries the token and the
  * account flag, and without both the button is not rendered at all.
  */
-async function captureThenSkipToDone(
+async function captureThenCisStep(
   over: {
     /** What POST /api/leads answers — the token and account flag come from here. */
     captureResponse?: Record<string, unknown>;
@@ -626,6 +631,27 @@ async function captureThenSkipToDone(
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", { name: /send me my exact figure/i }),
+    );
+  });
+  return fetchMock;
+}
+
+/**
+ * Drive a REAL capture through to the done screen.
+ *
+ * Awaits `captureThenCisStep` (the capture itself, landing on "cis") and then
+ * performs the two "I'll do this later" clicks needed to walk past both upload
+ * steps — the CIS one, then the bank-statement one — to "done". The CIS form's
+ * skip button carries the same text as the bank form's, so the same query
+ * resolves each in turn.
+ */
+async function captureThenSkipToDone(
+  over: Parameters<typeof captureThenCisStep>[0] = {},
+) {
+  const fetchMock = await captureThenCisStep(over);
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /i'll do this later/i }),
     );
   });
   await act(async () => {
@@ -766,6 +792,56 @@ describe("Calculator — account prompt events", () => {
  * browser exactly once, in the capture response, which is why these tests drive a
  * real capture rather than restoring one.
  */
+/**
+ * Where the "cis" step sits in the journey, and where BOTH of its exits lead —
+ * filed under its own heading rather than the sign-in-link describe below, because a
+ * step-ordering invariant is not where anyone would look for it under a heading about
+ * upload tokens.
+ */
+describe("Calculator — step ordering around the cis step", () => {
+  it("sends a captured lead to the CIS step, not straight to the bank upload", async () => {
+    // Rich's order: CIS statements (page 4) come before bank statements (page 5).
+    // Uses the capture half of captureThenSkipToDone and stops before the skips.
+    await captureThenCisStep();
+    expect(screen.getByText(/send us your CIS statements/i)).toBeTruthy();
+  });
+
+  it("continues to the bank-statement step after a successful CIS upload, not only after skipping it", async () => {
+    // The skip path (captureThenSkipToDone) already proves onSkip -> "upload". This
+    // proves the OTHER exit — a real, successful submission's onDone -> "upload" —
+    // which nothing at the Calculator level exercised before: CisStatementUploadForm's
+    // own test proves onDone fires, but not what step the Calculator moves to next.
+    const fetchMock = await captureThenCisStep();
+    fetchMock.mockImplementation((url: string) => {
+      const json = (body: Record<string, unknown>, status: number) =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      if (url === "/api/cis-documents/statements")
+        return json({ ok: true }, 201);
+      throw new Error(`unexpected request to ${url}`);
+    });
+
+    const input = fileInputIn(document.body);
+    pick(input, [pdf("cis-april.pdf")]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /send my statements/i }),
+      );
+    });
+    await screen.findByText(/statements received/i);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    });
+
+    expect(screen.getByText(/send us your bank statements/i)).toBeTruthy();
+  });
+});
+
 describe("Calculator — the done screen's sign-in link", () => {
   it("posts the upload token to the sign-in-link route", async () => {
     const fetchMock = await captureThenSkipToDone();

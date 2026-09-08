@@ -43,7 +43,59 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`.
   - All three write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
   - **Why the token door exists — reach, not strength.** On live, 28 of 31 leads are Meta/cohort imports with no `session_id`, so the session door rejected ~90% of the real customer base **in the store**, not merely in the UI, and the table held **zero rows**. It reuses the CIS flow's existing link rather than minting a parallel one because 46 of 47 minted links expired unused: a second web journey for this cohort would multiply the drop-off rather than fix the gap.
-- **CIS-document upload** — a **standalone tokenised page** at [app/upload/[token]/page.tsx](../../app/upload/%5Btoken%5D/page.tsx). Links are minted two ways, both calling the same `createUploadLink()`: normally from the **admin lead detail page** (the CIS documents card → `POST /api/admin/cis-documents/link`, session-gated and audited `upload_link_generated`, fail-closed — see CLAUDE.md's *Upload links* bullet), or by an ops caller via `POST /api/cis-documents/link` (Bearer-gated by `CIS_OPS_TOKEN`), which stays as the break-glass path for when the dashboard is dark. The page resolves the token (`valid` / `expired` / `used` / `not_found`) and, when valid, renders [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx). Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket: `cis-statements`.
+- **CIS-document upload** — **TWO doors now**, corrected from "a standalone tokenised page", which was the whole story until the in-flow step shipped:
+  - **In-calculator door (files only)** — the `"cis"` step in
+    [components/Calculator.tsx](../../components/Calculator.tsx), after lead capture and
+    before the bank-statement step. Rich's page 4, for the tax year 6 Apr 2025 –
+    5 Apr 2026. POSTs (leadId, sessionId, consent, files) to
+    [app/api/cis-documents/statements/route.ts](../../app/api/cis-documents/statements/route.ts),
+    which validates the lead+session binding exactly as the bank-statement session door
+    does. ⚠️ **It collects NO identity and does NOT claim the token** — it stamps
+    `statements_received_at`, so `resolveToken` still reports `valid` and the subbie's
+    emailed link keeps opening both the CIS submission and the repeatable
+    bank-statement door. It mounts no `DeclarationGate`.
+  - **Token door (identity-bearing)** — the **standalone tokenised page** at
+    [app/upload/[token]/page.tsx](../../app/upload/%5Btoken%5D/page.tsx). Links are minted
+    two ways, both calling the same `createUploadLink()`: normally from the **admin lead
+    detail page** (the CIS documents card → `POST /api/admin/cis-documents/link`,
+    session-gated and audited `upload_link_generated`, fail-closed — see CLAUDE.md's
+    *Upload links* bullet), or by an ops caller via `POST /api/cis-documents/link`
+    (Bearer-gated by `CIS_OPS_TOKEN`), which stays as the break-glass path for when the
+    dashboard is dark. The page resolves the token (`valid` / `expired` / `used` /
+    `not_found`) and, when valid, renders
+    [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx).
+    Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which
+    encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL
+    from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via
+    [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket:
+    `cis-statements`.
+  - ⚠️ **"Have we got their CIS documents?" now has TWO markers.** `submitted_at`
+    means the identity-bearing submission was claimed; `statements_received_at` means
+    files-only statements arrived. A reader that checks only the first reports a subbie
+    who uploaded twelve statements through the calculator as having sent nothing.
+    **Four readers consider both**, and they must be changed together: `lib/case-status/store.ts`
+    (the subbie's own status card), `lib/admin/overview.ts`, `lib/dashboard/documents.ts`
+    ("What you've sent us" on the signed-in dashboard) and
+    `app/api/dashboard/documents/file-url/route.ts` (the download door for those files).
+    ⚠️ **The last two are one pair, not two findings** — fixing only the listing yields
+    files that 404 on download; fixing only the route changes nothing visible. The
+    listing orders on `created_at`, **not** on either marker: both are nullable and
+    PostgREST cannot coalesce two columns in `order`, so ordering on one puts every row
+    of the other kind in an undefined position. Its `receivedAt` field is deliberately
+    not called `submittedAt` and holds the **first** arrival
+    (`statements_received_at ?? submitted_at`).
+  - ⚠️ **Both doors write the SAME `cis_documents.files` jsonb array, so every writer
+    goes through `mergeStoredFiles`** ([lib/cis-documents/store.ts](../../lib/cis-documents/store.ts)).
+    `submitCisDocuments` used to replace the array wholesale, which was harmless only
+    while it was the sole writer: on the ordinary journey the calculator records a batch
+    first and the emailed link still opens the identity form afterwards, so a replace
+    **deleted** the calculator's entries. And `getCisParseTarget`
+    ([lib/cis-documents/parse-target.ts](../../lib/cis-documents/parse-target.ts))
+    **prefers this jsonb whenever it is non-empty**, only falling back to the bucket
+    listing on an empty array — so a lost entry hides a document that is physically in
+    the bucket from the parse route and the admin ParseRunner. The remaining
+    read-then-write race (two concurrent calls) is a **documented known limit**, not an
+    oversight; closing it needs a SECURITY DEFINER RPC plus a migration.
 
   **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries UTR/NI/DOB and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `submitted_at` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **mounted in two flows and recording real declarations**. This entry used to say the opposite — "merged but not mounted: nothing in the app imports the component" — and that had stopped being true: it is imported and rendered at [Calculator.tsx:517](../../components/Calculator.tsx) (the `"declaration"` step, behind `PAPER_POST_FLOW_ENABLED`, which is set in **both** staging and production since Aaron's 24 Jul 2026 sign-off) and at [CisUploadForm.tsx:227](../../components/cis-documents/CisUploadForm.tsx) (the tokenised CIS upload page). The stale claim was not harmless: it says no evidence exists for a compliance gate Aaron required, which is exactly backwards, and it contradicted the comment in [PrepareReturnForm.tsx](../../components/file-help/PrepareReturnForm.tsx) that the whole hard-coded-`true` declaration payload depends on — "the calculator only reaches this form via DeclarationGate's `onConfirmed`". Both could not be true. The endpoint requires **all four** confirmations to be true, and the calculator's step is the ONLY route to `prepare_return` — `clampStep` never restores that step, so a resumed session is asked again.
@@ -195,7 +247,7 @@ belongs to this area.
 > Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026. CLAUDE.md keeps the flag-state table, the
 > two type-level invariants and the traps that produce a wrong-but-reconciling return.
 
-Two surfaces — an optional bank-statement step inside [components/Calculator.tsx](components/Calculator.tsx) and the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx), which carries **both** the single-use CIS submission and a repeatable bank-statement one — hand source documents over as **files + metadata only** at the point of upload. Bank statements therefore have **three ownership proofs** — this used to say two:
+The calculator's bank-statement step and its in-flow `"cis"` step (both inside [components/Calculator.tsx](components/Calculator.tsx)), and the tokenised page at [app/upload/[token]/page.tsx](app/upload/%5Btoken%5D/page.tsx) — which carries **both** the single-use CIS submission and a repeatable bank-statement one — hand source documents over as **files + metadata only** at the point of upload (the two CIS arrival markers: the CIS-document-upload bullet above; the full door count: [CLAUDE.md](../../CLAUDE.md)'s Document Intake section). Bank statements therefore have **three ownership proofs** — this used to say two:
 a calculator session, that upload token, or a signed-in customer's own verified
 `findAdoptableCases(profile.email)` match via `POST /api/dashboard/bank-statements/submit`
 (`session_id` NULL marks either the token or the dashboard door, since neither has a
