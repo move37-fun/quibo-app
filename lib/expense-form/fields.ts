@@ -51,6 +51,43 @@ export interface FieldContext {
   arrangementEstablished: boolean;
   /** Prior answers, keyed by field id. */
   answers: ReadonlyMap<string, CardAnswerValue>;
+  /**
+   * The confirm question `buildQuestions` asks for this group —
+   * `confirm_batch:<key>` for a HIGH-confidence proposal, `confirm_group:<key>`
+   * for a low-confidence one — or `null` for a card with no confirm field at
+   * all (the vehicle card never calls `split()`).
+   *
+   * ⚠️ RESOLVED BY `build.ts`, NEVER GUESSED HERE. This module used to
+   * hardcode `questionId("confirm_group", ctx.merchantKey)` for every choice
+   * field's questionId, but `buildQuestions` emits `confirm_batch` for a
+   * high-confidence proposal — a DIFFERENT id. The mismatch was worse than a
+   * double-ask: a card answer posted to `confirm_group:<key>` never satisfied
+   * the outstanding `confirm_batch:<key>`, so the card read as answered on
+   * screen while `buildQuestions` kept the group outstanding forever, and a
+   * second answer given through the runner could contradict the first with
+   * nothing to say which one the claim actually follows.
+   *
+   * `build.ts`'s `confirmQuestionIdForOutcome` derives this from the
+   * proposal's own confidence — the same rule `buildQuestions` and
+   * `decidingAnswer` (lib/live-questions/effective-category.ts) already use —
+   * rather than searching the outstanding set, which has a timing bug:
+   * `POST /api/dashboard/answers` rebuilds this form with the just-posted
+   * answer already folded in to judge its own visibility, so at exactly the
+   * moment a high-confidence merchant's own confirm answer needs to be found,
+   * a search would see it as no-longer-outstanding and resolve wrong.
+   * `confirm_group:<key>` (this module's fallback when `null`) is unreachable
+   * for a real merchant card today, since every proposal reaching `split()`,
+   * "accountancy" or "accommodation" has a confidence and therefore a
+   * resolved id — it exists only for a hypothetical future card with no
+   * confirm field of its own that still routes through the shared `field()`
+   * plumbing.
+   */
+  confirmQuestionId: string | null;
+}
+
+/** `ctx.confirmQuestionId`, falling back to the plain `confirm_group` id. */
+function confirmQuestionIdFor(ctx: FieldContext): string {
+  return ctx.confirmQuestionId ?? questionId("confirm_group", ctx.merchantKey);
 }
 
 /** "Travis Perkins and Screwfix" / "Travis Perkins, Screwfix and Arco". */
@@ -90,7 +127,7 @@ function split(
   return [
     field(ctx, {
       id: choiceId,
-      questionId: questionId("confirm_group", ctx.merchantKey),
+      questionId: confirmQuestionIdFor(ctx),
       label,
       control: "choice",
       help,
@@ -224,7 +261,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
       return [
         field(ctx, {
           id: "service",
-          questionId: questionId("confirm_group", ctx.merchantKey),
+          questionId: confirmQuestionIdFor(ctx),
           label: "What did the accountant do?",
           control: "choice",
           help: "The fee may cover business accounts, your personal tax return or both.",
@@ -247,7 +284,7 @@ export function fieldsFor(ctx: FieldContext): readonly CardField[] {
       return [
         field(ctx, {
           id: "overnight_work",
-          questionId: questionId("confirm_group", ctx.merchantKey),
+          questionId: confirmQuestionIdFor(ctx),
           label: "Was this an overnight work trip?",
           control: "choice",
           help: `${found} Confirm whether it was for staying away for work.`,

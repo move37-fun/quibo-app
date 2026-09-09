@@ -13,6 +13,7 @@ function ctx(over: Partial<Parameters<typeof fieldsFor>[0]> = {}) {
     vehicleKind: null,
     arrangementEstablished: false,
     answers: new Map<string, CardAnswerValue>(),
+    confirmQuestionId: null,
     ...over,
   };
 }

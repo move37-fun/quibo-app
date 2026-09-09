@@ -136,13 +136,25 @@ function choiceAnswerDraft(
     };
   }
 
-  // The uniform mapping for every confirm_group-backed choice field
-  // (business_use, qualifying_clothing, service, overnight_work): "none"/"no"
-  // decline the group, everything else (including accountancy's
-  // category-only options, which have no decline state at all) accepts it.
+  // The uniform mapping for every confirm-backed choice field (business_use,
+  // qualifying_clothing, service, overnight_work): "none"/"no" decline the
+  // group, everything else (including accountancy's category-only options,
+  // which have no decline state at all) accepts it.
+  //
+  // ⚠️ THE KIND IS READ OFF `field.questionId`, NEVER HARDCODED. `build.ts`'s
+  // `outstandingConfirmQuestionId` now resolves this field's questionId to
+  // whichever confirm question `buildQuestions` is actually waiting on —
+  // `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
+  // otherwise — so the saved `Answer.kind` must match the id it is stored
+  // under, the same discipline `QuestionRunner`'s `ConfirmQuestion` already
+  // follows (`kind: question.kind`, never a fixed literal). Sending the wrong
+  // kind under the right id would make the append-only `live_question_answers`
+  // row lie about which question it answers.
   return {
     questionId: field.questionId,
-    kind: "confirm_group",
+    kind: field.questionId.startsWith("confirm_batch:")
+      ? "confirm_batch"
+      : "confirm_group",
     accepted: rawValue !== "none" && rawValue !== "no",
     category: card.claimCategory,
   };

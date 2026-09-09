@@ -479,6 +479,36 @@ describe("/dashboard/questions", () => {
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
   });
 
+  /**
+   * ⚠️ THE confirm_batch / confirm_group FIX, AT THE PAGE LEVEL. `proposal`
+   * (declared above) is HIGH confidence, so `buildQuestions` asks
+   * `confirm_batch:screwfix` — `fields.ts` used to hardcode every choice
+   * field's questionId as `confirm_group:<key>` regardless, so this exact
+   * merchant appeared in BOTH the card AND the runner remainder, and an
+   * answer given on the card never satisfied the question the runner (and
+   * `buildQuestions`) was actually waiting on. `outstandingConfirmQuestionId`
+   * in build.ts now resolves the card's field to the SAME id, so
+   * `reachableQuestionIds` (page.tsx) correctly excludes it from the runner.
+   */
+  it("keeps a high-confidence merchant out of the runner remainder once the card's questionId matches", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    // The unconditional case-level questions are still outstanding (nothing
+    // in this fixture answers them), so the runner renders — but WITHOUT the
+    // merchant the card already covers.
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+    expect(runnerAsked.textContent).not.toContain("confirm_batch:screwfix");
+  });
+
   it("surfaces missingMerchantKeys instead of dropping them, even when other proposals exist", async () => {
     // The failure this guards: 26 of 30 merchants proposed and answered, 4
     // unusable — buildQuestions has nothing to ask about the 4, so without

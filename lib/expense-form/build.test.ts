@@ -5,6 +5,7 @@ import {
   type CandidateLine,
   type Proposal,
 } from "@/lib/expense-categorise/types";
+import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 import { buildExpenseForm } from "./build";
 import { lineKeys, scopeDigest } from "./scope";
@@ -341,6 +342,94 @@ describe("buildExpenseForm", () => {
     });
     const card = form.cards.find((c) => c.presentationCategory === "vehicle");
     expect(card?.title).toBe("Vehicle costs");
+  });
+
+  // ── The confirm_batch / confirm_group id fix ────────────────────────────────
+  // `fields.ts` used to hardcode every choice field's questionId as
+  // `confirm_group:<key>`, but `buildQuestions` asks `confirm_batch:<key>` for
+  // a HIGH-confidence proposal — a different id. A card answer for a
+  // high-confidence merchant therefore never satisfied the question
+  // `buildQuestions` was actually waiting on: the card read as answered on
+  // screen while the group stayed outstanding forever (and the page's runner
+  // remainder — app/dashboard/questions/page.tsx's `reachableQuestionIds` —
+  // kept asking about it too, so a second, contradicting answer could exist
+  // for the same group under a different id). `outstandingConfirmQuestionId`
+  // in build.ts fixes this by resolving the field's questionId from the
+  // outstanding set itself, never guessing the kind from confidence alone.
+  describe("the choice field's questionId matches what buildQuestions is actually waiting on", () => {
+    it("resolves to confirm_batch:<key> for a high-confidence proposal, not the hardcoded confirm_group", () => {
+      const p = proposal("screwfix", "materials", 50_000);
+      const form = buildExpenseForm({
+        proposals: [p],
+        answers: [],
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "screwfix");
+      const choiceField = card?.fields.find((f) => f.id === "business_use");
+
+      // The id `fields.ts` used to hardcode — asserted absent, not just that
+      // something else is present, since a typo elsewhere could otherwise
+      // pass this test for the wrong reason.
+      expect(choiceField?.questionId).not.toBe("confirm_group:screwfix");
+      expect(choiceField?.questionId).toBe("confirm_batch:screwfix");
+
+      // The id the card's field now carries is EXACTLY the id `buildQuestions`
+      // itself is waiting on — so a caller (the dashboard page's
+      // `reachableQuestionIds`) that walks card fields for their questionIds
+      // correctly recognises this merchant as answerable through the card,
+      // and excludes it from the runner's remainder rather than asking about
+      // it twice.
+      const outstanding = buildQuestions([p], [], [], []);
+      const confirmQuestion = outstanding.find(
+        (q) => "group" in q && q.group.merchantKey === "screwfix",
+      );
+      expect(confirmQuestion?.id).toBe(choiceField?.questionId);
+    });
+
+    it("clears the confirm_batch question once the card's answer is posted under the matching id", () => {
+      const p = proposal("screwfix", "materials", 50_000);
+
+      // The unanswered form supplies the id ExpenseCardView would actually
+      // post to (mirroring the client's own `choiceAnswerDraft`, which reads
+      // the kind off this same field rather than hardcoding it).
+      const unanswered = buildExpenseForm({
+        proposals: [p],
+        answers: [],
+        taxYear: TAX_YEAR,
+      });
+      const questionId = unanswered.cards
+        .find((c) => c.id === "screwfix")
+        ?.fields.find((f) => f.id === "business_use")?.questionId;
+      expect(questionId).toBe("confirm_batch:screwfix");
+
+      const answer: Answer = {
+        questionId: questionId as string,
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      };
+
+      // THE HALF THAT PROVES THE ANSWER ACTUALLY REGISTERS. Before the fix,
+      // an answer posted under `confirm_group:screwfix` (the hardcoded id)
+      // never satisfied this outstanding `confirm_batch:screwfix` question,
+      // so the group stayed outstanding forever despite an answer existing.
+      const outstandingAfter = buildQuestions([p], [answer], [], []);
+      expect(
+        outstandingAfter.some(
+          (q) => "group" in q && q.group.merchantKey === "screwfix",
+        ),
+      ).toBe(false);
+
+      // And the claim itself registers, not just the outstanding check.
+      const answered = buildExpenseForm({
+        proposals: [p],
+        answers: [answer],
+        taxYear: TAX_YEAR,
+      });
+      const card = answered.cards.find((c) => c.id === "screwfix");
+      expect(card?.status).toBe("ready_for_draft");
+      expect(card?.claimablePence).toBe(50_000);
+    });
   });
 
   // ── Task 16: the read side of the answer-scope fix ─────────────────────────

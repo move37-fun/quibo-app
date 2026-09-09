@@ -1321,12 +1321,20 @@ describe("answer scope", () => {
   });
 
   it("stamps the group's transaction digest and the rule version", async () => {
+    // TRAVIS_PERKINS_PROPOSAL is HIGH confidence, so this is the confirm
+    // question `buildQuestions` actually asks (`confirm_batch:<key>`, never
+    // `confirm_group:<key>`) — see `outstandingConfirmQuestionId` in
+    // lib/expense-form/build.ts, which resolves the card's own choice field
+    // to this same id. Posting under the OLD hardcoded `confirm_group` id
+    // would no longer match that field at all, so `findFieldCard` would miss
+    // it and this scope would go unstamped — exactly the defect the fix
+    // closes.
     await POST(
       post({
         leadId: "lead-1",
         answer: {
-          questionId: "confirm_group:travis perkins",
-          kind: "confirm_group",
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
           accepted: true,
           category: "materials",
         },

@@ -363,6 +363,45 @@ function withSuggestions(
   );
 }
 
+/**
+ * The confirm question this group's choice field should write to —
+ * `confirm_batch:<key>` for a HIGH-confidence proposal, `confirm_group:<key>`
+ * otherwise. A PURE function of the proposal's own confidence, matching
+ * EXACTLY the rule `buildQuestions` and `decidingAnswer`
+ * (lib/live-questions/effective-category.ts) already use to decide which id
+ * to ask under and read back — never re-derived a second, different way.
+ *
+ * ⚠️ THE FIX FOR THE CONFIRM_BATCH / CONFIRM_GROUP MISMATCH. `fields.ts` used
+ * to hardcode every choice field's questionId as `confirm_group:<key>`, but
+ * `buildQuestions` asks `confirm_batch:<key>` for a HIGH-confidence proposal —
+ * a different id. That meant a card answer for a high-confidence merchant
+ * never satisfied the question `buildQuestions` was actually waiting on: the
+ * card read as answered on screen while the group stayed outstanding forever,
+ * and a second, contradicting answer given through the runner (which DOES ask
+ * under the right id) had nothing to say which one a claim should follow.
+ *
+ * ⚠️ NOT DERIVED BY SEARCHING THE OUTSTANDING SET — that was this fix's first
+ * draft, and it has a timing bug searching cannot avoid.
+ * `POST /api/dashboard/answers` rebuilds `buildExpenseForm` with the
+ * JUST-POSTED answer already folded into `answers`, specifically so it can
+ * judge that answer's own visibility (see that route's `answerScope` doc for
+ * why). At exactly that moment the group's confirm question is no longer
+ * OUTSTANDING — it was just answered — so a search-based resolver returns
+ * `null` and falls back to `confirm_group:<key>` for the one call that most
+ * needs the real id: checking a high-confidence merchant's OWN confirm answer
+ * against itself. Confidence has no such timing dependency: it is a fact
+ * about the proposal, unaffected by whether an answer for it exists yet.
+ */
+function confirmQuestionIdForOutcome(
+  outcome: Extract<Proposal["outcome"], { kind: "proposed" }>,
+  merchantKey: string,
+): string {
+  return questionId(
+    outcome.confidence === "high" ? "confirm_batch" : "confirm_group",
+    merchantKey,
+  );
+}
+
 export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const { proposals, taxYear } = input;
   const locks = input.locks ?? [];
@@ -468,6 +507,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           vehicleKind: null,
           arrangementEstablished: false,
           answers: prior,
+          confirmQuestionId: confirmQuestionIdForOutcome(
+            p.outcome,
+            p.group.merchantKey,
+          ),
         }),
         suggestions,
       ),
@@ -532,6 +575,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         vehicleKind: vehicle?.kind ?? null,
         arrangementEstablished: arrangement,
         answers: prior,
+        // The vehicle card has no confirm_group/confirm_batch choice field at
+        // all (`fieldsFor`'s "vehicle" case never calls `split()`), so there is
+        // nothing for this to resolve — always null here.
+        confirmQuestionId: null,
       }),
       lines: groups.flatMap((g) => g.lines),
     });
