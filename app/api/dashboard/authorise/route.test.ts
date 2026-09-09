@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorise/types";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
@@ -87,6 +89,15 @@ const state = vi.hoisted(() => ({
     },
   ] as unknown[],
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
+  /**
+   * What `listAnswerScopes` hands back — the recorded scope of each answer, or
+   * `null` for a FAILED READ. An empty map is the default because every
+   * fixture above is a case-level answer with no group to go stale against.
+   */
+  answerScopes: new Map<string, string | null>() as ReadonlyMap<
+    string,
+    string | null
+  > | null,
   // Empty by default so every other test here exercises the unflagged path. Note
   // `runSecondCheck` is MOCKED in this file, so these are not the live thresholds —
   // the gate opening on 2026-08-19 does not change what these fixtures mean.
@@ -127,6 +138,10 @@ vi.mock("@/lib/live-questions/store", () => ({
     listAnswers: async () => state.answers,
     listMethodLocks: async () => [],
     listVehicles: async () => [],
+    // The route reads this to drop any answer a later upload has outgrown
+    // BEFORE applyAnswers — it used to skip the read entirely, which is why
+    // this mock did not have the method at all.
+    listAnswerScopes: async () => state.answerScopes,
   }),
 }));
 
@@ -189,6 +204,7 @@ beforeEach(() => {
     },
   ];
   state.proposals = { kind: "none" };
+  state.answerScopes = new Map();
   state.secondCheckFlags = [];
   state.saveResult = true;
   state.mandate = null;
@@ -580,5 +596,126 @@ describe("POST /api/dashboard/authorise", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("lead_missing_tax_year");
+  });
+});
+
+/**
+ * ⚠️ THE SNAPSHOT IS WHY THIS MATTERS. `return_authorisations` records the
+ * figures at the moment of authorisation, so an answer a later upload has
+ * outgrown does not merely mis-render a screen here — it commits a wider claim
+ * than the customer ever saw, out of figures that are every one of them real.
+ *
+ * This route read `listAnswers` and never `listAnswerScopes`: the scope filter
+ * lived inside `buildExpenseForm`, which this route does not call at all. The
+ * mock in this file did not even have the method, which is how the gap stayed
+ * invisible.
+ */
+describe("POST /api/dashboard/authorise — answers a later upload has outgrown", () => {
+  const ORIGINAL_LINES = [
+    {
+      date: "2025-04-10",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 10_000,
+    },
+  ];
+  // The same group after a second statement upload added a £50 line.
+  const CURRENT_LINES = [
+    ...ORIGINAL_LINES,
+    { date: "2025-05-12", description: "TRAVIS PERKINS", moneyOutPence: 5_000 },
+  ];
+
+  /** Every case-level answer the route needs, PLUS the group's confirmation. */
+  function answersWithConfirmedGroup(): unknown[] {
+    return [
+      ...state.answers,
+      {
+        // `confirm_batch:` because the proposal below is HIGH confidence —
+        // the id `buildQuestions` asks that group under.
+        questionId: "confirm_batch:travis perkins",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+    ];
+  }
+
+  function readyWithWidenedGroup() {
+    state.proposals = {
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "TRAVIS PERKINS",
+            lines: CURRENT_LINES,
+            totalPence: 15_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders merchant.",
+          },
+        }),
+      ],
+    };
+  }
+
+  it("refuses rather than snapshotting a widened claim", async () => {
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    // The confirmation was recorded about the ORIGINAL single line.
+    state.answerScopes = new Map([
+      ["confirm_batch:travis perkins", scopeDigest(lineKeys(ORIGINAL_LINES))],
+    ]);
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    // Filtered out, so the group's confirm question is outstanding again and
+    // the pre-existing outstanding guard refuses. Nothing is written and no
+    // fee is taken; the customer answers the group as it stands now.
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("questions_outstanding");
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+    state.answers = saved;
+  });
+
+  it("still authorises, and claims the group in full, when its scope is unchanged", async () => {
+    // The direction guard: a filter that refused everything would pass the
+    // test above and break every real authorisation. £150 of spend, £150 in
+    // box 20 — the boxes are whole pounds.
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    state.answerScopes = new Map([
+      ["confirm_batch:travis perkins", scopeDigest(lineKeys(CURRENT_LINES))],
+    ]);
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(201);
+    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+      result: { boxes: { box20: number } };
+    };
+    expect(input.result.boxes.box20).toBe(150);
+    state.answers = saved;
+  });
+
+  it("503s when the scopes cannot be read, rather than applying every answer", async () => {
+    // `null` is "we could not read what these answers were about", NOT "they
+    // have no scope". Guessing the latter is precisely the widening this
+    // mechanism prevents, and this request commits the figure.
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    state.answerScopes = null;
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("answer_scopes_unavailable");
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+    state.answers = saved;
   });
 });

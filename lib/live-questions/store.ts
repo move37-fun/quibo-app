@@ -80,8 +80,18 @@ export interface LiveQuestionStore {
    * `(lead_id, question_id)` — same latest-wins ordering
    * (`answered_at desc, seq desc`) — or an answer could be applied while a
    * different row's scope is consulted.
+   *
+   * ⚠️ `null` MEANS THE READ FAILED, and every caller must refuse rather than
+   * carry on. It used to log and return an EMPTY MAP, which `splitByScope`
+   * reads as "no scope information about any answer" — i.e. every answer in
+   * scope — so a Supabase blip silently reopened the widening defect for that
+   * render, on the very screen whose figure gets authorised. An empty map is
+   * a legitimate answer ("this lead has no answers"); a failed read is not,
+   * and the two must not share a value.
    */
-  listAnswerScopes(leadId: string): Promise<ReadonlyMap<string, string | null>>;
+  listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null> | null>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
   /**
    * The original mileage-vs-actuals choice for each of this person's vehicles.
@@ -149,6 +159,8 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
     return answers;
   }
 
+  // Never returns null: an in-memory walk has no read to fail, so "the scopes
+  // could not be read" is a state this implementation cannot be in.
   async listAnswerScopes(
     leadId: string,
   ): Promise<ReadonlyMap<string, string | null>> {
@@ -257,7 +269,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
 
   async listAnswerScopes(
     leadId: string,
-  ): Promise<ReadonlyMap<string, string | null>> {
+  ): Promise<ReadonlyMap<string, string | null> | null> {
     // SAME query shape and SAME ordering as listAnswers above — the two must
     // resolve "which row is current" identically, or a group's answer could
     // be applied while a stale (or a different current) row's scope decides
@@ -274,7 +286,13 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
         "[live-questions] answer scopes select failed",
         error.message,
       );
-      return new Map();
+      // ⚠️ NULL, NEVER AN EMPTY MAP. An empty map means "this lead has no
+      // answers", which `splitByScope` correctly reads as nothing to filter —
+      // so returning one on a failed read would treat every stored answer as
+      // still in scope and silently reopen the claim-widening defect for that
+      // render. The callers refuse instead (a retry card on the page, a 503 on
+      // the authorise route).
+      return null;
     }
 
     // Latest-per-question, same reduction as listAnswers: keep the first

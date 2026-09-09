@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
@@ -87,9 +88,12 @@ describe("ExpenseCardView", () => {
     // a stored digest over an old transaction that is not in `group.lines`
     // above makes `scopeStillCovers` return false for both answers.
     const staleDigest = scopeDigest(["some-earlier-transaction"]);
-    const form = buildExpenseForm({
-      proposals: [proposal],
-      answers: [
+    // The page's own composition: `splitByScope` first (that is where the
+    // filter lives — see lib/expense-form/answer-scope.ts), then
+    // `buildExpenseForm` over the in-scope half with the stale half passed
+    // through as the source of each field's suggestion.
+    const { inScope, stale } = splitByScope(
+      [
         {
           questionId: "confirm_batch:screwfix",
           kind: "confirm_batch",
@@ -103,10 +107,16 @@ describe("ExpenseCardView", () => {
           workPence: 3_000,
         },
       ],
-      answerScopes: new Map([
+      [proposal],
+      new Map([
         ["confirm_batch:screwfix", staleDigest],
         ["group_work_amount:screwfix", staleDigest],
       ]),
+    );
+    const form = buildExpenseForm({
+      proposals: [proposal],
+      answers: inScope,
+      staleAnswers: stale,
       taxYear: "2025/26",
     });
     const card = form.cards.find((c) => c.id === "screwfix");

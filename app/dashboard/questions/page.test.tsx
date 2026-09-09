@@ -103,8 +103,11 @@ const listVehicles = vi.fn(
 // behaviour, which is fine for every fixture here since none of them exercise
 // the stale-scope path (that's covered directly in ExpenseCardView.test.tsx).
 const listAnswerScopes = vi.fn(
-  async (_leadId: string): Promise<ReadonlyMap<string, string | null>> =>
-    new Map(),
+  async (
+    _leadId: string,
+    // `null` is a FAILED READ (see the store's own doc) and the page refuses
+    // on it, so the mock's type has to be able to express one.
+  ): Promise<ReadonlyMap<string, string | null> | null> => new Map(),
 );
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
@@ -184,6 +187,7 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
 }));
 
 import { asProposal } from "@/lib/expense-categorise/types";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
 
 // A single-line, single-merchant proposal — enough to exercise the
@@ -853,5 +857,137 @@ describe("/dashboard/questions", () => {
     // that behaves like "none" for question-building purposes — the notice
     // and the empty state are not mutually exclusive.
     expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
+  });
+});
+
+/**
+ * ⚠️ THE SCOPE FILTER AT THE PAGE LEVEL — the half that was missing. It used to
+ * live inside `buildExpenseForm`, which this page calls ONLY on the
+ * outstanding-questions branch. `buildQuestions` (which decides whether that
+ * branch is taken at all) and `applyAnswers` → `recompute` (which produces the
+ * figure) both ran over the UNFILTERED list, so a subbie who answered
+ * everything and then uploaded another statement covering more of an answered
+ * merchant group took the all-answered branch and saw a figure that included
+ * spend they had never been shown.
+ */
+describe("an answer a later upload has outgrown", () => {
+  const ORIGINAL_LINES = [
+    { date: "2026-01-01", description: "SCREWFIX 123", moneyOutPence: 5000 },
+  ];
+  /** The same group after a second upload added a £30 line. */
+  const CURRENT_LINES = [
+    ...ORIGINAL_LINES,
+    { date: "2026-02-02", description: "SCREWFIX 123", moneyOutPence: 3000 },
+  ];
+
+  const widenedProposal = asProposal({
+    group: {
+      merchantKey: "screwfix",
+      exampleDescription: "SCREWFIX 123",
+      lines: CURRENT_LINES,
+      totalPence: 8000,
+    },
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Builders' merchant.",
+    },
+  });
+
+  /** Every case-level question answered, PLUS the group's confirmation. */
+  function everythingAnswered(): Answer[] {
+    return [
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      {
+        // `confirm_batch:` — `widenedProposal` is HIGH confidence, so that is
+        // the id its group is asked and stored under.
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+    ];
+  }
+
+  beforeEach(() => {
+    listAnswers.mockResolvedValue(everythingAnswered());
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [widenedProposal],
+      missingMerchantKeys: [],
+      batchId: "batch-1",
+    });
+  });
+
+  it("re-asks the group and shows NO figure, rather than widening the claim", async () => {
+    // The confirmation was recorded about the ORIGINAL single line.
+    listAnswerScopes.mockResolvedValue(
+      new Map([["confirm_batch:screwfix", scopeDigest(lineKeys(ORIGINAL_LINES))]]),
+    );
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+
+    // Back on the outstanding branch: the card is asked again, and the figure
+    // (with its authorise control) is not offered at all.
+    expect(screen.getByTestId("questions")).toBeTruthy();
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    expect(container.querySelector('[data-slot="authorisation-summary"]')).toBe(
+      null,
+    );
+  });
+
+  it("shows the figure when the group's recorded scope still covers it", async () => {
+    // The direction guard: a filter that re-asked everything would pass the
+    // test above while making the page unusable.
+    listAnswerScopes.mockResolvedValue(
+      new Map([["confirm_batch:screwfix", scopeDigest(lineKeys(CURRENT_LINES))]]),
+    );
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+
+    expect(
+      container.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
+  });
+
+  it("renders the retry card when the answer scopes cannot be read", async () => {
+    // `null` is a FAILED READ, not "no answer has a scope". Treating it as the
+    // latter would apply every stored answer as current — the widening this
+    // whole mechanism exists to prevent, on the screen whose figure the
+    // customer authorises.
+    listAnswerScopes.mockResolvedValue(null);
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.getByText(/can.t load your questions right now/i),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("questions")).toBeNull();
   });
 });

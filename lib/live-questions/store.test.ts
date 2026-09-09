@@ -9,10 +9,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { SaveAnswerInput } from "./store";
+import type { LiveQuestionStore, SaveAnswerInput } from "./store";
 import { createInMemoryLiveQuestionStore, getLiveQuestionStore } from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
+
+/**
+ * `listAnswerScopes` returns `null` for a FAILED READ (see its own doc: an
+ * empty map would read as "every answer in scope"). Every case below expects a
+ * real map, so this narrows and fails loudly rather than each test carrying a
+ * non-null assertion that would quietly hide the null path.
+ */
+async function scopesOrThrow(
+  store: LiveQuestionStore,
+  leadId: string,
+): Promise<ReadonlyMap<string, string | null>> {
+  const scopes = await store.listAnswerScopes(leadId);
+  if (scopes === null) throw new Error("expected a scopes map, got null");
+  return scopes;
+}
 
 describe("the in-memory store", () => {
   it("returns only the latest answer per question", async () => {
@@ -277,7 +292,7 @@ describe("the in-memory store", () => {
         ruleVersion: "3.3",
       });
 
-      const scopes = await store.listAnswerScopes("lead-1");
+      const scopes = await scopesOrThrow(store, "lead-1");
       expect(scopes.get("confirm_group:travis perkins")).toBe("abc123");
     });
 
@@ -299,14 +314,14 @@ describe("the in-memory store", () => {
         },
       });
 
-      const scopes = await store.listAnswerScopes("lead-1");
+      const scopes = await scopesOrThrow(store, "lead-1");
       expect(scopes.has("turnover_declared")).toBe(true);
       expect(scopes.get("turnover_declared")).toBeNull();
     });
 
     it("returns an empty map for a lead with no answers", async () => {
       const store = createInMemoryLiveQuestionStore();
-      const scopes = await store.listAnswerScopes("lead-none");
+      const scopes = await scopesOrThrow(store, "lead-none");
       expect(scopes.size).toBe(0);
     });
 
@@ -341,7 +356,7 @@ describe("the in-memory store", () => {
         scopeDigest: "new-digest",
       });
 
-      const scopes = await store.listAnswerScopes("lead-1");
+      const scopes = await scopesOrThrow(store, "lead-1");
       expect(scopes.get("confirm_group:acme")).toBe("new-digest");
     });
   });
@@ -508,7 +523,7 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
         }),
       );
 
-      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+      const scopes = await scopesOrThrow(getLiveQuestionStore(), "lead-1");
 
       expect(scopes.get("confirm_group:acme")).toBe("new-digest");
     });
@@ -527,13 +542,18 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
         }),
       );
 
-      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+      const scopes = await scopesOrThrow(getLiveQuestionStore(), "lead-1");
 
       expect(scopes.has("turnover_declared")).toBe(true);
       expect(scopes.get("turnover_declared")).toBeNull();
     });
 
-    it("returns an empty map (not throwing) when the query errors", async () => {
+    it("returns NULL (never an empty map) when the query errors", async () => {
+      // ⚠️ An empty map means "this lead has no answers", which
+      // `splitByScope` correctly reads as nothing to filter — so returning one
+      // here would treat every stored answer as still in scope and silently
+      // reopen the claim-widening defect for that render, on the screen whose
+      // figure gets authorised. The callers refuse on null instead.
       mockGetClient.mockReturnValue(
         fakeAnswersClient({
           data: null,
@@ -542,7 +562,7 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       );
 
       const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
-      expect(scopes.size).toBe(0);
+      expect(scopes).toBeNull();
     });
   });
 

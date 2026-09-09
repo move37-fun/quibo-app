@@ -7,6 +7,7 @@ import {
 } from "@/lib/expense-categorise/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
+import { splitByScope } from "./answer-scope";
 import { buildExpenseForm } from "./build";
 import { visibleCardFields } from "./fields";
 import { lineKeys, scopeDigest } from "./scope";
@@ -83,6 +84,38 @@ function proposalWithLines(
 }
 
 const TAX_YEAR = "2025/26";
+
+/**
+ * The composition every real caller performs: `splitByScope` first, then
+ * `buildExpenseForm` over the in-scope half with the stale half passed
+ * through for the "you previously said…" suggestions.
+ *
+ * ⚠️ `buildExpenseForm` NO LONGER FILTERS BY SCOPE — the split moved out to
+ * the callers (lib/expense-form/answer-scope.ts explains why: the questions
+ * page and the authorise route derive figures from `listAnswers` WITHOUT ever
+ * calling this function, so a filter living inside it was skipped by the two
+ * surfaces that turn an answer into money). These tests therefore compose the
+ * two exactly as the page does, rather than passing a scope map to a function
+ * that would ignore it.
+ */
+function formWithScopes(input: {
+  proposals: readonly Proposal[];
+  answers: readonly Answer[];
+  answerScopes?: ReadonlyMap<string, string | null>;
+  taxYear: string;
+}) {
+  const { inScope, stale } = splitByScope(
+    input.answers,
+    input.proposals,
+    input.answerScopes,
+  );
+  return buildExpenseForm({
+    proposals: input.proposals,
+    answers: inScope,
+    staleAnswers: stale,
+    taxYear: input.taxYear,
+  });
+}
 
 describe("buildExpenseForm", () => {
   it("always appends the optional Anything else? card, even with no spend", () => {
@@ -545,7 +578,7 @@ describe("buildExpenseForm", () => {
     ];
 
     function staleForm() {
-      return buildExpenseForm({
+      return formWithScopes({
         proposals: [
           proposalWithLines("travis perkins", "materials", threeLines),
         ],
@@ -580,7 +613,7 @@ describe("buildExpenseForm", () => {
     it("still applies an answer whose transaction set is unchanged", () => {
       // The guard must not re-ask everything on every upload — that would look
       // exactly like the feature working while making it useless.
-      const form = buildExpenseForm({
+      const form = formWithScopes({
         proposals: [
           proposalWithLines("travis perkins", "materials", threeLines),
         ],
@@ -598,7 +631,7 @@ describe("buildExpenseForm", () => {
     it("re-asks when the recorded scope is null", () => {
       // An answer predating the columns has an unknown scope, and unknown
       // re-asks — friction, not a wrong claim.
-      const form = buildExpenseForm({
+      const form = formWithScopes({
         proposals: [
           proposalWithLines("travis perkins", "materials", threeLines),
         ],
@@ -615,7 +648,7 @@ describe("buildExpenseForm", () => {
       // Absent `answerScopes` means "treat everything as in-scope" — the
       // behaviour every existing caller relied on before this parameter
       // existed, so an omitted map must never re-ask anything on its own.
-      const form = buildExpenseForm({
+      const form = formWithScopes({
         proposals: [
           proposalWithLines("travis perkins", "materials", threeLines),
         ],
@@ -664,7 +697,7 @@ describe("buildExpenseForm", () => {
         // the group's FULL £150 rather than the £100 the subbie actually
         // declared as work — a real-looking over-claim built entirely out of
         // real figures.
-        const form = buildExpenseForm({
+        const form = formWithScopes({
           proposals: [
             proposalWithLines("travis perkins", "materials", currentLines),
           ],
@@ -696,7 +729,7 @@ describe("buildExpenseForm", () => {
         // means BOTH directions of a mixed state behave the same way (fully
         // re-asked), rather than one direction happening to be safe and the
         // other silently over-claiming.
-        const form = buildExpenseForm({
+        const form = formWithScopes({
           proposals: [
             proposalWithLines("travis perkins", "materials", currentLines),
           ],

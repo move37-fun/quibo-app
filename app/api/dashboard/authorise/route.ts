@@ -19,6 +19,7 @@ import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -133,12 +134,21 @@ export async function POST(request: Request) {
   // only so it can re-derive the OUTSTANDING set the same way the questions
   // page does — what is claimed comes from this lead's own answers.
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles, loaded] = await Promise.all([
-    store.listAnswers(selectedCase.leadId),
-    store.listMethodLocks(profile.id),
-    store.listVehicles(profile.id),
-    loadCaseProposals(selectedCase.leadId),
-  ]);
+  const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
+    await Promise.all([
+      store.listAnswers(selectedCase.leadId),
+      store.listMethodLocks(profile.id),
+      store.listVehicles(profile.id),
+      loadCaseProposals(selectedCase.leadId),
+      // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
+      // stored answer was applied as still current, so a subbie who answered
+      // a merchant group and then uploaded another statement covering more of
+      // it had the old answer applied to the wider group — and this route
+      // SNAPSHOTS the result into `return_authorisations`. That is a wrong tax
+      // return built out of real figures, reconciling perfectly against every
+      // other number on the row.
+      store.listAnswerScopes(selectedCase.leadId),
+    ]);
 
   // A figure computed with no proposals omits every bank-derived expense, which
   // RAISES taxable profit and LOWERS the refund. The customer cannot see that
@@ -166,6 +176,26 @@ export async function POST(request: Request) {
     );
   }
   const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+
+  // A failed scopes read is NOT "no answer has a scope" — it is "we cannot
+  // tell whether these answers still cover their groups", and this is the
+  // request that commits a figure. 503, not a guess in either direction, and
+  // deliberately not a 409: nothing about the case is wrong, our read is.
+  if (answerScopes === null) {
+    return NextResponse.json(
+      { error: "answer_scopes_unavailable" },
+      { status: 503 },
+    );
+  }
+
+  // Drop any answer a later upload has outgrown BEFORE anything is derived
+  // from it. A re-asked group leaves its question outstanding, which the
+  // `applied.outstanding` guard below turns into a 409 rather than a snapshot.
+  const { inScope: answers } = splitByScope(
+    storedAnswers,
+    proposals,
+    answerScopes,
+  );
 
   const applied = applyAnswers(proposals, answers, locks, knownVehicles);
 

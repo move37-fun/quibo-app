@@ -51,6 +51,7 @@ import { getPaymentStore } from "@/lib/billing/store";
 // upload link ("We're going through your statements") — reused here rather
 // than writing new copy, per Task 13.
 import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import type { ExpenseForm } from "@/lib/expense-form/types";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -110,6 +111,30 @@ function CheckingNotice() {
   );
 }
 
+/**
+ * The retry card, for a read this page cannot proceed without — the categorise
+ * proposals, or the answer scopes. One component rather than two copies of the
+ * same JSX, since both refusals say the same true thing: something failed on
+ * our side, and nothing already answered has been lost.
+ */
+function LoadFailureNotice() {
+  return (
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>We can&apos;t load your questions right now</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p>
+            Something went wrong on our side. Please refresh in a minute —
+            nothing you&apos;ve already answered has been lost.
+          </p>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+
 export default async function QuestionsPage({
   searchParams,
 }: {
@@ -164,28 +189,20 @@ export default async function QuestionsPage({
     store.listAnswerScopes(selectedCase.leadId),
   ]);
 
+  // ⚠️ A FAILED SCOPES READ REFUSES THE WHOLE PAGE. `null` is "we could not
+  // read what these answers were about", which is NOT the same as "they have
+  // no scope": treating it as the latter would apply every stored answer as
+  // still current and hand the customer a figure that may cover spend they
+  // have never seen. The retry card is the same one a failed proposals read
+  // shows, for the same reason.
+  if (answerScopes === null) return <LoadFailureNotice />;
+
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
   // become the per-merchant questions. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);
-  if (loaded.kind === "unavailable") {
-    return (
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>We can&apos;t load your questions right now</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            <p>
-              Something went wrong on our side. Please refresh in a minute —
-              nothing you&apos;ve already answered has been lost.
-            </p>
-          </CardContent>
-        </Card>
-      </main>
-    );
-  }
+  if (loaded.kind === "unavailable") return <LoadFailureNotice />;
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -219,7 +236,32 @@ export default async function QuestionsPage({
   // reconciled batch, so no document to address — and an index into the wrong batch
   // would open a real file of theirs with nothing on screen to reveal the mix-up.
   const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
-  const questions = buildQuestions(proposals, answers, locks, knownVehicles);
+
+  // ⚠️ THE SCOPE FILTER, APPLIED ONCE, HERE — before ANY derivation runs.
+  // It used to live inside `buildExpenseForm`, which this page reaches only on
+  // the outstanding-questions branch: `buildQuestions` below (which decides
+  // whether that branch is taken at all) and `applyAnswers` → `recompute`
+  // further down (which decides the FIGURE) both saw the unfiltered list. So a
+  // subbie who answered everything and then uploaded another statement adding
+  // lines to an answered group took the all-answered branch, their stale "All
+  // for work" was applied to the widened group, and the refund grew with
+  // nothing on screen to say so — the exact defect the mechanism exists to
+  // prevent. Every figure involved is real, so it reconciles perfectly.
+  //
+  // `stale` is not discarded: it is handed to `buildExpenseForm` so the
+  // re-asked field can offer the old value as a suggestion.
+  const { inScope: scopedAnswers, stale: staleAnswers } = splitByScope(
+    answers,
+    proposals,
+    answerScopes,
+  );
+
+  const questions = buildQuestions(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+  );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -257,7 +299,12 @@ export default async function QuestionsPage({
     // doc for why that distinction is the whole design).
     const editable = alreadyAuthorised
       ? []
-      : editableAnswers({ proposals, answers, locks, knownVehicles });
+      : editableAnswers({
+          proposals,
+          answers: scopedAnswers,
+          locks,
+          knownVehicles,
+        });
 
     const changePanel =
       editable.length === 0 ? null : (
@@ -291,10 +338,18 @@ export default async function QuestionsPage({
     // Recompute REFUSES rather than approximating, so each refusal falls back
     // to the plain card below rather than rendering a figure we don't stand
     // behind.
-    const applied = applyAnswers(proposals, answers, locks, knownVehicles);
+    // ⚠️ `scopedAnswers`, NEVER the raw list. This is the figure the customer
+    // sees and then authorises, so a stale answer applied here widens the
+    // claim into the authorisation snapshot.
+    const applied = applyAnswers(
+      proposals,
+      scopedAnswers,
+      locks,
+      knownVehicles,
+    );
     const built = recomputeInputFromAnswers({
       applied,
-      answers,
+      answers: scopedAnswers,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told
@@ -395,11 +450,13 @@ export default async function QuestionsPage({
 
   const expenseForm = buildExpenseForm({
     proposals,
-    answers,
+    // Already filtered above, with the stale half passed through so a re-asked
+    // field can offer the old value as a suggestion.
+    answers: scopedAnswers,
+    staleAnswers,
     locks,
     knownVehicles,
     taxYear: selectedCase.taxYear ?? "",
-    answerScopes,
   });
   // THE REMAINDER — every outstanding old-style Question no card field on
   // this form can answer (see the module doc above for the full list). Asked
