@@ -95,12 +95,18 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  *
  * `null` covers three genuinely different cases, all safe in the same
  * direction (leave the question outstanding rather than invent a claim):
- * a client-only toggle (`field.questionId === null`, e.g. `works_from_home`);
- * the empty placeholder on `vehicle_arrangement`; and "not sure" on any of
+ * a field with no `questionId` of its own; the empty placeholder on
+ * `vehicle_arrangement`; and "not sure" on any of
  * the confirm-style fields — `priorAnswersForGroup`'s own read-back table
  * (lib/expense-form/build.ts) only ever reconstructs none/some/all from a
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
  * answer could round-trip through.
+ *
+ * ⚠️ `works_from_home` USED TO BE THIS DOC'S EXAMPLE of the first case and is
+ * now the exception to it, handled below BEFORE the generic
+ * `questionId === null` guard — it is the one such field that must still
+ * write, because its "No" is a withdrawal. Treating it as "saves nothing"
+ * is what made that retraction a no-op.
  */
 function choiceAnswerDraft(
   card: ExpenseCard,
