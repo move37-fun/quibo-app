@@ -291,7 +291,7 @@ subsets.
 | A3 | Continue | No VAT screen (grossed-up £42,000 < £90,000) and no region screen — the calculator no longer asks region, so `calc_region_gate` cannot fire here |
 | A4 | Capture the lead with a fresh alias | Lead saved; account provisioned; upload token minted. **No email sent and no session minted** at capture |
 | A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*. Stamps `statements_received_at` **only**; `submitted_at` stays NULL and the token is **not** spent — see below |
-| A5b | Read the token from Supabase (query below) and open `/upload/<token>` | ⚠️ **It must still show the live CIS form**, not *"Thanks — we've already got your documents"*. `resolveToken` reads a non-null `submitted_at` as **used**, so if A5 had stamped that column it would have burnt the door the subbie still needs for their identity details |
+| A5b | Read the token from Supabase (query below) and open `/upload/<token>` | **Two things on one page: the progress bar says "We've got your documents", AND the UTR/NI form is still below it.** See the checklist under *What to look at on that page* |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
 | A7 | Wait for the auto pipeline | Parse then categorise, no operator click. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
@@ -336,7 +336,21 @@ Expect **one** row after A5, with `statements_received_at` **set** and `submitte
 More than one row means a link was minted somewhere and the statements may be on the other one.
 Then open `https://staging.quibo.co.uk/upload/<upload_token>`.
 
-### Why A5 and A5b are two steps: two doors, two columns
+### A5b — what to look at on that page
+
+Top to bottom. **In one line: it should say "We've got your documents" at the top and still show
+the UTR/NI form below.**
+
+| # | Look at | Pass | Fail |
+| --- | --- | --- | --- |
+| 1 | **The progress bar at the top** | *"We've got your documents"* — marker **Received**, the middle of three stages. *"We're going through your statements"* (**Checking**) is also a pass; it just means a parse has run | ❌ *"We're waiting for your documents"*. **This is the bug**: `caseStageFrom` must treat **either** marker as arrival, so this means something is reading `submitted_at` alone |
+| 2 | **The CIS form, below the bar** | The **identity fields** — UTR, National Insurance number, full name, date of birth, address, postcode, phone — plus a consent tick and a file drop zone | ❌ A panel titled *"Thanks — we've already got your documents"*. That is the `used` state, i.e. A5 wrongly stamped `submitted_at` and burnt the link.<br>❌ *"This link has expired"* is a **different** failure — wrong token, or revoked/expired |
+| 3 | **A bank-statement section below a divider** | Present | Absent (it renders for `valid` **and** `used`, so it is context, not pass/fail) |
+
+Those two together are the whole point: we **recorded the arrival** *and* **kept the identity door
+open**. Either one alone is a defect.
+
+### Why that works the way it does: two doors, two columns
 
 CIS documents arrive through **two** doors, and each marks its arrival in a **different column**.
 Confusing them is what A5b exists to catch.
