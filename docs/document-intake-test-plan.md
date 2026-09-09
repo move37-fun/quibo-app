@@ -231,15 +231,31 @@ the documents respectively — but do not read either as the other.
 Every value matches the specimen documents. Typing a different name from the one the statements
 print is how you end up debugging a mismatch you created.
 
-| Field | Value |
-| --- | --- |
-| Trade page | `https://staging.quibo.co.uk/plumber-tax-calculator` |
-| Total paid before deductions | **42000** |
-| Materials shown on your CIS statements | **0** |
-| **Your yearly expenses** | **13626** ⚠️ **never leave blank — §9 finding 7** |
-| Assets bought / sold this year | leave both blank |
-| Tax year | **not asked** — the selector was removed (Rich, 2026-09-02, *"just assume it's this year"*). The lead records the current `TAX_YEAR` with `tax_year_source: "assumed"`. §9 finding 2 |
-| Region / main home | **England** |
+⛔ **THE CALCULATOR ASKS ONE QUESTION, AND THE FIGURE IS MONTHLY AND NET.** The field is
+`monthlyPay` — *"What's your average monthly pay?"*, hinted *"What actually lands in your bank,
+after CIS comes off"*. `annualGrossFromMonthlyNet` applies `× 12 ÷ 0.8` **once**, in `estimateFrom`.
+
+| Field | Value | Where it is asked |
+| --- | --- | --- |
+| Trade page | `https://staging.quibo.co.uk/plumber-tax-calculator` | — |
+| **What's your average monthly pay?** | **2800** | The one question on the input step |
+| CIS tax already deducted | **8400** *(optional)* | Behind **"Edit my numbers"** |
+| Materials shown on your CIS statements | **0** | Behind **"Edit my numbers"** |
+| **Your yearly expenses** | **13626** | Behind **"Edit my numbers"** ⚠️ §9 finding 7 |
+| Assets bought / sold this year | leave both blank | Behind **"Edit my numbers"** |
+| Tax year | **not asked** — selector removed (Rich, 2026-09-02, *"just assume it's this year"*); recorded as `tax_year_source: "assumed"` | §9 finding 2 |
+| Region / main home | **England** | **Not the calculator** — `PrepareReturnForm` asks it, before any PII |
+
+⚠️ **Why 2800 and not 42000.** `2800 × 12 ÷ 0.8 = £42,000` gross, which is exactly the specimen
+story: £42,000 gross − £8,400 CIS = £33,600 net, and £33,600 **is** the total of the bank
+statements' credits. Enter the annual gross (`42000`) instead and you get
+`42000 × 12 ÷ 0.8 = £630,000` — **15× too big**, which trips the **VAT gate** at £90,000, so you
+land on *"Let's talk / This one needs a human"*, never reach a result, and **no lead is captured**.
+It looks like a broken calculator and is a wrong input.
+
+⚠️ **The other misreading is subtler and does not stop you.** A **gross** monthly figure (£3,500
+invoiced rather than £2,800 received) is grossed up a second time — about **25% too big** — and
+produces a plausible estimate with no error anywhere.
 | Email | `gabriel+intakeNN@move37.fun` (fresh NN per walk) |
 | Full name | **R J Testworth** (statements print `R J Testworth t/a Testworth Plumbing`) |
 | Trading name | Testworth Plumbing |
@@ -268,9 +284,11 @@ subsets.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| A1 | Open the trade page cold | Calculator on `input`, no `?step=` in the URL |
-| A2 | Enter §2 figures — **expenses filled in** | `result` step, a **range** (low/central/high), never a single figure, carrying *"Estimate — confirm before you file."* |
-| A3 | Continue | No VAT screen (£42,000 < £90,000) and no region screen (England) |
+| A1 | Open the trade page cold | Calculator on `input`, no `?step=` in the URL. **One question only** — no tax year, no region, no optional figures |
+| A2 | *"What's your average monthly pay?"* → **2800** | `result` step: a **range** (low/central/high), never a single figure, carrying *"Estimate — confirm before you file."*, plus the illustrative 3–4 year band |
+| A2b | Click **"Edit my numbers"** | The *"Your own figures"* fieldset appears. **This is the only way to reach it** — the five optional fields sit behind `showAdvanced`, which nothing else sets |
+| A2c | Expenses **13626**, CIS **8400**, materials **0**, assets blank → resubmit | A fresh result. ⚠️ **Expenses must be non-blank or steps A8–A12 will not exist at all** — §9 finding 7 |
+| A3 | Continue | No VAT screen (grossed-up £42,000 < £90,000) and no region screen — the calculator no longer asks region, so `calc_region_gate` cannot fire here |
 | A4 | Capture the lead with a fresh alias | Lead saved; account provisioned; upload token minted. **No email sent and no session minted** at capture |
 | A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*; `cis_documents.statements_received_at` stamped; `submitted_at` **untouched**, so the emailed link stays open |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
@@ -525,8 +543,9 @@ checking it against an expectation.
 **Pre-flight** — [ ] 0.1 flags · [ ] 0.2 `PIPELINE_TOKEN` (401 not 404) · [ ] 0.3 key probe ·
 [ ] 0.4 caps understood · [ ] 0.5 fresh alias
 
-**Walk A** — [ ] A1 [ ] A2 [ ] A3 [ ] A4 [ ] A5 [ ] A6 [ ] A6b [ ] A7 [ ] A8 [ ] A9 [ ] A10
-[ ] A11 (**11 pages, not 13**) [ ] A12 [ ] A13 [ ] A14 [ ] A15
+**Walk A** — [ ] A1 [ ] A2 (**2800, monthly + net**) [ ] A2b [ ] A2c (**expenses**) [ ] A3 [ ] A4
+[ ] A5 [ ] A6 [ ] A6b [ ] A7 [ ] A8 [ ] A9 [ ] A10 [ ] A11 (**11 pages, not 13**) [ ] A12 [ ] A13
+[ ] A14 [ ] A15
 
 **Walk B** — [ ] B1 [ ] B2 [ ] B3 [ ] B4 [ ] B5 [ ] B6 [ ] B7 [ ] B8 (**order**) [ ] B9 [ ] B10
 [ ] B11 [ ] B12 [ ] B13 [ ] B14 [ ] B15 [ ] B16 [ ] B17
@@ -695,9 +714,17 @@ authorise on production.**
 `!estimate.expensesWereDefaulted`. So taking the label at its word **silently removes the entire
 paper-post filing journey** — no error, no explanation, the steps simply do not exist.
 
-Both halves are individually defensible (a trade average is a good default; a defaulted expense
-figure has no business on a signed return). **Their combination is what nobody decided.** Worth
-raising: it is the most likely way a real customer loses the filing flow without knowing it.
+⚠️ **And the field is now doubly out of reach.** Since the one-question redesign the five optional
+figures render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my
+numbers"**. So the default path for every subbie arriving from an ad is: answer one question, see a
+range, and never encounter the field whose absence closes the filing branch. The blank is no longer
+a choice a subbie declines to make — it is the **only** outcome unless they go looking.
+
+Each part is individually defensible: one question converts better, a trade average is a sound
+default, and a defaulted expense figure has no business on a signed return. **The combination is
+what nobody decided** — and the same redesign cut the strapline that used to tell people on that
+screen that everything else is a trade average, so the honesty now rests entirely on the range
+copy. Most likely way a real customer loses the filing flow without ever knowing it existed.
 
 ### Finding 8 — `needs_review` is unreachable
 
