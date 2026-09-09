@@ -359,6 +359,32 @@
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
         "EXPENSE_CATEGORISE_ENABLED": "true",
+        // Automatic parse-and-categorise ON for staging — the operator click comes out
+        // of the journey, so a customer's upload drives the pipeline itself. Enabled
+        // 9 Sep 2026 so campaign 3's journey can be rehearsed genuinely unattended
+        // rather than with someone clicking parse in /admin between pages 5 and 6.
+        //
+        // ⛔ STAGING ONLY, AND DELIBERATELY SO. The production vars block above does NOT
+        // carry this var, and adding it there is a SEPARATE decision — this is the
+        // first unbounded spend path in the application (the trampoline is
+        // self-invoking, so a bug is a loop rather than a slow leak). The ceilings that
+        // bound it are plain constants in config/auto-pipeline.ts, reviewable in a diff
+        // and unit-tested, precisely so they cannot be widened by an env change.
+        //
+        // ⚠️ THE FLAG ALONE DOES NOTHING. It needs the PIPELINE_TOKEN secret as well:
+        // `kickOffStatementPipeline` reads BASE_URL and PIPELINE_TOKEN and returns
+        // early if either is missing, so an unset token leaves the journey exactly as
+        // manual as it was — fail-safe, never an unauthenticated POST, but also no
+        // automation. Set it with
+        // `npx wrangler secret put PIPELINE_TOKEN --env preview`.
+        //
+        // ⚠️ SET THAT SECRET FROM A REAL TERMINAL, or pipe it from a file. With no TTY
+        // `wrangler secret put` reads the value from STDIN, so a coding agent's shell
+        // (or CI without a pipe) uploads an EMPTY STRING and still prints "✨ Success!" —
+        // `secret list` then shows the name and everything looks configured while
+        // `readEnv` (which requires length > 0) takes its unset branch. Distinguishing
+        // symptom on the routes: 503 means empty, 403 means wrong.
+        "AUTO_PIPELINE_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
         // /dashboard and /dashboard/questions resolve at all: the live-questions
