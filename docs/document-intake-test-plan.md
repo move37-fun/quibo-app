@@ -42,17 +42,34 @@ returns early and the journey stays manual — with no error to tell you so. You
 waiting for a parse that was never going to start.
 
 The bearer check runs **before** the flag check deliberately, so the two responses are not a flag
-oracle. Probe it:
+oracle. Probe it — **one line, and do not break it across two**:
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-  https://staging.quibo.co.uk/api/internal/statement-pipeline/step
+curl -s -o /dev/null -w 'pipeline: %{http_code}\n' -X POST https://staging.quibo.co.uk/api/internal/statement-pipeline/step
 ```
+
+**Expected output, exactly one line:** `pipeline: 401`
+
+⚠️ **If you get NOTHING at all, the command didn't run** — almost always a pasted `\`
+line-continuation that split, leaving curl with no URL. Use the single line above. To see the
+body as well as the code:
+
+```sh
+curl -s -w '\nHTTP %{http_code}\n' -X POST https://staging.quibo.co.uk/api/internal/statement-pipeline/step
+```
+
+which should print `{"ok":false,"error":"Unauthorised."}` and `HTTP 401`.
 
 | Response | Meaning |
 | --- | --- |
 | **401** | Token **is** configured (you just didn't send it) — good, the auto pipeline can run |
 | **404** | Flag off, or token unset — the auto pipeline is dark; use the §5.4 manual route |
+| **503** | The secret exists but is **empty** — the no-TTY `wrangler secret put` trap below |
+| *nothing* | The command didn't run. Re-paste it as a single line. |
+
+✅ **Probed 9 Sep 2026: staging returns 401 with no token and 401 with a wrong one, so
+`PIPELINE_TOKEN` is configured** and the auto pipeline is live there. Re-probe rather than trust
+this line — it is a reading, not a guarantee.
 
 ⚠️ `wrangler secret put` with no TTY reads **stdin**, so a coding agent or CI-without-a-pipe
 uploads an **empty string** and still prints `✨ Success!`. **503 means empty, 403 means wrong.**
@@ -452,11 +469,12 @@ These are not shortcuts. The states below **do not exist** in the UI, so curl is
 Mint a token without the admin UI:
 
 ```sh
-curl -X POST https://staging.quibo.co.uk/api/cis-documents/link \
-  -H "Authorization: Bearer $CIS_OPS_TOKEN" \
-  -H 'content-type: application/json' \
-  -d '{"lead_id":"PUT-THE-UUID-HERE"}'
+curl -X POST https://staging.quibo.co.uk/api/cis-documents/link -H "Authorization: Bearer $CIS_OPS_TOKEN" -H 'content-type: application/json' -d '{"lead_id":"PUT-THE-UUID-HERE"}'
 ```
+
+Kept on one line on purpose: a pasted `\` continuation that splits leaves curl with no URL and
+prints **nothing**, which reads as a dead endpoint rather than a typo. Expect **201** on success,
+**401** if `CIS_OPS_TOKEN` is unset or wrong, **400** if `lead_id` is missing.
 
 ⚠️ **Never paste angle brackets into zsh** — `<file>` is read as input redirection.
 
