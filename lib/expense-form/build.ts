@@ -505,6 +505,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const additionalItems = byId.get(questionId("additional_expenses"));
   const homeHours = byId.get(questionId("use_of_home_hours"));
   const hoursAnswered = homeHours?.kind === "use_of_home_hours";
+  // ⚠️ ZERO HOURS IS A "NO", NOT AN UNANSWERED TOGGLE. `works_from_home` has no
+  // `questionId` of its own, so the only way it can record a WITHDRAWAL is by
+  // writing zero hours to `use_of_home_hours` — which is what its "No" option
+  // now saves (see `choiceAnswerDraft` in components/dashboard/ExpenseCardView.tsx).
+  // Reading "is there an answer?" alone would show "Yes" to someone who had
+  // just said no, and re-reveal the hours field with 0 sitting in it.
+  const worksFromHome = hoursAnswered && homeHours.hoursPerMonth > 0;
   cards.push({
     id: "additional_expenses",
     presentationCategory: "other",
@@ -559,7 +566,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         // field is offered to everyone either way. Without it the toggle reads
         // "unanswered" on every render and re-hides the hours field below,
         // making a stored figure invisible.
-        answer: hoursAnswered ? { kind: "choice", value: "yes" } : null,
+        //
+        // Three states, not two: no answer at all (nothing chosen yet),
+        // qualifying hours ("Yes"), and zero hours ("No" — a recorded
+        // withdrawal, see `worksFromHome` above).
+        answer: hoursAnswered
+          ? { kind: "choice", value: worksFromHome ? "yes" : "no" }
+          : null,
         suggestion: null,
       },
       {
