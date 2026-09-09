@@ -135,15 +135,19 @@ describe("editableAnswers", () => {
     // The labour-only subbie: nothing uploaded, nothing categorised, but every
     // unconditional question answered. These are exactly the "previously entered
     // figures" item 16 was about, so they must be reachable in this state.
+    //
+    // `hours` is included alongside `turnover` deliberately, even though it does
+    // NOT appear in the expectation below: since 8 Sep 2026 `use_of_home_hours`
+    // is reached only through "Anything else?", so `buildQuestions` never asks
+    // for it any more and property 2 (an answer the deriver would no longer ask
+    // is not offered) correctly drops it — this pins that it is silently
+    // excluded rather than crashing or reappearing.
     const editable = editableAnswers({
       proposals: [],
       answers: [hours, turnover],
     });
 
-    expect(kindsOf(editable)).toEqual([
-      "turnover_declared",
-      "use_of_home_hours",
-    ]);
+    expect(kindsOf(editable)).toEqual(["turnover_declared"]);
   });
 
   it("puts the case-level figures before the per-merchant rows", () => {
@@ -154,11 +158,8 @@ describe("editableAnswers", () => {
       answers: [confirmScrewfix, hours, turnover],
     });
 
-    expect(kindsOf(editable)).toEqual([
-      "turnover_declared",
-      "use_of_home_hours",
-      "confirm_batch",
-    ]);
+    // `hours` (use_of_home_hours) is no longer offered — see the previous test.
+    expect(kindsOf(editable)).toEqual(["turnover_declared", "confirm_batch"]);
   });
 
   it("is stable across calls with the answers in a different order", () => {

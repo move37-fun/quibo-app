@@ -104,12 +104,14 @@ describe("CaseOverview", () => {
   });
 
   it("shows the CTA when proposalCount is 0 but the unconditional question is still outstanding", () => {
-    // The fix for the under-claim: buildQuestions asks use_of_home_hours
-    // with ZERO merchant proposals (lib/live-questions/questions.ts), so
-    // gating this card on proposalCount > 0 used to hide that question's
-    // only route in behind "nothing to answer right now" for every case
-    // nobody has run categorise on — which is every case while
-    // EXPENSE_CATEGORISE_ENABLED defaults off.
+    // The fix for the under-claim: this component reads `outstanding` exactly
+    // as it is given, independent of proposalCount and independent of how
+    // that set was derived — some questions in buildQuestions' outstanding set
+    // are unconditional and can be non-empty with ZERO merchant proposals
+    // (lib/live-questions/questions.ts). Gating this card on proposalCount > 0
+    // instead used to hide such a question's only route in behind "nothing to
+    // answer right now" for every case nobody has run categorise on — which is
+    // every case while EXPENSE_CATEGORISE_ENABLED defaults off.
     render(
       <CaseOverview
         leadId="lead-7"

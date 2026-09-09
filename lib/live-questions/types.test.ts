@@ -23,6 +23,16 @@ describe("questionId", () => {
   it("needs no merchant for the case-level questions", () => {
     expect(questionId("use_of_home_hours")).toBe("use_of_home_hours");
   });
+
+  // group_work_amount and additional_expenses have no `Question` counterpart —
+  // buildQuestions never returns them — but a later task mints their ids
+  // through this same function, so it must accept them like any other kind.
+  it("mints ids for the expense-form kinds with no Question counterpart", () => {
+    expect(questionId("group_work_amount", "travis perkins")).toBe(
+      "group_work_amount:travis perkins",
+    );
+    expect(questionId("additional_expenses")).toBe("additional_expenses");
+  });
 });
 
 describe("asConfirmed", () => {

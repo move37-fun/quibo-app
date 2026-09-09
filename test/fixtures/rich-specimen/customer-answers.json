@@ -1,0 +1,64 @@
+{
+  "context": "Fictional Quibo specimen for 2025/26; answers supplied to demonstrate the expense form",
+  "business_purchases": {
+    "travis_perkins": 7860,
+    "screwfix": 2340,
+    "business_share_percent": 100
+  },
+  "vehicle": {
+    "type": "van",
+    "shell_fuel": 1860,
+    "private_percent": 20,
+    "business_percent": 80,
+    "requested_method": "actual_costs",
+    "previous_method": null,
+    "apportionment_basis": null
+  },
+  "phone": {
+    "vodafone": 456,
+    "business_percent": 70,
+    "private_percent": 30
+  },
+  "clothing": {
+    "arco": 372,
+    "description": "boots, clothes",
+    "qualifying_type_confirmed": false
+  },
+  "accountant": {
+    "amount": 540,
+    "business_confirmed": true,
+    "service_type": null,
+    "included": false,
+    "review_reason": "Need accounts/bookkeeping versus personal Self Assessment preparation split."
+  },
+  "food_and_shopping": {
+    "total": 2838,
+    "suggested_work_amount": 300,
+    "estimated": true,
+    "business_purpose": null,
+    "included": false
+  },
+  "homeworking": {
+    "hours": 5,
+    "unit": "per_month",
+    "unit_basis": "Original question asked for monthly hours",
+    "flat_rate": 0
+  },
+  "additional_expenses": {
+    "has_items": true,
+    "items": []
+  },
+  "separate_reimbursements": false,
+  "application_demo_assumptions": [
+    "Demonstration only: cash-basis sole trader with no VAT adjustment. Accounting/VAT treatment is not established by these statements.",
+    "Tools/materials and phone figures are illustrative draft amounts under those demo assumptions; they are not a completed tax return."
+  ],
+  "answer_reference_map": {
+    "answer-materials-business": "business_purchases",
+    "answer-van-use": "vehicle",
+    "answer-phone-use": "phone",
+    "answer-clothing-description": "clothing",
+    "answer-accountant-business": "accountant",
+    "answer-food-estimate": "food_and_shopping"
+  }
+}

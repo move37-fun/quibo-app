@@ -69,6 +69,18 @@ export function replaceability(answer: AnswerDraft): Replaceability {
         reason:
           "Your vehicles stay on your account, so this isn't something to answer again — you can add another one at any time.",
       };
+    // Ordinary answers, like everything else that falls to the default below —
+    // spelled out explicitly rather than left to fall through, so a reviewer
+    // grepping this switch for a kind sees every kind decided rather than
+    // trusting a catch-all to have covered it correctly.
+    case "group_work_amount":
+    case "additional_expenses":
+    // The two work-use DRAFTS are likewise ordinary and replaceable: nothing
+    // is minted or locked by answering them, unlike `vehicle_roster` above —
+    // resubmitting one just overwrites the merchant's/vehicle's percentage.
+    case "apportionment_work_use":
+    case "vehicle_work_use":
+      return REPLACEABLE;
     default:
       return REPLACEABLE;
   }
@@ -177,6 +189,31 @@ export function describeAnswer(answer: AnswerDraft): string {
 
     case "vehicle_finance_owner_option":
       return OWNER_OPTION_LABEL[answer.ownerOption];
+
+    case "group_work_amount":
+      return `${formatPence(answer.workPence)} of this was for work`;
+
+    case "additional_expenses":
+      // An empty list closes the card ("no, there's nothing else") and must
+      // read as an answer, not as a blank line — mirrors `disposal_proceeds`'s
+      // zero-is-real-answer treatment above.
+      return answer.items.length === 0
+        ? "Nothing else to add"
+        : `${plural(answer.items.length, "extra cost", "extra costs")} totalling ${formatPence(
+            answer.items.reduce((sum, item) => sum + item.workPence, 0),
+          )}`;
+
+    // A DRAFT, not a stored `Answer` — see the type's doc. It never reaches
+    // this line in production (the route converts it to `apportionment`
+    // before anything is saved) but a confirmation-line renderer must still
+    // give it real wording, matching `apportionment`'s own line above.
+    case "apportionment_work_use":
+      return `${answer.workUsePercent}% for work`;
+
+    // Same reasoning as `apportionment_work_use`, per vehicle — matches
+    // `vehicle_private_use`'s own line above.
+    case "vehicle_work_use":
+      return `${answer.workUsePercent}% for work`;
 
     default: {
       // Exhaustiveness: an unhandled kind is a compile error, not a blank line.

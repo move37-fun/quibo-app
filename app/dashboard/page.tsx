@@ -29,6 +29,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { loadCaseDocuments } from "@/lib/dashboard/documents";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { buildQuestions } from "@/lib/live-questions/questions";
@@ -150,26 +151,44 @@ export default async function DashboardPage({
   // use-of-home question reachable at all. At First-20 volumes (≤12 statements)
   // the arithmetic is trivial.
   const store = getLiveQuestionStore();
-  const [loaded, answers, locks, knownVehicles, authorisation, documents] =
-    await Promise.all([
-      loadCaseProposals(selectedCase.leadId),
-      store.listAnswers(selectedCase.leadId),
-      // Per PERSON, not per case — HMRC's method rule follows the vehicle across
-      // tax years. Must match the questions page exactly or the two screens
-      // disagree about how many questions are waiting.
-      store.listMethodLocks(profile.id),
-      store.listVehicles(profile.id),
-      // The ARTEFACT that says this case has been authorised. Batched into the
-      // same round-trip as the four above, so the overview costs no extra
-      // latency for knowing where the customer actually is.
-      getAuthorisationStore().latestForLead(selectedCase.leadId),
-      // What they have already sent us. In the same round-trip as the rest, so the
-      // list costs no extra latency, and it never throws — a failed read renders as
-      // "we couldn't load these", never as "you have sent us nothing".
-      loadCaseDocuments(selectedCase.leadId),
-    ]);
+  const [
+    loaded,
+    answers,
+    answerScopes,
+    locks,
+    knownVehicles,
+    authorisation,
+    documents,
+  ] = await Promise.all([
+    loadCaseProposals(selectedCase.leadId),
+    store.listAnswers(selectedCase.leadId),
+    // ⚠️ THE SCOPES, for the SAME reason the answers themselves are read
+    // here: this count must match the questions page's, and that page drops
+    // any answer a later upload has outgrown before counting (see
+    // lib/expense-form/answer-scope.ts). Without this read the overview
+    // would say "nothing to answer" while the questions page re-asked a
+    // widened group — and this card is the ONLY route into that page.
+    store.listAnswerScopes(selectedCase.leadId),
+    // Per PERSON, not per case — HMRC's method rule follows the vehicle across
+    // tax years. Must match the questions page exactly or the two screens
+    // disagree about how many questions are waiting.
+    store.listMethodLocks(profile.id),
+    store.listVehicles(profile.id),
+    // The ARTEFACT that says this case has been authorised. Batched into the
+    // same round-trip as the four above, so the overview costs no extra
+    // latency for knowing where the customer actually is.
+    getAuthorisationStore().latestForLead(selectedCase.leadId),
+    // What they have already sent us. In the same round-trip as the rest, so the
+    // list costs no extra latency, and it never throws — a failed read renders as
+    // "we couldn't load these", never as "you have sent us nothing".
+    loadCaseDocuments(selectedCase.leadId),
+  ]);
 
-  if (loaded.kind === "unavailable") {
+  // A failed scopes read refuses the same way a failed proposals read does:
+  // `null` means "we cannot tell what these answers were about", so counting
+  // them all as current would offer a figure that may cover spend the customer
+  // has never seen.
+  if (loaded.kind === "unavailable" || answerScopes === null) {
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
         <Card>
@@ -193,7 +212,13 @@ export default async function DashboardPage({
   // while spend sits unresolved behind the scenes.
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
-  const outstanding = buildQuestions(proposals, answers, locks, knownVehicles);
+  const outstanding = buildQuestions(
+    proposals,
+    // Scope-filtered, exactly as the questions page counts them.
+    splitByScope(answers, proposals, answerScopes).inScope,
+    locks,
+    knownVehicles,
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
