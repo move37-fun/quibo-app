@@ -220,8 +220,9 @@ no card. Note the ONE answer on that card that does reach the return is `use_of_
 through `computeExpenseComponents`.
 
 **All three "Anything else?" fields prefill from what is stored** — the items list, the
-`works_from_home` toggle and the hours. The toggle's displayed value is DERIVED from whether a
-`use_of_home_hours` answer exists, which is not the circular gate forbidden two paragraphs up:
+`works_from_home` toggle and the hours. The toggle's displayed value is DERIVED from the stored
+hours (absent ⇒ nothing chosen, `> 0` ⇒ "Yes", `0` ⇒ "No"), which is not the circular gate
+forbidden two paragraphs up:
 that one would decide whether to ASK at all (permanently dead code, since this field is the only
 writer), while this decides only what a returning subbie SEES. Without it the toggle read
 "unanswered" on every render and re-hid the hours field through its own `when` gate, so a
@@ -286,13 +287,40 @@ coerced into the car or van presentation — this codebase already warns elsewhe
 "defaulting is how a motorcycle lands on the 45p car rate silently", and the card layer must not
 reintroduce that by picking a title off an assumed kind.
 
-⚠️ **The `works_from_home` toggle is advisory only, and the route's own comment says so plainly:**
-its `CardField.questionId` is `null` (display-only), while the `use_of_home_hours` field it
-reveals has a real one. The server therefore cannot use ordinary field-visibility to gate
-`use_of_home_hours` — a generic check would refuse it forever, since the gating field can never
-itself be posted — so `CASE_LEVEL_ANSWER_KINDS` in `route.ts` allowlists `use_of_home_hours` (and
-the other case-level kinds) past the visibility check entirely, rather than deriving visibility
-from the toggle.
+⚠️ **The `works_from_home` toggle has `CardField.questionId: null`**, while the
+`use_of_home_hours` field it reveals has a real one. The server therefore cannot use ordinary
+field-visibility to gate `use_of_home_hours` — a generic check would refuse it forever, since the
+gating field can never itself be posted — so `CASE_LEVEL_ANSWER_KINDS` in `route.ts` allowlists
+`use_of_home_hours` (and the other case-level kinds) past the visibility check entirely, rather
+than deriving visibility from the toggle. **That allowlist is not a gap:** hours below
+`USE_OF_HOME_MIN_HOURS_PER_MONTH` yield no rate, so the answer validates itself and there is no
+figure a client could force past the missing gate.
+
+⛔ **BUT THE TOGGLE IS NOT DISPLAY-ONLY, and calling it "advisory" is how the bug got written.**
+"No" is a **withdrawal** of the home-working claim, and `choiceAnswerDraft`'s generic
+`questionId === null → return null` made it a no-op: the hours field hid, nothing saved, and
+`buildExpenseForm` re-derived the toggle from the surviving `use_of_home_hours` answer, so it
+snapped back to "Yes" on the next render with the old figure still in the total. The only working
+retraction was typing a sub-threshold number into the very field the click had just hidden — an
+over-claim, and one where the screen agrees with itself. **Fixed by writing zero hours:** "No"
+saves `use_of_home_hours: 0`, which `useOfHomeMonthlyRate` prices at null, so recompute withholds
+under `use_of_home_below_minimum` (a reason that already carries customer wording), and
+`buildQuestions` stops asking `use_of_home_months` because that question is already gated on the
+rate. **So the toggle has THREE display states, not two** — no answer, qualifying hours ("Yes"),
+and a recorded zero ("No"); reading it as "is there an answer?" shows "Yes" to someone who has
+just said no.
+
+⚠️ **`needs_review` IS UNREACHABLE FROM `buildExpenseForm`, AND THAT IS THE DECIDED STATE** — do
+not "finish the wiring" by inventing a `reviewReasons` entry. Both call sites pass `[]`, and
+`cardStatusFor`'s doc (status.ts) walks the three causes that used to be named there, each of
+which is already told truthfully somewhere else: a method-lock conflict never settles onto a card
+(the method is asked every year and a contradicting answer is refused `409 method_locked`, so the
+card is `needs_answer` — what the subbie can act on); `financeTypeAllowsAllowance` returning
+"review" holds a car's **capital allowance**, box 24.1/25, which a card does not total, and it is
+withheld and worded in `lib/recompute/capital-allowance.ts`; and a `not_sure` saves nothing, so
+its question stays outstanding. The status stays in `CardStatus` — it is one of Rich's four and
+`heldTotalPence` already sums it — so a genuinely card-level hold has somewhere to land. Wiring
+one of the three would attribute a hold to the wrong figure.
 
 **Rich's specimen is the acceptance corpus, not CI.** `test/fixtures/rich-specimen/` pins the
 draft total at **£10,519.20**, asserted in

@@ -384,6 +384,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,
+      // EMPTY DELIBERATELY — see `cardStatusFor`'s doc (status.ts). Every hold
+      // that looks like a candidate is already told truthfully elsewhere, and
+      // a merchant group has no hold of its own that no question represents.
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
@@ -448,6 +451,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,
+      // EMPTY DELIBERATELY, and this is the site that most looks like it wants
+      // filling — see `cardStatusFor`'s doc (status.ts). A car's
+      // finance-type-for-review hold is on its CAPITAL ALLOWANCE (SA103S box
+      // 24.1/25), which this card does not total; it is withheld and worded in
+      // lib/recompute/capital-allowance.ts. Surfacing it here would attribute
+      // a box-25 hold to the box-20 running costs.
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
