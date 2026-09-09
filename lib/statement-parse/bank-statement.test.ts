@@ -246,6 +246,52 @@ describe("parseBankStatementResponse", () => {
     expect(result.error).toContain("closingBalance");
     expect(result.error).not.toContain("1150.005");
   });
+
+  /**
+   * documentKind is OPTIONAL on this side (unlike the card family's required
+   * field) — the live bank path must behave byte-identically when the model says
+   * nothing on the question. These three states are the whole contract: absent
+   * parses exactly as before this field existed, present-and-correct still
+   * parses, and present-and-wrong refuses as source_mismatch — the other half of
+   * the mis-file check the card side already has.
+   */
+  describe("documentKind (asymmetric-tolerance mis-file check)", () => {
+    it("parses a response that OMITS documentKind exactly as before this field existed", () => {
+      const result = parseBankStatementResponse(response());
+      expect(result.ok).toBe(true);
+    });
+
+    it("parses a response that explicitly confirms documentKind: bank_statement", () => {
+      const result = parseBankStatementResponse(
+        response({ documentKind: "bank_statement" }),
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it("REFUSES a response that reports documentKind: credit_card_statement, as source_mismatch", () => {
+      // This is the mis-file this check exists to catch: a credit-card statement
+      // dropped in the BANK zone. Before this check there was no refusal
+      // available at all — purchases mapped to moneyIn and the card payment
+      // mapped to moneyOut satisfy the SAME arithmetic shape as the bank
+      // identity and would reconcile to the penny.
+      const result = parseBankStatementResponse(
+        response({ documentKind: "credit_card_statement" }),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("source_mismatch");
+      expect(result.error).toContain("credit_card_statement");
+    });
+
+    it("REFUSES documentKind: other too, not only the credit-card value", () => {
+      const result = parseBankStatementResponse(
+        response({ documentKind: "other" }),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("source_mismatch");
+    });
+  });
 });
 
 /* ───────────────────────────── the single-statement gate ───────────────────────────── */

@@ -129,6 +129,120 @@ describe("AuthorisationSummary", () => {
     ).toBe("£5,000.00");
   });
 
+  it("leads with the refund, and keeps the expenses total above its itemisation", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // Rich's page 7 leads with the amount to reclaim. Before 9 Sep 2026 this figure
+    // was rendered NOWHERE: it was persisted and it sized the fee band, so a subbie
+    // authorised their expenses total while the amount they would actually get back
+    // — and the reason they were in one fee band rather than the other — stayed
+    // invisible to them.
+    expect(
+      container.querySelector('[data-slot="reclaim-total"]')?.textContent,
+    ).toBe("£2,768.20");
+    // Aaron made the itemisation a CORRECTNESS requirement, so demoting the heading
+    // must not cost the total: it and every line feeding it stay on screen.
+    expect(
+      container.querySelector('[data-slot="box20-total"]')?.textContent,
+    ).toBe("£5,000.00");
+  });
+
+  it("does not call it a refund when there is none", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result({ overpaidPence: 0 })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('[data-slot="reclaim-none"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="reclaim-total"]')).toBeNull();
+    // Nobody owes £0. Zero is its own case precisely so it cannot read as a debt.
+    expect(container.querySelector('[data-slot="reclaim-owed"]')).toBeNull();
+  });
+
+  it("says what they may owe when the tax due exceeds the CIS deducted", () => {
+    const { container } = render(
+      <AuthorisationSummary
+        result={result({ overpaidPence: -12_345 })}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+        savedFeePence={4900}
+      />,
+    );
+    // A POSITIVE magnitude under an "owe" heading — never "-£123.45" sitting under
+    // "you're due back", which is the rendering the sign branch exists to prevent.
+    expect(
+      container.querySelector('[data-slot="reclaim-owed"]')?.textContent,
+    ).toBe("£123.45");
+    expect(container.querySelector('[data-slot="reclaim-total"]')).toBeNull();
+    // No refund means no completed form to unlock — and /api/prepared-return refuses
+    // a net loss — so no fee and no pay action, even though a mandate exists.
+    expect(container.querySelector('[data-slot="pay-to-see-form"]')).toBeNull();
+  });
+
+  it("offers the priced action only when a saved fee is passed", () => {
+    const { container, unmount } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+      />,
+    );
+    // No fee ⇒ the button exactly as it was. This is the rendering an unpriced
+    // cohort must get (NULL, internal, legacy-free), and the reason the prop is
+    // optional: the change is inert until a caller supplies it.
+    expect(container.querySelector('[data-slot="pay-to-see-form"]')).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Authorise this figure" }),
+    ).toBeTruthy();
+    unmount();
+
+    const { container: priced } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+        savedFeePence={4900}
+      />,
+    );
+    expect(priced.querySelector('[data-slot="pay-to-see-form"]')).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /pay £49\.00 and see my form/i }),
+    ).toBeTruthy();
+  });
+
+  it("shows the STORED fee, never a band re-derived from config", () => {
+    // £12.34 is NEITHER £49 nor £99 — that is the whole point of the figure chosen.
+    // The fee is resolved and persisted when the mandate is created, and
+    // `chargeFilingFee` bills that stored value; `app/api/dashboard/authorise` says
+    // why in its own comment. Swap this for a fresh `feeToChargePence` or
+    // `bandedFeePence` lookup and a claim that moved since the mandate was saved
+    // quotes the customer a price they never authorised — so this test fails instead.
+    const { container } = render(
+      <AuthorisationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorise={vi.fn()}
+        savedFeePence={1234}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="filing-fee"]')?.textContent,
+    ).toBe("£12.34");
+  });
+
   it("drills from the total to each payment WITH its classification", () => {
     render(
       <AuthorisationSummary

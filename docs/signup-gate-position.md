@@ -31,9 +31,13 @@ shipped funnel rather than with the options.
    ▼
 CaptureStep     name, mobile, email, consent, tax year  ──►  `leads` row
    ▼                                                        (email NEVER verified)
-DoneStep        "Create an account to send your statements →"  /signup
+                account + 90-day upload token provisioned server-side, AFTER the insert
+                (provisionCapturedLead, app/api/leads → lib/leads/provision.ts, 7 Sep 2026;
+                TTL is UPLOAD_TOKEN_TTL_HOURS = 2160 in config/uploads.ts)
+DoneStep        "Email me a sign-in link →"  POSTs /api/upload/sign-in-link, no navigation
    ▼                                                        ── OPTIONAL, no wall
-/signup         magic link (shouldCreateUser: true) │ Continue with Google
+/signup         still exists as a door (magic link, shouldCreateUser: true │ Continue with
+                Google), but is NO LONGER how a web capture gets an account — capture does
    ▼
 /dashboard      getCurrentProfile() or redirect /login
    ▼            findAdoptableCases(VERIFIED session email) matched against `leads.email`
@@ -160,6 +164,20 @@ input step, which already round-trips its figures and needs nothing from this de
 
 ## Pre-committed decision rule for the batch of ten
 
+> ⚠️ **VOID AS OF 7 SEP 2026 — READ BEFORE RUNNING `read:signup-batch` AGAINST THIS RULE.**
+> The metric below is **capture → account**, and it stopped measuring subbie intent the day
+> web capture started provisioning the account itself: `POST /api/leads` calls
+> `provisionCapturedLead` unconditionally on `result.ok && result.id`
+> ([app/api/leads/route.ts](../app/api/leads/route.ts)), with no subbie action in between —
+> so an account now exists for essentially every successful capture, whether or not anyone
+> wanted one. Reading this rule's percentage now will show something near 100% regardless of
+> intent, and comparing it to a pre-7-Sep batch measures the code change, not behaviour. The
+> surviving intent signal is **`account_prompt_shown` → `account_prompt_clicked`**
+> ([components/Calculator.tsx](../components/Calculator.tsx), gated on `signInCtaDrawn` —
+> accounts enabled, account actually provisioned, a live upload token — so `shown` only fires
+> when the sign-in-link CTA is genuinely drawn). **This rule needs re-deciding by a human
+> before the next batch is read** — it is not mine to redefine, only to flag as undermined.
+
 Denominator: **leads captured during the batch** (`lead_captured` events, not the imported
 cohort). Metric: **an account created against that lead's email inside its reminder window**.
 Committed before the data exists, so the batch settles the question instead of reopening it.
@@ -200,9 +218,19 @@ unreadable without them, so they landed immediately rather than being left as a 
    and a shown-event keyed on render would inflate this by one per refresh. It is de-duplicated
    per calculator session (the `filing_route_chosen` precedent), and it stays silent when
    accounts are dark, since recording a "shown" with no CTA rendered would count visitors as
-   having declined an offer never made. `clicked` fires on the click, before `/signup` loads —
-   intent to register, not a completed signup — and survives the navigation via the tracker's
-   `keepalive`.
+   having declined an offer never made. **Implementation, updated 7 Sep 2026:** `accountsEnabled`
+   was the whole condition when the CTA had one; DoneStep's CTA now needs THREE (accounts
+   enabled, an account actually provisioned, a live upload token), and `shown` is gated on all
+   three via `signInCtaDrawn` in `components/Calculator.tsx` — the principle above is unchanged,
+   only the condition it is checked against. Two ways `accountReady` reads false with accounts
+   lit: a reload (the token and the flag are deliberately not persisted — the token is a
+   credential) and a provisioning failure. The second is the one that would distort the metric
+   hardest, since a GoTrue outage inflates the `shown` denominator at exactly the hours it is
+   also suppressing the real clicks that denominator is compared against. `clicked` fires on the
+   click — intent to register, not a completed signup. It no longer precedes a `/signup` page
+   load: since 7 Sep 2026 the button POSTs to `/api/upload/sign-in-link` in place rather than
+   navigating away, so the reason `keepalive` used to matter here (surviving the navigation) no
+   longer applies — `track()` still sets it unconditionally, as on every call.
 3. **Nothing needed for the account count itself** — join `lead_captured`'s email to
    `auth.users` by email, exactly as `findAdoptableCases` already does. Record
    `raw_app_meta_data->>'provider'` while doing it: that makes Rich's "Google is less effort"

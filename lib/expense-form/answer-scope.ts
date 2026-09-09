@@ -1,0 +1,188 @@
+/**
+ * THE READ SIDE OF THE ANSWER-SCOPE FIX, applied wherever a stored answer set
+ * reaches a derivation.
+ *
+ * ⚠️ WHY THIS IS ITS OWN MODULE RATHER THAN A STEP INSIDE `buildExpenseForm`.
+ * It lived there, which looked right — that is where the answers are assembled
+ * for `buildQuestions` — and it was wrong, because `buildExpenseForm` is NOT
+ * the only place a stored answer becomes a figure:
+ *
+ *  - `app/dashboard/questions/page.tsx` assembles its OWN answer list for
+ *    `buildQuestions` (which decides whether the all-answered branch is taken
+ *    at all) and for `applyAnswers` → `recompute` (which decides the figure
+ *    the customer sees). The all-answered branch never calls
+ *    `buildExpenseForm`, so a filter living inside it was skipped in exactly
+ *    the state the mechanism exists for.
+ *  - `POST /api/dashboard/authorise` calls `applyAnswers` and SNAPSHOTS the
+ *    result into `return_authorisations`. A stale answer reaching there is a
+ *    wrong tax return, not a wrong screen.
+ *
+ * The scenario, end to end: a subbie answers everything, then uploads another
+ * statement that adds lines to an already-answered merchant group. Over
+ * UNFILTERED answers that group still reads as answered, so nothing is
+ * outstanding, so the page takes the all-answered branch, `applyAnswers`
+ * applies the old "All for work" to the widened group, and the refund grows.
+ * Every individual figure is real, so it reconciles perfectly.
+ *
+ * So the split happens ONCE per surface, at the point `listAnswers` feeds a
+ * derivation, and `buildExpenseForm` takes an already-filtered list plus the
+ * `stale` map (for its "you previously said…" suggestions).
+ *
+ * ⚠️ ONE SURFACE DELIBERATELY DOES NOT FILTER: `POST /api/dashboard/answers`,
+ * which rebuilds the form purely to judge the JUST-POSTED answer's own
+ * visibility. Filtering there would bucket that answer with the group's stale
+ * ones and drop it too — the field it needs would read as invisible and a
+ * legitimate answer would 400. See that route's `answerScope` doc.
+ */
+import type { Proposal } from "@/lib/expense-categorise/types";
+import type { Answer } from "@/lib/live-questions/types";
+import { lineKeys, scopeStillCovers } from "./scope";
+
+/**
+ * The question KINDS that are keyed on a merchant group and therefore carry a
+ * scope (see `fields.ts` — these are the only `questionId` calls that take a
+ * `merchantKey`). Everything else (turnover, disposal, use-of-home, "anything
+ * else", the vehicle roster, `vehicle_private_use`, ...) is case-level or
+ * per-vehicle, has no group to go stale against, and must pass through this
+ * filter untouched.
+ *
+ * ⚠️ `confirm_batch:` AND `confirm_group:` — BOTH, and the first was missing
+ * until the whole-branch review. `buildQuestions` asks a HIGH-confidence
+ * proposal's group under `confirm_batch:<key>` and every other one under
+ * `confirm_group:<key>` (`confirmQuestionIdForOutcome`, build.ts), and high
+ * confidence is the MAJORITY path. With only `confirm_group:` listed, a
+ * high-confidence group's confirmation had a real scope digest stamped on save
+ * and then never read here, so staleness could never fire for exactly the
+ * groups it most applies to.
+ */
+const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
+  "confirm_batch:",
+  "confirm_group:",
+  "group_work_amount:",
+  "apportionment:",
+] as const;
+
+function isGroupScopedQuestionId(id: string): boolean {
+  return GROUP_SCOPED_QUESTION_ID_PREFIXES.some((prefix) =>
+    id.startsWith(prefix),
+  );
+}
+
+/**
+ * `questionId` is `${kind}:${merchantKey}` (lib/live-questions/types.ts
+ * `questionId`) — the merchant key is everything after the first colon.
+ * Only ever called on an id that has already passed `isGroupScopedQuestionId`.
+ */
+function merchantKeyFromQuestionId(id: string): string {
+  return id.slice(id.indexOf(":") + 1);
+}
+
+export interface ScopedAnswers {
+  /** What still counts. Feed this to `buildQuestions`/`applyAnswers`. */
+  inScope: readonly Answer[];
+  /** What a since-changed group's answers used to say, by question id. */
+  stale: ReadonlyMap<string, Answer>;
+}
+
+/**
+ * ⚠️ THE DEFECT THIS CLOSES (see lib/expense-form/scope.ts and the migration
+ * it reads back). A second statement upload can add lines to a merchant group
+ * that already has a confirm (`confirm_batch`/`confirm_group`),
+ * `group_work_amount` or `apportionment` answer. The `question_id` is
+ * unchanged, so the "already answered?" check would pass and an old "All for
+ * work" would silently cover transactions the customer has never seen — the
+ * claim grows with nothing on screen to say so.
+ *
+ * Splits `answers` into what still counts (`inScope`, which must feed BOTH the
+ * question derivation and `applyAnswers` — see the callers) and what a
+ * since-changed group's answers used to say (`stale`, offered back as a
+ * `CardField.suggestion` rather than applied). Only a group-scoped question id
+ * is ever filtered; everything else is copied into `inScope` unconditionally.
+ *
+ * ⚠️ STALENESS IS DECIDED ONCE PER MERCHANT GROUP, NEVER PER QUESTION. A
+ * group's confirm/`group_work_amount`/`apportionment` answers are given
+ * together about ONE line set, so a later upload must age them out together
+ * too — deciding per question lets them go stale in different directions, and
+ * one of those directions over-claims:
+ *
+ *   confirmation IN scope + group_work_amount OUT of scope (filtered alone)
+ *   → `priorAnswersForGroup` sees `accepted: true` with NO amount answer,
+ *     which is indistinguishable from the ALL state, so the card claims the
+ *     group's FULL total instead of the smaller figure the subbie actually
+ *     declared as work. Every individual figure involved is real, so this
+ *     reconciles perfectly — it is exactly the class of error this whole
+ *     mechanism exists to prevent, reintroduced by filtering too finely.
+ *
+ * (The reverse — confirmation stale, amount fresh — is harmless on its own,
+ * since no confirmation means no claim at all. But a rule that is safe in
+ * one direction and unsafe in the other is not a rule to keep; grouping
+ * first makes both directions behave the same way: fully re-asked.)
+ *
+ * `answerScopes` absent, or missing an entry for a given question id, means
+ * "no scope information available" for THAT answer and contributes nothing
+ * toward the group's staleness — the pre-existing behaviour, and the
+ * direction that cannot widen a claim on its own. A recorded `null` scope,
+ * by contrast, is the "answer predates the scope columns" case, and
+ * `scopeStillCovers` treats that as NOT covering (re-ask) — the safe
+ * direction, since the alternative is assuming an unknown scope still
+ * applies, which is exactly the silent widening this whole mechanism exists
+ * to prevent.
+ */
+export function splitByScope(
+  answers: readonly Answer[],
+  proposals: readonly Proposal[],
+  answerScopes: ReadonlyMap<string, string | null> | undefined,
+): ScopedAnswers {
+  if (!answerScopes) return { inScope: answers, stale: new Map() };
+
+  // Every merchant group's CURRENT transaction-id set, so a stored digest can
+  // be checked against what the group looks like now rather than when it was
+  // answered. Built from every proposal (not only `proposed` ones) so a
+  // group that has since been excluded still has a real scope to compare
+  // against, rather than being silently treated as "unknown group".
+  const currentLineKeysByMerchant = new Map<string, readonly string[]>(
+    proposals.map((p) => [p.group.merchantKey, lineKeys(p.group.lines)]),
+  );
+
+  // Pass 1: bucket every group-scoped answer by merchant key. A merchant
+  // group can carry up to three answers (its confirm_batch/confirm_group
+  // confirmation, group_work_amount, apportionment) and they must be judged
+  // together.
+  const scopedByMerchant = new Map<string, Answer[]>();
+  for (const answer of answers) {
+    if (!isGroupScopedQuestionId(answer.questionId)) continue;
+    const merchantKey = merchantKeyFromQuestionId(answer.questionId);
+    const bucket = scopedByMerchant.get(merchantKey);
+    if (bucket) bucket.push(answer);
+    else scopedByMerchant.set(merchantKey, [answer]);
+  }
+
+  // Pass 2: decide staleness ONCE per merchant key — stale if ANY member's
+  // own recorded scope fails to cover the group's current transaction set.
+  const staleMerchantKeys = new Set<string>();
+  for (const [merchantKey, groupAnswers] of scopedByMerchant) {
+    const currentIds = currentLineKeysByMerchant.get(merchantKey);
+    if (currentIds === undefined) continue; // group no longer known — nothing to compare, not stale
+
+    const anyMemberStale = groupAnswers.some((answer) => {
+      if (!answerScopes.has(answer.questionId)) return false;
+      const storedDigest = answerScopes.get(answer.questionId) ?? null;
+      return !scopeStillCovers(storedDigest, currentIds);
+    });
+    if (anyMemberStale) staleMerchantKeys.add(merchantKey);
+  }
+
+  // Pass 3: filter using the GROUP-level verdict, preserving the original
+  // answer order in `inScope`.
+  const stale = new Map<string, Answer>();
+  const inScope = answers.filter((answer) => {
+    if (!isGroupScopedQuestionId(answer.questionId)) return true;
+    const merchantKey = merchantKeyFromQuestionId(answer.questionId);
+    if (!staleMerchantKeys.has(merchantKey)) return true;
+
+    stale.set(answer.questionId, answer);
+    return false;
+  });
+
+  return { inScope, stale };
+}

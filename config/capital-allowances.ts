@@ -52,9 +52,11 @@
  *  categorisation are admin-triggered and default off, so on quibo-live the gate
  *  had never once opened (33 leads, 0 parsed statements, 0 proposals).
  *
- *  The roster is now asked UNCONDITIONALLY, the way `use_of_home_hours` and
- *  `turnover_declared` are, with an explicit "no vehicle" answer as the way out
- *  — see the reasoning at the gate in lib/live-questions/questions.ts. What is
+ *  The roster is now asked UNCONDITIONALLY, the way `turnover_declared` is
+ *  (`use_of_home_hours` left the unconditional set on 8 Sep 2026 and is now
+ *  reached through "Anything else?" — see lib/live-questions/questions.ts),
+ *  with an explicit "no vehicle" answer as the way out — see the reasoning at
+ *  the gate in lib/live-questions/questions.ts. What is
  *  reachable is therefore decided by the customer's own answer, not by what the
  *  categoriser happened to see. Everything else about this module is unchanged:
  *  it still withholds per vehicle rather than estimating.

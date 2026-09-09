@@ -25,7 +25,8 @@
 import { readEnv } from "@/lib/env";
 
 /**
- * Content SID of the approved intake template, or undefined when unset.
+ * Content SID of the approved intake template that quotes NO refund figure, or
+ * undefined when unset.
  *
  * Undefined is NOT a crash: the intake sequence still captures the lead and
  * mints the upload link, and the send simply fails (`messageSent: false`) so a
@@ -33,8 +34,30 @@ import { readEnv } from "@/lib/env";
  * configured would be the worse failure by far.
  *
  * The template declares two variables — {{1}} the subbie's first name, {{2}}
- * the tokenised upload link — matching the call in lib/lead-form/intake.ts.
+ * the tokenised link — matching lib/lead-form/intake-template.ts. That link is
+ * the ESTIMATE page when the form declared a monthly figure and the upload page
+ * otherwise; the template's wording covers both, which is why one SID serves
+ * every outcome that has no figure to quote.
  */
 export function intakeTemplateSid(): string | undefined {
   return readEnv("LEAD_FORM_TEMPLATE_SID");
+}
+
+/**
+ * Content SID of the intake template that QUOTES THE REFUND RANGE, or undefined
+ * when unset.
+ *
+ * ⚠️ UNSET IS THE DEFAULT AND IS THE SAFE STATE. Absent, every lead falls
+ * through to `intakeTemplateSid()` above — exactly the behaviour that shipped
+ * before the range was ever quoted. That is what lets the routing merge and
+ * deploy before Meta has approved a wording and before anyone has chosen
+ * between the two submitted candidates: enabling it is setting this one secret.
+ *
+ * The template declares three variables — {{1}} first name, {{2}} the refund
+ * range, {{3}} the tokenised estimate link. A two-variable SID here would
+ * render the link into the amount placeholder, so this must never be pointed at
+ * `LEAD_FORM_TEMPLATE_SID`'s value.
+ */
+export function estimateTemplateSid(): string | undefined {
+  return readEnv("LEAD_FORM_ESTIMATE_TEMPLATE_SID");
 }

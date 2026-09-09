@@ -6,16 +6,21 @@ import {
   MAX_PIPELINE_STEPS_PER_BATCH,
   MAX_PIPELINE_STEPS_PER_DAY,
 } from "./auto-pipeline";
-import { MAX_BANK_STATEMENT_FILES } from "./uploads";
+import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
 const within = { stepsForBatch: 0, batchesForLeadToday: 0, stepsToday: 0 };
 
 describe("pipeline caps", () => {
-  it("leaves room for every file plus categorise plus two spare", () => {
-    // 12 parses + 1 categorise = 13 for a full batch; the spare is headroom for a
-    // manual admin retry or a lease takeover, both of which append a claim row.
-    // There is no `chain` step — assessBatchForGrouping runs in process.
-    expect(MAX_PIPELINE_STEPS_PER_BATCH).toBe(MAX_BANK_STATEMENT_FILES + 3);
+  it("leaves room for every bank AND card file plus categorise plus two spare", () => {
+    // 12 bank + 12 card parses + 1 categorise = 25 for a full mixed batch; the spare
+    // is headroom for a manual admin retry or a lease takeover, both of which append
+    // a claim row. There is no `chain` step — assessBatchForGrouping runs in process.
+    // MUST count both families: a batch can hold bank and card statements together
+    // (page 5, "also/instead"), so a bank-only derivation would let a full 12+12
+    // batch run out of steps at file 15 of 24 and stall mid-parse.
+    expect(MAX_PIPELINE_STEPS_PER_BATCH).toBe(
+      MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES + 3,
+    );
   });
 
   it("admits a batch that has used no steps", () => {

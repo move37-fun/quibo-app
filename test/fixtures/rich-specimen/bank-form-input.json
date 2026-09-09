@@ -1,0 +1,1019 @@
+{
+  "caseId": "quibo-specimen-2025-26",
+  "isSpecimen": true,
+  "taxYear": "2025-26",
+  "sourceArchive": "quibo-specimen-2026-09-03 2.zip",
+  "sourceDescription": "The twelve bank PDFs in the user-uploaded ZIP. These PDFs are labelled specimen/test data.",
+  "bankTransactionCount": 95,
+  "groups": [
+    {
+      "id": "materials",
+      "category": "tools_materials",
+      "title": "Tools and materials",
+      "totalMinor": 1020000,
+      "merchants": [
+        "Travis Perkins",
+        "Screwfix"
+      ],
+      "transactionIds": [
+        "bank-01-t01",
+        "bank-01-t04",
+        "bank-02-t01",
+        "bank-02-t04",
+        "bank-03-t01",
+        "bank-03-t04",
+        "bank-04-t01",
+        "bank-04-t04",
+        "bank-05-t01",
+        "bank-05-t04",
+        "bank-06-t01",
+        "bank-06-t04",
+        "bank-07-t01",
+        "bank-07-t04",
+        "bank-08-t01",
+        "bank-08-t04",
+        "bank-09-t01",
+        "bank-09-t04",
+        "bank-10-t01",
+        "bank-10-t04",
+        "bank-11-t01",
+        "bank-11-t04",
+        "bank-12-t01",
+        "bank-12-t04"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t01",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 72000
+        },
+        {
+          "transactionId": "bank-01-t04",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 21000
+        },
+        {
+          "transactionId": "bank-02-t01",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 54000
+        },
+        {
+          "transactionId": "bank-02-t04",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 18500
+        },
+        {
+          "transactionId": "bank-03-t01",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 61000
+        },
+        {
+          "transactionId": "bank-03-t04",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 19500
+        },
+        {
+          "transactionId": "bank-04-t01",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 78000
+        },
+        {
+          "transactionId": "bank-04-t04",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 23000
+        },
+        {
+          "transactionId": "bank-05-t01",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 65000
+        },
+        {
+          "transactionId": "bank-05-t04",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        },
+        {
+          "transactionId": "bank-06-t01",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 59000
+        },
+        {
+          "transactionId": "bank-06-t04",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 20000
+        },
+        {
+          "transactionId": "bank-07-t01",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 70000
+        },
+        {
+          "transactionId": "bank-07-t04",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 19000
+        },
+        {
+          "transactionId": "bank-08-t01",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 62000
+        },
+        {
+          "transactionId": "bank-08-t04",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 20500
+        },
+        {
+          "transactionId": "bank-09-t01",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 56000
+        },
+        {
+          "transactionId": "bank-09-t04",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 18000
+        },
+        {
+          "transactionId": "bank-10-t01",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 81000
+        },
+        {
+          "transactionId": "bank-10-t04",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 22000
+        },
+        {
+          "transactionId": "bank-11-t01",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 64000
+        },
+        {
+          "transactionId": "bank-11-t04",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        },
+        {
+          "transactionId": "bank-12-t01",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "amountMinor": 64000
+        },
+        {
+          "transactionId": "bank-12-t04",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "amountMinor": 17500
+        }
+      ],
+      "answers": {
+        "business_use": "all"
+      }
+    },
+    {
+      "id": "van",
+      "category": "vehicle_running",
+      "title": "Shell fuel",
+      "totalMinor": 186000,
+      "merchants": [
+        "Shell"
+      ],
+      "transactionIds": [
+        "bank-01-t02",
+        "bank-02-t02",
+        "bank-03-t02",
+        "bank-04-t02",
+        "bank-05-t02",
+        "bank-06-t02",
+        "bank-07-t02",
+        "bank-08-t02",
+        "bank-09-t02",
+        "bank-10-t02",
+        "bank-11-t02",
+        "bank-12-t02"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t02",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15500
+        },
+        {
+          "transactionId": "bank-02-t02",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14800
+        },
+        {
+          "transactionId": "bank-03-t02",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16200
+        },
+        {
+          "transactionId": "bank-04-t02",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15000
+        },
+        {
+          "transactionId": "bank-05-t02",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15800
+        },
+        {
+          "transactionId": "bank-06-t02",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14500
+        },
+        {
+          "transactionId": "bank-07-t02",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16000
+        },
+        {
+          "transactionId": "bank-08-t02",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15200
+        },
+        {
+          "transactionId": "bank-09-t02",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 14900
+        },
+        {
+          "transactionId": "bank-10-t02",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 16800
+        },
+        {
+          "transactionId": "bank-11-t02",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15600
+        },
+        {
+          "transactionId": "bank-12-t02",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-13",
+          "description": "SHELL FILLING STATION",
+          "amountMinor": 15700
+        }
+      ],
+      "answers": {
+        "work_percent": 80
+      },
+      "vehicleType": "van",
+      "arrangementEstablished": false
+    },
+    {
+      "id": "phone",
+      "category": "phone_internet",
+      "title": "Vodafone mobile",
+      "totalMinor": 45600,
+      "merchants": [
+        "Vodafone"
+      ],
+      "transactionIds": [
+        "bank-01-t05",
+        "bank-02-t05",
+        "bank-03-t05",
+        "bank-04-t05",
+        "bank-05-t05",
+        "bank-06-t05",
+        "bank-07-t05",
+        "bank-08-t05",
+        "bank-09-t05",
+        "bank-10-t05",
+        "bank-11-t05",
+        "bank-12-t05"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t05",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-02-t05",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-03-t05",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-04-t05",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-05-t05",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-06-t05",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-07-t05",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-08-t05",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-09-t05",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-10-t05",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-11-t05",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-12-t05",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-21",
+          "description": "VODAFONE LTD MOBILE",
+          "amountMinor": 3800
+        }
+      ],
+      "answers": {
+        "work_percent": 70
+      }
+    },
+    {
+      "id": "clothes",
+      "category": "clothing_laundry",
+      "title": "Arco boots and clothes",
+      "totalMinor": 37200,
+      "merchants": [
+        "Arco"
+      ],
+      "transactionIds": [
+        "bank-01-t07",
+        "bank-03-t08",
+        "bank-09-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t07",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 13800
+        },
+        {
+          "transactionId": "bank-03-t08",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 11700
+        },
+        {
+          "transactionId": "bank-09-t07",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "amountMinor": 11700
+        }
+      ],
+      "answers": {}
+    },
+    {
+      "id": "accountant",
+      "category": "accountancy_legal",
+      "title": "Accountant",
+      "totalMinor": 54000,
+      "merchants": [
+        "ABLM accountants"
+      ],
+      "transactionIds": [
+        "bank-07-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-07-t07",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-26",
+          "description": "ABLM ACCOUNTANTS LTD",
+          "amountMinor": 54000
+        }
+      ],
+      "answers": {}
+    },
+    {
+      "id": "food",
+      "category": "food_shopping",
+      "title": "Tesco, Greggs and Subway",
+      "totalMinor": 283800,
+      "merchants": [
+        "Tesco",
+        "Greggs",
+        "Subway"
+      ],
+      "transactionIds": [
+        "bank-01-t06",
+        "bank-02-t06",
+        "bank-03-t06",
+        "bank-03-t07",
+        "bank-04-t06",
+        "bank-05-t06",
+        "bank-06-t06",
+        "bank-06-t07",
+        "bank-07-t06",
+        "bank-08-t06",
+        "bank-09-t06",
+        "bank-09-t08",
+        "bank-10-t06",
+        "bank-11-t06",
+        "bank-11-t07",
+        "bank-11-t08",
+        "bank-12-t06"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t06",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 22500
+        },
+        {
+          "transactionId": "bank-02-t06",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 21000
+        },
+        {
+          "transactionId": "bank-03-t06",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 23500
+        },
+        {
+          "transactionId": "bank-03-t07",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-26",
+          "description": "GREGGS PLC",
+          "amountMinor": 3400
+        },
+        {
+          "transactionId": "bank-04-t06",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 22000
+        },
+        {
+          "transactionId": "bank-05-t06",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 20500
+        },
+        {
+          "transactionId": "bank-06-t06",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 23000
+        },
+        {
+          "transactionId": "bank-06-t07",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-26",
+          "description": "GREGGS PLC",
+          "amountMinor": 4100
+        },
+        {
+          "transactionId": "bank-07-t06",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 21500
+        },
+        {
+          "transactionId": "bank-08-t06",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 24000
+        },
+        {
+          "transactionId": "bank-09-t06",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 20000
+        },
+        {
+          "transactionId": "bank-09-t08",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-26",
+          "description": "GREGGS PLC",
+          "amountMinor": 3800
+        },
+        {
+          "transactionId": "bank-10-t06",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 22500
+        },
+        {
+          "transactionId": "bank-11-t06",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 21500
+        },
+        {
+          "transactionId": "bank-11-t07",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-26",
+          "description": "GREGGS PLC",
+          "amountMinor": 4400
+        },
+        {
+          "transactionId": "bank-11-t08",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-26",
+          "description": "SUBWAY BRISTOL",
+          "amountMinor": 4100
+        },
+        {
+          "transactionId": "bank-12-t06",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-25",
+          "description": "TESCO STORES 3241",
+          "amountMinor": 22000
+        }
+      ],
+      "answers": {},
+      "customerRequestedClaim": false,
+      "savedUnresolvedEstimateMinor": 30000,
+      "note": "Earlier estimate retained. No automatic food questionnaire without work-trip evidence or choosing to pursue this claim."
+    },
+    {
+      "id": "drawings",
+      "category": "not_expense",
+      "title": "Owner drawings",
+      "totalMinor": 1440000,
+      "merchants": [
+        "Owner drawings"
+      ],
+      "transactionIds": [
+        "bank-01-t08",
+        "bank-02-t07",
+        "bank-03-t09",
+        "bank-04-t07",
+        "bank-05-t08",
+        "bank-06-t08",
+        "bank-07-t08",
+        "bank-08-t07",
+        "bank-09-t09",
+        "bank-10-t08",
+        "bank-11-t09",
+        "bank-12-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t08",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-02-t07",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-03-t09",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-04-t07",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-05-t08",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-06-t08",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-07-t08",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-08-t07",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-09-t09",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-10-t08",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-11-t09",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-03-01",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        },
+        {
+          "transactionId": "bank-12-t07",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-29",
+          "description": "OWNER DRAWINGS",
+          "amountMinor": 120000
+        }
+      ],
+      "answers": {}
+    },
+    {
+      "id": "tax",
+      "category": "excluded",
+      "title": "Self Assessment tax payment",
+      "totalMinor": 120000,
+      "merchants": [
+        "Self Assessment tax payment"
+      ],
+      "transactionIds": [
+        "bank-10-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-10-t07",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-26",
+          "description": "HMRC SELF ASSESSMENT",
+          "amountMinor": 120000
+        }
+      ],
+      "answers": {}
+    },
+    {
+      "id": "fine",
+      "category": "excluded",
+      "title": "Parking fine",
+      "totalMinor": 7000,
+      "merchants": [
+        "Parking fine"
+      ],
+      "transactionIds": [
+        "bank-05-t07"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-05-t07",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-26",
+          "description": "PARKING FINE PCN 88213041",
+          "amountMinor": 7000
+        }
+      ],
+      "answers": {}
+    },
+    {
+      "id": "cis",
+      "category": "not_expense",
+      "title": "Harwood Construction net receipts",
+      "totalMinor": 3360000,
+      "merchants": [
+        "Harwood Construction net receipts"
+      ],
+      "transactionIds": [
+        "bank-01-t03",
+        "bank-02-t03",
+        "bank-03-t03",
+        "bank-04-t03",
+        "bank-05-t03",
+        "bank-06-t03",
+        "bank-07-t03",
+        "bank-08-t03",
+        "bank-09-t03",
+        "bank-10-t03",
+        "bank-11-t03",
+        "bank-12-t03"
+      ],
+      "sources": [
+        {
+          "transactionId": "bank-01-t03",
+          "file": "bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+          "page": 1,
+          "date": "2025-04-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 1",
+          "amountMinor": 265000
+        },
+        {
+          "transactionId": "bank-02-t03",
+          "file": "bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+          "page": 1,
+          "date": "2025-05-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 2",
+          "amountMinor": 310000
+        },
+        {
+          "transactionId": "bank-03-t03",
+          "file": "bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+          "page": 1,
+          "date": "2025-06-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 3",
+          "amountMinor": 240000
+        },
+        {
+          "transactionId": "bank-04-t03",
+          "file": "bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+          "page": 1,
+          "date": "2025-07-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 4",
+          "amountMinor": 295000
+        },
+        {
+          "transactionId": "bank-05-t03",
+          "file": "bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+          "page": 1,
+          "date": "2025-08-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 5",
+          "amountMinor": 280000
+        },
+        {
+          "transactionId": "bank-06-t03",
+          "file": "bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+          "page": 1,
+          "date": "2025-09-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 6",
+          "amountMinor": 325000
+        },
+        {
+          "transactionId": "bank-07-t03",
+          "file": "bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+          "page": 1,
+          "date": "2025-10-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 7",
+          "amountMinor": 250000
+        },
+        {
+          "transactionId": "bank-08-t03",
+          "file": "bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+          "page": 1,
+          "date": "2025-11-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 8",
+          "amountMinor": 290000
+        },
+        {
+          "transactionId": "bank-09-t03",
+          "file": "bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+          "page": 1,
+          "date": "2025-12-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 9",
+          "amountMinor": 275000
+        },
+        {
+          "transactionId": "bank-10-t03",
+          "file": "bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+          "page": 1,
+          "date": "2026-01-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 10",
+          "amountMinor": 305000
+        },
+        {
+          "transactionId": "bank-11-t03",
+          "file": "bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+          "page": 1,
+          "date": "2026-02-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 11",
+          "amountMinor": 260000
+        },
+        {
+          "transactionId": "bank-12-t03",
+          "file": "bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+          "page": 1,
+          "date": "2026-03-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 12",
+          "amountMinor": 265000
+        }
+      ],
+      "answers": {}
+    }
+  ]
+}

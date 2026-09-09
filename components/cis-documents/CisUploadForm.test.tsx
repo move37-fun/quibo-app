@@ -42,6 +42,18 @@ describe("CisUploadForm file selection", () => {
     expect(screen.queryByText(/ready to send/i)).toBeNull();
   });
 
+  it("takes statements dropped on the box, not only picked ones", () => {
+    // The wiring test for the dropzone that replaced this form's stock file input.
+    // The box is the label WRAPPING the input, so it is reached from the input —
+    // FormControl's data-slot rides the input, not the box (see FileDropzone).
+    const box = renderForm().closest("label");
+    if (!box) throw new Error("no drop box rendered");
+
+    fireEvent.drop(box, { dataTransfer: { files: [pdf("cis-april.pdf")] } });
+
+    expect(listedNames()).toEqual(["cis-april.pdf"]);
+  });
+
   it("lists each attached statement by name, so a wrong month is visible", () => {
     const input = renderForm();
     pick(input, [pdf("april-buildco.pdf"), pdf("may-buildco.pdf", 2048, 2)]);

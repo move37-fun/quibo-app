@@ -1,14 +1,15 @@
 /**
- * The structured-output JSON schemas for a bank-statement parse and a CIS-statement
- * parse.
+ * The structured-output JSON schemas for a bank-statement parse, a CIS-statement
+ * parse, and a credit-card-statement parse.
  *
- * DERIVED, never hand-written. `bankResponseSchema` and `cisResponseSchema` are
- * already the authority on their response shapes, and each already types every
- * amount as a STRING — because a JSON number becomes an IEEE-754 double the instant
- * it is parsed, which would destroy the exact-integer-pence guarantee that makes the
- * reconciliation/deduction gates' tolerances affordable. Deriving from them means no
- * second document can ever disagree, and the amounts-are-strings rule holds by
- * construction rather than by someone remembering it.
+ * DERIVED, never hand-written. `bankResponseSchema`, `cisResponseSchema` and
+ * `cardResponseSchema` are already the authority on their response shapes, and
+ * each already types every amount as a STRING — because a JSON number becomes an
+ * IEEE-754 double the instant it is parsed, which would destroy the
+ * exact-integer-pence guarantee that makes the reconciliation/deduction gates'
+ * tolerances affordable. Deriving from them means no second document can ever
+ * disagree, and the amounts-are-strings rule holds by construction rather than
+ * by someone remembering it.
  *
  * This module stays PURE — it imports zod and the schemas it derives from, nothing
  * else. It is inside lib/statement-parse/ deliberately, next to the schemas it
@@ -16,12 +17,14 @@
  *
  * NOTE this constrains the response only. It does NOT replace validation: the model
  * can still transcribe a wrong figure in a well-formed shape, so
- * parseBankStatementResponse/parseCisStatementResponse and
- * reconcileBankStatement/reconcileCisStatement remain the authority.
+ * parseBankStatementResponse/parseCisStatementResponse/parseCardStatementResponse
+ * and reconcileBankStatement/reconcileCisStatement/reconcileCardStatement remain
+ * the authority.
  */
 
 import { z } from "zod";
 import { bankResponseSchema } from "@/lib/statement-parse/bank-statement";
+import { cardResponseSchema } from "@/lib/statement-parse/card-statement";
 import { cisResponseSchema } from "@/lib/statement-parse/cis-statement";
 
 /**
@@ -61,9 +64,14 @@ function closeObjects(node: unknown): void {
  *
  * THROWS on a type array carrying sibling keywords rather than guessing where they
  * belong — `properties`/`items` are per-type and would have to move into the matching
- * branch, while an annotation like `description` would stay outside. Nothing in
- * bankResponseSchema produces that today (all eight are bare nullable strings), so
- * the case is refused loudly instead of half-implemented.
+ * branch, while an annotation like `description` would stay outside. `bankResponseSchema`
+ * now has NINE nullish fields, not the eight this comment used to claim — the ninth is
+ * `documentKind` (added for the credit-card family), and it is a `z.enum`, not a bare
+ * nullable string like its eight siblings — the only type here that could plausibly
+ * carry a sibling keyword alongside a type array and trip this throw. Verified against
+ * the installed zod that it still does not: the conclusion holds, but the reason above
+ * no longer follows from "all bare strings" — it now rests on having checked the enum
+ * case specifically, not on there being nothing else to check.
  */
 function expandTypeArrays(node: unknown): void {
   if (typeof node !== "object" || node === null) return;
@@ -152,3 +160,12 @@ export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
  */
 export const CIS_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
   buildSchema(cisResponseSchema);
+
+/**
+ * The credit-card equivalent, derived the same way. `documentKind` is a plain
+ * `z.enum`, which `z.toJSONSchema` emits as a closed `enum` node with no
+ * expansion needed — it carries no free-text description, so it cannot leak the
+ * reconciliation rule the way a hand-written field description could.
+ */
+export const CARD_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
+  buildSchema(cardResponseSchema);

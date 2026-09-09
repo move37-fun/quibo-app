@@ -1,0 +1,821 @@
+import { describe, expect, it } from "vitest";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
+import {
+  asProposal,
+  type CandidateLine,
+  type Proposal,
+} from "@/lib/expense-categorise/types";
+import { buildQuestions } from "@/lib/live-questions/questions";
+import type { Answer } from "@/lib/live-questions/types";
+import { splitByScope } from "./answer-scope";
+import { buildExpenseForm } from "./build";
+import { visibleCardFields } from "./fields";
+import { lineKeys, scopeDigest } from "./scope";
+
+/**
+ * ⚠️ HIGH confidence by default, because that is what the categoriser produces
+ * for an unambiguous merchant and therefore the path nearly every real card
+ * takes. It also decides which id the group's confirmation is stored under:
+ * `confirm_batch:<key>` at high confidence, `confirm_group:<key>` otherwise
+ * (`confirmQuestionIdForOutcome`, build.ts). Pass `"medium"` to exercise the
+ * `confirm_group` half.
+ */
+function proposal(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+  totalPence: number,
+  exampleDescription = merchantKey.toUpperCase(),
+  confidence: "high" | "medium" | "low" = "high",
+): Proposal {
+  return asProposal({
+    group: { merchantKey, exampleDescription, lines: [], totalPence },
+    outcome: {
+      kind: "proposed",
+      category,
+      confidence,
+      reason: "Test proposal.",
+    },
+  });
+}
+
+/** One candidate line, for building a group whose scope digest is meaningful. */
+function line(
+  date: string,
+  description: string,
+  moneyOutPence: number,
+): CandidateLine {
+  return { date, description, moneyOutPence };
+}
+
+/**
+ * A proposal built from real lines, so `scopeDigest(lineKeys(...))` differs
+ * when the line set changes — `proposal()` above always uses `lines: []`,
+ * which cannot exercise the scope filter.
+ *
+ * ⚠️ Confidence is HIGH, and the scope tests below key their answers on
+ * `confirm_batch:<key>` to match. It used to be "medium", with a comment
+ * saying a `confirm_group` answer "would silently orphan against a
+ * high-confidence proposal" — true at the time, and a product DEFECT written
+ * up as a test-setup rule: `GROUP_SCOPED_QUESTION_ID_PREFIXES` omitted
+ * `confirm_batch:`, so the staleness filter could never fire for the majority
+ * (high-confidence) path at all. Both halves are fixed in build.ts, so these
+ * tests now run against the confidence a real card actually has.
+ */
+function proposalWithLines(
+  merchantKey: string,
+  category: ExpenseCategoryId,
+  lines: readonly CandidateLine[],
+  exampleDescription = merchantKey.toUpperCase(),
+): Proposal {
+  return asProposal({
+    group: {
+      merchantKey,
+      exampleDescription,
+      lines,
+      totalPence: lines.reduce((sum, l) => sum + l.moneyOutPence, 0),
+    },
+    outcome: {
+      kind: "proposed",
+      category,
+      confidence: "high",
+      reason: "Test proposal.",
+    },
+  });
+}
+
+const TAX_YEAR = "2025/26";
+
+/**
+ * The composition every real caller performs: `splitByScope` first, then
+ * `buildExpenseForm` over the in-scope half with the stale half passed
+ * through for the "you previously said…" suggestions.
+ *
+ * ⚠️ `buildExpenseForm` NO LONGER FILTERS BY SCOPE — the split moved out to
+ * the callers (lib/expense-form/answer-scope.ts explains why: the questions
+ * page and the authorise route derive figures from `listAnswers` WITHOUT ever
+ * calling this function, so a filter living inside it was skipped by the two
+ * surfaces that turn an answer into money). These tests therefore compose the
+ * two exactly as the page does, rather than passing a scope map to a function
+ * that would ignore it.
+ */
+function formWithScopes(input: {
+  proposals: readonly Proposal[];
+  answers: readonly Answer[];
+  answerScopes?: ReadonlyMap<string, string | null>;
+  taxYear: string;
+}) {
+  const { inScope, stale } = splitByScope(
+    input.answers,
+    input.proposals,
+    input.answerScopes,
+  );
+  return buildExpenseForm({
+    proposals: input.proposals,
+    answers: inScope,
+    staleAnswers: stale,
+    taxYear: input.taxYear,
+  });
+}
+
+describe("buildExpenseForm", () => {
+  it("always appends the optional Anything else? card, even with no spend", () => {
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(form.cards.map((c) => c.id)).toEqual(["additional_expenses"]);
+    expect(form.draftTotalPence).toBe(0);
+    expect(form.heldTotalPence).toBe(0);
+    expect(form.ruleVersion).toBe("3.3");
+  });
+
+  it("titles a card from its category and names merchants in the helper", () => {
+    // ⚠️ Explicit exampleDescription: `proposal()`'s default upper-cases the
+    // merchant key ("TRAVIS PERKINS"), which the brief's own assertion below
+    // could never match against title case — a bug in the brief's fixture,
+    // not a resolution. Fixed here at the call site rather than in the shared
+    // default, which the rest of this file (and status.test.ts,
+    // vehicle-card.test.ts, categorise.test.ts) relies on staying upper-cased.
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("travis perkins", "materials", 1_020_000, "Travis Perkins"),
+      ],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    expect(card?.title).toBe("Tools & materials");
+    expect(card?.statementTotalPence).toBe(1_020_000);
+    expect(card?.amountMeaning).toBe(
+      "Spending found; not an approved tax deduction.",
+    );
+    expect(card?.fields[0].help).toContain("Travis Perkins");
+  });
+
+  it("produces no card for suppressed food spending, and no claim either", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("tesco", "travel_and_subsistence", 283_800)],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(form.cards.map((c) => c.id)).not.toContain("tesco");
+    expect(form.draftTotalPence).toBe(0);
+    // ⚠️ Suppressed is NOT approved. It contributes nothing in either direction.
+    expect(form.heldTotalPence).toBe(0);
+  });
+
+  it("aggregates every motor group onto one vehicle card", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("shell", "motor_and_fuel", 186_000),
+        proposal("kwik fit", "motor_and_fuel", 30_000),
+      ],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const vehicle = form.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(vehicle?.groups).toHaveLength(2);
+    expect(vehicle?.statementTotalPence).toBe(216_000);
+    // The kind is unknown, so the title must not guess.
+    expect(vehicle?.title).toBe("Vehicle costs");
+  });
+
+  it("shows a held card's possible amount once a percentage is known", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "apportionment:vodafone",
+        kind: "apportionment",
+        privateUsePercent: 30,
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "vodafone");
+    // 70% of £456 — and the same rounding applyAnswers would use.
+    expect(card?.possiblePence).toBe(31_920);
+  });
+
+  it("keeps the two totals apart and offers no combined figure", () => {
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    expect(Object.keys(form)).not.toContain("totalPence");
+    expect(Object.keys(form)).toContain("draftTotalPence");
+    expect(Object.keys(form)).toContain("heldTotalPence");
+  });
+
+  // ── Resolution 1: per-category choice mapping ──────────────────────────────
+  // The brief's `priorAnswers` mapped every stored `confirm_group` answer onto
+  // the field id `business_use` alone, which is right for tools/materials and
+  // "other" but wrong for clothing, accountancy and accommodation — each uses
+  // its own field id and, for accountancy, a four-valued choice a boolean
+  // cannot represent. These pin the per-category table built to replace it.
+
+  it("prefills a stored clothing answer onto qualifying_clothing, not business_use", () => {
+    // Stored under `confirm_batch:` because `proposal()` is HIGH confidence —
+    // the id that proposal's confirmation is genuinely asked and saved under.
+    // These tests used to store a `confirm_group:` answer against a
+    // high-confidence proposal, a pairing no real case can produce, so they
+    // passed while the production path prefilled nothing.
+    const answers: Answer[] = [
+      {
+        questionId: "confirm_batch:arco",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "protective_clothing",
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [proposal("arco", "protective_clothing", 12_000)],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "arco");
+    const choiceField = card?.fields.find(
+      (f) => f.id === "qualifying_clothing",
+    );
+    expect(choiceField?.answer).toEqual({ kind: "choice", value: "all" });
+    // The wrong field id from the brief's original mapping must stay unfilled.
+    expect(card?.fields.find((f) => f.id === "business_use")).toBeUndefined();
+  });
+
+  it("prefills an accountancy answer with an amount as 'both', and without one as 'business_accounts'", () => {
+    const withAmount: Answer[] = [
+      {
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: "group_work_amount:hmrc accountants",
+        kind: "group_work_amount",
+        merchantKey: "hmrc accountants",
+        workPence: 30_000,
+      },
+    ];
+    const formWithAmount = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers: withAmount,
+      taxYear: TAX_YEAR,
+    });
+    const cardWithAmount = formWithAmount.cards.find(
+      (c) => c.id === "hmrc accountants",
+    );
+    expect(
+      cardWithAmount?.fields.find((f) => f.id === "service")?.answer,
+    ).toEqual({ kind: "choice", value: "both" });
+
+    const withoutAmount: Answer[] = [
+      {
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+    ];
+    const formWithoutAmount = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers: withoutAmount,
+      taxYear: TAX_YEAR,
+    });
+    const cardWithoutAmount = formWithoutAmount.cards.find(
+      (c) => c.id === "hmrc accountants",
+    );
+    expect(
+      cardWithoutAmount?.fields.find((f) => f.id === "service")?.answer,
+    ).toEqual({ kind: "choice", value: "business_accounts" });
+  });
+
+  // Named explicitly per coordinator review: the accountancy card's money
+  // field is `business_fee_minor`, not `work_amount_minor` (the id
+  // tools_materials/clothing/other use) — resolution 2's literal text named
+  // only the latter, which would have prefilled the amount onto a field that
+  // does not exist on this card.
+  it("prefills the accountancy amount onto business_fee_minor, never work_amount_minor", () => {
+    const answers: Answer[] = [
+      {
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "professional_fees",
+      },
+      {
+        questionId: "group_work_amount:hmrc accountants",
+        kind: "group_work_amount",
+        merchantKey: "hmrc accountants",
+        workPence: 30_000,
+      },
+    ];
+    const form = buildExpenseForm({
+      proposals: [
+        proposal(
+          "hmrc accountants",
+          "professional_fees",
+          60_000,
+          "Smith & Co Accountants",
+        ),
+      ],
+      answers,
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "hmrc accountants");
+    expect(card?.fields.find((f) => f.id === "service")?.answer).toEqual({
+      kind: "choice",
+      value: "both",
+    });
+    expect(
+      card?.fields.find((f) => f.id === "business_fee_minor")?.answer,
+    ).toEqual({ kind: "money", pence: 30_000 });
+    // work_amount_minor belongs to the tools/clothing/other cards; it must
+    // never appear on the accountancy card, prefilled or not.
+    expect(
+      card?.fields.find((f) => f.id === "work_amount_minor"),
+    ).toBeUndefined();
+  });
+
+  it("still prefills from confirm_group for a MEDIUM-confidence proposal", () => {
+    // The other half of the same rule: a proposal below high confidence is
+    // asked under `confirm_group:<key>`, so that is where its answer lives.
+    // Both branches are pinned so a future "simplification" to one id fails
+    // here rather than silently blanking half the cards on the page.
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("arco", "protective_clothing", 12_000, "ARCO", "medium"),
+      ],
+      answers: [
+        {
+          questionId: "confirm_group:arco",
+          kind: "confirm_group",
+          accepted: true,
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      form.cards
+        .find((c) => c.id === "arco")
+        ?.fields.find((f) => f.id === "qualifying_clothing")?.answer,
+    ).toEqual({ kind: "choice", value: "all" });
+  });
+
+  it("reads a high-confidence group as SOME, so its work-amount field is visible", () => {
+    // ⚠️ THE PERMANENT DEAD END THIS CLOSES. `work_amount_minor` is revealed
+    // by `business_use === "some"`, and the save route judges that same
+    // visibility server-side from these prior answers
+    // (`visibleCardFields(card.fields, priorFromCard(card))`). While the
+    // read-back looked the confirmation up under a hardcoded `confirm_group`
+    // id, a HIGH-confidence group's `business_use` was always null — so the
+    // field was never visible, and a subbie who chose "Some for work" and
+    // typed a figure got `not_answerable` for ever. They could answer only
+    // all or none.
+    const form = buildExpenseForm({
+      proposals: [proposal("travis perkins", "materials", 1_020_000)],
+      answers: [
+        {
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+        {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 786_000,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    const fields = card?.fields ?? [];
+    expect(fields.find((f) => f.id === "business_use")?.answer).toEqual({
+      kind: "choice",
+      value: "some",
+    });
+    expect(fields.find((f) => f.id === "work_amount_minor")?.answer).toEqual({
+      kind: "money",
+      pence: 786_000,
+    });
+    // The reveal itself, judged exactly as the save route judges it.
+    const prior = new Map(
+      fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
+    );
+    expect(
+      visibleCardFields(fields, prior).some(
+        (f) => f.id === "work_amount_minor",
+      ),
+    ).toBe(true);
+  });
+
+  it("prefills all three Anything else? fields from what is stored", () => {
+    // ⚠️ All three used to be hardcoded `answer: null`. The sharp one is
+    // `works_from_home`: its null re-hid the hours field through that field's
+    // own `when` gate, so a recorded hours figure — the one answer on this
+    // card that reaches the return — was invisible and could only be
+    // overwritten blind.
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [
+        {
+          questionId: "additional_expenses",
+          kind: "additional_expenses",
+          items: [{ label: "Site radio", workPence: 4500 }],
+        },
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 50,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "additional_expenses");
+    const fields = card?.fields ?? [];
+    expect(fields.find((f) => f.id === "items")?.answer).toEqual({
+      kind: "items",
+      items: [{ label: "Site radio", pence: 4500 }],
+    });
+    expect(fields.find((f) => f.id === "works_from_home")?.answer).toEqual({
+      kind: "choice",
+      value: "yes",
+    });
+    expect(fields.find((f) => f.id === "use_of_home_hours")?.answer).toEqual({
+      kind: "count",
+      value: 50,
+    });
+    // The gate actually opens, which is the whole point of deriving the toggle.
+    const prior = new Map(
+      fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
+    );
+    expect(
+      visibleCardFields(fields, prior).some(
+        (f) => f.id === "use_of_home_hours",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves the Anything else? fields unanswered when nothing is stored", () => {
+    // The direction guard: prefilling from an ABSENT answer would tell every
+    // new subbie they had said "yes" to home working.
+    const form = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const fields =
+      form.cards.find((c) => c.id === "additional_expenses")?.fields ?? [];
+    for (const id of ["items", "works_from_home", "use_of_home_hours"]) {
+      expect(fields.find((f) => f.id === id)?.answer).toBeNull();
+    }
+    expect(visibleCardFields(fields, new Map()).map((f) => f.id)).not.toContain(
+      "use_of_home_hours",
+    );
+  });
+
+  // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
+  it("never mints a __vehicle__ field id or question id anywhere on the form", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 50_000)],
+      answers: [],
+      knownVehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+      taxYear: TAX_YEAR,
+    });
+    for (const card of form.cards) {
+      for (const field of card.fields) {
+        expect(field.id).not.toContain("__vehicle__");
+        expect(field.questionId ?? "").not.toContain("__vehicle__");
+      }
+    }
+  });
+
+  // ── Resolution 3, corrected on review: motorcycle is honest, not coerced ──
+  // `VehicleKind` has THREE members (car/van/motorcycle), not the two the
+  // original brief assumed. HMRC's approved mileage rate for a motorcycle is
+  // 24p, not the 45p/25p car-and-van tiers this product holds — the same
+  // reason `VehicleRosterDraft` in lib/live-questions/types.ts refuses to
+  // default a vehicle's kind ("defaulting is how a motorcycle lands on the
+  // 45p car rate silently"). Coercing a motorcycle into "car" or "van" to
+  // title its card would reintroduce that exact failure one layer up: a
+  // subbie with a motorcycle would see "Van costs", which is simply false.
+  // `vehicleCardTitle` must stay generic ("Vehicle costs") for a motorcycle,
+  // matching Aaron's rule that an unknown or unsupported kind is stated
+  // plainly rather than guessed.
+  it("titles a motorcycle's vehicle card generically, never guessing car or van", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 20_000)],
+      answers: [],
+      knownVehicles: [{ id: "bike-1", label: "The Bike", kind: "motorcycle" }],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.presentationCategory === "vehicle");
+    expect(card?.title).toBe("Vehicle costs");
+  });
+
+  // ── The confirm_batch / confirm_group id fix ────────────────────────────────
+  // `fields.ts` used to hardcode every choice field's questionId as
+  // `confirm_group:<key>`, but `buildQuestions` asks `confirm_batch:<key>` for
+  // a HIGH-confidence proposal — a different id. A card answer for a
+  // high-confidence merchant therefore never satisfied the question
+  // `buildQuestions` was actually waiting on: the card read as answered on
+  // screen while the group stayed outstanding forever (and the page's runner
+  // remainder — app/dashboard/questions/page.tsx's `reachableQuestionIds` —
+  // kept asking about it too, so a second, contradicting answer could exist
+  // for the same group under a different id). `confirmQuestionIdForOutcome`
+  // in build.ts fixes this by resolving the field's questionId from the
+  // outstanding set itself, never guessing the kind from confidence alone.
+  describe("the choice field's questionId matches what buildQuestions is actually waiting on", () => {
+    it("resolves to confirm_batch:<key> for a high-confidence proposal, not the hardcoded confirm_group", () => {
+      const p = proposal("screwfix", "materials", 50_000);
+      const form = buildExpenseForm({
+        proposals: [p],
+        answers: [],
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "screwfix");
+      const choiceField = card?.fields.find((f) => f.id === "business_use");
+
+      // The id `fields.ts` used to hardcode — asserted absent, not just that
+      // something else is present, since a typo elsewhere could otherwise
+      // pass this test for the wrong reason.
+      expect(choiceField?.questionId).not.toBe("confirm_group:screwfix");
+      expect(choiceField?.questionId).toBe("confirm_batch:screwfix");
+
+      // The id the card's field now carries is EXACTLY the id `buildQuestions`
+      // itself is waiting on — so a caller (the dashboard page's
+      // `reachableQuestionIds`) that walks card fields for their questionIds
+      // correctly recognises this merchant as answerable through the card,
+      // and excludes it from the runner's remainder rather than asking about
+      // it twice.
+      const outstanding = buildQuestions([p], [], [], []);
+      const confirmQuestion = outstanding.find(
+        (q) => "group" in q && q.group.merchantKey === "screwfix",
+      );
+      expect(confirmQuestion?.id).toBe(choiceField?.questionId);
+    });
+
+    it("clears the confirm_batch question once the card's answer is posted under the matching id", () => {
+      const p = proposal("screwfix", "materials", 50_000);
+
+      // The unanswered form supplies the id ExpenseCardView would actually
+      // post to (mirroring the client's own `choiceAnswerDraft`, which reads
+      // the kind off this same field rather than hardcoding it).
+      const unanswered = buildExpenseForm({
+        proposals: [p],
+        answers: [],
+        taxYear: TAX_YEAR,
+      });
+      const questionId = unanswered.cards
+        .find((c) => c.id === "screwfix")
+        ?.fields.find((f) => f.id === "business_use")?.questionId;
+      expect(questionId).toBe("confirm_batch:screwfix");
+
+      const answer: Answer = {
+        questionId: questionId as string,
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      };
+
+      // THE HALF THAT PROVES THE ANSWER ACTUALLY REGISTERS. Before the fix,
+      // an answer posted under `confirm_group:screwfix` (the hardcoded id)
+      // never satisfied this outstanding `confirm_batch:screwfix` question,
+      // so the group stayed outstanding forever despite an answer existing.
+      const outstandingAfter = buildQuestions([p], [answer], [], []);
+      expect(
+        outstandingAfter.some(
+          (q) => "group" in q && q.group.merchantKey === "screwfix",
+        ),
+      ).toBe(false);
+
+      // And the claim itself registers, not just the outstanding check.
+      const answered = buildExpenseForm({
+        proposals: [p],
+        answers: [answer],
+        taxYear: TAX_YEAR,
+      });
+      const card = answered.cards.find((c) => c.id === "screwfix");
+      expect(card?.status).toBe("ready_for_draft");
+      expect(card?.claimablePence).toBe(50_000);
+    });
+  });
+
+  // ── Task 16: the read side of the answer-scope fix ─────────────────────────
+  // Task 12/13 stamp `scope_digest` on every group-scoped answer, but nothing
+  // read it back — `scopeStillCovers` had no caller and the re-ask could never
+  // fire. These pin that `buildExpenseForm` now filters a group-scoped answer
+  // whose recorded scope no longer matches its group's CURRENT transaction
+  // set, before either `buildQuestions` or `applyAnswers` sees it.
+  describe("stale group scope — re-ask when transactions change", () => {
+    const answered: Answer = {
+      questionId: "confirm_batch:travis perkins",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    };
+    const twoLines = [line("2025-04-13", "TRAVIS PERKINS", 10_000)];
+    const threeLines = [
+      ...twoLines,
+      line("2025-05-13", "TRAVIS PERKINS", 5_000),
+    ];
+
+    function staleForm() {
+      return formWithScopes({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        // The digest recorded when only the first line existed — a second
+        // statement upload has since added the £50 line above.
+        answerScopes: new Map([
+          ["confirm_batch:travis perkins", scopeDigest(lineKeys(twoLines))],
+        ]),
+        taxYear: TAX_YEAR,
+      });
+    }
+
+    it("re-asks a group whose transaction set has changed since it was answered", () => {
+      // ⚠️ THE DEFECT THIS CLOSES. The subbie answered "all for work" about the
+      // first line. A second upload added a second. The old answer must NOT
+      // cover it.
+      const stale = staleForm();
+      const card = stale.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).not.toBe("ready_for_draft");
+      expect(stale.draftTotalPence).toBe(0);
+    });
+
+    it("offers the stale answer as a suggestion rather than applying it", () => {
+      const stale = staleForm();
+      const card = stale.cards.find((c) => c.id === "travis perkins");
+      const choice = card?.fields.find((f) => f.id === "business_use");
+      expect(choice?.answer).toBeNull();
+      expect(choice?.suggestion).toEqual({ kind: "choice", value: "all" });
+    });
+
+    it("still applies an answer whose transaction set is unchanged", () => {
+      // The guard must not re-ask everything on every upload — that would look
+      // exactly like the feature working while making it useless.
+      const form = formWithScopes({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        answerScopes: new Map([
+          ["confirm_batch:travis perkins", scopeDigest(lineKeys(threeLines))],
+        ]),
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).toBe("ready_for_draft");
+      expect(form.draftTotalPence).toBeGreaterThan(0);
+    });
+
+    it("re-asks when the recorded scope is null", () => {
+      // An answer predating the columns has an unknown scope, and unknown
+      // re-asks — friction, not a wrong claim.
+      const form = formWithScopes({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        answerScopes: new Map([["confirm_batch:travis perkins", null]]),
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).not.toBe("ready_for_draft");
+      expect(form.draftTotalPence).toBe(0);
+    });
+
+    it("leaves every answer alone when no scope map is supplied at all", () => {
+      // Absent `answerScopes` means "treat everything as in-scope" — the
+      // behaviour every existing caller relied on before this parameter
+      // existed, so an omitted map must never re-ask anything on its own.
+      const form = formWithScopes({
+        proposals: [
+          proposalWithLines("travis perkins", "materials", threeLines),
+        ],
+        answers: [answered],
+        taxYear: TAX_YEAR,
+      });
+      const card = form.cards.find((c) => c.id === "travis perkins");
+      expect(card?.status).toBe("ready_for_draft");
+    });
+
+    // ── Controller fix: staleness is decided ONCE PER GROUP, never per
+    // question — a mixed state (one member of a group in scope, the other
+    // out) is only safe in one direction and is not a rule to keep.
+    describe("a group's answers go stale TOGETHER, never independently", () => {
+      // The group as it stood when `group_work_amount` was answered: one
+      // £100 line. A second upload then added a £50 line, and the subbie
+      // RE-ANSWERED the confirm choice against the new total but never
+      // re-gave the work amount — so the two answers now carry DIFFERENT
+      // recorded scopes for the same merchant.
+      const originalLines = [line("2025-04-13", "TRAVIS PERKINS", 10_000)];
+      const currentLines = [
+        ...originalLines,
+        line("2025-05-13", "TRAVIS PERKINS", 5_000),
+      ];
+      const confirmBatch: Answer = {
+        questionId: "confirm_batch:travis perkins",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      };
+      // The subbie declared only the ORIGINAL £100 as work, not the group's
+      // (now £150) total.
+      const workAmount: Answer = {
+        questionId: "group_work_amount:travis perkins",
+        kind: "group_work_amount",
+        merchantKey: "travis perkins",
+        workPence: 10_000,
+      };
+      const GROUP_TOTAL_PENCE = 15_000;
+
+      it("re-asks the WHOLE group when the confirmation is in scope but its amount is out of scope", () => {
+        // ⚠️ THE OVER-CLAIM THIS RULE EXISTS TO PREVENT. Filtering the amount
+        // answer ALONE would leave the confirmation (accepted, in scope) still
+        // applied. `priorAnswersForGroup` cannot tell "accepted with no
+        // amount answer" apart from the ALL state, so the card would claim
+        // the group's FULL £150 rather than the £100 the subbie actually
+        // declared as work — a real-looking over-claim built entirely out of
+        // real figures.
+        const form = formWithScopes({
+          proposals: [
+            proposalWithLines("travis perkins", "materials", currentLines),
+          ],
+          answers: [confirmBatch, workAmount],
+          answerScopes: new Map([
+            // The confirmation's OWN recorded scope covers the CURRENT lines.
+            [
+              "confirm_batch:travis perkins",
+              scopeDigest(lineKeys(currentLines)),
+            ],
+            // group_work_amount's OWN recorded scope covers only the OLD
+            // (pre-upload) lines — it was never re-answered.
+            [
+              "group_work_amount:travis perkins",
+              scopeDigest(lineKeys(originalLines)),
+            ],
+          ]),
+          taxYear: TAX_YEAR,
+        });
+
+        const card = form.cards.find((c) => c.id === "travis perkins");
+        expect(card?.status).not.toBe("ready_for_draft");
+        expect(form.draftTotalPence).not.toBe(GROUP_TOTAL_PENCE);
+        expect(form.draftTotalPence).toBe(0);
+      });
+
+      it("also re-asks the whole group in the reverse direction — the confirmation out of scope, its amount in scope", () => {
+        // Symmetric by construction, not merely "harmless": grouping first
+        // means BOTH directions of a mixed state behave the same way (fully
+        // re-asked), rather than one direction happening to be safe and the
+        // other silently over-claiming.
+        const form = formWithScopes({
+          proposals: [
+            proposalWithLines("travis perkins", "materials", currentLines),
+          ],
+          answers: [confirmBatch, workAmount],
+          answerScopes: new Map([
+            [
+              "confirm_batch:travis perkins",
+              scopeDigest(lineKeys(originalLines)), // stale
+            ],
+            [
+              "group_work_amount:travis perkins",
+              scopeDigest(lineKeys(currentLines)), // fresh
+            ],
+          ]),
+          taxYear: TAX_YEAR,
+        });
+
+        const card = form.cards.find((c) => c.id === "travis perkins");
+        expect(card?.status).not.toBe("ready_for_draft");
+        expect(form.draftTotalPence).toBe(0);
+      });
+    });
+  });
+});

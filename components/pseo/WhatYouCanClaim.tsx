@@ -9,16 +9,21 @@ import type { TradeExpense } from "@/lib/content/types";
 export function WhatYouCanClaim({
   tradeName,
   expenses,
+  heading,
 }: {
   tradeName: string;
   expenses: TradeExpense[];
+  /** Overrides the default "What {tradeName}s can claim". The landing page asks
+   *  for no trade (Rich, 4 Sep 2026), so it passes the trade-less "What you can
+   *  claim" from his mockup rather than naming a trade the visitor never chose. */
+  heading?: string;
 }) {
   if (expenses.length === 0) return null;
 
   return (
     <section className="mx-auto w-full max-w-3xl px-5 py-14">
       <h2 className="text-2xl font-bold sm:text-3xl">
-        What {tradeName}s can claim
+        {heading ?? `What ${tradeName}s can claim`}
       </h2>
       <p className="text-muted-foreground mt-2 max-w-xl">
         The everyday costs of being on the tools come off your taxable profit —

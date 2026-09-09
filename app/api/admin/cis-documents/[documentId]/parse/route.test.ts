@@ -40,9 +40,17 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 
 const sendCisStatementForParse = vi.fn();
+// sendCardStatementForParse: same reasoning as the bank parse route's own test file.
+// This route doesn't call lib/bank-statements/pipeline.ts today, but this mock is a
+// double of the WHOLE @/lib/anthropic/parse-statement module, and an incomplete
+// double is what turned a getter-only implementation detail elsewhere into a crash
+// here once — keep it complete regardless of which door this route currently uses.
+const sendCardStatementForParse = vi.fn();
 vi.mock("@/lib/anthropic/parse-statement", () => ({
   PARSE_MODEL: "claude-opus-5-test",
   sendCisStatementForParse: (input: unknown) => sendCisStatementForParse(input),
+  sendCardStatementForParse: (input: unknown) =>
+    sendCardStatementForParse(input),
 }));
 
 const recordParsedCisStatement = vi.fn(async (_row: unknown) => true);

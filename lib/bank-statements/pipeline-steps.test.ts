@@ -34,6 +34,7 @@ function reconciled(): FileParseStatus {
   };
   return {
     kind: "reconciled",
+    source: "bank",
     statement: statement as Reconciled<ParsedBankStatement>,
   };
 }

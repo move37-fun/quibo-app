@@ -78,6 +78,9 @@ export async function POST(request: Request) {
   }
 
   // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
+  // This door is BANK-ONLY today (no credit-card zone on it yet) — sourceType is tagged
+  // "bank" explicitly rather than left to the store's default, so it reads the same
+  // whether or not that default ever changes.
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({
@@ -85,6 +88,7 @@ export async function POST(request: Request) {
       type: file.type,
       size: file.size,
       bytes: new Uint8Array(await file.arrayBuffer()),
+      sourceType: "bank",
     });
   }
 

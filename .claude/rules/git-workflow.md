@@ -1,3 +1,13 @@
+---
+paths:
+  - ".githooks/**"
+  - "scripts/git-sync-prune.sh"
+  - ".claude/commands/commit-push-pr.md"
+  - ".claude/commands/release.md"
+  - ".claude/commands/sync.md"
+  - ".claude/agents/git-janitor.md"
+---
+
 # Branching & Git Workflow
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.

@@ -98,11 +98,23 @@ const listMethodLocks = vi.fn(
 const listVehicles = vi.fn(
   async (_profileId: string): Promise<Vehicle[]> => [],
 );
+// Resolution 1: the page now also reads answer scopes for `buildExpenseForm`.
+// Empty by default — every stored answer treated as in-scope, the pre-scope
+// behaviour, which is fine for every fixture here since none of them exercise
+// the stale-scope path (that's covered directly in ExpenseCardView.test.tsx).
+const listAnswerScopes = vi.fn(
+  async (
+    _leadId: string,
+    // `null` is a FAILED READ (see the store's own doc) and the page refuses
+    // on it, so the mock's type has to be able to express one.
+  ): Promise<ReadonlyMap<string, string | null> | null> => new Map(),
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: (leadId: string) => listAnswers(leadId),
     listMethodLocks: (profileId: string) => listMethodLocks(profileId),
     listVehicles: (profileId: string) => listVehicles(profileId),
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
   }),
 }));
 
@@ -127,16 +139,28 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
   }),
 }));
 
-// Renders the questions it was actually handed, rather than swallowing them
-// like the earlier `() => null` stand-in — the "ready" tests below need to
-// see WHICH questions reached the runner, not just that something did.
+// `ChangeAnswerPanel` still imports `SingleQuestion`/`PreviousAnswer` from
+// here for back-editing (Task 14 did not remove QuestionRunner) — kept as a
+// bare stand-in so those imports resolve; no test in this file opens an edit
+// panel far enough to render either one, ChangeAnswerPanel.test.tsx covers
+// that surface directly. `LiveQuestionsFlow` IS exercised here: the fix that
+// followed Task 14's own report renders it below ExpenseFormPage for the
+// REMAINDER — every outstanding Question no card field can answer (see
+// page.tsx's module doc for the full list; the single biggest one is that
+// EVERY brand-new lead has turnover_declared/cis_materials_declared/
+// disposal_proceeds/vehicle_roster outstanding with zero proposals, and
+// EVERY lead with a vehicle has motor_method outstanding regardless of
+// proposals). A distinct testid (`runner-questions`) from ExpenseFormPage's
+// `questions` below, so a test can assert on each surface separately.
 vi.mock("@/components/dashboard/QuestionRunner", () => ({
+  SingleQuestion: () => null,
+  PreviousAnswer: () => null,
   LiveQuestionsFlow: ({
     initialQuestions,
   }: {
     initialQuestions: readonly { id: string }[];
   }) => (
-    <ul data-testid="questions">
+    <ul data-testid="runner-questions">
       {initialQuestions.map((q) => (
         <li key={q.id}>{q.id}</li>
       ))}
@@ -144,7 +168,26 @@ vi.mock("@/components/dashboard/QuestionRunner", () => ({
   ),
 }));
 
+// Task 14 replaced the per-question runner with the card-based
+// ExpenseFormPage. Rendered here as its card ids, rather than swallowed like
+// an earlier `() => null` stand-in — the "ready" tests below need to see
+// WHICH cards reached the page, not just that something did.
+vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
+  ExpenseFormPage: ({
+    form,
+  }: {
+    form: { cards: readonly { id: string }[] };
+  }) => (
+    <ul data-testid="questions">
+      {form.cards.map((c) => (
+        <li key={c.id}>{c.id}</li>
+      ))}
+    </ul>
+  ),
+}));
+
 import { asProposal } from "@/lib/expense-categorise/types";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import QuestionsPage from "./page";
 
 // A single-line, single-merchant proposal — enough to exercise the
@@ -183,6 +226,7 @@ beforeEach(() => {
   listAnswers.mockReset().mockResolvedValue([]);
   listMethodLocks.mockReset().mockResolvedValue([]);
   listVehicles.mockReset().mockResolvedValue([]);
+  listAnswerScopes.mockReset().mockResolvedValue(new Map());
   loadCaseProposals.mockReset();
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
@@ -253,24 +297,32 @@ describe("/dashboard/questions", () => {
     // the backstop, not the only guard).
     //
     // But the QUESTIONS are a different matter, and this is the state every new
-    // Facebook lead is in. turnover_declared, use_of_home_hours,
-    // cis_materials_declared, disposal_proceeds and vehicle_roster are asked
-    // unconditionally and answerable now — none derives from a proposal — so
-    // suppressing the runner stranded the subbie AND made /dashboard's
-    // "5 questions waiting / Answer them now" a link to a dead end.
+    // Facebook lead is in. turnover_declared, cis_materials_declared,
+    // disposal_proceeds and vehicle_roster are asked unconditionally and
+    // answerable now — none derives from a proposal — so suppressing the
+    // runner stranded the subbie AND made /dashboard's "4 questions waiting /
+    // Answer them now" a link to a dead end. (use_of_home_hours left this set
+    // on 8 Sep 2026 — see questions.ts — and is reached through "Anything
+    // else?" instead.)
     loadCaseProposals.mockResolvedValue({ kind: "awaiting_processing" });
     const element = await QuestionsPage({
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // The runner renders, with exactly the five unconditional questions the
-    // overview counted.
+    // The card-based page renders. With zero proposals the only card
+    // `buildExpenseForm` ever produces unconditionally is "Anything else?".
     const asked = screen.getByTestId("questions");
-    expect(asked.textContent).toContain("use_of_home_hours");
-    expect(asked.textContent).toContain("turnover_declared");
-    expect(asked.textContent).toContain("cis_materials_declared");
-    expect(asked.textContent).toContain("disposal_proceeds");
-    expect(asked.textContent).toContain("vehicle_roster");
+    expect(asked.textContent).toContain("additional_expenses");
+    // turnover_declared/cis_materials_declared/disposal_proceeds/vehicle_roster
+    // are old-style Questions with no CardField equivalent — this is the
+    // regression a fix caught before it shipped: without the runner rendered
+    // below the cards for this REMAINDER, every brand-new lead landed on a
+    // page with no way to answer any of them at all.
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+    expect(runnerAsked.textContent).toContain("cis_materials_declared");
+    expect(runnerAsked.textContent).toContain("disposal_proceeds");
+    expect(runnerAsked.textContent).toContain("vehicle_roster");
     // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
     expect(
       screen.getByText(/we.re going through your statements/i),
@@ -278,6 +330,103 @@ describe("/dashboard/questions", () => {
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
+  /**
+   * ⚠️ THE REGRESSION THAT NEARLY SHIPPED. `buildExpenseForm` has no card
+   * field for `turnover_declared` at all, so a page that renders only
+   * `ExpenseFormPage` once any card exists is a dead end for this question —
+   * and EVERY brand-new lead starts in exactly this state (it is the one
+   * question a clean case still has outstanding once the other three
+   * unconditional ones and the roster are answered). A future refactor that
+   * drops `LiveQuestionsFlow` from this page should fail HERE, loudly, rather
+   * than silently stranding every new customer on their first visit.
+   */
+  it("renders something answerable when the only outstanding question is turnover_declared", async () => {
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+  });
+
+  /**
+   * Confirms the fix's own premise: the all-answered branch — the one that
+   * produces `AuthorisationFlow` and its figure — is reachable once the
+   * runner's remainder is answered, not just the cards'. `questions.length
+   * === 0` is the SAME gate this page always had; nothing about it changed,
+   * so answering `motor_method` through `LiveQuestionsFlow` has to remove it
+   * from `buildQuestions()`'s outstanding set exactly like a card answer does.
+   */
+  it("reaches AuthorisationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
+    listVehicles.mockResolvedValue([
+      { id: "veh-1", label: "Van", kind: "van" },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [{ id: "veh-1", label: "Van", kind: "van" }],
+      },
+      // Mileage: `missing_vehicle_costs`/`vehicle_private_use` (and the
+      // car-only capital-allowance chain) are gated on the ACTUALS method, so
+      // choosing mileage closes this vehicle out with no further vehicle
+      // questions — the simplest path to "fully answered".
+      {
+        questionId: "motor_method:veh-1",
+        kind: "motor_method",
+        vehicleId: "veh-1",
+        method: "mileage",
+        businessMiles: 5000,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    expect(
+      container.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
+    // ⚠️ AND THE FORM, below it. This branch used to render the figure, the
+    // authorise control and nothing else, so the "Anything else?" card — the
+    // accepted route to home working and to a work cost no statement shows
+    // (spec §10) — was absent exactly where a subbie sits looking at their
+    // figure. It is a correction path here, not the main action.
+    expect(screen.getByTestId("questions").textContent).toContain(
+      "additional_expenses",
+    );
   });
 
   it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {
@@ -320,7 +469,12 @@ describe("/dashboard/questions", () => {
     // one thing this state is not.
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
-    expect(screen.queryByTestId("questions")).toBeNull();
+    // The FORM does render here now, and that is the point of this test's own
+    // name: the FIGURE is withheld, not the page. It carries "Anything else?",
+    // which is answerable with no processed statement at all — and is the only
+    // route to a home-working correction, since `editableAnswers` no longer
+    // offers `use_of_home_hours`.
+    expect(screen.getByTestId("questions")).toBeTruthy();
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {
@@ -333,12 +487,43 @@ describe("/dashboard/questions", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // confirm_batch (high confidence) keyed on the merchant, per buildQuestions.
-    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
-    // Plus the unconditional case-level question — proposals don't gate it.
-    expect(screen.getByText("use_of_home_hours")).toBeTruthy();
+    // A real card for the merchant group, keyed on its merchantKey — the
+    // card-based page's equivalent of the old per-merchant Question.
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    // Plus the "Anything else?" card, always present.
+    expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
+  });
+
+  /**
+   * ⚠️ THE confirm_batch / confirm_group FIX, AT THE PAGE LEVEL. `proposal`
+   * (declared above) is HIGH confidence, so `buildQuestions` asks
+   * `confirm_batch:screwfix` — `fields.ts` used to hardcode every choice
+   * field's questionId as `confirm_group:<key>` regardless, so this exact
+   * merchant appeared in BOTH the card AND the runner remainder, and an
+   * answer given on the card never satisfied the question the runner (and
+   * `buildQuestions`) was actually waiting on. `confirmQuestionIdForOutcome`
+   * in build.ts now resolves the card's field to the SAME id, so
+   * `reachableQuestionIds` (page.tsx) correctly excludes it from the runner.
+   */
+  it("keeps a high-confidence merchant out of the runner remainder once the card's questionId matches", async () => {
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    // The unconditional case-level questions are still outstanding (nothing
+    // in this fixture answers them), so the runner renders — but WITHOUT the
+    // merchant the card already covers.
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+    expect(runnerAsked.textContent).not.toContain("confirm_batch:screwfix");
   });
 
   it("surfaces missingMerchantKeys instead of dropping them, even when other proposals exist", async () => {
@@ -357,7 +542,7 @@ describe("/dashboard/questions", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
+    expect(screen.getByText("screwfix")).toBeTruthy();
     // "businesses", not "payments": one entry is a merchant GROUP, which may hold
     // any number of transactions — see MissingMerchantsNotice.
     expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();
@@ -562,9 +747,23 @@ describe("/dashboard/questions", () => {
     });
 
     it("does NOT offer the empty roster as something to change", async () => {
-      // `replaceability` keeps it out: an entry with no id mints a vehicle row,
-      // so re-answering would leave the subbie owning a duplicate. Asserted at
-      // the page level too, because this is the surface a customer sees.
+      // `replaceability` keeps the roster out: an entry with no id mints a
+      // vehicle row, so re-answering would leave the subbie owning a
+      // duplicate. Asserted at the page level too, because this is the
+      // surface a customer sees.
+      //
+      // THREE rows, not four: `allAnswered()`'s use_of_home_hours answer is no
+      // longer offered either, since 8 Sep 2026 — `editableAnswers` re-derives
+      // via `buildQuestions`, which never asks for it any more (it is reached
+      // only through "Anything else?"), so property 2 (an answer the deriver
+      // would no longer ask is not offered) silently drops it, same as the
+      // roster.
+      //
+      // ⚠️ THAT IS ONLY DEFENSIBLE BECAUSE THE FORM RENDERS HERE TOO. The
+      // hours answer reaches the return (`computeExpenseComponents`), so with
+      // no panel row AND no form this branch made a wrong hours figure
+      // uncorrectable from every surface — the second assertion below is what
+      // stops this row count from meaning that again.
       allAnswered();
 
       const element = await QuestionsPage({
@@ -575,13 +774,18 @@ describe("/dashboard/questions", () => {
       const rows = container.querySelectorAll(
         '[data-slot="change-answer-row"]',
       );
-      expect(rows.length).toBe(4);
+      expect(rows.length).toBe(3);
       expect(
         [...rows].some((row) => /vehicle/i.test(row.textContent ?? "")),
       ).toBe(false);
+      // The route back to the hours answer: the "Anything else?" card, which
+      // `buildExpenseForm` always produces and `isAlwaysOpen` keeps open.
+      expect(screen.getByTestId("questions").textContent).toContain(
+        "additional_expenses",
+      );
     });
 
-    it("withdraws the whole panel once the return has been authorised", async () => {
+    it("withdraws the whole panel AND the form once the return has been authorised", async () => {
       // ⚠️ `return_authorisations` SNAPSHOTS the figures at authorisation. A later
       // edit cannot alter that snapshot, so leaving the panel up would show a
       // figure the customer never authorised above a record of one they did, with
@@ -597,6 +801,10 @@ describe("/dashboard/questions", () => {
       expect(container.querySelector('[data-slot="change-answer-panel"]')).toBe(
         null,
       );
+      // The cards go too, for the identical reason — an answer changed after
+      // authorisation cannot move the snapshot, so offering the form would put
+      // a figure the customer never authorised above a record of one they did.
+      expect(screen.queryByTestId("questions")).toBeNull();
     });
   });
 
@@ -677,5 +885,141 @@ describe("/dashboard/questions", () => {
     // that behaves like "none" for question-building purposes — the notice
     // and the empty state are not mutually exclusive.
     expect(screen.getByText(/couldn.t place 1 business\b/i)).toBeTruthy();
+  });
+});
+
+/**
+ * ⚠️ THE SCOPE FILTER AT THE PAGE LEVEL — the half that was missing. It used to
+ * live inside `buildExpenseForm`, which this page calls ONLY on the
+ * outstanding-questions branch. `buildQuestions` (which decides whether that
+ * branch is taken at all) and `applyAnswers` → `recompute` (which produces the
+ * figure) both ran over the UNFILTERED list, so a subbie who answered
+ * everything and then uploaded another statement covering more of an answered
+ * merchant group took the all-answered branch and saw a figure that included
+ * spend they had never been shown.
+ */
+describe("an answer a later upload has outgrown", () => {
+  const ORIGINAL_LINES = [
+    { date: "2026-01-01", description: "SCREWFIX 123", moneyOutPence: 5000 },
+  ];
+  /** The same group after a second upload added a £30 line. */
+  const CURRENT_LINES = [
+    ...ORIGINAL_LINES,
+    { date: "2026-02-02", description: "SCREWFIX 123", moneyOutPence: 3000 },
+  ];
+
+  const widenedProposal = asProposal({
+    group: {
+      merchantKey: "screwfix",
+      exampleDescription: "SCREWFIX 123",
+      lines: CURRENT_LINES,
+      totalPence: 8000,
+    },
+    outcome: {
+      kind: "proposed",
+      category: "tools_and_equipment",
+      confidence: "high",
+      reason: "Builders' merchant.",
+    },
+  });
+
+  /** Every case-level question answered, PLUS the group's confirmation. */
+  function everythingAnswered(): Answer[] {
+    return [
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+      {
+        // `confirm_batch:` — `widenedProposal` is HIGH confidence, so that is
+        // the id its group is asked and stored under.
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "tools_and_equipment",
+      },
+    ];
+  }
+
+  beforeEach(() => {
+    listAnswers.mockResolvedValue(everythingAnswered());
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [widenedProposal],
+      missingMerchantKeys: [],
+      batchId: "batch-1",
+    });
+  });
+
+  it("re-asks the group and shows NO figure, rather than widening the claim", async () => {
+    // The confirmation was recorded about the ORIGINAL single line.
+    listAnswerScopes.mockResolvedValue(
+      new Map([
+        ["confirm_batch:screwfix", scopeDigest(lineKeys(ORIGINAL_LINES))],
+      ]),
+    );
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+
+    // Back on the outstanding branch: the card is asked again, and the figure
+    // (with its authorise control) is not offered at all.
+    expect(screen.getByTestId("questions")).toBeTruthy();
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    expect(container.querySelector('[data-slot="authorisation-summary"]')).toBe(
+      null,
+    );
+  });
+
+  it("shows the figure when the group's recorded scope still covers it", async () => {
+    // The direction guard: a filter that re-asked everything would pass the
+    // test above while making the page unusable.
+    listAnswerScopes.mockResolvedValue(
+      new Map([
+        ["confirm_batch:screwfix", scopeDigest(lineKeys(CURRENT_LINES))],
+      ]),
+    );
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+
+    expect(
+      container.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
+  });
+
+  it("renders the retry card when the answer scopes cannot be read", async () => {
+    // `null` is a FAILED READ, not "no answer has a scope". Treating it as the
+    // latter would apply every stored answer as current — the widening this
+    // whole mechanism exists to prevent, on the screen whose figure the
+    // customer authorises.
+    listAnswerScopes.mockResolvedValue(null);
+
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(
+      screen.getByText(/can.t load your questions right now/i),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("questions")).toBeNull();
   });
 });

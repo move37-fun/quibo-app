@@ -203,13 +203,16 @@ async function resolveCisPath(
 
   const { data, error } = await client
     .from("cis_documents")
-    .select("lead_id, upload_token, submitted_at")
+    .select("lead_id, upload_token, submitted_at, statements_received_at")
     .eq("id", groupId)
     .maybeSingle();
   if (error || !data) return null;
-  // Same two conditions the listing applies: this lead's, and actually submitted.
+  // Same two conditions the listing applies: this lead's, and documents actually
+  // arrived. BOTH arrival markers count, exactly as in loadCaseDocuments — narrowing
+  // this to `submitted_at` alone would list the files-only batch on the dashboard and
+  // then 404 every download of it.
   if (String(data.lead_id ?? "") !== leadId) return null;
-  if (!data.submitted_at) return null;
+  if (!data.submitted_at && !data.statements_received_at) return null;
 
   const token = data.upload_token ? String(data.upload_token) : "";
   if (!token) return null;

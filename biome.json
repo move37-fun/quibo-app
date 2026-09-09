@@ -30,6 +30,7 @@
       "!.claude",
       "!.cursor",
       "!config/material-theme.json",
+      "!test/fixtures/rich-specimen",
       "!app/globals.css",
       "!supabase/email-templates",
       "!**/*.svg"

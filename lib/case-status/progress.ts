@@ -37,8 +37,13 @@ export const CASE_STAGES: readonly CaseStage[] = [
 
 /** What we actually hold for this lead. Counts, never contents. */
 export interface CaseArtefacts {
-  /** A CIS submission has been claimed (`submitted_at` set). */
-  cisDocumentSubmitted: boolean;
+  /**
+   * At least one CIS document has arrived — either marker: the identity-bearing
+   * submission was claimed (`submitted_at` set) or a files-only batch arrived via
+   * the in-calculator step (`statements_received_at` set). See `loadCaseArtefacts`
+   * in lib/case-status/store.ts for the query that combines both.
+   */
+  cisDocumentsReceived: boolean;
   /** How many bank-statement batches have been uploaded. */
   statementBatchCount: number;
   /** How many statement files have been parsed — evidence work has begun. */
@@ -55,7 +60,7 @@ export interface CaseArtefacts {
  */
 export function caseStageFrom(artefacts: CaseArtefacts): CaseStage {
   if (artefacts.parsedStatementCount > 0) return "checking";
-  if (artefacts.cisDocumentSubmitted || artefacts.statementBatchCount > 0) {
+  if (artefacts.cisDocumentsReceived || artefacts.statementBatchCount > 0) {
     return "documents_received";
   }
   return "awaiting_documents";

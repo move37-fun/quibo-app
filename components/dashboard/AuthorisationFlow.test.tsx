@@ -169,6 +169,47 @@ describe("AuthorisationFlow", () => {
     stubAuthorise({ ok: true, charge: "none", feePence: null });
   });
 
+  it("prices the authorise action from the saved mandate", () => {
+    // The gap this closes: a customer who ALREADY holds a mandate saw no price at
+    // the moment they clicked authorise — the moment their card is charged.
+    // `CardMandateForm` showed it when they saved the card, possibly in an earlier
+    // session, and the receipt shows it afterwards; in between there was no figure.
+    renderFlow({ savedFeePence: 4900 });
+
+    expect(
+      screen.getByRole("button", { name: /pay £49\.00 and see my form/i }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Authorise this figure" }),
+    ).toBeNull();
+  });
+
+  it("leaves the authorise action unpriced when there is no saved mandate", () => {
+    // The default, and the regression guard this file already treats as the one
+    // that matters most: a customer with no card saved must see no mention of a
+    // fee. It is also why `savedFeePence` is optional — the prop is inert until a
+    // caller supplies it, so nothing half-built can reach a customer.
+    renderFlow();
+
+    expect(
+      screen.getByRole("button", { name: "Authorise this figure" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/one-off fee/i)).toBeNull();
+    expect(screen.queryByText(/£49/)).toBeNull();
+  });
+
+  it("does NOT price the card-first screen — the mandate form owns that figure", () => {
+    // `needsCard` renders CardMandateForm, which fetches and displays the amount it
+    // is about to have authorised. Pricing the summary underneath it too would put
+    // two fee figures on one screen, and the mandate form's is the authoritative one
+    // (it comes back from the setup-intent that persists it).
+    renderFlow({ needsCard: true, savedFeePence: 4900 });
+
+    expect(
+      screen.queryByRole("button", { name: /pay £49\.00 and see my form/i }),
+    ).toBeNull();
+  });
+
   it("sends ONLY the lead id — never a figure", async () => {
     const fetchMock = stubAuthorise({
       ok: true,

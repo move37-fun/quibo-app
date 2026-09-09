@@ -42,6 +42,7 @@ import type {
 /* ────────────────────────────────── prompt ────────────────────────────────── */
 
 const BANK_SHAPE = `{
+  "documentKind": "bank_statement" | "credit_card_statement" | "other" | null,
   "accountLabel": string | null,
   "accountNumberLast4": string | null,
   "periodStart": "YYYY-MM-DD" | null,
@@ -65,12 +66,17 @@ const BANK_SHAPE = `{
  *
  * Overdrawn balances are the one place a negative figure is legitimate, hence
  * the parenthesis rule scoped explicitly to the two balance fields.
+ *
+ * "documentKind" is OPTIONAL here, unlike the card family's own required field
+ * (card-statement.ts) — see the asymmetric-tolerance comment on the schema field
+ * and on the refusal check in parseBankStatementResponse below for why.
  */
 const BANK_RULES = `Bank statement rules:
 - Every transaction line is money in OR money out, never both. Put the figure in the field matching the column it is printed in and set the other field to null. Never use a minus sign to show money out.
 - Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
 - If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
-- Record the account number as its last four digits only. Never write the full account number or the sort code.`;
+- Record the account number as its last four digits only. Never write the full account number or the sort code.
+- "documentKind": if you can tell what this document actually is, say so — "bank_statement" for a current/savings account statement, "credit_card_statement" for a credit card statement, or "other" for anything else. If you are not sure, leave this field out rather than guessing.`;
 
 /** The instruction sent alongside the statement file. */
 export function buildBankStatementPrompt(): string {
@@ -90,6 +96,20 @@ export function buildBankStatementPrompt(): string {
  * document can disagree with it.
  */
 export const bankResponseSchema = z.object({
+  /**
+   * OPTIONAL — nullish, not required. The card family's `documentKind` (see
+   * card-statement.ts) is REQUIRED because that door has no live traffic to
+   * protect; this one is. Requiring the field here (or refusing on its absence)
+   * would be a behaviour change on a call site that is already live in
+   * production, contradicting this transport's own stated rule that a refactor
+   * must never change what the working path sends or accepts. So a model that
+   * omits the field — exactly like every response before this field existed —
+   * still parses; only a response that POSITIVELY reports a different kind is
+   * refused. See the check in parseBankStatementResponse below.
+   */
+  documentKind: z
+    .enum(["bank_statement", "credit_card_statement", "other"])
+    .nullish(),
   accountLabel: z.string().nullish(),
   accountNumberLast4: z.string().nullish(),
   periodStart: z.string().nullish(),
@@ -168,6 +188,29 @@ export function parseBankStatementResponse(
     return { ok: false, error: describeSchemaError(validated.error) };
   }
   const body = validated.data;
+
+  // ASYMMETRIC TOLERANCE, DELIBERATE. Unlike the card side's `documentKind` (which
+  // is REQUIRED and refuses on ANY value other than "credit_card_statement"), this
+  // refuses ONLY when the model POSITIVELY reports a kind other than
+  // "bank_statement" — never when it omits the field. That is what keeps this
+  // check byte-identical to today's behaviour on the live bank path for every
+  // response that doesn't carry an opinion on the question.
+  //
+  // The check exists because the drop zone, not the model's answer, is what
+  // currently selects this parser (lib/bank-statements/pipeline.ts reads the
+  // file's stored sourceType, never the model's response) — so a credit-card
+  // statement dropped in the BANK zone had no refusal available at all: purchases
+  // mapped to moneyIn and the card payment mapped to moneyOut satisfy the SAME
+  // arithmetic shape as the bank identity (see the warning on
+  // `ParsedCardTransaction` in types.ts), reconcile to the penny, and record every
+  // material purchase as income. This is the other half of that check — the card
+  // side already refuses a bank statement dropped in the CARD zone.
+  if (body.documentKind != null && body.documentKind !== "bank_statement") {
+    return {
+      ok: false,
+      error: `source_mismatch: the model read this as "${body.documentKind}", not a bank statement`,
+    };
+  }
 
   const periodStart = optionalIsoDate(body.periodStart, "periodStart");
   if (!periodStart.ok) return { ok: false, error: periodStart.error };

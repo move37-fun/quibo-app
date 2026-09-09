@@ -58,11 +58,12 @@ export interface CaseOverviewProps {
  * The customer's case status. Three states, deliberately not two:
  *
  * 1. `outstanding.length > 0` — a real question is waiting, REGARDLESS of
- *    `proposalCount`. `use_of_home_hours` is asked unconditionally by
- *    `buildQuestions` (lib/live-questions/questions.ts) even with ZERO
- *    merchant proposals — a subbie with a clean or empty statement still
- *    gets asked it, and gating this card on `proposalCount > 0` used to hide
- *    that one question's only route in behind "nothing to answer right now",
+ *    `proposalCount`. `turnover_declared` (among others) is asked
+ *    unconditionally by `buildQuestions` (lib/live-questions/questions.ts)
+ *    even with ZERO merchant proposals — a subbie with a clean or empty
+ *    statement still gets asked it, and gating this card on
+ *    `proposalCount > 0` used to hide that one question's only route in
+ *    behind "nothing to answer right now",
  *    which was false for exactly the customers most likely to see it (every
  *    lead whose case has not been through the admin categorise route yet —
  *    every lead, while `EXPENSE_CATEGORISE_ENABLED` defaults off).

@@ -67,7 +67,7 @@ export function CaseDocuments({
                 leadId={leadId}
                 kind="cis"
                 groupId={group.id}
-                meta={formatDate(group.submittedAt)}
+                meta={formatDate(group.receivedAt)}
                 files={group.files}
               />
             ))}

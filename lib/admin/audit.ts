@@ -157,24 +157,12 @@ export type AuditOutcome = "success" | "denied" | "failed";
  */
 export const SYSTEM_ACTOR_EMAIL = "system:auto-pipeline";
 
-export interface AuditEntry {
+/**
+ * Fields shared by both actor shapes below — split out so the discriminated union
+ * only has to repeat the two fields that actually vary.
+ */
+interface AuditEntryBase {
   action: AuditAction;
-  /**
-   * The acting admin. Null in TWO cases, which the row must not conflate: identity
-   * couldn't be resolved, or there was no human at all — a deliberate automatic run,
-   * which pairs this null with `systemActor: true` (below) and is the only thing that
-   * tells the two apart on /admin/audit.
-   */
-  actor: Profile | null;
-  /**
-   * Set by an automatic (no-operator) run to record it against the named system
-   * actor rather than as a bare null. Deliberately NOT a `Profile` — there is no
-   * such profile, and minting a fake one (with `Profile.id` typed `string`) could
-   * not even express the null `actor_id` the column needs. `actor` must stay
-   * `null` alongside this; the flag is what changes `actor_email` from "identity
-   * couldn't be resolved" to "this really was the pipeline".
-   */
-  systemActor?: true;
   subjectType?: AuditSubjectType;
   subjectId?: string | null;
   /** The lead concerned, when there is one. Must be a uuid — guard with isUuid first. */
@@ -192,6 +180,50 @@ export interface AuditEntry {
    */
   metadata?: Record<string, unknown>;
 }
+
+/**
+ * A DISCRIMINATED UNION on `actor`/`systemActor`, not two independently-optional
+ * fields. The doc comments used to say "`actor` must stay `null` alongside
+ * `systemActor: true`" as a rule for callers to remember, and nothing enforced it —
+ * so a caller could pass a real `Profile` AND `systemActor: true`, which would write
+ * `actor_id` for a real human under `actor_email: SYSTEM_ACTOR_EMAIL`, attributing
+ * their action to the automatic pipeline in the compliance trail. Making the
+ * combination unrepresentable (rather than merely documented) is the fix: either a
+ * real actor with no system flag, or no actor with an optional system flag.
+ *
+ * Exported (not inlined into `AuditEntry`) so `lib/bank-statements/pipeline.ts`'s
+ * `ParseFileInput`/`CategoriseInput` — which exist specifically to be relayed
+ * straight through to `logAdminAction`, per their own doc comments — share this
+ * exact invariant instead of re-declaring `actor`/`systemActor` as two
+ * independently-optional fields, which would let the forbidden combination back in
+ * one call away from this file.
+ */
+export type AuditActor =
+  | {
+      /** The acting admin. Present whenever this was a human-attributed action. */
+      actor: Profile;
+      systemActor?: never;
+    }
+  | {
+      /**
+       * Null in TWO cases, which the row must not conflate: identity couldn't be
+       * resolved, or there was no human at all — a deliberate automatic run,
+       * which pairs this null with `systemActor: true` and is the only thing
+       * that tells the two apart on /admin/audit.
+       */
+      actor: null;
+      /**
+       * Set by an automatic (no-operator) run to record it against the named
+       * system actor rather than as a bare null. Deliberately NOT a `Profile` —
+       * there is no such profile, and minting a fake one (with `Profile.id`
+       * typed `string`) could not even express the null `actor_id` the column
+       * needs. The flag is what changes `actor_email` from "identity couldn't
+       * be resolved" to "this really was the pipeline".
+       */
+      systemActor?: true;
+    };
+
+export type AuditEntry = AuditEntryBase & AuditActor;
 
 /**
  * Append one row to the trail. Returns whether it was recorded.

@@ -142,15 +142,38 @@ run: uploading commits you to the whole document pipeline (parse → chain → c
 admin-triggered) before any question can be generated from it, and none of that is needed
 to reach authorise. It is broken out as §8.
 
-### Step 6 — check the done screen offers an account
-The done screen should show the **create-an-account** link to `/signup`. It renders only
-when `CUSTOMER_DASHBOARD_ENABLED` is on server-side, so its presence is your in-browser
-confirmation that half B is lit. If it is missing, **stop** — nothing below will work.
+### Step 6 — check the done screen names the account and offers a sign-in link
+⚠️ **REWRITTEN 7 SEP 2026 — the old version of this step aborted a healthy system.** It
+said to look for a "create-an-account" link to `/signup` and to **stop** if it was
+missing. That link no longer exists in any state: web capture now provisions the account
+itself, so the done screen tells the subbie about an account they already have instead of
+asking them to make one.
+
+Two things to look for ([DoneStep.tsx](../components/calculator/steps/DoneStep.tsx)):
+
+1. The reassurance line reads **"Your account is ready and your details are safe with
+   us…"**. The shorter variant without the account clause means `provisionCapturedLead`
+   did **not** report an account — the route still returned 201, so the lead saved.
+2. A button labelled **"Email me a sign-in link →"**. Pressing it POSTs
+   `/api/upload/sign-in-link` and swaps itself for a "Sent to …" line naming your masked
+   address; it does **not** navigate anywhere. That mail is the same magic link `/login`
+   would send, so you can use it for step 7 instead of typing your address again.
+
+**A missing button is no longer proof that half B is dark**, which is why the old "stop"
+is gone. It needs all three of `CUSTOMER_DASHBOARD_ENABLED` (server-side), an account
+provisioning actually reported, and the in-memory upload token — so it is also absent
+after a **page reload** on this screen (the token is a credential and is never
+persisted) and after a **GoTrue outage or rate-limit**. Diagnose before stopping: if the
+"your account is ready" clause is present but the button is not, the token is what you
+lost, and a fresh capture gets it back. If neither is present, suspect provisioning or
+the flag, in that order — and note you can still reach the dashboard through `/login`
+(step 7), because the account exists regardless of what this screen drew.
 
 ### Optional detour: the paper-post branch (still free)
 From the done screen take *help me file* → box guide → the **declaration gate**, the only
 door into `prepare_return` (and why `return_declarations` already has two rows). Past it,
-a route choice, both reshaped from the same generator call:
+ONE page carrying both routes (it was a choice screen until 9 Sep 2026), both reshaped
+from the same generator call — check both deadlines are on it, each with its year:
 
 - **Print and post** — an 11-page PDF (cover sheet + SA100 TR1–TR8 + SA103S SES1–2). The
   SA110 pages stay off, so **11 is correct and 13 would be wrong**.
@@ -162,11 +185,22 @@ plausible fake values. The only row created is the declaration.
 
 ---
 
-## 6. Half B — signup to authorised return
+## 6. Half B — sign-in to authorised return
 
-### Step 7 — sign up, not log in
-`/signup` with the same address. `/login` pins `shouldCreateUser: false`, so logging in
-first fails on an account that does not exist yet and reads like a broken link.
+### Step 7 — sign in; the account already exists
+⚠️ **REWRITTEN 7 SEP 2026 — this step used to say the opposite.** It read "sign up, not
+log in", because `/login` pins `shouldCreateUser: false` and the account did not exist
+until you made it. Since web capture provisions the account at step 4, **`/login` with
+the same address now works**, and it is the path a real customer takes.
+
+Three routes to a session, all landing on the same `/auth/callback`; any one is fine:
+
+- The **"Email me a sign-in link →"** button from step 6 — the closest thing to the real
+  journey, and it proves that route end to end.
+- **`/login`** with the same address. `shouldCreateUser: false` no longer bites, and a 422
+  `otp_disabled` here would mean the account was **not** provisioned — go back to step 6.
+- **`/signup`** still exists and still pins `shouldCreateUser: true`, so it succeeds too;
+  it is simply no longer how a web capture gets an account.
 
 ⛔ **Open the magic link in the same browser profile that requested it.** The PKCE
 verifier lives there; a different browser, an incognito window or a link previewer gives

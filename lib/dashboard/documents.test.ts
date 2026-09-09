@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
         id: "cis-1",
         upload_token: "tok-secret",
         submitted_at: "2026-08-19T09:00:00Z",
+        statements_received_at: null,
       },
     ] as unknown[] | null,
     error: null as { message: string } | null,
@@ -40,6 +41,8 @@ const state = vi.hoisted(() => ({
   cisFiles: [
     { name: "statement.pdf", path: "lead-1/tok-secret/statement.pdf" },
   ],
+  /** Every builder method called on the `cis_documents` chain, in order. */
+  cisCalls: [] as { name: string; args: unknown[] }[],
 }));
 
 vi.mock("@/lib/admin/files", () => ({
@@ -52,20 +55,40 @@ vi.mock("@/lib/admin/files", () => ({
  * `await` anywhere it leaked, which Biome rightly refuses.
  *
  * The fixture is chosen by the table the chain started on, so the two reads can fail
- * independently.
+ * independently. The CIS chain also RECORDS every method call, because the filter and
+ * the ordering column are hand-written PostgREST strings `tsc` cannot check.
  */
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => {
     if (!state.configured) return null;
     return {
       from: (table: string) => {
-        const result =
-          table === "bank_statement_uploads" ? state.batches : state.cis;
+        const isCis = table === "cis_documents";
+        const result = isCis ? state.cis : state.batches;
+        const record = (name: string, args: unknown[]) => {
+          if (isCis) state.cisCalls.push({ name, args });
+        };
         const chain = {
-          select: () => chain,
-          eq: () => chain,
-          not: () => chain,
-          order: async () => result,
+          select: (...args: unknown[]) => {
+            record("select", args);
+            return chain;
+          },
+          eq: (...args: unknown[]) => {
+            record("eq", args);
+            return chain;
+          },
+          not: (...args: unknown[]) => {
+            record("not", args);
+            return chain;
+          },
+          or: (...args: unknown[]) => {
+            record("or", args);
+            return chain;
+          },
+          order: async (...args: unknown[]) => {
+            record("order", args);
+            return result;
+          },
         };
         return chain;
       },
@@ -79,6 +102,15 @@ beforeEach(() => {
   state.configured = true;
   state.batches.error = null;
   state.cis.error = null;
+  state.cis.data = [
+    {
+      id: "cis-1",
+      upload_token: "tok-secret",
+      submitted_at: "2026-08-19T09:00:00Z",
+      statements_received_at: null,
+    },
+  ];
+  state.cisCalls = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -108,6 +140,62 @@ describe("loadCaseDocuments", () => {
     // of someone's bank statement.
     expect(serialised).not.toContain("tok-secret");
     expect(serialised).not.toContain("lead-1/batch-1/oct.pdf");
+  });
+
+  it("lists a files-only CIS batch, not just a claimed submission", async () => {
+    // The in-calculator door stamps `statements_received_at` and leaves
+    // `submitted_at` NULL. Filter on `submitted_at` alone and a subbie who has
+    // uploaded twelve statements gets NO CIS section at all, while loadCaseArtefacts —
+    // reading the same row — says `documents_received` on the very same page.
+    state.cis.data = [
+      {
+        id: "cis-1",
+        upload_token: "tok-secret",
+        submitted_at: null,
+        statements_received_at: "2026-09-07T08:00:00Z",
+      },
+    ];
+
+    const docs = await loadCaseDocuments("lead-1");
+
+    expect(docs.cis).toHaveLength(1);
+    expect(docs.cis[0]?.receivedAt).toBe("2026-09-07T08:00:00Z");
+    expect(docs.cis[0]?.files).toHaveLength(1);
+  });
+
+  it("dates a fully submitted row by its FIRST arrival, not the identity form", async () => {
+    // Both markers set: the files came in through the calculator, the identity form
+    // was completed later. "What you've sent us" should say when they sent it.
+    state.cis.data = [
+      {
+        id: "cis-1",
+        upload_token: "tok-secret",
+        submitted_at: "2026-09-20T09:00:00Z",
+        statements_received_at: "2026-09-07T08:00:00Z",
+      },
+    ];
+
+    const docs = await loadCaseDocuments("lead-1");
+
+    expect(docs.cis[0]?.receivedAt).toBe("2026-09-07T08:00:00Z");
+  });
+
+  it("accepts EITHER arrival marker and orders on created_at", async () => {
+    await loadCaseDocuments("lead-1");
+
+    // Hand-written PostgREST strings, invisible to tsc — and the whole behavioural
+    // difference between "we have your statements" and "send us your statements".
+    const or = state.cisCalls.find((c) => c.name === "or");
+    expect(or?.args[0]).toBe(
+      "submitted_at.not.is.null,statements_received_at.not.is.null",
+    );
+    // NOT ordered on a marker: both are nullable, so ordering on one leaves every
+    // row of the other kind in an undefined position.
+    const order = state.cisCalls.find((c) => c.name === "order");
+    expect(order?.args[0]).toBe("created_at");
+    // The listing must project the second marker, or `receivedAt` cannot be derived.
+    const select = state.cisCalls.find((c) => c.name === "select");
+    expect(String(select?.args[0])).toContain("statements_received_at");
   });
 
   it("distinguishes a failed read from an empty case", async () => {

@@ -44,6 +44,8 @@ export interface CisDocSummary {
   uploadToken: string;
   tokenExpiresAt: string | null;
   submittedAt: string | null;
+  /** Set when statement files arrived via the in-calculator files-only step (submittedAt stays null). */
+  statementsReceivedAt: string | null;
   consentAt: string | null;
   createdAt: string | null;
   /** Whether encrypted PII is present — never the value itself. */
@@ -127,7 +129,7 @@ export interface LeadDetail {
  * names this function — the admin lead detail — as one of its three intended
  * callers). `attempted` is derived purely from the row count, so the `groups` arg
  * doesn't affect it here and an empty array is deliberately passed rather than
- * re-deriving `groupMoneyOut` from the reconciled statements just for this boolean —
+ * re-deriving `groupCandidates` from the reconciled chains just for this boolean —
  * that would cost a second read/computation for a value the function already gives
  * for free. A `getProposalsForBatch` read failure degrades to `false` (unknown, not
  * "definitely not attempted"): the CategoriseButton is one caller among several
@@ -136,10 +138,11 @@ export interface LeadDetail {
  *
  * Also computes `chain` from the SAME `assessBatchForGrouping` the categorise
  * route and `loadCaseProposals` use, so all three agree about whether a batch's
- * money-out lines may be grouped at all. Only the LABEL crosses to the client —
- * the verdict's `statements` carry the whole transcription (see bank-parse-view.ts's
- * privacy note). Both read-failure branches report `"unknown"`: a batch whose state
- * cannot be determined must not offer a control that could transmit.
+ * spend lines may be grouped at all. Only the LABEL crosses to the client —
+ * the verdict's `chains` carry the whole transcription for every family present
+ * (see bank-parse-view.ts's privacy note). Both read-failure branches report
+ * `"unknown"`: a batch whose state cannot be determined must not offer a
+ * control that could transmit.
  *
  * `isNewest` is passed in rather than derived: only the caller knows this batch's
  * position in the lead's newest-first list, and re-reading `listBatchIdsForLead`
@@ -224,7 +227,7 @@ export async function summariseBatchParse(
  * actually hit first.
  *
  * DELIBERATELY NOT MODELLED: the route's 409 `no_money_out` (empty
- * `groupMoneyOut` result). Whether a fully-reconciled batch's money-out lines
+ * `groupCandidates` result). Whether a fully-reconciled batch's spend lines
  * group to zero depends on the actual transaction data, which this function —
  * fed only server-rendered summary props, no DB call — does not have. Giving it
  * that data just to light up a button would mean shipping line-item detail to
@@ -284,7 +287,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const { data: cisRaw } = await svc
     .from("cis_documents")
     .select(
-      "id, upload_token, token_expires_at, submitted_at, consent_at, created_at, utr_encrypted, ni_encrypted",
+      "id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, created_at, utr_encrypted, ni_encrypted",
     )
     .eq("lead_id", id)
     .order("created_at", { ascending: false });
@@ -295,6 +298,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       uploadToken: String(d.upload_token),
       tokenExpiresAt: (d.token_expires_at as string) ?? null,
       submittedAt: (d.submitted_at as string) ?? null,
+      statementsReceivedAt: (d.statements_received_at as string) ?? null,
       consentAt: (d.consent_at as string) ?? null,
       createdAt: (d.created_at as string) ?? null,
       utrProvided: d.utr_encrypted != null,

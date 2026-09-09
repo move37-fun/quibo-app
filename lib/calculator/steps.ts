@@ -24,12 +24,19 @@
 // "declaration" sits BETWEEN "file_help" and "prepare_return": the subbie must confirm the
 // four fixed declaration statements (DeclarationGate) before we prepare the return. Same
 // gating as "prepare_return"; the /api/prepared-return route re-checks the confirmation.
+// "cis" is the CIS statement upload, reached FROM "capture": the monthly payment and
+// deduction statements for the tax year (Rich's page 4). Files only — no UTR/NI/DOB,
+// which components/cis-documents/CisUploadForm.tsx collects on the tokenised link
+// instead — and skippable, like "upload". Note "upload" is the BANK-statement step
+// (Rich's page 5) and keeps that name; renaming it would churn clampStep, resume and
+// every live ?step=upload URL for no behavioural gain.
 export const CALC_STEPS = [
   "input",
   "result",
   "vat",
   "region",
   "capture",
+  "cis",
   "upload",
   "done",
   "file_help",
@@ -44,20 +51,29 @@ export type Step = (typeof CALC_STEPS)[number];
 export const STEP_PARAM = "step";
 
 /**
- * Sub-panes of "prepare_return", in forward order.
+ * The single sub-pane of "prepare_return": the finished return.
  *
- * That one step renders three screens — the SA100 form, then the filing-route
- * choice, then the online box list — and they used to share ONE history entry.
- * So the browser's Back gesture, which is how you go "up" on a phone, left the
- * step entirely and unmounted the form, taking the subbie's name, UTR, NI
- * number, date of birth, address and nine TR2 answers with it. None of that is
- * recoverable by design: `lib/calculator/resume.ts` enforces a no-PII allow-list,
- * so this form deliberately persists nothing. It is also the longest form in the
- * product, and the box list is the screen we explicitly tell the subbie to leave
- * in order to go to HMRC.
+ * That one step renders two screens — the SA100 form, then the finished return —
+ * and they used to share ONE history entry. So the browser's Back gesture, which
+ * is how you go "up" on a phone, left the step entirely and unmounted the form,
+ * taking the subbie's name, UTR, NI number, date of birth, address and nine TR2
+ * answers with it. None of that is recoverable by design:
+ * `lib/calculator/resume.ts` enforces a no-PII allow-list, so this form
+ * deliberately persists nothing. It is also the longest form in the product, and
+ * the finished return is the screen we explicitly tell the subbie to leave in
+ * order to go to HMRC.
  *
- * Giving the two screens PAST the form their own entries makes Back walk
- * boxes → choice → form without unmounting anything.
+ * Giving the screen PAST the form its own entry makes Back walk ready -> form
+ * without unmounting anything.
+ *
+ * WARNING: THIS WAS TWO PANES until 9 Sep 2026 — the filing route was a fork
+ * (choose print-and-post or box-by-box online, then see one of them). Rich's
+ * page 8 of 4 September asks for the opposite: "page with everything in it -
+ * hmrc form with hmrc link + download". So the fork is gone and both routes sit
+ * on one screen, `ReturnReadyView`. A stale pane token in someone's history
+ * narrows to null through `parsePane` and lands them on the form, which is where
+ * an unknown token has always led. Do not reintroduce the fork without taking it
+ * back to Rich.
  *
  * The form itself has no token: it is the step's ground state, so an absent
  * `?pane=` means "the form". That keeps `?step=prepare_return` exactly as
@@ -65,7 +81,7 @@ export const STEP_PARAM = "step";
  * the invariant the trap in .claude/rules/calculator.md exists to protect. A
  * pane is only ever honoured for a step already live in memory.
  */
-export const PREPARE_PANES = ["choice", "boxes"] as const;
+export const PREPARE_PANES = ["ready"] as const;
 
 export type PreparePane = (typeof PREPARE_PANES)[number];
 

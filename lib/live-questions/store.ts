@@ -45,11 +45,53 @@ export interface SaveAnswerInput {
   /** The tax year this answer applies to, e.g. "2025/26". */
   taxYear: string;
   answer: Answer;
+  /**
+   * What the answer was ABOUT — a digest of the group's sorted transaction ids
+   * (see lib/expense-form/scope.ts `scopeDigest(lineKeys(group.lines))`).
+   * Null for a case-level answer (turnover, disposal) that has no group, and
+   * for a caller that does not know. Null re-asks — see that module's
+   * `scopeStillCovers`, and the migration this column was added by
+   * (20260908130000) for the defect it closes.
+   */
+  scopeDigest?: string | null;
+  /** Diagnostic line count matching `scopeDigest`. Never used for a decision. */
+  scopeLineCount?: number | null;
+  /** The expense-form rule version in force when the answer was given, e.g. "3.3". */
+  ruleVersion?: string | null;
 }
 
 export interface LiveQuestionStore {
   /** The current answer to every question asked on this lead — latest wins. */
   listAnswers(leadId: string): Promise<readonly Answer[]>;
+  /**
+   * The recorded scope of each CURRENT answer, keyed by question id — the read
+   * side of the scope columns Task 12/13 added and stamped. `buildExpenseForm`
+   * (lib/expense-form/build.ts) uses this to tell a group-scoped answer that
+   * still covers its group from one a later upload has silently outgrown.
+   *
+   * A SEPARATE METHOD rather than a change to `listAnswers`' return type,
+   * which would break every existing caller for the sake of one. `null` means
+   * the answer predates the scope columns (still re-asks — see
+   * lib/expense-form/scope.ts `scopeStillCovers`); an ABSENT key means no
+   * answer exists at all. Collapsing those two would silently keep the
+   * widening defect alive for every pre-existing row.
+   *
+   * MUST agree with `listAnswers` about which row is "current" per
+   * `(lead_id, question_id)` — same latest-wins ordering
+   * (`answered_at desc, seq desc`) — or an answer could be applied while a
+   * different row's scope is consulted.
+   *
+   * ⚠️ `null` MEANS THE READ FAILED, and every caller must refuse rather than
+   * carry on. It used to log and return an EMPTY MAP, which `splitByScope`
+   * reads as "no scope information about any answer" — i.e. every answer in
+   * scope — so a Supabase blip silently reopened the widening defect for that
+   * render, on the very screen whose figure gets authorised. An empty map is
+   * a legitimate answer ("this lead has no answers"); a failed read is not,
+   * and the two must not share a value.
+   */
+  listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null> | null>;
   saveAnswer(input: SaveAnswerInput): Promise<boolean>;
   /**
    * The original mileage-vs-actuals choice for each of this person's vehicles.
@@ -84,7 +126,17 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
   private vehicles: (Vehicle & { profileId: string })[] = [];
 
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
-    this.answers.push({ ...input, answeredAt: new Date().toISOString() });
+    // Normalise an omitted (undefined) scope field to explicit `null` at write
+    // time, mirroring the Supabase path — an unset field must read back as
+    // null, never as an empty string or as undefined (which a caller could
+    // mistake for "field not present" rather than "no scope given").
+    this.answers.push({
+      ...input,
+      scopeDigest: input.scopeDigest ?? null,
+      scopeLineCount: input.scopeLineCount ?? null,
+      ruleVersion: input.ruleVersion ?? null,
+      answeredAt: new Date().toISOString(),
+    });
     return true;
   }
 
@@ -105,6 +157,26 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
       answers.push(row.answer);
     }
     return answers;
+  }
+
+  // Never returns null: an in-memory walk has no read to fail, so "the scopes
+  // could not be read" is a state this implementation cannot be in.
+  async listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null>> {
+    // SAME walk as listAnswers above (newest-first, first sighting per
+    // question_id) — the two must agree about which row is current, or an
+    // answer could be applied while a different row's scope is consulted.
+    const seen = new Set<string>();
+    const scopes = new Map<string, string | null>();
+    for (let i = this.answers.length - 1; i >= 0; i--) {
+      const row = this.answers[i];
+      if (row.leadId !== leadId) continue;
+      if (seen.has(row.answer.questionId)) continue;
+      seen.add(row.answer.questionId);
+      scopes.set(row.answer.questionId, row.scopeDigest ?? null);
+    }
+    return scopes;
   }
 
   async saveMethodLock(profileId: string, lock: MethodLock): Promise<boolean> {
@@ -195,6 +267,49 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     return answers;
   }
 
+  async listAnswerScopes(
+    leadId: string,
+  ): Promise<ReadonlyMap<string, string | null> | null> {
+    // SAME query shape and SAME ordering as listAnswers above — the two must
+    // resolve "which row is current" identically, or a group's answer could
+    // be applied while a stale (or a different current) row's scope decides
+    // whether it still counts.
+    const { data, error } = await this.client
+      .from("live_question_answers")
+      .select("question_id, scope_digest")
+      .eq("lead_id", leadId)
+      .order("answered_at", { ascending: false })
+      .order("seq", { ascending: false });
+
+    if (error) {
+      console.error(
+        "[live-questions] answer scopes select failed",
+        error.message,
+      );
+      // ⚠️ NULL, NEVER AN EMPTY MAP. An empty map means "this lead has no
+      // answers", which `splitByScope` correctly reads as nothing to filter —
+      // so returning one on a failed read would treat every stored answer as
+      // still in scope and silently reopen the claim-widening defect for that
+      // render. The callers refuse instead (a retry card on the page, a 503 on
+      // the authorise route).
+      return null;
+    }
+
+    // Latest-per-question, same reduction as listAnswers: keep the first
+    // (newest) sighting of each question_id. `scope_digest` reads back as
+    // `null` both for a genuinely case-level answer and for one saved before
+    // these columns existed — `scopeStillCovers` treats both the same way
+    // (re-ask), so no further distinction is made here.
+    const seen = new Set<string>();
+    const scopes = new Map<string, string | null>();
+    for (const row of data ?? []) {
+      if (seen.has(row.question_id)) continue;
+      seen.add(row.question_id);
+      scopes.set(row.question_id, row.scope_digest ?? null);
+    }
+    return scopes;
+  }
+
   async saveAnswer(input: SaveAnswerInput): Promise<boolean> {
     const { error } = await this.client.from("live_question_answers").insert({
       lead_id: input.leadId,
@@ -203,6 +318,15 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       kind: input.answer.kind,
       answer: input.answer,
       tax_year: input.taxYear,
+      // Explicit `null` (never an omitted key or an empty string) when a
+      // caller doesn't know the scope — see the migration
+      // (20260908130000_live_question_answers_scope.sql) for why NULL is the
+      // one value that means "re-ask": an empty string would compare unequal
+      // to every future digest and re-ask forever too, but for a different,
+      // harder-to-spot reason than the defect this column exists to close.
+      scope_digest: input.scopeDigest ?? null,
+      scope_line_count: input.scopeLineCount ?? null,
+      rule_version: input.ruleVersion ?? null,
     });
 
     if (error) {

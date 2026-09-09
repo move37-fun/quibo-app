@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { categoriseGroups } from "@/lib/expense-categorise/categorise";
+import { normaliseNarrative } from "@/lib/expense-categorise/merchant";
+import type { MerchantGroup } from "@/lib/expense-categorise/types";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
-import type { Answer, ConfirmedClaim } from "@/lib/live-questions/types";
+import { applyAnswers } from "@/lib/live-questions/apply";
+import {
+  type Answer,
+  type ConfirmedClaim,
+  questionId,
+} from "@/lib/live-questions/types";
 import { computeExpenseComponents } from "./expenses";
 
 /** A ConfirmedClaim shaped only as far as computeExpenseComponents reads it. */
@@ -524,5 +532,93 @@ describe("missing vehicle costs are apportioned for private use", () => {
     );
     expect(out.missingVehiclePence).toBe(0);
     expect(out.withheld).toContain("vehicle_private_use_not_answered");
+  });
+});
+
+// End-to-end across categorise -> live-questions -> recompute — this is the
+// test that proves Aaron's TWO LIMBS work TOGETHER, not merely that each is
+// individually correct. Card ingestion (already built) turns £500 of card
+// purchases into an ordinary expense at the purchase date; this task's
+// exclusion (card-bill-payment.ts) keeps the bank statement's £500 repayment
+// of that same card out of the total. Landing the exclusion without card
+// ingestion would have turned a possible over-claim into a CERTAIN
+// under-claim — see the module doc on card-bill-payment.ts. Neither half is
+// enough on its own, so the total below has to be exactly £500, never £1,000
+// and never £0.
+describe("a card-bought expense is counted once, across both statements", () => {
+  function group(merchantKey: string, description: string): MerchantGroup {
+    return {
+      merchantKey,
+      exampleDescription: description,
+      lines: [{ date: "2025-06-02", description, moneyOutPence: 50_000 }],
+      totalPence: 50_000,
+    };
+  }
+
+  it("counts a card-bought expense ONCE, not twice", () => {
+    // The bank statement shows a £500 payment settling the card; the card
+    // statement shows the £500 of purchases it settled.
+    const bankKey = normaliseNarrative("BARCLAYCARD PAYMENT");
+    const cardKey = normaliseNarrative("SCREWFIX");
+    const bankGroup = group(bankKey, "BARCLAYCARD PAYMENT");
+    const cardGroup = group(cardKey, "SCREWFIX");
+
+    const categorised = categoriseGroups(
+      [bankGroup, cardGroup],
+      JSON.stringify({
+        assignments: [
+          {
+            // Deliberately a plausible, on-topic answer: the matcher must
+            // override it regardless of what the model said, same as the
+            // deny list's own override test in categorise.test.ts.
+            merchantKey: bankKey,
+            category: "other",
+            confidence: "high",
+            reason: "Card account payment.",
+          },
+          {
+            merchantKey: cardKey,
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        ],
+      }),
+    );
+    expect(categorised.ok).toBe(true);
+    if (!categorised.ok) return;
+
+    // The bank line settling the card is excluded, stated rather than asked —
+    // never a question the customer could confirm their way past.
+    const bankProposal = categorised.value.find(
+      (p) => p.group.merchantKey === bankKey,
+    );
+    expect(bankProposal?.outcome.kind).toBe("never_allowable");
+
+    // The card purchase is an ordinary high-confidence proposal, so the
+    // customer confirms it via the batch sweep — exactly as a real screen
+    // would post.
+    const answers: Answer[] = [
+      {
+        questionId: questionId("confirm_batch", cardKey),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+    ];
+
+    const applied: AppliedAnswers = applyAnswers(categorised.value, answers);
+    expect(applied.confirmed).toHaveLength(1);
+    expect(applied.excluded).toHaveLength(1);
+    expect(applied.excluded[0]?.reason).toBe(
+      "Never allowable (barclaycard repayment).",
+    );
+
+    const out = computeExpenseComponents(applied, [], "2025/26", 12);
+
+    // Total spend is £500, not £1,000 — the bank repayment never reaches
+    // confirmedClaimsPence, and the card purchase reaches it exactly once.
+    expect(out.confirmedClaimsPence).toBe(50_000);
+    expect(out.totalPence).toBe(50_000);
   });
 });

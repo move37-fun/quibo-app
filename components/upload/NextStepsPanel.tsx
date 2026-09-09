@@ -27,11 +27,14 @@
  * we hand you your completed return to file with HMRC" — if this drifts from those, this
  * is the wording to fix, not theirs.
  *
- * A BUTTON, NOT A LINK TO /signup. Their account already exists — created at lead intake
- * (see lib/auth/customer-account.ts) — and the address is one we already hold, so there
- * is nothing for them to type. Pressing this calls POST /api/upload/sign-in-link, which
- * emails a fresh magic link to that address on demand (a link minted at intake would be
- * dead — Supabase magic links expire in about an hour, and subbies reply in days).
+ * A BUTTON, NOT A LINK TO /signup. Their account already exists — created by whichever
+ * path captured them: the Facebook lead-form intake (lib/lead-form/intake.ts) or, since
+ * 7 Sep 2026, the calculator's own web capture (lib/leads/provision.ts, from
+ * app/api/leads). Both go through lib/auth/customer-account.ts. The address is one we
+ * already hold, so there is nothing for them to type. Pressing this calls POST
+ * /api/upload/sign-in-link, which emails a fresh magic link to that address on demand
+ * (a link minted at intake or capture would be dead — Supabase magic links expire in
+ * about an hour, and subbies reply in days).
  *
  * THE JUNK-FOLDER SENTENCE IS LOAD-BEARING, NOT POLITENESS. Quibo's auth mail passes SPF,
  * DKIM and DMARC and Outlook still junks it (SCL 5) — rewriting the content did not move
@@ -64,6 +67,14 @@ import { formatGBP } from "@/lib/format";
 // (nullable — an unknown token or a lead with no email on file gets the same
 // non-distinguishing { ok: true, maskedEmail: null } shape, by design, so this
 // state has to render sensibly with nothing to show).
+//
+// ⚠️ A SECOND COPY EXISTS: `SignInLinkState` in
+// components/calculator/steps/DoneStep.tsx, which points back here. Same route, same
+// outcomes — so if you change this union, or the copy for any of these states, or the
+// `rate_limited`-before-`!ok` branch order in the fetch below (load-bearing: the cap
+// clears itself within the hour and a generic failure would send someone to support),
+// change it there too. Kept as two copies on purpose; extracting a shared module was
+// reviewed and declined.
 type SendState =
   | { kind: "idle" }
   | { kind: "sending" }
