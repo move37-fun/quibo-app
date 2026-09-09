@@ -92,9 +92,19 @@ const listMethodLocks = vi.fn(
 const listVehicles = vi.fn(
   async (_profileId: string): Promise<Vehicle[]> => [],
 );
+/**
+ * The overview counts questions over SCOPE-FILTERED answers, exactly as the
+ * questions page does, so it reads this too. Empty by default (no answer here
+ * is group-scoped); `null` would mean a failed read, which the page refuses.
+ */
+const listAnswerScopes = vi.fn(
+  async (_leadId: string): Promise<ReadonlyMap<string, string | null> | null> =>
+    new Map(),
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: (leadId: string) => listAnswers(leadId),
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
     listMethodLocks: (profileId: string) => listMethodLocks(profileId),
     listVehicles: (profileId: string) => listVehicles(profileId),
   }),
@@ -115,6 +125,7 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
 }));
 
 import { asProposal } from "@/lib/expense-categorise/types";
+import { scopeDigest } from "@/lib/expense-form/scope";
 import DashboardPage from "./page";
 
 const proposal = asProposal({
@@ -148,6 +159,7 @@ beforeEach(() => {
     },
   ]);
   listAnswers.mockReset().mockResolvedValue([]);
+  listAnswerScopes.mockReset().mockResolvedValue(new Map());
   listMethodLocks.mockReset().mockResolvedValue([]);
   listVehicles.mockReset().mockResolvedValue([]);
   loadCaseProposals.mockReset();
@@ -377,6 +389,76 @@ describe("/dashboard", () => {
         .getByRole("link", { name: /check my figure/i })
         .getAttribute("href"),
     ).toBe("/dashboard/questions?case=lead-1");
+  });
+
+  it("still counts a group whose answer a later upload has outgrown", async () => {
+    // ⚠️ THE TWO SCREENS MUST NOT DISAGREE, and this card is the ONLY route
+    // into /dashboard/questions. That page drops any answer a later upload has
+    // outgrown before counting, so counting here over the raw list would say
+    // "ready to check" (nothing outstanding) while the questions page re-asked
+    // the widened group — with no link to reach it.
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "confirm_batch:screwfix",
+        kind: "confirm_batch",
+        accepted: true,
+        category: null,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ]);
+    // Recorded about a line that is NOT in `proposal`'s current group.
+    listAnswerScopes.mockResolvedValue(
+      new Map([["confirm_batch:screwfix", scopeDigest(["an-older-line"])]]),
+    );
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    // One question waiting — the re-asked group — rather than "ready to check".
+    expect(screen.getByText(/1 question waiting for you/i)).toBeTruthy();
+    expect(screen.queryByText(/ready to check/i)).toBeNull();
+  });
+
+  it("refuses with a retry card when the answer scopes cannot be read", async () => {
+    // `null` is a failed read, not "no answer has a scope": counting every
+    // answer as current is what would offer a figure covering spend the
+    // customer has never seen.
+    listAnswerScopes.mockResolvedValue(null);
+    loadCaseProposals.mockResolvedValue({
+      kind: "ready",
+      proposals: [proposal],
+      missingMerchantKeys: [],
+    });
+
+    const element = await DashboardPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+
+    expect(screen.getByText(/can.t load your case right now/i)).toBeTruthy();
   });
 
   it("surfaces missingMerchantKeys above the overview rather than dropping them", async () => {

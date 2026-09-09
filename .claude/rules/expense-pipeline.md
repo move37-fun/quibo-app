@@ -261,7 +261,10 @@ feeds a derivation, and `buildExpenseForm` takes an already-filtered list plus t
 for its "you previously said…" suggestions. **One surface deliberately does not filter:**
 `POST /api/dashboard/answers`, which rebuilds the form purely to judge the JUST-POSTED answer's
 own visibility — filtering there would bucket that answer with the group's stale ones and refuse
-a legitimate save. And **`listAnswerScopes` returns `null` for a failed read, never an empty
+a legitimate save. **`app/dashboard/page.tsx` filters too**, because its "N questions waiting"
+count must match the questions page's and that card is the only route into it — counting the raw
+list there would say "ready to check" while the questions page re-asked a widened group, with no
+link to reach it. And **`listAnswerScopes` returns `null` for a failed read, never an empty
 map** (an empty map means "no answer has a scope", i.e. nothing to filter): the page renders its
 retry card, the authorise route 503s `answer_scopes_unavailable`.
 
