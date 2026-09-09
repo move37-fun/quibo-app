@@ -655,6 +655,8 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 7 | The "optional" expenses field silently removes the filing branch | **No — undecided** |
 | 8 | `needs_review` unreachable | **Yes — documented** |
 | 9 | Car allowance outside every second-check rule | **Yes — by construction** |
+| 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided** |
+| 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
 
 ### Finding 1 — £90k: a dead end, two contradictory messages, and one ungated door
 
@@ -796,6 +798,55 @@ default, and a defaulted expense figure has no business on a signed return. **Th
 what nobody decided** — and the same redesign cut the strapline that used to tell people on that
 screen that everything else is a trade average, so the honesty now rests entirely on the range
 copy. Most likely way a real customer loses the filing flow without ever knowing it existed.
+
+### Finding 10 — the done screen tells a subbie nothing about their documents
+
+⛔ **First, kill the tempting wrong version of this.** The pipeline does **not** depend on the
+customer's browser. `kickOffStatementPipeline` is **awaited inside the upload route** — *"Awaited
+so the Worker isn't torn down mid-request… a bare fire-and-forget fetch can be discarded before it
+is even dispatched"* — and every later hop is a server-to-server POST carrying a `hop` counter.
+Closing the tab changes nothing. **Do not build a "keep this tab open" warning or a parse
+animation.**
+
+The real gap: `CaseProgress` — three stages, *"We're waiting for your documents"* → *"We've got
+your documents"* → *"We're going through your statements"* — is mounted on **`/upload/[token]` and
+`/dashboard/questions` only**. It is **not** on the calculator's done screen, which is exactly
+where a subbie who has just uploaded 24 files lands. The person most likely to want reassurance is
+the one shown none.
+
+⚠️ **The three-stage coarseness is deliberate and should stay.** *"Every one has to be backed by an
+artefact we can point at, and a stage we cannot evidence is a stage we would end up guessing"*, and
+it is monotone by construction so a refresh can never appear to go backwards. No timeframe is
+promised anywhere, because `CASE_RESPONSE_TIME` is null until Aaron sets one. A per-file progress
+bar would promise precision we cannot evidence and a speed nobody has agreed.
+
+**So the fix is to mount the component that already exists, not to design a new one.** Raised by
+Gabriel while testing, 9 Sep 2026.
+
+### Finding 11 — the pipeline stalled mid-batch, and nothing surfaced it to the tester
+
+Observed on the first real staging run, 9 Sep 2026, batch `d9649dea` (lead `a8d43a3a`):
+**14 of 24 files parsed, every one `reconciled`, then nothing.** 14 steps all `succeeded`, zero
+`claimed` in flight, no new step after 2 minutes. It stopped at index 14 — the files array is bank
+0–11 then card 12–23, so it worked in index order and quit after the second card file.
+
+**Ruled out:** the hop ceiling (27), the per-lead daily batch cap (3, this was 1), the daily step
+cap (300, this was 14), and parse failure (all 14 succeeded and reconciled).
+
+**Remaining causes, all three of which log *and* alert ops** via `notifyOpsPipelineStalled`:
+`kickoff_failed` (dispatched and refused), `kickoff_threw` (never reached the route), or
+`hop_not_scheduled` (accepted but `waitUntil` dropped). Distinguishing them needs the Worker log,
+and Cloudflare's are ephemeral without Logpush — **so run `npx wrangler tail --env preview` before
+the next upload if you want to catch it live.**
+
+⚠️ **Two things this exposes beyond the stall itself.** The pipeline **never retries, by design**,
+so a dropped hop ends the run permanently — correct, but it means a stall is invisible until
+someone looks. And **the tester had no way to tell**: every screen said the upload succeeded, which
+is the precise scenario those ops alerts exist for. Check whether `OPS_ALERT_NUMBER` is set on
+staging; unset, the alert is a silent no-op and the only trace is a `console.error`.
+
+**Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
+the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.
 
 ### Finding 8 — `needs_review` is unreachable
 
