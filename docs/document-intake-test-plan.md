@@ -290,7 +290,8 @@ subsets.
 | A2c | Expenses **13626**, CIS **8400**, materials **0**, assets blank → resubmit | A fresh result. ⚠️ **Expenses must be non-blank or steps A8–A12 will not exist at all** — §9 finding 7 |
 | A3 | Continue | No VAT screen (grossed-up £42,000 < £90,000) and no region screen — the calculator no longer asks region, so `calc_region_gate` cannot fire here |
 | A4 | Capture the lead with a fresh alias | Lead saved; account provisioned; upload token minted. **No email sent and no session minted** at capture |
-| A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*; `cis_documents.statements_received_at` stamped; `submitted_at` **untouched**, so the emailed link stays open |
+| A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*. Stamps `statements_received_at` **only**; `submitted_at` stays NULL and the token is **not** spent — see below |
+| A5b | Now open the emailed `/upload/[token]` link | ⚠️ **It must still show the live CIS form**, not *"Thanks — we've already got your documents"*. `resolveToken` reads a non-null `submitted_at` as **used**, so if A5 had stamped that column it would have burnt the link the subbie still needs for their identity details. Seeing "already got" here means A5 stamped the wrong column |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
 | A7 | Wait for the auto pipeline | Parse then categorise, no operator click. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
@@ -302,6 +303,30 @@ subsets.
 | A13 | Sign in via `/api/upload/sign-in-link`, open `/dashboard` | The case is listed |
 | A14 | `/dashboard/questions` | Cards, plus the runner below them for what cards cannot ask |
 | A15 | Answer everything, authorise | See §6 for the exact boundary figures |
+
+### Why A5 and A5b are two steps: two doors, two columns
+
+CIS documents arrive through **two** doors, and each marks its arrival in a **different column**.
+Confusing them is what A5b exists to catch.
+
+| Door | Takes | Token | Column stamped |
+| --- | --- | --- | --- |
+| The calculator's `"cis"` step (**A5**) | **Files only**, no identity | **not** claimed | `statements_received_at` |
+| The tokenised `/upload/[token]` page | Files **+ identity** (UTR, NI, name, DOB, address) | **claimed — single use** | `submitted_at` |
+
+`resolveToken` treats a non-null `submitted_at` as **`"used"`**, and the page then shows
+*"Thanks — we've already got your documents"* and takes no further identity submission. So if the
+calculator's step stamped `submitted_at`, uploading statements mid-journey would **instantly burn
+the emailed link** — and that link is the only route for the identity details we still need.
+Stamping `statements_received_at` instead keeps it live for the half it is actually for.
+
+⚠️ **Any "did they send documents?" check must read BOTH columns.** Reading `submitted_at` alone
+would tell a subbie who had just uploaded twelve statements that we were still awaiting them. Four
+readers depend on this and must move together.
+
+⚠️ **The bank half of that page is separately repeatable** — `findLeadForUnexpiredToken`
+deliberately consults `token_expires_at` and `revoked_at` but **not** `submitted_at`, so
+single-use is a property of the **CIS** half only. That is what case B13 proves.
 
 ⚠️ **Deadlines are config, not prose:** paper **31 October 2026**, online **31 January 2027**. If
 the page shows different dates, that is a bug in the page, not in this plan.
@@ -544,8 +569,8 @@ checking it against an expectation.
 [ ] 0.4 caps understood · [ ] 0.5 fresh alias
 
 **Walk A** — [ ] A1 [ ] A2 (**2800, monthly + net**) [ ] A2b [ ] A2c (**expenses**) [ ] A3 [ ] A4
-[ ] A5 [ ] A6 [ ] A6b [ ] A7 [ ] A8 [ ] A9 [ ] A10 [ ] A11 (**11 pages, not 13**) [ ] A12 [ ] A13
-[ ] A14 [ ] A15
+[ ] A5 [ ] A5b (**link still live**) [ ] A6 [ ] A6b [ ] A7 [ ] A8 [ ] A9 [ ] A10
+[ ] A11 (**11 pages, not 13**) [ ] A12 [ ] A13 [ ] A14 [ ] A15
 
 **Walk B** — [ ] B1 [ ] B2 [ ] B3 [ ] B4 [ ] B5 [ ] B6 [ ] B7 [ ] B8 (**order**) [ ] B9 [ ] B10
 [ ] B11 [ ] B12 [ ] B13 [ ] B14 [ ] B15 [ ] B16 [ ] B17
