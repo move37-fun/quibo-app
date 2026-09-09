@@ -114,6 +114,23 @@ describe("CaptureStep", () => {
     }
   });
 
+  /**
+   * Guards the rule stated in TextField's own doc: a placeholder is a FORMAT EXAMPLE,
+   * never the field's name. The label has to survive the customer typing into the box,
+   * so a placeholder that merely repeats the label is the defect — and it is exactly
+   * what a later "add missing placeholders" pass would reintroduce. Asserting the
+   * shape (an "e.g." example that is not the label) rather than the exact strings
+   * leaves the copy free to change without breaking this.
+   */
+  it("gives every input a format-example placeholder, never its label", () => {
+    renderStep();
+    for (const text of ["Full name", "Mobile number", "Email"]) {
+      const placeholder = labelled(text)?.getAttribute("placeholder");
+      expect(placeholder).toMatch(/^e\.g\. /);
+      expect(placeholder?.toLowerCase()).not.toContain(text.toLowerCase());
+    }
+  });
+
   it("asks the Other calculator for a trade, and no one else", () => {
     const other = getTradeById("other");
     if (!other)
