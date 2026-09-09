@@ -291,7 +291,7 @@ subsets.
 | A3 | Continue | No VAT screen (grossed-up £42,000 < £90,000) and no region screen — the calculator no longer asks region, so `calc_region_gate` cannot fire here |
 | A4 | Capture the lead with a fresh alias | Lead saved; account provisioned; upload token minted. **No email sent and no session minted** at capture |
 | A5 | `cis` step — upload the **12 CIS PDFs** | *"Statements received"*. Stamps `statements_received_at` **only**; `submitted_at` stays NULL and the token is **not** spent — see below |
-| A5b | Now open the emailed `/upload/[token]` link | ⚠️ **It must still show the live CIS form**, not *"Thanks — we've already got your documents"*. `resolveToken` reads a non-null `submitted_at` as **used**, so if A5 had stamped that column it would have burnt the link the subbie still needs for their identity details. Seeing "already got" here means A5 stamped the wrong column |
+| A5b | Read the token from Supabase (query below) and open `/upload/<token>` | ⚠️ **It must still show the live CIS form**, not *"Thanks — we've already got your documents"*. `resolveToken` reads a non-null `submitted_at` as **used**, so if A5 had stamped that column it would have burnt the door the subbie still needs for their identity details |
 | A6 | `upload` step — upload the **12 bank PDFs** | 201; one `bank_statement_uploads` row; `file_count` 12; `session_id` **set** (calculator door) |
 | A6b | Same step, second drop zone — upload the **12 card PDFs** | Accepted into the **same batch**; card files carry `sourceType: "credit_card"`. There is **no separate credit-card table** |
 | A7 | Wait for the auto pipeline | Parse then categorise, no operator click. Verify against §1.1: 95 transactions, £33,600 credits, £31,936 debits |
@@ -303,6 +303,38 @@ subsets.
 | A13 | Sign in via `/api/upload/sign-in-link`, open `/dashboard` | The case is listed |
 | A14 | `/dashboard/questions` | Cards, plus the runner below them for what cards cannot ask |
 | A15 | Answer everything, authorise | See §6 for the exact boundary figures |
+
+### Where the upload token actually comes from
+
+⛔ **A web-captured subbie NEVER SEES a `/upload/[token]` URL.** Capture mints the token and
+returns it to the browser, but the calculator holds it **in memory only** and uses it for one
+thing: authenticating the `/api/upload/sign-in-link` request. `resume.ts`'s allow-list keeps it out
+of `sessionStorage` deliberately — it is a credential — so a reload loses it and the done screen
+simply draws no sign-in button. **The done screen offers a sign-in link, not an upload link.** The
+`/upload/[token]` page is reached by the **WhatsApp / lead-form** path, which does send it, or by
+**ops minting one**.
+
+⚠️ **Do NOT mint a fresh link to get one — it invalidates the A5b check.** The admin "upload link"
+button and `POST /api/cis-documents/link` both call `createUploadLink`, which **inserts a new
+`cis_documents` row with a new token** each time. Door 4 attaches statements to the **most recent
+live row**, so a link minted *after* A5 is a brand-new empty row whose `submitted_at` is NULL for
+the trivial reason that nothing was ever submitted against it. A5b would pass while proving
+nothing.
+
+**Read the token capture already minted** — on staging that is the **quibo-test** project:
+
+```sql
+select id, email, created_at from leads order by created_at desc limit 5;
+```
+
+```sql
+select upload_token, submitted_at, statements_received_at, token_expires_at, created_at
+from cis_documents where lead_id = 'THE-LEAD-UUID' order by created_at desc;
+```
+
+Expect **one** row after A5, with `statements_received_at` **set** and `submitted_at` **NULL**.
+More than one row means a link was minted somewhere and the statements may be on the other one.
+Then open `https://staging.quibo.co.uk/upload/<upload_token>`.
 
 ### Why A5 and A5b are two steps: two doors, two columns
 
@@ -317,7 +349,7 @@ Confusing them is what A5b exists to catch.
 `resolveToken` treats a non-null `submitted_at` as **`"used"`**, and the page then shows
 *"Thanks — we've already got your documents"* and takes no further identity submission. So if the
 calculator's step stamped `submitted_at`, uploading statements mid-journey would **instantly burn
-the emailed link** — and that link is the only route for the identity details we still need.
+the tokenised link** — and that link is the only route for the identity details we still need.
 Stamping `statements_received_at` instead keeps it live for the half it is actually for.
 
 ⚠️ **Any "did they send documents?" check must read BOTH columns.** Reading `submitted_at` alone
