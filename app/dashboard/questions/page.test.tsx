@@ -98,11 +98,20 @@ const listMethodLocks = vi.fn(
 const listVehicles = vi.fn(
   async (_profileId: string): Promise<Vehicle[]> => [],
 );
+// Resolution 1: the page now also reads answer scopes for `buildExpenseForm`.
+// Empty by default — every stored answer treated as in-scope, the pre-scope
+// behaviour, which is fine for every fixture here since none of them exercise
+// the stale-scope path (that's covered directly in ExpenseCardView.test.tsx).
+const listAnswerScopes = vi.fn(
+  async (_leadId: string): Promise<ReadonlyMap<string, string | null>> =>
+    new Map(),
+);
 vi.mock("@/lib/live-questions/store", () => ({
   getLiveQuestionStore: () => ({
     listAnswers: (leadId: string) => listAnswers(leadId),
     listMethodLocks: (profileId: string) => listMethodLocks(profileId),
     listVehicles: (profileId: string) => listVehicles(profileId),
+    listAnswerScopes: (leadId: string) => listAnswerScopes(leadId),
   }),
 }));
 
@@ -127,18 +136,29 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
   }),
 }));
 
-// Renders the questions it was actually handed, rather than swallowing them
-// like the earlier `() => null` stand-in — the "ready" tests below need to
-// see WHICH questions reached the runner, not just that something did.
+// `ChangeAnswerPanel` still imports `SingleQuestion`/`PreviousAnswer` from
+// here for back-editing (Task 14 did not remove QuestionRunner) — kept as a
+// bare stand-in so that import resolves. No test in this file opens an edit
+// panel far enough to render either one; ChangeAnswerPanel.test.tsx covers
+// that surface directly.
 vi.mock("@/components/dashboard/QuestionRunner", () => ({
-  LiveQuestionsFlow: ({
-    initialQuestions,
+  SingleQuestion: () => null,
+  PreviousAnswer: () => null,
+}));
+
+// Task 14 replaced the per-question runner with the card-based
+// ExpenseFormPage. Rendered here as its card ids, rather than swallowed like
+// an earlier `() => null` stand-in — the "ready" tests below need to see
+// WHICH cards reached the page, not just that something did.
+vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
+  ExpenseFormPage: ({
+    form,
   }: {
-    initialQuestions: readonly { id: string }[];
+    form: { cards: readonly { id: string }[] };
   }) => (
     <ul data-testid="questions">
-      {initialQuestions.map((q) => (
-        <li key={q.id}>{q.id}</li>
+      {form.cards.map((c) => (
+        <li key={c.id}>{c.id}</li>
       ))}
     </ul>
   ),
@@ -183,6 +203,7 @@ beforeEach(() => {
   listAnswers.mockReset().mockResolvedValue([]);
   listMethodLocks.mockReset().mockResolvedValue([]);
   listVehicles.mockReset().mockResolvedValue([]);
+  listAnswerScopes.mockReset().mockResolvedValue(new Map());
   loadCaseProposals.mockReset();
   // Back to "not authorised" — every case here but the one asserting the guard.
   latestForLead.mockReset().mockResolvedValue(null);
@@ -265,13 +286,15 @@ describe("/dashboard/questions", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // The runner renders, with exactly the four unconditional questions the
-    // overview counted.
+    // The card-based page renders. With zero proposals the only card
+    // `buildExpenseForm` ever produces unconditionally is "Anything else?" —
+    // turnover/CIS-materials/disposal/vehicle-roster are old-style Questions
+    // with no CardField equivalent yet (page.tsx's own module doc), so they no
+    // longer show up in what reaches this page, even though `buildQuestions`
+    // (and therefore this branch's `questions.length > 0` gate) still counts
+    // them as outstanding.
     const asked = screen.getByTestId("questions");
-    expect(asked.textContent).toContain("turnover_declared");
-    expect(asked.textContent).toContain("cis_materials_declared");
-    expect(asked.textContent).toContain("disposal_proceeds");
-    expect(asked.textContent).toContain("vehicle_roster");
+    expect(asked.textContent).toContain("additional_expenses");
     // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
     expect(
       screen.getByText(/we.re going through your statements/i),
@@ -334,10 +357,11 @@ describe("/dashboard/questions", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    // confirm_batch (high confidence) keyed on the merchant, per buildQuestions.
-    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
-    // Plus an unconditional case-level question — proposals don't gate it.
-    expect(screen.getByText("turnover_declared")).toBeTruthy();
+    // A real card for the merchant group, keyed on its merchantKey — the
+    // card-based page's equivalent of the old per-merchant Question.
+    expect(screen.getByText("screwfix")).toBeTruthy();
+    // Plus the "Anything else?" card, always present.
+    expect(screen.getByText("additional_expenses")).toBeTruthy();
     // No unusable rows this time, so no notice.
     expect(screen.queryByText(/couldn.t place/i)).toBeNull();
   });
@@ -358,7 +382,7 @@ describe("/dashboard/questions", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText("confirm_batch:screwfix")).toBeTruthy();
+    expect(screen.getByText("screwfix")).toBeTruthy();
     // "businesses", not "payments": one entry is a merchant GROUP, which may hold
     // any number of transactions — see MissingMerchantsNotice.
     expect(screen.getByText(/couldn.t place 2 businesses/i)).toBeTruthy();

@@ -1,7 +1,7 @@
 /**
- * Live-questions runner — the screen that actually asks the outstanding
- * questions for one case, and hands each answer to LiveQuestionsFlow to
- * persist via POST /api/dashboard/answers.
+ * The customer's page of cards — the screen that shows the outstanding
+ * questions for one case as Rich's cards, and hands each answer to
+ * ExpenseFormPage to persist via POST /api/dashboard/answers.
  *
  * Session/case resolution mirrors app/dashboard/page.tsx exactly (same flag,
  * same `?case=` re-check discipline): a request for a `case` this session's
@@ -9,13 +9,26 @@
  * treated as no case selected, which sends the customer back to /dashboard to
  * pick one via AdoptionInterstitial. This page adds no second case-picking UI
  * of its own.
+ *
+ * ⚠️ Task 14 swapped the old one-question-at-a-time `LiveQuestionsFlow` for
+ * `ExpenseFormPage` here, but did NOT remove `QuestionRunner`/`LiveQuestionsFlow`
+ * — `ChangeAnswerPanel` below still uses its `SingleQuestion` renderer for
+ * back-editing on the all-answered branch. `buildExpenseForm`'s cards cover
+ * every per-merchant and per-vehicle question plus "Anything else?", but NOT
+ * `turnover_declared` / `cis_materials_declared` / `disposal_proceeds` —
+ * those stay old-style `Question`s with no `CardField` equivalent yet, so a
+ * brand-new case with any of them still outstanding has no way to answer them
+ * from THIS page while `questions.length > 0`. Known, and flagged in the task
+ * report rather than silently shipped — fixing it means teaching
+ * `buildExpenseForm` three new case-level fields, which is out of this task's
+ * file list.
  */
 
 import { notFound, redirect } from "next/navigation";
 import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
+import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
-import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isBillingEligible } from "@/config/billing";
@@ -30,6 +43,7 @@ import { getPaymentStore } from "@/lib/billing/store";
 // upload link ("We're going through your statements") — reused here rather
 // than writing new copy, per Task 13.
 import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { buildExpenseForm } from "@/lib/expense-form/build";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -104,11 +118,20 @@ export default async function QuestionsPage({
   // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
   // rule follows the vehicle across tax years, so both are keyed on profile.id
   // while the answers are keyed on this lead.
+  //
+  // ⚠️ RESOLUTION 1. `answerScopes` is fetched here and threaded into
+  // `buildExpenseForm` below — without it, every stored answer is treated as
+  // in-scope regardless of what the group looks like now, which is the exact
+  // defect the scope mechanism (lib/expense-form/scope.ts) exists to close: a
+  // second statement upload adding lines to an already-answered merchant group
+  // would let a stale "All for work" silently cover spend the customer has
+  // never seen.
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles] = await Promise.all([
+  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
     store.listMethodLocks(profile.id),
     store.listVehicles(profile.id),
+    store.listAnswerScopes(selectedCase.leadId),
   ]);
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
@@ -354,9 +377,16 @@ export default async function QuestionsPage({
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}
       >
-        <LiveQuestionsFlow
+        <ExpenseFormPage
           leadId={selectedCase.leadId}
-          initialQuestions={questions}
+          form={buildExpenseForm({
+            proposals,
+            answers,
+            locks,
+            knownVehicles,
+            taxYear: selectedCase.taxYear ?? "",
+            answerScopes,
+          })}
         />
       </StatementOpenerProvider>
     </main>

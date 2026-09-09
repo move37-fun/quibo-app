@@ -1,0 +1,650 @@
+"use client";
+
+/**
+ * One of Rich's cards: title, the amount found, per-field questions, and the
+ * status line that says what (if anything) is currently claimed.
+ *
+ * PRESENTATIONAL PLUS ONE JOB: turning a raw control value into the
+ * `CardAnswerValue` this card renders back (via `onChange`, purely local —
+ * feeds `visibleCardFields` so a reveal like "How much was for work?" is
+ * instant) and into the `AnswerDraft` the server actually stores (via
+ * `onSave`, fired once a control settles on a real value). It owns no
+ * persistence itself — `ExpenseFormPage` supplies both callbacks and is the
+ * one place that POSTs and calls `router.refresh()`.
+ *
+ * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
+ * rule); nothing here needs it directly since every control below is a plain
+ * shadcn primitive.
+ */
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import type { VehicleFinanceType } from "@/config/capital-allowances";
+import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
+import { visibleCardFields } from "@/lib/expense-form/fields";
+import {
+  asWorkUsePercent,
+  type WorkUsePercent,
+} from "@/lib/expense-form/percent";
+import type {
+  CardAnswerValue,
+  CardField,
+  ExpenseCard,
+} from "@/lib/expense-form/types";
+import type { AnswerDraft } from "@/lib/live-questions/types";
+import { parseAmountToPence } from "@/lib/statement-parse/money";
+import { cn } from "@/lib/utils";
+import { GroupLines } from "./GroupLines";
+
+export interface ExpenseCardViewProps {
+  card: ExpenseCard;
+  /**
+   * This card's LOCAL draft, by field id — seeded from each field's saved
+   * `answer` and updated as the subbie interacts, so `visibleCardFields` can
+   * react before anything has actually saved.
+   */
+  values: ReadonlyMap<string, CardAnswerValue>;
+  /** Record a field's value locally (or clear it, on `null`). Never saves. */
+  onChange: (fieldId: string, value: CardAnswerValue | null) => void;
+  /** Persist one field's answer. The caller owns the POST and the refresh. */
+  onSave: (draft: AnswerDraft) => void;
+}
+
+/**
+ * A native `<select>`, styled to match `Input` — same reasoning as
+ * `QuestionRunner`'s own `nativeSelectClass`: Base UI's `Select` positions
+ * itself through Floating UI, which needs real layout measurements jsdom does
+ * not provide, making it the flakiest thing to test on this page.
+ */
+const nativeSelectClass = cn(
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
+);
+
+/**
+ * `questionId` is always `${kind}:${key}` (lib/live-questions/types.ts
+ * `questionId`) for every field this reads a key off — the merchant key or
+ * vehicle id is everything after the first colon.
+ */
+function keyFromQuestionId(id: string): string {
+  return id.slice(id.indexOf(":") + 1);
+}
+
+/** Rich's vehicle-arrangement choices → the `VehicleFinanceType` the server stores. */
+const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
+  string,
+  VehicleFinanceType | undefined
+> = {
+  hp_or_finance: "hire_purchase",
+  bought_outright: "outright",
+  ordinary_rental: "lease",
+  other_or_not_sure: "not_sure",
+};
+
+/**
+ * A choice control's raw value → the `AnswerDraft` to save, or `null` when
+ * nothing should be saved.
+ *
+ * `null` covers three genuinely different cases, all safe in the same
+ * direction (leave the question outstanding rather than invent a claim):
+ * a client-only toggle (`field.questionId === null`, e.g. `works_from_home`);
+ * the empty placeholder on `vehicle_arrangement`; and "not sure" on any of
+ * the confirm-style fields — `priorAnswersForGroup`'s own read-back table
+ * (lib/expense-form/build.ts) only ever reconstructs none/some/all from a
+ * stored `confirm_group`, so there is no fourth stored state a "not sure"
+ * answer could round-trip through.
+ */
+function choiceAnswerDraft(
+  card: ExpenseCard,
+  field: CardField,
+  rawValue: string,
+): AnswerDraft | null {
+  if (field.questionId === null) return null;
+  if (rawValue === "" || rawValue === "not_sure") return null;
+
+  if (field.id === "vehicle_kind") {
+    // Simplified deliberately: this control only ever reaches a vehicle card
+    // once vehicle evidence exists, and naming a NEW vehicle really needs a
+    // customer-typed label (see QuestionRunner's `VehicleRosterQuestion`) —
+    // out of scope for a single select. "Van"/"Car" is a neutral, truthful
+    // placeholder rather than an invented customer word; labels are a
+    // correctable human handle, never append-only (method-lock.ts).
+    const kind = rawValue as "car" | "van";
+    return {
+      questionId: field.questionId,
+      kind: "vehicle_roster",
+      vehicles: [{ id: null, label: kind === "van" ? "Van" : "Car", kind }],
+    };
+  }
+
+  if (field.id === "vehicle_arrangement") {
+    const financeType = VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE[rawValue];
+    if (!financeType) return null;
+    return {
+      questionId: field.questionId,
+      kind: "vehicle_finance_type",
+      vehicleId: keyFromQuestionId(field.questionId),
+      financeType,
+    };
+  }
+
+  // The uniform mapping for every confirm_group-backed choice field
+  // (business_use, qualifying_clothing, service, overnight_work): "none"/"no"
+  // decline the group, everything else (including accountancy's
+  // category-only options, which have no decline state at all) accepts it.
+  return {
+    questionId: field.questionId,
+    kind: "confirm_group",
+    accepted: rawValue !== "none" && rawValue !== "no",
+    category: card.claimCategory,
+  };
+}
+
+/** A work-use draft for the field's own questionId — apportionment or per-vehicle. */
+function workUsePercentAnswerDraft(
+  questionId: string,
+  percent: WorkUsePercent,
+): AnswerDraft {
+  if (questionId.startsWith("vehicle_private_use:")) {
+    return {
+      questionId,
+      kind: "vehicle_work_use",
+      vehicleId: keyFromQuestionId(questionId),
+      workUsePercent: percent,
+    };
+  }
+  return {
+    questionId,
+    kind: "apportionment_work_use",
+    merchantKey: keyFromQuestionId(questionId),
+    workUsePercent: percent,
+  };
+}
+
+/** What a group-scoped suggestion says, for the "you previously said…" banner. */
+function describeSuggestion(field: CardField, value: CardAnswerValue): string {
+  switch (value.kind) {
+    case "choice":
+      return (
+        field.options?.find((o) => o.value === value.value)?.label ??
+        value.value
+      );
+    case "money":
+      return formatPence(value.pence);
+    case "work_use_percent":
+      return `${value.percent}% for work`;
+    default:
+      return "an earlier answer";
+  }
+}
+
+function ChoiceControl({
+  id,
+  card,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  card: ExpenseCard;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const current = value?.kind === "choice" ? value.value : "";
+  // Some option lists (vehicleArrangement) already lead with their own blank
+  // placeholder ("Choose, or leave for checking") — adding a second one here
+  // would just be a duplicate empty row.
+  const hasOwnPlaceholder = field.options?.[0]?.value === "";
+
+  return (
+    <select
+      id={id}
+      className={nativeSelectClass}
+      value={current}
+      onChange={(e) => {
+        const raw = e.target.value;
+        onChange(raw === "" ? null : { kind: "choice", value: raw });
+        const draft = choiceAnswerDraft(card, field, raw);
+        if (draft) onSave(draft);
+      }}
+    >
+      {hasOwnPlaceholder ? null : (
+        <option value="" disabled>
+          Choose one
+        </option>
+      )}
+      {field.options?.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function MoneyControl({
+  id,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  // Local text, decoupled from the parsed value, so a mid-typing state like
+  // "12." doesn't get clobbered by round-tripping through a number.
+  const [text, setText] = useState(() =>
+    value?.kind === "money" ? String(value.pence / 100) : "",
+  );
+  const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
+  // Bounded above by the group total, mirroring the server's own check
+  // (answerScope in app/api/dashboard/answers/route.ts) — a work part cannot
+  // exceed what was actually spent.
+  const valid =
+    parsedPence !== null &&
+    parsedPence >= 0 &&
+    (field.maxMinor === undefined || parsedPence <= field.maxMinor);
+
+  return (
+    <Input
+      id={id}
+      inputMode="decimal"
+      placeholder="£"
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        const pence = next.trim() === "" ? null : parseAmountToPence(next);
+        onChange(
+          pence !== null && pence >= 0 ? { kind: "money", pence } : null,
+        );
+      }}
+      onBlur={() => {
+        if (!valid || field.questionId === null || parsedPence === null) return;
+        onSave({
+          questionId: field.questionId,
+          kind: "group_work_amount",
+          merchantKey: keyFromQuestionId(field.questionId),
+          workPence: parsedPence,
+        });
+      }}
+    />
+  );
+}
+
+/** The one field this control is built for — the work-use share, "20% private" and all. */
+function WorkUsePercentControl({
+  id,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const [text, setText] = useState(() =>
+    value?.kind === "work_use_percent" ? String(value.percent) : "",
+  );
+  const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
+  // A vehicle card with no named vehicle yet has a null questionId here (the
+  // field is display-only until the subbie names it — fields.ts's own rule).
+  const disabled = field.questionId === null;
+
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        min={0}
+        max={100}
+        disabled={disabled}
+        value={text}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(next);
+          const parsed =
+            next.trim() === "" ? null : asWorkUsePercent(Number(next));
+          onChange(
+            parsed !== null
+              ? { kind: "work_use_percent", percent: parsed }
+              : null,
+          );
+        }}
+        onBlur={() => {
+          if (disabled || percent === null || field.questionId === null) return;
+          onSave(workUsePercentAnswerDraft(field.questionId, percent));
+        }}
+        className="max-w-24"
+      />
+      {/* Display-only remainder — the value POSTED is the work share above;
+          the server converts (percent.ts). */}
+      {percent !== null ? (
+        <span className="text-sm text-muted-foreground">
+          {100 - percent}% private
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** A plain bounded count — currently only `use_of_home_hours`. Never a "% private" display. */
+function BoundedNumberControl({
+  id,
+  field,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const [text, setText] = useState("");
+  const parsed = text.trim() === "" ? null : Number(text);
+  const min = field.min ?? 0;
+  const max = field.max;
+  const valid =
+    parsed !== null &&
+    Number.isFinite(parsed) &&
+    parsed >= min &&
+    (max === undefined || parsed <= max);
+
+  return (
+    <Input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (!valid || field.questionId === null || parsed === null) return;
+        // The only field this control renders today. A future bounded-number
+        // field would need its own branch here rather than assuming hours.
+        onSave({
+          questionId: field.questionId,
+          kind: "use_of_home_hours",
+          hoursPerMonth: parsed,
+        });
+      }}
+    />
+  );
+}
+
+let nextRowId = 0;
+
+/** Rich's "Anything else?" rows — item + work cost, appended freely. */
+function ItemAmountRowsControl({
+  id,
+  field,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const [rows, setRows] = useState<
+    { id: number; label: string; amount: string }[]
+  >([{ id: nextRowId++, label: "", amount: "" }]);
+
+  function commit(next: typeof rows) {
+    if (field.questionId === null) return;
+    onSave({
+      questionId: field.questionId,
+      kind: "additional_expenses",
+      items: next
+        .filter((r) => r.label.trim().length > 0)
+        .map((r) => ({
+          label: r.label.trim(),
+          workPence: parseAmountToPence(r.amount) ?? 0,
+        })),
+    });
+  }
+
+  return (
+    <div id={id} className="flex flex-col gap-2">
+      {rows.map((row, i) => (
+        <div key={row.id} className="flex gap-2">
+          <Input
+            aria-label="Item"
+            placeholder="What was it?"
+            value={row.label}
+            onChange={(e) =>
+              setRows((prev) =>
+                prev.map((r, j) =>
+                  j === i ? { ...r, label: e.target.value } : r,
+                ),
+              )
+            }
+            onBlur={() => commit(rows)}
+          />
+          <Input
+            aria-label="Work cost"
+            inputMode="decimal"
+            placeholder="£"
+            value={row.amount}
+            onChange={(e) =>
+              setRows((prev) =>
+                prev.map((r, j) =>
+                  j === i ? { ...r, amount: e.target.value } : r,
+                ),
+              )
+            }
+            onBlur={() => commit(rows)}
+          />
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          setRows((prev) => [
+            ...prev,
+            { id: nextRowId++, label: "", amount: "" },
+          ])
+        }
+      >
+        {FORM_COPY.addAnother}
+      </Button>
+    </div>
+  );
+}
+
+function FieldRow({
+  card,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  card: ExpenseCard;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const id = `${card.id}-${field.id}`;
+
+  let control: ReactNode;
+  switch (field.control) {
+    case "choice":
+      control = (
+        <ChoiceControl
+          id={id}
+          card={card}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
+    case "money":
+      control = (
+        <MoneyControl
+          id={id}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
+    case "percentage":
+      // Two fields share this control (fields.ts): the work-use share, and
+      // `use_of_home_hours` — reused from Rich's reference rather than a
+      // dedicated "bounded number" control. Only the former shows a "%
+      // private" remainder.
+      control =
+        field.id === "work_use_percent" ? (
+          <WorkUsePercentControl
+            id={id}
+            field={field}
+            value={value}
+            onChange={onChange}
+            onSave={onSave}
+          />
+        ) : (
+          <BoundedNumberControl id={id} field={field} onSave={onSave} />
+        );
+      break;
+    case "item_amount_rows":
+      control = <ItemAmountRowsControl id={id} field={field} onSave={onSave} />;
+      break;
+    case "linked_costs":
+      // No `Answer` kind exists for a linked trip cost yet (fields.ts's own
+      // null-questionId note) — informational only until that lands.
+      control = (
+        <p className="text-sm text-muted-foreground">
+          We&apos;ll check this against your trip once it&apos;s confirmed.
+        </p>
+      );
+      break;
+    case "short_text":
+      // Not built by any field the library currently produces — kept so a
+      // future `short_text` field degrades to a plain input rather than a
+      // silent gap.
+      control = (
+        <Input
+          id={id}
+          value={value?.kind === "text" ? value.text : ""}
+          onChange={(e) => onChange({ kind: "text", text: e.target.value })}
+        />
+      );
+      break;
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {field.label}
+      </label>
+      <p className="text-sm text-muted-foreground">{field.help}</p>
+      {field.suggestion !== null ? (
+        <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
+          You previously said{" "}
+          <span className="text-foreground">
+            {describeSuggestion(field, field.suggestion)}
+          </span>{" "}
+          — this group has changed since then, so please check it again.
+        </p>
+      ) : null}
+      {control}
+    </div>
+  );
+}
+
+/** The primary confirm-style choice field on this card, if it has one (vehicle/phone don't). */
+function primaryChoiceValue(card: ExpenseCard): string | null {
+  const primary = card.fields.find(
+    (f) => f.control === "choice" && f.when === null,
+  );
+  return primary?.answer?.kind === "choice" ? primary.answer.value : null;
+}
+
+/**
+ * The line under a card's controls.
+ *
+ * The "Anything else?" card is never answered in the outstanding sense (see
+ * `ExpenseFormPage`'s resolution 2), so it gets `FORM_COPY.optional` rather
+ * than a claim/hold sentence. Every other card falls back to "all" once
+ * `ready_for_draft` with no local choice field of its own — this covers
+ * Rich's specimen materials group, confirmed via `confirm_batch` rather than
+ * this card's own `confirm_group`, and phone/vehicle cards, which have no
+ * choice field at all.
+ */
+function cardStatusLine(card: ExpenseCard): string {
+  if (card.id === "additional_expenses") return FORM_COPY.optional;
+  const explicit = primaryChoiceValue(card);
+  const choice = explicit ?? (card.status === "ready_for_draft" ? "all" : null);
+  const pence = card.claimablePence ?? card.possiblePence ?? 0;
+  return statusLine(choice, pence, card.status === "ready_for_draft");
+}
+
+export function ExpenseCardView({
+  card,
+  values,
+  onChange,
+  onSave,
+}: ExpenseCardViewProps) {
+  const visible = visibleCardFields(card.fields, values);
+
+  return (
+    <Card data-slot="expense-card" data-card-id={card.id}>
+      <CardHeader>
+        <div className="flex items-baseline justify-between gap-4">
+          <CardTitle>{card.title}</CardTitle>
+          {/* The amount found — ALWAYS shown, whatever the status. */}
+          <span className="shrink-0 font-semibold text-lg tabular-nums">
+            {formatPence(card.statementTotalPence)}
+          </span>
+        </div>
+        <CardDescription>{card.amountMeaning}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {/* Above the questions: Aaron's condition is that the subbie can
+            inspect the individual payments BEFORE answering (7 Aug 2026). */}
+        {card.groups.map((group) => (
+          <GroupLines
+            key={group.merchantKey}
+            group={group}
+            category={card.claimCategory}
+          />
+        ))}
+        {visible.map((field) => (
+          <FieldRow
+            key={field.id}
+            card={card}
+            field={field}
+            value={values.get(field.id) ?? null}
+            onChange={(value) => onChange(field.id, value)}
+            onSave={onSave}
+          />
+        ))}
+      </CardContent>
+      <CardFooter>
+        <p className="text-sm text-muted-foreground">{cardStatusLine(card)}</p>
+      </CardFooter>
+    </Card>
+  );
+}
