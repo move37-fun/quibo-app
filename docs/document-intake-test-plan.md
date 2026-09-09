@@ -587,7 +587,7 @@ These are not shortcuts. The states below **do not exist** in the UI, so curl is
 | Y8 | Stale `declarationVersion` | — | 400 *"This declaration is out of date — please reload the page and try again."* |
 | Y9 | `periodStart: "not-a-date"` on an upload | The form supplies a picker | ⚠️ **No server validation at all.** Fails as a generic *"Could not save your upload. Please try again."* — **after every file is already in the bucket** |
 | Y10 | Partial bank details | — | 400 *"Please complete all your bank details … or leave them all blank."* |
-| Y11 | **The n8n contract**, app side only | n8n is a *separate* system; see §11 | 201, and a lead + customer account + 90-day upload link + audit row. **Probed 9 Sep 2026: staging returns 401 with no token and 401 with a wrong one, so `LEAD_FORM_TOKEN` is configured** (an empty secret would give 503) |
+| Y11 | **The n8n contract**, app side only | n8n is a *separate* system; see §12 | 201, and a lead + customer account + 90-day upload link + audit row. **Probed 9 Sep 2026: staging returns 401 with no token and 401 with a wrong one, so `LEAD_FORM_TOKEN` is configured** (an empty secret would give 503) |
 
 Mint a token without the admin UI:
 
@@ -878,11 +878,45 @@ testable** — confirm it is *not* flagged, and do not raise it as a bug.
 - **That Scotland works.** It refuses by design. Confirm it *refuses*.
 - **That the second check catches a large car allowance.** By construction it cannot (finding 9).
 - **That a specimen case is safe to authorise.** Nothing currently blocks one (finding 6).
-- **That the n8n workflow works.** Out of scope here, deliberately — see §11.
+- **That the n8n workflow works.** Out of scope here, deliberately — see §12.
 
 ---
 
-## 11. n8n is a separate pass, and this plan deliberately excludes it
+## 11. How a subbie gets back into a half-finished journey
+
+Asked while testing, and worth knowing before you close a tab mid-walk.
+
+**The calculator's own state is `sessionStorage` under `qb_calc_v2`, and it dies with the tab** —
+deliberately, mirroring the `qb_sid` session cookie. The **upload token is excluded** from that
+allow-list because it is a credential, so even a same-tab restore loses it and the done screen then
+draws no sign-in button.
+
+| Situation | Route back | What they get |
+| --- | --- | --- |
+| **Same tab** | Automatic, from `sessionStorage` | Their step, figures, `leadId`, captured flag — **not** the upload token |
+| **Tab closed, web capture** | **Sign-in link → `/dashboard`** (done-screen button, or `/login`) | Case list, `CaseProgress`, bank-statement upload (**no card zone**), `/dashboard/questions`, `/dashboard/return` |
+| **Tab closed, WhatsApp / lead-form** | **`/upload/[token]`**, live 90 days | `CaseProgress` + the CIS identity form + repeatable bank upload |
+| **Just wants the figure again** | `/estimate/[token]` | The same token, resolved server-side |
+
+**The design intent is re-entry by artefact state, not by replaying calculator steps.**
+`CaseProgress` says where the case stands and the dashboard offers the next real action. That is
+also why `prepare_return` being unreachable by URL strands nobody: `/dashboard/return` is a
+documented **second entry point** to the same prepared return, because *"a subbie who uploaded
+documents did not necessarily come through the calculator at all"*.
+
+⚠️ **The gap, and it is specific to the web-capture journey.** A web-captured subbie has a 90-day
+upload link **minted for them and never shown to them** — that link is WhatsApp-delivered on the
+lead-form path only. So after closing the tab their only self-service route back is the sign-in
+link, and the done-screen button that offers it **disappears on reload**. `/login` still works
+(capture created the account, and `shouldCreateUser: false` means it works *because* the account
+exists), but nothing on any screen tells them that is the way back.
+
+⚠️ **`/dashboard` is bank-only.** Its door reads no `cardFiles` field, so a subbie returning that
+way cannot send credit-card statements — only the calculator's session door accepts those. Decided
+for this launch, not an oversight, but it means "come back later and finish uploading" silently
+excludes one document family.
+
+## 12. n8n is a separate pass, and this plan deliberately excludes it
 
 **n8n does not touch documents.** The `[Facebook] — Create Lead` workflow
 (`move-37.app.n8n.cloud`, id `VCvh0OvwyEa52rmo`, exported to
