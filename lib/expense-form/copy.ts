@@ -23,8 +23,16 @@ export const FORM_COPY = {
   savedForChecking: "Saved for checking.",
   optional: "Optional",
   anythingElse: "Anything else?",
+  // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
+  // is RECORD-ONLY in this release: the items are stored on the case and read by
+  // a human, and nothing wires them into `lib/recompute` — a free-text,
+  // customer-declared cost with no evidence and no categorisation is an
+  // allowability question for the accountant, and we do not have his sign-off.
+  // So the wording must not imply the amount is included. A card that collects a
+  // claim and silently drops it is worse than no card; if this is ever wired into
+  // a figure, this sentence changes in the same commit.
   anythingElseHelp:
-    "Add a work cost missing from these statements. Leave this blank if there's nothing else.",
+    "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
   addAnother: "+ Add another cost",
   heldHeading: "Still being checked",
   heldHelp:

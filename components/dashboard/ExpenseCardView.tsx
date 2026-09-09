@@ -363,13 +363,20 @@ function WorkUsePercentControl({
 function BoundedNumberControl({
   id,
   field,
+  value,
   onSave,
 }: {
   id: string;
   field: CardField;
+  value: CardAnswerValue | null;
   onSave: (draft: AnswerDraft) => void;
 }) {
-  const [text, setText] = useState("");
+  // Seeded from the stored answer, like every other control here. It used to
+  // start empty regardless, so a subbie revisiting the page saw a blank box
+  // over a figure that WAS recorded — and typing anything overwrote it blind.
+  const [text, setText] = useState(() =>
+    value?.kind === "count" ? String(value.value) : "",
+  );
   const parsed = text.trim() === "" ? null : Number(text);
   const min = field.min ?? 0;
   const max = field.max;
@@ -404,19 +411,46 @@ function BoundedNumberControl({
 
 let nextRowId = 0;
 
-/** Rich's "Anything else?" rows — item + work cost, appended freely. */
+/**
+ * Rich's "Anything else?" rows — item + work cost, appended freely.
+ *
+ * ⚠️ SEEDED FROM THE STORED LIST, WHICH IS WHAT MAKES SAVING NON-DESTRUCTIVE.
+ * `commit` posts the WHOLE list rebuilt from these rows, and `listAnswers` is
+ * latest-wins — so with the rows starting empty (as they did), a subbie who
+ * saved "Site radio £45", came back and added "Ladder £120" posted
+ * `items: [Ladder]` and the radio was simply gone. Two ordinary visits, no
+ * error, nothing on screen to notice. Seeding the earlier items means a later
+ * save carries them, which is a merge in the only sense this answer shape
+ * allows.
+ */
 function ItemAmountRowsControl({
   id,
   field,
+  value,
   onSave,
 }: {
   id: string;
   field: CardField;
+  value: CardAnswerValue | null;
   onSave: (draft: AnswerDraft) => void;
 }) {
   const [rows, setRows] = useState<
     { id: number; label: string; amount: string }[]
-  >([{ id: nextRowId++, label: "", amount: "" }]);
+  >(() => {
+    const stored =
+      value?.kind === "items"
+        ? value.items.map((i) => ({
+            id: nextRowId++,
+            label: i.label,
+            // Pence back to the pounds text the inputs carry — the same
+            // conversion MoneyControl seeds itself with.
+            amount: String(i.pence / 100),
+          }))
+        : [];
+    // Always one empty row at the end to type the NEXT item into, so an
+    // existing list is extended rather than edited over.
+    return [...stored, { id: nextRowId++, label: "", amount: "" }];
+  });
 
   function commit(next: typeof rows) {
     if (field.questionId === null) return;
@@ -537,11 +571,23 @@ function FieldRow({
             onSave={onSave}
           />
         ) : (
-          <BoundedNumberControl id={id} field={field} onSave={onSave} />
+          <BoundedNumberControl
+            id={id}
+            field={field}
+            value={value}
+            onSave={onSave}
+          />
         );
       break;
     case "item_amount_rows":
-      control = <ItemAmountRowsControl id={id} field={field} onSave={onSave} />;
+      control = (
+        <ItemAmountRowsControl
+          id={id}
+          field={field}
+          value={value}
+          onSave={onSave}
+        />
+      );
       break;
     case "linked_costs":
       // No `Answer` kind exists for a linked trip cost yet (fields.ts's own

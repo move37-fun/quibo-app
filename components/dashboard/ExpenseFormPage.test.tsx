@@ -8,6 +8,7 @@ import {
   specimenAnswers,
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
+import type { Answer } from "@/lib/live-questions/types";
 import { ExpenseFormPage } from "./ExpenseFormPage";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
@@ -99,5 +100,92 @@ describe("ExpenseFormPage", () => {
     expect(
       screen.getByText("Only confirmed work costs will be included."),
     ).toBeTruthy();
+  });
+});
+
+/**
+ * ⚠️ THE "ANYTHING ELSE?" CARD LOST ITEMS ACROSS TWO ORDINARY VISITS. Its three
+ * fields were hardcoded `answer: null`, and `commit` posts the WHOLE list
+ * rebuilt from local rows while `listAnswers` is latest-wins — so a subbie who
+ * saved "Site radio £45", came back and added "Ladder £120" posted
+ * `items: [Ladder]` and the radio was gone, with no error and nothing on
+ * screen to notice. The same null re-hid the hours field on every render, so a
+ * recorded home-working figure was invisible and could only be overwritten
+ * blind — and that one DOES reach the return.
+ */
+describe("ExpenseFormPage — the Anything else? card remembers what was said", () => {
+  /** Just the always-present optional card, with answers already stored. */
+  function formWith(answers: readonly Answer[]) {
+    return buildExpenseForm({ proposals: [], answers, taxYear: "2025/26" });
+  }
+
+  const SAVED_ITEM: Answer = {
+    questionId: "additional_expenses",
+    kind: "additional_expenses",
+    items: [{ label: "Site radio", workPence: 4500 }],
+  };
+
+  it("prefills a saved item and CARRIES IT into the next save", async () => {
+    render(<ExpenseFormPage leadId="lead-1" form={formWith([SAVED_ITEM])} />);
+
+    // Visible again, rather than an empty row where the earlier answer was.
+    const items = screen.getAllByLabelText("Item") as HTMLInputElement[];
+    expect(items[0].value).toBe("Site radio");
+    const amounts = screen.getAllByLabelText("Work cost") as HTMLInputElement[];
+    expect(amounts[0].value).toBe("45");
+
+    // A second item typed into the trailing empty row, then blurred.
+    await userEvent.type(items[1], "Ladder");
+    await userEvent.type(amounts[1], "120");
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+
+    const lastCall = vi.mocked(fetch).mock.calls.at(-1);
+    if (!lastCall) throw new Error("expected a POST to /api/dashboard/answers");
+    const body = JSON.parse((lastCall[1] as RequestInit).body as string) as {
+      answer: { items: { label: string; workPence: number }[] };
+    };
+    // BOTH items — the radio survives the ladder.
+    expect(body.answer.items).toEqual([
+      { label: "Site radio", workPence: 4500 },
+      { label: "Ladder", workPence: 12_000 },
+    ]);
+  });
+
+  it("shows a stored home-working figure rather than a blank box", () => {
+    render(
+      <ExpenseFormPage
+        leadId="lead-1"
+        form={formWith([
+          {
+            questionId: "use_of_home_hours",
+            kind: "use_of_home_hours",
+            hoursPerMonth: 50,
+          },
+        ])}
+      />,
+    );
+
+    // The toggle reads "yes" (derived from the answer's existence), which is
+    // what keeps its `when`-gated hours field visible at all...
+    const toggle = screen.getByLabelText(
+      "Do you do paperwork at home?",
+    ) as HTMLSelectElement;
+    expect(toggle.value).toBe("yes");
+    // ...and the hours carry the recorded figure, so 50 cannot be
+    // overwritten by someone who thinks they are answering it for the first
+    // time.
+    const hours = screen.getByLabelText(
+      "Roughly how many hours a month?",
+    ) as HTMLInputElement;
+    expect(hours.value).toBe("50");
+  });
+
+  it("says the item will be reviewed, never that it is already included", () => {
+    // Controller ruling 25: `additional_expenses` is RECORD-ONLY in this
+    // release (nothing in lib/recompute reads it), so the copy must not imply
+    // the amount reaches the total.
+    render(<ExpenseFormPage leadId="lead-1" form={formWith([])} />);
+    expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
+    expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
   });
 });

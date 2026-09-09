@@ -494,6 +494,17 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   // ── "Anything else?" — always last, always optional ────────────────────────
   // Also where home working is reached (spec §10): a field on this card, not a
   // question asked of everyone.
+  //
+  // ⚠️ ALL THREE FIELDS PREFILL FROM WHAT IS STORED. They used to hardcode
+  // `answer: null`, and each null cost something different: the items list
+  // rendered empty so a returning subbie could not see (or extend) what they
+  // had already added, and — the sharp one — `works_from_home` read as
+  // unanswered on every render, which RE-HID the hours field through its own
+  // `when` gate. An existing hours figure was therefore invisible and could
+  // only be overwritten blind, on the one answer here that reaches the return.
+  const additionalItems = byId.get(questionId("additional_expenses"));
+  const homeHours = byId.get(questionId("use_of_home_hours"));
+  const hoursAnswered = homeHours?.kind === "use_of_home_hours";
   cards.push({
     id: "additional_expenses",
     presentationCategory: "other",
@@ -514,7 +525,18 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         control: "item_amount_rows",
         help: FORM_COPY.anythingElseHelp,
         when: null,
-        answer: null,
+        answer:
+          additionalItems?.kind === "additional_expenses"
+            ? {
+                kind: "items",
+                // `Answer` stores `workPence`; the card renders `pence`. Mapped
+                // rather than spread, so the two shapes cannot silently merge.
+                items: additionalItems.items.map((i) => ({
+                  label: i.label,
+                  pence: i.workPence,
+                })),
+              }
+            : null,
         // Case-level (no merchant group), so never subject to the scope filter.
         suggestion: null,
       },
@@ -529,7 +551,15 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           { value: "yes", label: "Yes" },
           { value: "no", label: "No" },
         ],
-        answer: null,
+        // ⚠️ DERIVED FROM THE HOURS ANSWER, and this is NOT the circular gate
+        // the rule doc forbids. That one would decide whether to ASK about home
+        // working at all from whether an answer exists — permanently dead code,
+        // since this field is the only route to that answer. This decides only
+        // what the toggle DISPLAYS for someone who has already answered: the
+        // field is offered to everyone either way. Without it the toggle reads
+        // "unanswered" on every render and re-hides the hours field below,
+        // making a stored figure invisible.
+        answer: hoursAnswered ? { kind: "choice", value: "yes" } : null,
         suggestion: null,
       },
       {
@@ -541,7 +571,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         when: { field: "works_from_home", equals: "yes" },
         min: 0,
         max: 400,
-        answer: null,
+        answer: hoursAnswered
+          ? { kind: "count", value: homeHours.hoursPerMonth }
+          : null,
         suggestion: null,
       },
     ],
