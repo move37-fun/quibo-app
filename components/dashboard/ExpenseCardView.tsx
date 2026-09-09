@@ -40,7 +40,7 @@ import type {
   CardField,
   ExpenseCard,
 } from "@/lib/expense-form/types";
-import type { AnswerDraft } from "@/lib/live-questions/types";
+import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
 import { GroupLines } from "./GroupLines";
@@ -107,6 +107,32 @@ function choiceAnswerDraft(
   field: CardField,
   rawValue: string,
 ): AnswerDraft | null {
+  // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
+  // BEFORE the generic guard below, which is what made "No" a no-op. The
+  // toggle is a reveal, not a stored fact, but "No" is a WITHDRAWAL of the
+  // home-working claim and there was nowhere for it to go: the hours field
+  // hid, nothing saved, and `buildExpenseForm` re-derived the toggle from the
+  // surviving `use_of_home_hours` answer, so it snapped back to "Yes" with the
+  // old figure still in the total. The only working retraction was typing a
+  // sub-threshold number into the field the click had just hidden.
+  //
+  // Zero hours IS the retraction, and needs no new answer kind:
+  // `useOfHomeMonthlyRate` (config/expense-categories.ts) returns null below
+  // USE_OF_HOME_MIN_HOURS_PER_MONTH, so recompute withholds the allowance
+  // under `use_of_home_below_minimum` — which already carries its own customer
+  // wording ("You told us you work fewer than 25 hours a month at home…") on
+  // the authorisation summary. "Yes" saves nothing: it only reveals the hours
+  // field, and the figure itself is what the subbie then answers.
+  if (field.id === "works_from_home") {
+    return rawValue === "no"
+      ? {
+          questionId: questionId("use_of_home_hours"),
+          kind: "use_of_home_hours",
+          hoursPerMonth: 0,
+        }
+      : null;
+  }
+
   if (field.questionId === null) return null;
   if (rawValue === "" || rawValue === "not_sure") return null;
 

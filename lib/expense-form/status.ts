@@ -3,11 +3,43 @@
  * returns plus the one thing it has no bucket for.
  *
  * `applyAnswers` gives three: confirmed, excluded, outstanding. The missing
- * fourth is NEEDS REVIEW — answered, nothing left to ask, and still withheld
- * (a method-lock conflict, `financeTypeAllowsAllowance` returning "review", or
- * a `not_sure` on a field the claim depends on). Rich shows the possible amount
- * for it SEPARATELY rather than hiding it, which is why the type carries
- * `possiblePence` beside `claimablePence`.
+ * fourth is NEEDS REVIEW — answered, nothing left to ask, and still withheld.
+ * Rich shows the possible amount for it SEPARATELY rather than hiding it,
+ * which is why the type carries `possiblePence` beside `claimablePence`.
+ *
+ * ⚠️ NO PRODUCTION CALLER SUPPLIES `reviewReasons` TODAY, AND THAT IS THE
+ * CORRECT STATE — not an unfinished wiring job. This doc used to name three
+ * causes; each was checked and each is already told, truthfully, somewhere
+ * else:
+ *
+ *  - A METHOD-LOCK CONFLICT never settles onto a card. `buildQuestions` asks
+ *    `motor_method` every year regardless of the lock (the locked method is
+ *    STATED rather than offered), and a contradicting answer is refused at the
+ *    write with `409 method_locked`. So the card is `needs_answer` while the
+ *    method is unanswered, which is exactly what the subbie can act on.
+ *  - `financeTypeAllowsAllowance` RETURNING "review" holds a car's capital
+ *    allowance, which is SA103S box 24.1/25 — not box 20, which is what a card
+ *    totals. `lib/recompute/capital-allowance.ts` withholds it under
+ *    `capital_allowance_finance_type_for_review`, and
+ *    `CAPITAL_ALLOWANCE_WITHHELD_TEXT` gives it its own customer wording on the
+ *    authorisation summary. Marking the card `needs_review` for it would
+ *    attribute a box-25 hold to the box-20 figure.
+ *  - A `not_sure` ON A DEPENDENT FIELD saves nothing at all
+ *    (`choiceAnswerDraft`, components/dashboard/ExpenseCardView.tsx), so the
+ *    question stays outstanding and the card stays `needs_answer` — again, the
+ *    state the subbie can act on.
+ *
+ * The status stays in `CardStatus` because it is one of Rich's four and
+ * `heldTotalPence` already sums it, and `cardStatusFor` still implements it —
+ * so a future genuinely card-level hold has somewhere to land. What must NOT
+ * happen is inventing a `reviewReasons` entry to make the label reachable:
+ * that would move a hold onto the wrong figure.
+ *
+ * There is deliberately no test asserting the unreachability, because the only
+ * honest one would be a source-level assertion about the two call sites — a
+ * behavioural test would have to build the very case this doc says cannot
+ * exist. The two call sites carry a pointer here instead, which is what a
+ * future wirer will actually be reading.
  *
  * ⚠️ Only `ready_for_draft` reaches the draft total. Everything else is out —
  * and a card falling off the screen must never mean the cost was approved.

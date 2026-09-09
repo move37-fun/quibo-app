@@ -384,6 +384,9 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,
+      // EMPTY DELIBERATELY — see `cardStatusFor`'s doc (status.ts). Every hold
+      // that looks like a candidate is already told truthfully elsewhere, and
+      // a merchant group has no hold of its own that no question represents.
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
@@ -448,6 +451,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       outstanding,
       confirmed: applied.confirmed,
       excluded: applied.excluded,
+      // EMPTY DELIBERATELY, and this is the site that most looks like it wants
+      // filling — see `cardStatusFor`'s doc (status.ts). A car's
+      // finance-type-for-review hold is on its CAPITAL ALLOWANCE (SA103S box
+      // 24.1/25), which this card does not total; it is withheld and worded in
+      // lib/recompute/capital-allowance.ts. Surfacing it here would attribute
+      // a box-25 hold to the box-20 running costs.
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
@@ -505,6 +514,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const additionalItems = byId.get(questionId("additional_expenses"));
   const homeHours = byId.get(questionId("use_of_home_hours"));
   const hoursAnswered = homeHours?.kind === "use_of_home_hours";
+  // ⚠️ ZERO HOURS IS A "NO", NOT AN UNANSWERED TOGGLE. `works_from_home` has no
+  // `questionId` of its own, so the only way it can record a WITHDRAWAL is by
+  // writing zero hours to `use_of_home_hours` — which is what its "No" option
+  // now saves (see `choiceAnswerDraft` in components/dashboard/ExpenseCardView.tsx).
+  // Reading "is there an answer?" alone would show "Yes" to someone who had
+  // just said no, and re-reveal the hours field with 0 sitting in it.
+  const worksFromHome = hoursAnswered && homeHours.hoursPerMonth > 0;
   cards.push({
     id: "additional_expenses",
     presentationCategory: "other",
@@ -559,7 +575,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         // field is offered to everyone either way. Without it the toggle reads
         // "unanswered" on every render and re-hides the hours field below,
         // making a stored figure invisible.
-        answer: hoursAnswered ? { kind: "choice", value: "yes" } : null,
+        //
+        // Three states, not two: no answer at all (nothing chosen yet),
+        // qualifying hours ("Yes"), and zero hours ("No" — a recorded
+        // withdrawal, see `worksFromHome` above).
+        answer: hoursAnswered
+          ? { kind: "choice", value: worksFromHome ? "yes" : "no" }
+          : null,
         suggestion: null,
       },
       {
