@@ -76,14 +76,48 @@ uploads an **empty string** and still prints `✨ Success!`. **503 means empty, 
 After setting it, wait 60–90 s and probe repeatedly for a *consistent* answer — each put
 publishes a new version and probes flap between colos while it propagates.
 
-### 0.3 Prove the Anthropic key
+### 0.3 Prove the Anthropic key — on STAGING, which is not the default
+
+⛔ **`npm run probe:anthropic-key` with no arguments probes PRODUCTION.** `DEFAULT_BASE_URL` is
+`https://quibo.co.uk`. The secret is **per-environment**, so a production pass says nothing about
+staging — and that exact mix-up has already produced one false all-clear. Always pass the host:
 
 ```sh
-npm run probe:anthropic-key
+npm run probe:anthropic-key -- --base-url https://staging.quibo.co.uk
 ```
 
-This proves the key is **non-empty and valid**. quibo-live has run **zero** parses ever, so a
-staging parse is genuinely the first proof the prompt works against these documents.
+**It needs an admin session.** With no `QUIBO_ADMIN_COOKIE` it does not fail — it prints a
+browser-console snippet instead, which is the easier path anyway:
+
+1. Sign in as an admin on **staging** and open `https://staging.quibo.co.uk/admin`
+2. Paste the snippet the script printed into the console
+3. **Read the `host` field in the result.** The snippet's fetch path is *relative*, so it answers
+   about whichever origin the tab is on. It must say `staging.quibo.co.uk`.
+
+To run the script itself instead: devtools → Network → any `/admin` request → Request Headers →
+copy the whole `Cookie` value → `export QUIBO_ADMIN_COOKIE='…'`.
+
+**How to read the result:**
+
+| Response | Meaning |
+| --- | --- |
+| **404 `not_found`** | ✅ **PROVEN NON-EMPTY** — it got past the credential check. The healthy answer |
+| **503 `not_configured`** | ❌ Empty or unset — the failure this probe exists to catch |
+| **403 `forbidden`** | Not signed in as an admin; the cookie is stale |
+| **404 plain text** (no JSON) | A gate is off (`ADMIN_DASHBOARD_ENABLED` or `AI_PARSE_ENABLED`) — the probe cannot see the key at all |
+
+⚠️ **It proves LENGTH, not validity.** A wrong-but-non-empty key passes this and fails later at
+the model call, as an auth failure recorded against that file. quibo-live has run **zero** parses
+ever, so **the first real parse is still the first proof the key works** — which is part of what
+Walk A is for.
+
+⚠️ **It defaults to 3 attempts 10s apart, and that is deliberate** — each `wrangler secret put`
+publishes a new Worker version and takes ~60–90s to propagate, so probes flap between versions.
+An alternating 403/503 has been misread as a code bug once already. Require a *consistent* answer.
+
+**Safe to run:** the credential check happens *before* the batch lookup, and the probe sends a
+random UUID, so nothing is fetched, no audit row is written, no bytes reach Anthropic and no model
+call is billed. That ordering is pinned by tests in both routes.
 
 ### 0.4 Know the spend and the caps before you hammer it
 

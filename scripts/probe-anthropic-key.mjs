@@ -193,11 +193,16 @@ function printConsoleSnippet(baseUrl) {
       `  → { host: '${new URL(baseUrl).host}', status: 404, … not_found }      KEY IS NON-EMPTY`,
       `  → { host: '${new URL(baseUrl).host}', status: 503, … not_configured }  KEY IS EMPTY`,
       "",
+      // Both sides of this warning must derive from the target. It used to name
+      // "a staging tab" literally while interpolating the target host, so probing
+      // staging printed "the STAGING secret, which says nothing about
+      // staging.quibo.co.uk" — a self-contradiction in the one message whose job is
+      // to stop an environment mix-up.
       "⚠️ CHECK THE `host` IN THE RESULT. The fetch path is RELATIVE, so it probes",
-      "whichever origin the tab is on — a staging tab answers about the STAGING",
-      `secret, which says nothing about ${new URL(baseUrl).host}. The two are separate`,
-      "secrets. This has already been misread once: a healthy 404 from",
-      "staging.quibo.co.uk was reported as production being proven.",
+      `whichever origin the tab is on. It must read '${new URL(baseUrl).host}': a tab on`,
+      "any other host answers about a DIFFERENT environment's secret, and the two are",
+      "separate secrets. This has already been misread once: a healthy 404 from a",
+      "staging.quibo.co.uk tab was reported as production being proven.",
       "",
       "This writes nothing and transmits nothing — see the header of this script.",
       "",
