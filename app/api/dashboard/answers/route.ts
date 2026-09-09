@@ -518,14 +518,17 @@ function priorFromCard(
  *
  * `form` is rebuilt by the caller with `answer` ALREADY INCLUDED among the
  * answers it was built from. That is deliberate, not an oversight: a
- * `group_work_amount` and the `confirm_group` "some" it depends on are two
- * separate saves (`priorAnswersForGroup` only reads "some" back once a
- * `group_work_amount` answer EXISTS), so judging visibility off the state
- * BEFORE this save would refuse the very answer that completes the pair,
- * forever. Judging it off the state that RESULTS from this save is what makes
- * that pair resolvable at all — a genuinely wrong answer (a group already
- * answered "None") still fails, because its own prior `confirm_group` already
- * disagrees regardless of what is added.
+ * `group_work_amount` and the confirmation ("some") it depends on are two
+ * separate saves — the confirmation is read back under whichever kind the
+ * proposal's confidence asks for, `confirm_batch` for a high-confidence
+ * proposal or `confirm_group` otherwise (`confirmQuestionIdForOutcome`,
+ * lib/expense-form/build.ts) — and `priorAnswersForGroup` only reads "some"
+ * back once a `group_work_amount` answer EXISTS, so judging visibility off
+ * the state BEFORE this save would refuse the very answer that completes the
+ * pair, forever. Judging it off the state that RESULTS from this save is
+ * what makes that pair resolvable at all — a genuinely wrong answer (a group
+ * already answered "None") still fails, because its own prior confirmation
+ * already disagrees regardless of what is added.
  *
  * Also enforces the money bounds `isValidAnswer` cannot: a shape check has no
  * visibility into the group total.

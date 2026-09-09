@@ -185,13 +185,17 @@ export default async function QuestionsPage({
   // rule follows the vehicle across tax years, so both are keyed on profile.id
   // while the answers are keyed on this lead.
   //
-  // ⚠️ RESOLUTION 1. `answerScopes` is fetched here and threaded into
-  // `buildExpenseForm` below — without it, every stored answer is treated as
-  // in-scope regardless of what the group looks like now, which is the exact
-  // defect the scope mechanism (lib/expense-form/scope.ts) exists to close: a
-  // second statement upload adding lines to an already-answered merchant group
-  // would let a stale "All for work" silently cover spend the customer has
-  // never seen.
+  // ⚠️ RESOLUTION 1. `answerScopes` is fetched here and fed to `splitByScope`
+  // below, whose filtered output (`scopedAnswers`) goes to `buildQuestions`,
+  // `buildExpenseForm`, `editableAnswers`, `applyAnswers` and
+  // `recomputeInputFromAnswers`. The filter sits at this one call site rather
+  // than inside `buildExpenseForm` because the page and the authorise route
+  // call `buildQuestions` and `applyAnswers` directly — a filter inside the
+  // form's builder would reach only the cards and leave the figure to be
+  // computed from stale answers, which is the exact defect the scope
+  // mechanism (lib/expense-form/scope.ts) exists to close: a second statement
+  // upload adding lines to an already-answered merchant group would let a
+  // stale "All for work" silently cover spend the customer has never seen.
   const store = getLiveQuestionStore();
   const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
     store.listAnswers(selectedCase.leadId),

@@ -22,6 +22,50 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
   };
 });
 
+// Hoisted separately (rather than inlined in `state` below) so `beforeEach`
+// can reset `state.answers` back to this exact reference — see the comment
+// there for why the reset exists.
+const DEFAULT_ANSWERS = vi.hoisted((): unknown[] => [
+  {
+    questionId: "turnover_declared",
+    kind: "turnover_declared",
+    turnoverPence: 3_000_000,
+    cisDeductedPence: 600_000,
+  },
+  {
+    questionId: "use_of_home_hours",
+    kind: "use_of_home_hours",
+    hoursPerMonth: 10,
+  },
+  // Unconditional too, and for a related reason: the CIS materials figure is
+  // asked of everyone precisely so we can say we do not use it as a cost.
+  // Zero is "my statements show no materials".
+  {
+    questionId: "cis_materials_declared",
+    kind: "cis_materials_declared",
+    materialsPence: 0,
+  },
+  // Unconditional since the cash-basis disposal question landed: nothing can
+  // detect a sale, so it is asked of everyone and a case is not final until
+  // it is answered. Zero is the "sold nothing" answer.
+  {
+    questionId: "disposal_proceeds",
+    kind: "disposal_proceeds",
+    proceedsPence: 0,
+  },
+  // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
+  // rather than only of a case with categorised motor spend, because no bank
+  // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
+  // "I didn't use a vehicle" answer, and — like the zeroes above — a case is
+  // not final until it is given, since an unanswered roster may be hiding a
+  // mileage claim or a capital allowance.
+  {
+    questionId: "vehicle_roster",
+    kind: "vehicle_roster",
+    vehicles: [],
+  },
+]);
+
 const state = vi.hoisted(() => ({
   /**
    * The lead's saved mandate, if any. Null is the common case: no card on file.
@@ -48,46 +92,7 @@ const state = vi.hoisted(() => ({
       capturedAt: "2026-01-01",
     },
   ],
-  answers: [
-    {
-      questionId: "turnover_declared",
-      kind: "turnover_declared",
-      turnoverPence: 3_000_000,
-      cisDeductedPence: 600_000,
-    },
-    {
-      questionId: "use_of_home_hours",
-      kind: "use_of_home_hours",
-      hoursPerMonth: 10,
-    },
-    // Unconditional too, and for a related reason: the CIS materials figure is
-    // asked of everyone precisely so we can say we do not use it as a cost.
-    // Zero is "my statements show no materials".
-    {
-      questionId: "cis_materials_declared",
-      kind: "cis_materials_declared",
-      materialsPence: 0,
-    },
-    // Unconditional since the cash-basis disposal question landed: nothing can
-    // detect a sale, so it is asked of everyone and a case is not final until
-    // it is answered. Zero is the "sold nothing" answer.
-    {
-      questionId: "disposal_proceeds",
-      kind: "disposal_proceeds",
-      proceedsPence: 0,
-    },
-    // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
-    // rather than only of a case with categorised motor spend, because no bank
-    // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
-    // "I didn't use a vehicle" answer, and — like the zeroes above — a case is
-    // not final until it is given, since an unanswered roster may be hiding a
-    // mileage claim or a capital allowance.
-    {
-      questionId: "vehicle_roster",
-      kind: "vehicle_roster",
-      vehicles: [],
-    },
-  ] as unknown[],
+  answers: DEFAULT_ANSWERS,
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
   /**
    * What `listAnswerScopes` hands back — the recorded scope of each answer, or
@@ -204,6 +209,12 @@ beforeEach(() => {
     },
   ];
   state.proposals = { kind: "none" };
+  // Reset alongside the rest of `state`: three tests below (the "answers a
+  // later upload has outgrown" suite) overwrite this with
+  // `answersWithConfirmedGroup()` and restore it manually AFTER their
+  // assertions, so a failed assertion in any of them used to skip the restore
+  // and leak a polluted answer set into every later test in the file.
+  state.answers = DEFAULT_ANSWERS;
   state.answerScopes = new Map();
   state.secondCheckFlags = [];
   state.saveResult = true;
