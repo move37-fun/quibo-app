@@ -138,12 +138,31 @@ vi.mock("@/lib/recompute/authorisation-store", () => ({
 
 // `ChangeAnswerPanel` still imports `SingleQuestion`/`PreviousAnswer` from
 // here for back-editing (Task 14 did not remove QuestionRunner) — kept as a
-// bare stand-in so that import resolves. No test in this file opens an edit
-// panel far enough to render either one; ChangeAnswerPanel.test.tsx covers
-// that surface directly.
+// bare stand-in so those imports resolve; no test in this file opens an edit
+// panel far enough to render either one, ChangeAnswerPanel.test.tsx covers
+// that surface directly. `LiveQuestionsFlow` IS exercised here: the fix that
+// followed Task 14's own report renders it below ExpenseFormPage for the
+// REMAINDER — every outstanding Question no card field can answer (see
+// page.tsx's module doc for the full list; the single biggest one is that
+// EVERY brand-new lead has turnover_declared/cis_materials_declared/
+// disposal_proceeds/vehicle_roster outstanding with zero proposals, and
+// EVERY lead with a vehicle has motor_method outstanding regardless of
+// proposals). A distinct testid (`runner-questions`) from ExpenseFormPage's
+// `questions` below, so a test can assert on each surface separately.
 vi.mock("@/components/dashboard/QuestionRunner", () => ({
   SingleQuestion: () => null,
   PreviousAnswer: () => null,
+  LiveQuestionsFlow: ({
+    initialQuestions,
+  }: {
+    initialQuestions: readonly { id: string }[];
+  }) => (
+    <ul data-testid="runner-questions">
+      {initialQuestions.map((q) => (
+        <li key={q.id}>{q.id}</li>
+      ))}
+    </ul>
+  ),
 }));
 
 // Task 14 replaced the per-question runner with the card-based
@@ -287,14 +306,19 @@ describe("/dashboard/questions", () => {
     });
     render(element);
     // The card-based page renders. With zero proposals the only card
-    // `buildExpenseForm` ever produces unconditionally is "Anything else?" —
-    // turnover/CIS-materials/disposal/vehicle-roster are old-style Questions
-    // with no CardField equivalent yet (page.tsx's own module doc), so they no
-    // longer show up in what reaches this page, even though `buildQuestions`
-    // (and therefore this branch's `questions.length > 0` gate) still counts
-    // them as outstanding.
+    // `buildExpenseForm` ever produces unconditionally is "Anything else?".
     const asked = screen.getByTestId("questions");
     expect(asked.textContent).toContain("additional_expenses");
+    // turnover_declared/cis_materials_declared/disposal_proceeds/vehicle_roster
+    // are old-style Questions with no CardField equivalent — this is the
+    // regression a fix caught before it shipped: without the runner rendered
+    // below the cards for this REMAINDER, every brand-new lead landed on a
+    // page with no way to answer any of them at all.
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+    expect(runnerAsked.textContent).toContain("cis_materials_declared");
+    expect(runnerAsked.textContent).toContain("disposal_proceeds");
+    expect(runnerAsked.textContent).toContain("vehicle_roster");
     // Reuses CASE_STAGE_COPY.checking verbatim — no new copy for this state.
     expect(
       screen.getByText(/we.re going through your statements/i),
@@ -302,6 +326,95 @@ describe("/dashboard/questions", () => {
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByText(/can.t load your questions/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
+  });
+
+  /**
+   * ⚠️ THE REGRESSION THAT NEARLY SHIPPED. `buildExpenseForm` has no card
+   * field for `turnover_declared` at all, so a page that renders only
+   * `ExpenseFormPage` once any card exists is a dead end for this question —
+   * and EVERY brand-new lead starts in exactly this state (it is the one
+   * question a clean case still has outstanding once the other three
+   * unconditional ones and the roster are answered). A future refactor that
+   * drops `LiveQuestionsFlow` from this page should fail HERE, loudly, rather
+   * than silently stranding every new customer on their first visit.
+   */
+  it("renders something answerable when the only outstanding question is turnover_declared", async () => {
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    render(element);
+    const runnerAsked = screen.getByTestId("runner-questions");
+    expect(runnerAsked.textContent).toContain("turnover_declared");
+  });
+
+  /**
+   * Confirms the fix's own premise: the all-answered branch — the one that
+   * produces `AuthorisationFlow` and its figure — is reachable once the
+   * runner's remainder is answered, not just the cards'. `questions.length
+   * === 0` is the SAME gate this page always had; nothing about it changed,
+   * so answering `motor_method` through `LiveQuestionsFlow` has to remove it
+   * from `buildQuestions()`'s outstanding set exactly like a card answer does.
+   */
+  it("reaches AuthorisationFlow once the runner's remainder (a vehicle's motor_method) is answered too", async () => {
+    listVehicles.mockResolvedValue([
+      { id: "veh-1", label: "Van", kind: "van" },
+    ]);
+    listAnswers.mockResolvedValue([
+      {
+        questionId: "vehicle_roster",
+        kind: "vehicle_roster",
+        vehicles: [{ id: "veh-1", label: "Van", kind: "van" }],
+      },
+      // Mileage: `missing_vehicle_costs`/`vehicle_private_use` (and the
+      // car-only capital-allowance chain) are gated on the ACTUALS method, so
+      // choosing mileage closes this vehicle out with no further vehicle
+      // questions — the simplest path to "fully answered".
+      {
+        questionId: "motor_method:veh-1",
+        kind: "motor_method",
+        vehicleId: "veh-1",
+        method: "mileage",
+        businessMiles: 5000,
+      },
+      {
+        questionId: "turnover_declared",
+        kind: "turnover_declared",
+        turnoverPence: 3_000_000,
+        cisDeductedPence: 600_000,
+      },
+      {
+        questionId: "cis_materials_declared",
+        kind: "cis_materials_declared",
+        materialsPence: 0,
+      },
+      {
+        questionId: "disposal_proceeds",
+        kind: "disposal_proceeds",
+        proceedsPence: 0,
+      },
+    ]);
+    loadCaseProposals.mockResolvedValue({ kind: "none" });
+    const element = await QuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-1" }),
+    });
+    const { container } = render(element);
+    expect(
+      container.querySelector('[data-slot="authorisation-summary"]'),
+    ).not.toBe(null);
   });
 
   it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {
