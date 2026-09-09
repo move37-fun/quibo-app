@@ -419,6 +419,14 @@ describe("/dashboard/questions", () => {
     expect(
       container.querySelector('[data-slot="authorisation-summary"]'),
     ).not.toBe(null);
+    // ⚠️ AND THE FORM, below it. This branch used to render the figure, the
+    // authorise control and nothing else, so the "Anything else?" card — the
+    // accepted route to home working and to a work cost no statement shows
+    // (spec §10) — was absent exactly where a subbie sits looking at their
+    // figure. It is a correction path here, not the main action.
+    expect(screen.getByTestId("questions").textContent).toContain(
+      "additional_expenses",
+    );
   });
 
   it("withholds the figure, not the page, once every question IS answered but statements are unprocessed", async () => {
@@ -461,7 +469,12 @@ describe("/dashboard/questions", () => {
     // one thing this state is not.
     expect(screen.queryByText(/nothing outstanding/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
-    expect(screen.queryByTestId("questions")).toBeNull();
+    // The FORM does render here now, and that is the point of this test's own
+    // name: the FIGURE is withheld, not the page. It carries "Anything else?",
+    // which is answerable with no processed statement at all — and is the only
+    // route to a home-working correction, since `editableAnswers` no longer
+    // offers `use_of_home_hours`.
+    expect(screen.getByTestId("questions")).toBeTruthy();
   });
 
   it("asks a real per-merchant question when proposals are ready", async () => {
@@ -745,6 +758,12 @@ describe("/dashboard/questions", () => {
       // only through "Anything else?"), so property 2 (an answer the deriver
       // would no longer ask is not offered) silently drops it, same as the
       // roster.
+      //
+      // ⚠️ THAT IS ONLY DEFENSIBLE BECAUSE THE FORM RENDERS HERE TOO. The
+      // hours answer reaches the return (`computeExpenseComponents`), so with
+      // no panel row AND no form this branch made a wrong hours figure
+      // uncorrectable from every surface — the second assertion below is what
+      // stops this row count from meaning that again.
       allAnswered();
 
       const element = await QuestionsPage({
@@ -759,9 +778,14 @@ describe("/dashboard/questions", () => {
       expect(
         [...rows].some((row) => /vehicle/i.test(row.textContent ?? "")),
       ).toBe(false);
+      // The route back to the hours answer: the "Anything else?" card, which
+      // `buildExpenseForm` always produces and `isAlwaysOpen` keeps open.
+      expect(screen.getByTestId("questions").textContent).toContain(
+        "additional_expenses",
+      );
     });
 
-    it("withdraws the whole panel once the return has been authorised", async () => {
+    it("withdraws the whole panel AND the form once the return has been authorised", async () => {
       // ⚠️ `return_authorisations` SNAPSHOTS the figures at authorisation. A later
       // edit cannot alter that snapshot, so leaving the panel up would show a
       // figure the customer never authorised above a record of one they did, with
@@ -777,6 +801,10 @@ describe("/dashboard/questions", () => {
       expect(container.querySelector('[data-slot="change-answer-panel"]')).toBe(
         null,
       );
+      // The cards go too, for the identical reason — an answer changed after
+      // authorisation cannot move the snapshot, so offering the form would put
+      // a figure the customer never authorised above a record of one they did.
+      expect(screen.queryByTestId("questions")).toBeNull();
     });
   });
 
@@ -939,7 +967,9 @@ describe("an answer a later upload has outgrown", () => {
   it("re-asks the group and shows NO figure, rather than widening the claim", async () => {
     // The confirmation was recorded about the ORIGINAL single line.
     listAnswerScopes.mockResolvedValue(
-      new Map([["confirm_batch:screwfix", scopeDigest(lineKeys(ORIGINAL_LINES))]]),
+      new Map([
+        ["confirm_batch:screwfix", scopeDigest(lineKeys(ORIGINAL_LINES))],
+      ]),
     );
 
     const element = await QuestionsPage({
@@ -960,7 +990,9 @@ describe("an answer a later upload has outgrown", () => {
     // The direction guard: a filter that re-asked everything would pass the
     // test above while making the page unusable.
     listAnswerScopes.mockResolvedValue(
-      new Map([["confirm_batch:screwfix", scopeDigest(lineKeys(CURRENT_LINES))]]),
+      new Map([
+        ["confirm_batch:screwfix", scopeDigest(lineKeys(CURRENT_LINES))],
+      ]),
     );
 
     const element = await QuestionsPage({

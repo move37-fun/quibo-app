@@ -29,6 +29,17 @@
  * themselves rather than a list of kinds, so this stays correct — the
  * runner's remainder shrinking automatically — the moment a later task moves
  * one of these onto a card, instead of silently double-asking it forever.
+ *
+ * ⚠️ `ExpenseFormPage` RENDERS ON BOTH BRANCHES. On the outstanding branch it
+ * is the main action; on the ALL-ANSWERED branch it is a correction path below
+ * the figure and the authorise control — `correctionForm` there. It used to be
+ * absent from that branch entirely, which closed the accepted optional-claims
+ * route ("Anything else?": home working, and a work cost no statement shows —
+ * spec §10) exactly where a subbie sits looking at their figure, and made a
+ * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
+ * since `editableAnswers` deliberately no longer offers it. It is withheld
+ * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
+ * `return_authorisations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
@@ -272,6 +283,20 @@ export default async function QuestionsPage({
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
 
+  // Built BEFORE the branch, because BOTH branches render it now. On the
+  // outstanding branch it is the main action; on the all-answered branch it is
+  // the correction path below the figure (see `correctionForm` there).
+  const expenseForm = buildExpenseForm({
+    proposals,
+    // Already filtered above, with the stale half passed through so a re-asked
+    // field can offer the old value as a suggestion.
+    answers: scopedAnswers,
+    staleAnswers,
+    locks,
+    knownVehicles,
+    taxYear: selectedCase.taxYear ?? "",
+  });
+
   if (questions.length === 0) {
     // Has this lead already authorised? Read ONCE for the whole all-answered
     // branch, because it gates two different things now: the authorise control
@@ -311,6 +336,26 @@ export default async function QuestionsPage({
         <ChangeAnswerPanel leadId={selectedCase.leadId} editable={editable} />
       );
 
+    // ⚠️ THE FORM RENDERS HERE TOO, and it did not before. This branch used to
+    // show the figure, the authorise control and `ChangeAnswerPanel` and
+    // nothing else, so the "Anything else?" card — the only route to home
+    // working, and to a work cost no statement shows (spec §10) — was absent
+    // exactly when a subbie is looking at their figure and thinking "what
+    // about X?". Worse, `editableAnswers` deliberately drops
+    // `use_of_home_hours` (it re-derives via `buildQuestions`, which no longer
+    // asks it), so a wrong hours figure — which DOES reach the return through
+    // `computeExpenseComponents` — could not be corrected from ANY surface.
+    // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
+    // down; this is what lets it apply.
+    //
+    // ⛔ NEVER ONCE AUTHORISED. `return_authorisations` snapshots the figures,
+    // so a later edit would leave the screen showing a figure the customer
+    // never authorised above a record of one they did — the same reason
+    // `changePanel` is withheld then.
+    const correctionForm = alreadyAuthorised ? null : (
+      <ExpenseFormPage leadId={selectedCase.leadId} form={expenseForm} />
+    );
+
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
     // appears and the "checking" copy takes its place. This is the ONLY branch
@@ -322,12 +367,14 @@ export default async function QuestionsPage({
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
-              a wait the customer cannot see the end of. */}
+              a wait the customer cannot see the end of. Same for the form —
+              "Anything else?" is answerable with no processed statement at all. */}
           <StatementOpenerProvider
             leadId={selectedCase.leadId}
             batchId={sourceBatchId}
           >
             {changePanel}
+            {correctionForm}
           </StatementOpenerProvider>
         </main>
       );
@@ -412,10 +459,13 @@ export default async function QuestionsPage({
                   : null
               }
             />
-            {/* BELOW the figure, and below the authorise control. It is a
-                correction path, not the main action — and it is absent entirely
-                once authorised, since the snapshot cannot be re-cut. */}
+            {/* BELOW the figure, and below the authorise control. Both are
+                correction paths, not the main action — and both are absent
+                entirely once authorised, since the snapshot cannot be re-cut.
+                The panel first (it names the exact answers to revisit), then
+                the cards, which also carry "Anything else?". */}
             {changePanel}
+            {correctionForm}
           </StatementOpenerProvider>
         </main>
       );
@@ -435,7 +485,7 @@ export default async function QuestionsPage({
             </p>
           </CardContent>
         </Card>
-        {/* The branch that most needs it: this is where `recompute` REFUSED
+        {/* The branch that most needs both: this is where `recompute` REFUSED
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
         <StatementOpenerProvider
@@ -443,21 +493,12 @@ export default async function QuestionsPage({
           batchId={sourceBatchId}
         >
           {changePanel}
+          {correctionForm}
         </StatementOpenerProvider>
       </main>
     );
   }
 
-  const expenseForm = buildExpenseForm({
-    proposals,
-    // Already filtered above, with the stale half passed through so a re-asked
-    // field can offer the old value as a suggestion.
-    answers: scopedAnswers,
-    staleAnswers,
-    locks,
-    knownVehicles,
-    taxYear: selectedCase.taxYear ?? "",
-  });
   // THE REMAINDER — every outstanding old-style Question no card field on
   // this form can answer (see the module doc above for the full list). Asked
   // through the OLD runner, on the SAME page, below the cards, rather than
