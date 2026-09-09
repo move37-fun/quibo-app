@@ -197,6 +197,22 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
             <p className="text-muted-foreground text-sm">
               {FORM_COPY.heldHelp}
             </p>
+            {/* The second of the spec's TWO totals, which `buildExpenseForm`
+                computed and nothing rendered. Shown here, inside the held
+                section and under its own heading, so it can only be read as
+                "not in the total above" — never added to `draftTotalPence`,
+                which is the figure a return would carry. There is deliberately
+                no combined number (see `ExpenseForm.heldTotalPence`). Zero
+                earns no line: it means nothing held is quantifiable yet, and
+                "£0.00 still being checked" reads as a decided nil. */}
+            {form.heldTotalPence > 0 ? (
+              <p className="text-sm">
+                Held so far:{" "}
+                <span className="font-semibold tabular-nums">
+                  {formatPence(form.heldTotalPence)}
+                </span>
+              </p>
+            ) : null}
           </div>
           {heldCards.map((card) => (
             <Collapsible key={card.id}>

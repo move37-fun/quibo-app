@@ -87,6 +87,15 @@ describe("ExpenseFormPage", () => {
   it("keeps the two totals apart and never shows a combined figure", () => {
     render(<ExpenseFormPage leadId="lead-1" form={form()} />);
     expect(screen.getByText("Still being checked")).toBeTruthy();
+    // BOTH totals are on screen now — the held one was computed by
+    // `buildExpenseForm` and rendered nowhere, so the spec's "two totals
+    // displayed separately" was half met.
+    expect(screen.getByText("£10,519.20")).toBeTruthy();
+    expect(screen.getByText("Held so far:")).toBeTruthy();
+    // TWICE, and that is right rather than a duplicate: the van is the only
+    // quantifiable held card in this fixture, so its own row and the held
+    // total legitimately carry the same figure.
+    expect(screen.getAllByText("£1,488.00")).toHaveLength(2);
     // ⚠️ £10,519.20 + £1,488 must appear NOWHERE. A combined total is the number
     // someone would put on a return, and it would be wrong.
     expect(screen.queryByText("£12,007.20")).toBeNull();
