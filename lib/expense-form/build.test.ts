@@ -353,7 +353,7 @@ describe("buildExpenseForm", () => {
   // screen while the group stayed outstanding forever (and the page's runner
   // remainder — app/dashboard/questions/page.tsx's `reachableQuestionIds` —
   // kept asking about it too, so a second, contradicting answer could exist
-  // for the same group under a different id). `outstandingConfirmQuestionId`
+  // for the same group under a different id). `confirmQuestionIdForOutcome`
   // in build.ts fixes this by resolving the field's questionId from the
   // outstanding set itself, never guessing the kind from confidence alone.
   describe("the choice field's questionId matches what buildQuestions is actually waiting on", () => {

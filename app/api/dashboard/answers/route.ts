@@ -19,9 +19,9 @@
  * between that function and case enumeration.
  *
  * `answer` is likewise untrusted input — `isValidAnswer` below checks its shape
- * against every one of the eighteen QuestionKinds before it ever reaches the
- * store, including that a supplied category is one of the real nine expense
- * categories.
+ * against every one of the twenty-four `QuestionKind` values before it ever
+ * reaches the store, including that a supplied category is one of the real
+ * nine expense categories.
  */
 
 import { NextResponse } from "next/server";
@@ -116,7 +116,7 @@ function isValidCategory(v: unknown): v is ExpenseCategoryId | null {
 }
 
 /**
- * Shape-check an untrusted request body against the eighteen `Answer` kinds.
+ * Shape-check an untrusted request body against the twenty-four `Answer` kinds.
  *
  * A type-predicate cast in the same spirit as `asProposal`/`asConfirmed` —
  * trusted once this returns true, checked exhaustively (one branch per

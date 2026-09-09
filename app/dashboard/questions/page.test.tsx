@@ -486,7 +486,7 @@ describe("/dashboard/questions", () => {
    * field's questionId as `confirm_group:<key>` regardless, so this exact
    * merchant appeared in BOTH the card AND the runner remainder, and an
    * answer given on the card never satisfied the question the runner (and
-   * `buildQuestions`) was actually waiting on. `outstandingConfirmQuestionId`
+   * `buildQuestions`) was actually waiting on. `confirmQuestionIdForOutcome`
    * in build.ts now resolves the card's field to the SAME id, so
    * `reachableQuestionIds` (page.tsx) correctly excludes it from the runner.
    */

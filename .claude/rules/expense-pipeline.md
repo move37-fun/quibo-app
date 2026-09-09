@@ -2,6 +2,7 @@
 paths:
   - "lib/expense-categorise/**"
   - "lib/live-questions/**"
+  - "lib/expense-form/**"
   - "config/expense-categorise.ts"
   - "config/expense-categories.ts"
   - "app/api/dashboard/answers/**"
@@ -108,7 +109,7 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 
 | Module | Responsibility |
 | --- | --- |
-| [types.ts](../../lib/live-questions/types.ts) | `Question`/`Answer` (eighteen kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
+| [types.ts](../../lib/live-questions/types.ts) | `QuestionKind` (24 members), `Question` (22 kinds — deliberately two short, see below) and `Answer` (24 kinds), `questionId`, and `asConfirmed` — the ONLY producer of `Confirmed` in the whole codebase |
 | [questions.ts](../../lib/live-questions/questions.ts) | `buildQuestions` — the outstanding set, a pure function of `(proposals, answers, locks, knownVehicles)` |
 | [apply.ts](../../lib/live-questions/apply.ts) | `applyAnswers` — confirmed / excluded / outstanding, the three-bucket split that keeps "declined" distinct from "not asked yet" |
 | [cash.ts](../../lib/live-questions/cash.ts) | `isCashWithdrawal` — an amount-blind categoriser can't tell an ATM line from a merchant, so this gets its own question kind |
@@ -116,6 +117,17 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 | [adopt.ts](../../lib/live-questions/adopt.ts) | `findAdoptableCases` — binds a signed-in customer's verified email to their `leads` rows; see its module doc for the enumeration risk every caller must guard against |
 | [store.ts](../../lib/live-questions/store.ts) | Append-only persistence for answers and the per-vehicle method locks, plus the (non-append-only, non-deletable) `vehicles` roster |
 | [case-proposals.ts](../../lib/live-questions/case-proposals.ts) | `loadCaseProposals` — joins a lead's newest bank-statement batch to its categorise proposals for the questions page; `unavailable` on any read failure, never folded into `none` |
+
+**Three separate counts, deliberately not reconciled to one number.** `QuestionKind`
+(the string union) carries 24 members. `Question` (the object-type union the runner
+renders) covers only 22 of them: `group_work_amount` and `additional_expenses` are
+`QuestionKind` members with **no** `Question` counterpart, on purpose — `buildQuestions`
+never returns either, because the one-page expense-form card
+([lib/expense-form/](../../lib/expense-form/), below) asks them directly rather than
+through the question runner's per-kind screens. `Answer` (what the route persists)
+covers all 24, because both card-asked kinds still need a stored answer shape. Do not
+"fix" the 22 vs 24 gap by adding a `Question` member for either kind — that would give
+the runner a screen for a question it must never ask.
 
 **The screen and the route.** [components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx) renders the outstanding set one question at a time (every `confirm_batch` question collapsed into a single checklist "sweep" screen; everything else, including the lower-confidence `confirm_group`, gets its own full screen). It also exports `LiveQuestionsFlow`, the thin client bridge that POSTs each answer to `POST /api/dashboard/answers` ([app/api/dashboard/answers/route.ts](../../app/api/dashboard/answers/route.ts)) and lets `QuestionRunner` itself own all progression. [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) is the server page that resolves the session, re-derives the case via `findAdoptableCases`, computes the outstanding set, and renders `LiveQuestionsFlow`.
 
@@ -144,6 +156,95 @@ Shipped in PR #283: `separatelyDeductibleMaterials` is gone from `lib/engine/cal
 **`missingMerchantKeys` is rendered, not discarded.** A merchant group `categoriseGroups` proposed but whose stored row `summariseProposals` could not rebuild (stale category id, unrecognised outcome) is neither proposed nor excluded — see the module doc on [lib/bank-statements/proposal-status.ts](../../lib/bank-statements/proposal-status.ts). Both customer pages mount [components/dashboard/MissingMerchantsNotice.tsx](../../components/dashboard/MissingMerchantsNotice.tsx), which renders nothing when the list is empty and a small card naming the count otherwise — deliberately shown ALONGSIDE "all done"/"nothing outstanding" rather than instead of it, since a batch can have both fully-answered proposals and unresolved ones at once, and the two must never be allowed to look the same.
 
 > **Still not built (and not needed for the First-20 launch):** no handoff/export to Aaron, and **nothing files**. A customer can now authorise their figure and that authorisation is persisted with the figure snapshotted — but nothing acts on it downstream. `applyAnswers` IS called at runtime (the questions page and the authorise route both run it), so `Confirmed` values are minted in-process; they are still never persisted as claims and never reach a return.
+
+## The one-page expense form — `lib/expense-form/`, BUILT and PRIMARY on `/dashboard/questions`
+
+[lib/expense-form/](../../lib/expense-form/) replaces the old one-question-at-a-time screen for
+the main work costs with **one page of cards** (Rich's spec), built by `buildExpenseForm`
+([build.ts](../../lib/expense-form/build.ts)), which calls `buildQuestions` internally — one
+definition of a missing fact, never a second one hand-kept for the card UI. Each `ExpenseCard`
+has a `presentationCategory` (`PresentationCategory`, [types.ts](../../lib/expense-form/types.ts))
+that decides its title and which fields it shows, and a `claimCategory` (`ExpenseCategoryId`)
+that decides allowability — **the two are deliberately different types with different owners.**
+`PresentationCategory` is free to extend for a copy or layout reason; adding to
+`ExpenseCategoryId` reopens the `EXPENSE_TAXONOMY_SIGNED_OFF` allowability sign-off. Do not
+reach for the taxonomy to get a presentation gain.
+
+⚠️ **`LiveQuestionsFlow`/`QuestionRunner` is still mounted, still below the cards, and still
+required** — [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) imports
+`ExpenseFormPage` for the cards **and** `LiveQuestionsFlow` for the remainder, rendering the
+second below the first. `buildExpenseForm`'s cards cover the per-merchant and per-vehicle
+questions `fields.ts` actually builds fields for, but a good deal of `buildQuestions`' output has
+no `CardField` at all: `turnover_declared`, `cis_materials_declared`, `disposal_proceeds`,
+`disposal_asset_kind`, `use_of_home_months`, and every OTHER per-vehicle motor question
+(`motor_method`, `vehicle_attribution`, `vehicle_acquisition`, `vehicle_co2`,
+`vehicle_new_and_unused`, `vehicle_finance_owner_option`, `missing_vehicle_costs`) — those still
+reach the customer only through the runner. **`reachableQuestionIds`
+(`app/dashboard/questions/page.tsx`) derives "what the form CAN ask" by WALKING THE CARDS
+`buildExpenseForm` actually produced, never from a hand-kept list of kinds** — the runner's
+remainder shrinks on its own as `lib/expense-form` grows a new field, instead of silently
+double-asking a question once a card can finally answer it too. Removing the runner today would
+strand every one of those kinds for every customer; that regression was caught in review on this
+branch, not in production.
+
+**Four statuses, two totals, deliberately no combined one.** `CardStatus`
+(`types.ts`) is `needs_answer | needs_review | ready_for_draft | excluded`; only
+`ready_for_draft` cards contribute to `ExpenseForm.draftTotalPence`. Held cards
+(`needs_answer`/`needs_review`) instead contribute their `possiblePence` — when it can be
+quantified — to `heldTotalPence`, shown separately. **There is no field that sums the two.** A
+combined figure is the number someone would eventually put on a return, and it would be wrong
+while any card is still held — the same reasoning behind `CapitalAllowanceComponents` carrying
+two totals and no sum (see [recompute.md](recompute.md)).
+
+**Home working is no longer asked unprompted.** It is reached only through the "Anything else?"
+card's `works_from_home` toggle (spec §10) — a subbie who does paperwork at home has to raise it,
+rather than being asked outright. ⛔ **The tempting alternative — gate the toggle on whether a
+`use_of_home_hours` answer already exists — is circular and must not be built:** that question is
+the ONLY writer of its own answer, so if it is never asked, no answer can ever exist to gate on,
+and the "conditional" would ship as permanently dead code for every customer while looking like a
+working check. The direction of harm is an accepted under-claim (a subbie who forgets to raise it
+loses £120–£312/year on HMRC's flat-rate bands); the remedy, if that proves too costly, is putting
+the question back on the page outright — never resurrecting the circular gate.
+
+**A group's answers age out TOGETHER, never one member at a time.** `splitByScope`
+([build.ts](../../lib/expense-form/build.ts)) buckets `confirm_group`/`group_work_amount`/
+`apportionment` answers by merchant key and marks the WHOLE bucket stale if any one member's
+recorded scope no longer covers the group's current transaction set. Judged per-question instead,
+a mixed state over-claims: `confirm_group` still in scope with `group_work_amount` filtered out
+reads as "accepted, no amount answer" — indistinguishable from claiming the FULL group total,
+when the subbie's real declared figure was smaller. `apportionment` is included in that
+group-scoped bucket even though the percentage-vs-transaction-set argument below would exempt
+it too — a deliberately over-eager choice in the safe direction, not an oversight.
+
+⚠️ **A vehicle's `vehicle_private_use` answer gets a scope digest stamped on save
+(`answerScope` in [route.ts](../../app/api/dashboard/answers/route.ts)) that is deliberately
+never consulted for staleness** — `vehicle_private_use:` is absent from
+`GROUP_SCOPED_QUESTION_ID_PREFIXES`, unlike `apportionment:` above. A work-use percentage is a
+statement about how the vehicle is USED, not about a particular set of transactions: adding a
+garage bill to the batch does not invalidate "80% of my van use is work", so re-asking it on
+every new upload would be pure friction with no compliance benefit. This is the mirror image of
+the `apportionment` choice two paragraphs up, and both are correct for their own claim — one
+because a fixed percentage doesn't need re-litigating per transaction, the other because a
+confirmation and a declared amount genuinely do refer to a specific line set.
+
+**`VehicleKind` has three members: `car | van | motorcycle`** ([method-lock.ts](../../lib/live-questions/method-lock.ts)).
+A motorcycle's expense-form card takes the generic "Vehicle costs" title rather than being
+coerced into the car or van presentation — this codebase already warns elsewhere that
+"defaulting is how a motorcycle lands on the 45p car rate silently", and the card layer must not
+reintroduce that by picking a title off an assumed kind.
+
+⚠️ **The `works_from_home` toggle is advisory only, and the route's own comment says so plainly:**
+its `CardField.questionId` is `null` (display-only), while the `use_of_home_hours` field it
+reveals has a real one. The server therefore cannot use ordinary field-visibility to gate
+`use_of_home_hours` — a generic check would refuse it forever, since the gating field can never
+itself be posted — so `CASE_LEVEL_ANSWER_KINDS` in `route.ts` allowlists `use_of_home_hours` (and
+the other case-level kinds) past the visibility check entirely, rather than deriving visibility
+from the toggle.
+
+**Rich's specimen is the acceptance corpus, not CI.** `test/fixtures/rich-specimen/` pins the
+draft total at **£10,519.20**, asserted in
+[lib/expense-form/golden-master.test.ts](../../lib/expense-form/golden-master.test.ts). The
+corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not something CI exercises.
 
 ## Traps
 
@@ -214,6 +315,24 @@ with the code they concern. Append a new one here when it belongs to this area.
   `QuestionKind`, grep `isValidAnswer` for the new kind's name and write its case
   by hand before calling the union "wired everywhere" — a green `npm run typecheck`
   proves nothing about this one file.
+
+- **Wiring Rich's "what percentage was for WORK?" answer straight into a `privateUsePercent`
+  field.** Rich's form asks the work share ("Work use [80] % 20% private" per the screenshot);
+  the `apportionment` and `vehicle_private_use` answers both store the PRIVATE share instead — see
+  the module doc on [lib/expense-form/percent.ts](../../lib/expense-form/percent.ts) and the
+  warning on `vehicle_private_use` in
+  [lib/live-questions/types.ts](../../lib/live-questions/types.ts) ("inverting one of them
+  silently claims the private share"). Storing 80 (work) where 20 (private) belongs silently
+  claims a QUARTER of what was actually declared — a four-fold
+  under-claim that produces a perfectly plausible figure and errors nowhere, because both numbers
+  are valid percentages and nothing downstream can tell an inverted one from a correct one. **Do
+  instead:** never let a client post a work-use percentage as either answer kind directly —
+  `isValidAnswer` rejects the `apportionment_work_use`/`vehicle_work_use` draft kinds outright
+  (`app/api/dashboard/answers/route.ts`, case ends `return false`) — and go through
+  `privateUsePercentFromWorkUse` ([lib/expense-form/percent.ts](../../lib/expense-form/percent.ts))
+  server-side. The branded `WorkUsePercent`/`PrivateUsePercent` types
+  (`lib/expense-form/percent.ts`) exist so the wrong assignment is a type error at the call site,
+  not a runtime figure to notice is wrong.
 
 > The recompute/second-check traps live in [recompute.md](recompute.md).
 

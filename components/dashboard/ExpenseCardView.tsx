@@ -142,7 +142,7 @@ function choiceAnswerDraft(
   // which have no decline state at all) accepts it.
   //
   // ⚠️ THE KIND IS READ OFF `field.questionId`, NEVER HARDCODED. `build.ts`'s
-  // `outstandingConfirmQuestionId` now resolves this field's questionId to
+  // `confirmQuestionIdForOutcome` now resolves this field's questionId to
   // whichever confirm question `buildQuestions` is actually waiting on —
   // `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
   // otherwise — so the saved `Answer.kind` must match the id it is stored
