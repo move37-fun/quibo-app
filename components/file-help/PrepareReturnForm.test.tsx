@@ -418,7 +418,7 @@ describe("PrepareReturnForm — the retention notice", () => {
  * FIRST, and the choice screen exists only once the server has accepted and prepared the
  * return — so two routes can never be offered for a return the route then refuses.
  */
-describe("PrepareReturnForm — the filing route choice", () => {
+describe("PrepareReturnForm — the finished return", () => {
   // `satisfies` and not a bare literal: this fixture stands in for the route's real response,
   // so a rename in HandoverAction (`copyValue` → something else) must break compilation here
   // rather than leave this suite green while the live flow renders nothing.
@@ -488,10 +488,14 @@ describe("PrepareReturnForm — the filing route choice", () => {
       "/api/prepared-return?format=boxes",
       expect.objectContaining({ method: "POST" }),
     );
+    // BOTH routes on the one page — the download and HMRC's own link, together. Until
+    // 9 Sep 2026 this asserted a "Show me my figures" button on a route-choice screen.
     expect(
-      await screen.findByRole("button", { name: /show me my figures/i }),
+      await screen.findByRole("button", { name: /download/i }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: /download/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /sign in to hmrc/i })).toBeTruthy();
+    // The figures are on the same screen now, not one click further in.
+    expect(screen.getByText("Box 9")).toBeTruthy();
 
     // What the body CARRIES, not just where it went. Both blocks below render perfectly if
     // they regress — a dropped `declaration` is a 400 the subbie can't act on, and a flipped
@@ -553,9 +557,10 @@ describe("PrepareReturnForm — the filing route choice", () => {
     fireEvent.click(await screen.findByRole("button", { name: /download/i }));
 
     expect(await screen.findByText(/couldn't build your PDF/i)).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: /show me my figures/i }),
-    ).toBeTruthy();
+    // The online half is untouched: the figures are still listed and HMRC's link still
+    // works, so a refused PDF costs the paper route only.
+    expect(screen.getByText("Box 9")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /sign in to hmrc/i })).toBeTruthy();
   });
 
   it("drops a stale PDF failure when the form is submitted again", async () => {
@@ -588,15 +593,15 @@ describe("PrepareReturnForm — the filing route choice", () => {
     expect(screen.queryByText(/couldn't build your PDF/i)).toBeNull();
   });
 
-  it("shows the box-by-box handover when the online route is chosen", async () => {
+  it("shows the box-by-box figures with no route to choose first", async () => {
+    // Rich's page 8: everything on one page. The figures used to sit behind a
+    // "Show me my figures" click on the route-choice screen; a subbie who wanted to file
+    // online had to pick a route before seeing a single box.
     vi.stubGlobal("fetch", preparedOk());
 
     await fillAndSubmit();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /show me my figures/i }),
-    );
 
-    expect(screen.getByText("Box 9")).toBeTruthy();
+    expect(await screen.findByText("Box 9")).toBeTruthy();
     expect(screen.getByText("£42,000")).toBeTruthy();
   });
 
@@ -605,8 +610,10 @@ describe("PrepareReturnForm — the filing route choice", () => {
     const onRouteChosen = vi.fn();
 
     await fillAndSubmit({ onRouteChosen });
+    // With the fork gone there is no route-choice click, so following HMRC's own link is
+    // what reports intent to file online — see ReturnReadyView's `onSignInToHmrc`.
     fireEvent.click(
-      await screen.findByRole("button", { name: /show me my figures/i }),
+      await screen.findByRole("link", { name: /sign in to hmrc/i }),
     );
 
     // The callback carries the ROUTE only. The parent adds trade/town; no figure and no
@@ -632,9 +639,8 @@ describe("PrepareReturnForm — the filing route choice", () => {
     await fillAndSubmit();
 
     expect(await screen.findByText(/SA103F/)).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: /show me my figures/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    expect(screen.queryByText("Box 9")).toBeNull();
   });
 
   it("goes back to the form from the route choice, keeping what was typed", async () => {
@@ -647,7 +653,7 @@ describe("PrepareReturnForm — the filing route choice", () => {
 
     await fillAndSubmit();
     expect(
-      await screen.findByRole("button", { name: /show me my figures/i }),
+      await screen.findByRole("button", { name: /download/i }),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -675,9 +681,7 @@ describe("PrepareReturnForm — the filing route choice", () => {
     await fillAndSubmit();
 
     expect(await screen.findByText(/something went wrong/i)).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: /show me my figures/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   });
 
   it("keeps every typed answer when the pane returns to the form", async () => {
@@ -689,7 +693,7 @@ describe("PrepareReturnForm — the filing route choice", () => {
     vi.stubGlobal("fetch", preparedOk());
     await fillAndSubmit();
     expect(
-      await screen.findByRole("button", { name: /show me my figures/i }),
+      await screen.findByRole("button", { name: /download/i }),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -705,22 +709,16 @@ describe("PrepareReturnForm — the filing route choice", () => {
     ).toBe("AB123456C");
   });
 
-  it("walks boxes → choice → form one pane at a time", async () => {
+  it("walks ready → form in one hop, not out of the flow", async () => {
+    // This walked boxes → choice → form until 9 Sep 2026. With one pane there is one hop,
+    // and it is the hop that mattered: Back must land on the FORM with its values, never
+    // eject the subbie to the declaration gate (clampStep never returns prepare_return).
     vi.stubGlobal("fetch", preparedOk());
     await fillAndSubmit();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: /show me my figures/i }),
-    );
-    // On the box list — the screen a subbie lingers on longest, and the one we tell
+    // On the finished return — the screen a subbie lingers on longest, and the one we tell
     // them to leave in order to go to HMRC.
-    expect(screen.getByText(/Your turnover/i)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    // One step up is the CHOICE, not out of the flow.
-    expect(
-      screen.getByRole("button", { name: /show me my figures/i }),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Your turnover/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(labelled("Full name")).toBeTruthy();

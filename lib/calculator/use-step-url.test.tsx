@@ -87,11 +87,8 @@ function Probe({
       <button type="button" onClick={() => setStep("prepare_return")}>
         to prepare
       </button>
-      <button type="button" onClick={() => setPane("choice")}>
-        to choice
-      </button>
-      <button type="button" onClick={() => setPane("boxes")}>
-        to boxes
+      <button type="button" onClick={() => setPane("ready")}>
+        to ready
       </button>
       <button type="button" onClick={() => restore(ctx)}>
         restore
@@ -284,32 +281,24 @@ describe("useStepUrl", () => {
     expect(step()).toBe("input");
   });
 
-  it("KEEPS the step when a Back only moves between panes", async () => {
+  it("KEEPS the step when a Back only leaves the pane", async () => {
     // The bug this exists to prevent, and it is invisible from the URL alone:
     // clampStep NEVER returns "prepare_return" (a URL must not mount a form that
     // hard-codes the four declaration confirmations), so re-clamping on a
     // within-step Back ejected the subbie to the declaration gate — taking every
     // typed field with it — on a gesture that never left the step.
+    //
+    // This walked choice → boxes → form until 9 Sep 2026, when the filing-route fork
+    // was collapsed into one "ready" pane. One hop instead of two; the invariant is
+    // the same, and it is the hop that used to eject the subbie.
     render(<Probe ctx={ESTIMATED} />);
     await click("to prepare");
-    await click("to choice");
-    await click("to boxes");
+    await click("to ready");
     expect(currentUrl()).toBe(
-      "/plumber-tax-calculator?step=prepare_return&pane=boxes",
+      "/plumber-tax-calculator?step=prepare_return&pane=ready",
     );
 
-    await act(async () => {
-      window.history.replaceState(
-        null,
-        "",
-        "/plumber-tax-calculator?step=prepare_return&pane=choice",
-      );
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(step()).toBe("prepare_return");
-    expect(pane()).toBe("choice");
-
-    // And once more, back to the form itself — still inside the step.
+    // Back to the form itself — still inside the step.
     await act(async () => {
       window.history.replaceState(
         null,
@@ -329,7 +318,7 @@ describe("useStepUrl", () => {
     window.history.replaceState(
       null,
       "",
-      "/plumber-tax-calculator?step=prepare_return&pane=boxes",
+      "/plumber-tax-calculator?step=prepare_return&pane=ready",
     );
     render(
       <Probe
@@ -351,7 +340,7 @@ describe("useStepUrl", () => {
   it("drops the pane when the step changes", async () => {
     render(<Probe ctx={ESTIMATED} />);
     await click("to prepare");
-    await click("to boxes");
+    await click("to ready");
     await click("to result");
     expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
     expect(pane()).toBe("none");
@@ -402,7 +391,7 @@ describe("useStepUrl", () => {
     const canLeave = vi.fn(() => false);
     render(<Probe ctx={ESTIMATED} canLeave={canLeave} />);
     await click("to prepare");
-    await click("to choice");
+    await click("to ready");
 
     await act(async () => {
       window.history.replaceState(
