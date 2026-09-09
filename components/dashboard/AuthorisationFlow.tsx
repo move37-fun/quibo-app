@@ -49,6 +49,7 @@ export function AuthorisationFlow({
   needsCard = false,
   preparedReturnHref = null,
   alreadyAuthorised = false,
+  savedFeePence = null,
 }: {
   leadId: string;
   result: RecomputeResult;
@@ -84,6 +85,25 @@ export function AuthorisationFlow({
    * and this render knows nothing about how it went.
    */
   alreadyAuthorised?: boolean;
+  /**
+   * The fee already resolved onto this person's saved mandate, in pence, or null.
+   *
+   * Decided SERVER-side and passed in, exactly like `needsCard` — this component
+   * never works out who is chargeable or what they pay. The caller reads it off the
+   * payment row (`latestMandateForLead(...).amountPence`), which is the SAME row
+   * `chargeFilingFee` bills; see `AuthorisationSummary`'s own prop comment for why it
+   * must never be re-derived from config.
+   *
+   * WHY IT EXISTS AT ALL: a customer who already holds a mandate saw NO price at the
+   * moment they clicked authorise — which is the moment their card is charged.
+   * `CardMandateForm` had shown it when they saved the card, possibly in an earlier
+   * session, and the receipt shows it afterwards; in between, at the click that moves
+   * the money, there was no figure on screen.
+   *
+   * Null (the default) renders today's plain authorise button, so this whole prop is
+   * inert until a caller supplies it.
+   */
+  savedFeePence?: number | null;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "done" | "failed"
@@ -296,6 +316,8 @@ export function AuthorisationFlow({
         result={result}
         applied={applied}
         flags={flags}
+        // Straight through: the summary owns the priced action, this owns the POST.
+        savedFeePence={savedFeePence}
         // Disabled while in flight by omitting the handler would hide the
         // button entirely (that is the provisional signal), so the guard is
         // inside `authorise` instead: a second click while saving re-POSTs,

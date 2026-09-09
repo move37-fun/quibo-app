@@ -57,6 +57,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { DEFAULT_TAX_REGION } from "@/config/tax-rates";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { feeToShowPence } from "@/lib/billing/fee-to-show";
 import { getPaymentStore } from "@/lib/billing/store";
 // CASE_STAGE_COPY is the SAME wording CaseProgress shows on the pre-account
 // upload link ("We're going through your statements") — reused here rather
@@ -422,10 +423,21 @@ export default async function QuestionsPage({
       // no-card screen. Since 19 Aug 2026 the launch cohort IS eligible, at £10, so
       // this is where a first-20 customer is first asked for a card.
       const cohort = await resolveCohortForLead(selectedCase.leadId);
-      const needsCard =
-        isBillingEligible(cohort) &&
-        (await getPaymentStore().latestMandateForLead(selectedCase.leadId)) ===
-          null;
+      // ONE read, two answers: `needsCard` asks whether a mandate is still missing,
+      // and `savedFeePence` is the fee the mandate we DO hold carries. This used to
+      // read the row inline inside the `needsCard` expression and throw the row
+      // away; reading it twice instead would let the two answers disagree about the
+      // same person in the same render.
+      const mandate = await getPaymentStore().latestMandateForLead(
+        selectedCase.leadId,
+      );
+      const needsCard = isBillingEligible(cohort) && mandate === null;
+
+      // What the customer is TOLD they will pay, from the amount stored on the
+      // mandate — never re-derived from config. `feeToShowPence` owns both rules and
+      // says why: the stored value is what `chargeFilingFee` bills, and an
+      // ineligible cohort shows nothing even holding a mandate.
+      const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
 
       // The "done" state lived only in AuthorisationFlow's client state, so a
       // reload used to bring the authorise button back with no sign the customer
@@ -453,6 +465,9 @@ export default async function QuestionsPage({
               // the authorise button, and answering it is what lets the charge fire.
               flags={runSecondCheck(outcome.result, applied.confirmed)}
               needsCard={needsCard}
+              // Resolved HERE, server-side, exactly like `needsCard` — the component
+              // never works out who is chargeable or what they pay.
+              savedFeePence={savedFeePence}
               alreadyAuthorised={alreadyAuthorised}
               // The onward step, offered only once the paper-post flow is live —
               // the flag is read HERE, server-side, because the component never
