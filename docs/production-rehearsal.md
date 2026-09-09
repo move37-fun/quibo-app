@@ -172,7 +172,8 @@ the flag, in that order — and note you can still reach the dashboard through `
 ### Optional detour: the paper-post branch (still free)
 From the done screen take *help me file* → box guide → the **declaration gate**, the only
 door into `prepare_return` (and why `return_declarations` already has two rows). Past it,
-a route choice, both reshaped from the same generator call:
+ONE page carrying both routes (it was a choice screen until 9 Sep 2026), both reshaped
+from the same generator call — check both deadlines are on it, each with its year:
 
 - **Print and post** — an 11-page PDF (cover sheet + SA100 TR1–TR8 + SA103S SES1–2). The
   SA110 pages stay off, so **11 is correct and 13 would be wrong**.
