@@ -147,13 +147,33 @@
         // only the message is skipped (messageSent: false) for a human to send by hand.
         // "LEAD_FORM_TEMPLATE_SID": "HX…",
         // Twilio Content SID of the lead-form template that QUOTES THE REFUND RANGE
-        // (three variables: first name, range, estimate link). NOT SET, and unset is the
-        // safe default — absent, every lead falls through to LEAD_FORM_TEMPLATE_SID above
-        // and no message quotes a figure. Set it only to a THREE-variable template: the
-        // two-variable sid here would render the link into the amount placeholder
-        // ("owed a CIS refund of £https://…"). ⛔ And never to a MARKETING one —
-        // nothing in code stops that; see the preview block's note for why.
-        // See config/lead-form.ts.
+        // (three variables: first name, range, estimate link). NOT SET on production.
+        // Set it only to a THREE-variable template: the two-variable sid here would
+        // render the link into the amount placeholder ("owed a CIS refund of
+        // £https://…"). ⛔ And never to a MARKETING one — nothing in code stops that;
+        // see the preview block's note, which also records which of the four approved
+        // variants staging runs and why. See config/lead-form.ts.
+        //
+        // ⛔ ON PRODUCTION IT IS BOTH SIDS OR NEITHER — SETTING THIS ONE ALONE IS THE
+        // WORST AVAILABLE STATE, not a partial enablement. "Unset falls through to the
+        // figure-free template" describes the OTHER direction and does not hold here:
+        // intakeTemplateFor checks the estimate branch FIRST and returns on estimateSid
+        // alone, while only the fallback branch needs LEAD_FORM_TEMPLATE_SID — which is
+        // still commented out above. So this sid on its own would send exactly the
+        // figure-quoting messages to real subbies and silently drop every other lead to
+        // messageSent: false. Set LEAD_FORM_TEMPLATE_SID in the same change.
+        //
+        // ⚠️ AND THE DOOR IS NO LONGER LOCKED UPSTREAM. LEAD_FORM_TOKEN is now present
+        // AND non-empty on production — verified 9 Sep 2026 by an unauthenticated POST
+        // to /api/leads/from-lead-form returning 401 rather than the 503 that an empty
+        // secret produces (readEnv requires length > 0). Real Facebook leads can reach
+        // the intake, so this block's config is live rather than theoretical.
+        //
+        // Whether ONE sid serves both environments is still the open question tracked in
+        // the campaign-3 cutover: a single account-level ContentAndApprovals query
+        // returns every template, and one Twilio account holds both UK senders, which is
+        // consistent with a single WABA but is not proof. Prove it with a real send to a
+        // known number before trusting it for a batch.
         // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
@@ -278,35 +298,59 @@
         // production needs its own sid and copying this one would send staging's
         // wording to real subbies.
         "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
-        // The range-quoting sibling of the sid above (three variables: first name,
-        // range, estimate link). DELIBERATELY UNSET — three candidate wordings were
-        // submitted for WhatsApp approval on 8 Sep 2026 and none has been chosen.
-        // Status as at 8 Sep, and it is NOT static — re-read it before setting this:
-        //   HXc5065301036f7f6220fb628f10c620bd  …_asserted    approved, UTILITY
-        //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  …_hedged      pending, MARKETING
-        //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed  pending, UTILITY asked
-        // Unset leaves every lead on the figure-free wording above, so setting this one
-        // value is the whole enablement step.
+        // The range-quoting sibling of the sid above (three variables: {{1}} first
+        // name, {{2}} the refund range, {{3}} the estimate link), matching what
+        // intakeTemplateFor builds in lib/lead-form/intake-template.ts.
+        //
+        // SET 9 Sep 2026 to lead_form_intake_estimate_expectations — read from the
+        // Content API that day, not from a note: `approved`, and the category re-read
+        // AFTER approval as `UTILITY` (see the pending-category warning below). Its
+        // three sample variables confirm the ordering: "Dave", "£2,000 – £3,000", and
+        // an /estimate/<token> URL.
+        //
+        // WHY THIS VARIANT, of the four submitted. It is the only one carrying all five
+        // of Rich's must-say points — 30 minutes rather than "two minutes", the
+        // 6 April 2025 to 5 April 2026 tax year, check the junk folder, do it sat down
+        // with the paperwork — on top of the attributed "from the monthly pay you gave
+        // us" framing. Full state as at 9 Sep 2026, and it is NOT static:
+        //   HXa022e76d74e3355faf9453a0598a4a9c  …_expectations  approved, UTILITY ⬅️ SET
+        //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed    approved, UTILITY
+        //   HXc5065301036f7f6220fb628f10c620bd  …_asserted      approved, UTILITY
+        //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  …_hedged        pending, MARKETING
+        // …_attributed is the usable fallback if this one is ever reclassified, but it
+        // lacks Rich's points; …_asserted also makes the stronger "you are owed" claim.
+        //
+        // THE RANGE IS LOW-TO-HIGH, AND THAT IS FORCED RATHER THAN CHOSEN. The message
+        // links to /estimate/[token], whose EstimatePanel already renders low – high
+        // attributed to the same declared monthly pay. Quoting only the conservative
+        // low end here would show the subbie a different figure one tap before the page
+        // shows the range — the drift intakeTemplateFor's own comment exists to prevent.
+        //
+        // QUOTING A FIGURE BEFORE WE HAVE SEEN A STATEMENT IS NOT A NEW CLAIM, which is
+        // why this needed no fresh sign-off from Aaron (decided 9 Sep 2026). The public
+        // calculator already gives any visitor a range from one self-reported figure, on
+        // his signed-off 2025/26 tables with RATES_SIGNED_OFF true since 30 Jun 2026;
+        // what changed is the channel, not the claim. The attributed wording is also
+        // precisely why Meta gave this variant UTILITY while …_hedged's speculative "you
+        // could be owed" was reclassified MARKETING.
         //
         // ⛔ NEVER SET IT TO A **MARKETING** SID. Meta reclassified …_hedged from the
         // UTILITY we requested, and it can do the same to any of these
-        // (`allow_category_change` is true on all three). The `category === "UTILITY"`
-        // rule in lib/whatsapp/templates.ts does NOT protect this path — it filters
-        // only the admin inbox picker, while runLeadFormIntake passes whatever sid it
-        // is given straight to Twilio. Marketing carries stricter opt-in requirements
-        // than the lead-form consent covers, so that check is yours to make here.
+        // (`allow_category_change` is true on all four) — so this is worth re-reading
+        // rather than assuming it is settled. The `category === "UTILITY"` rule in
+        // lib/whatsapp/templates.ts does NOT protect this path — it filters only the
+        // admin inbox picker, while runLeadFormIntake passes whatever sid it is given
+        // straight to Twilio. Marketing carries stricter opt-in requirements than the
+        // lead-form consent covers, so that check is yours to make here.
         //
         // ⚠️ A PENDING TEMPLATE'S CATEGORY IS WHAT WE ASKED FOR, NOT META'S ANSWER —
         // …_hedged sat at pending AND MARKETING, so the reclassification lands before
         // approval does. Require `approved`, then re-read the category.
         //
-        // ⚠️ APPROVAL IS NOT PERMISSION TO SHIP. None of the three yet carries Rich's
-        // expectation-setting points (30 minutes not "two minutes", the April 2025 to
-        // April 2026 tax year, check the junk folder, do it sat down with the
-        // documents), and all three inherited "takes about two minutes" from the
-        // template above, which contradicts him. See the Things task "Load James's
-        // expectation-setting WhatsApp copy into Twilio".
-        // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
+        // ⚠️ A CONTENT SID IS IMMUTABLE. Twilio templates cannot be edited and Meta
+        // fixes the wording at approval, so any copy change is a NEW submission and a
+        // new sid to set here — and a rejection burns the friendly_name for 30 days.
+        "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HXa022e76d74e3355faf9453a0598a4a9c",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a
