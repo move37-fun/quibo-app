@@ -8,20 +8,30 @@ import {
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 import { buildExpenseForm } from "./build";
+import { visibleCardFields } from "./fields";
 import { lineKeys, scopeDigest } from "./scope";
 
+/**
+ * ⚠️ HIGH confidence by default, because that is what the categoriser produces
+ * for an unambiguous merchant and therefore the path nearly every real card
+ * takes. It also decides which id the group's confirmation is stored under:
+ * `confirm_batch:<key>` at high confidence, `confirm_group:<key>` otherwise
+ * (`confirmQuestionIdForOutcome`, build.ts). Pass `"medium"` to exercise the
+ * `confirm_group` half.
+ */
 function proposal(
   merchantKey: string,
   category: ExpenseCategoryId,
   totalPence: number,
   exampleDescription = merchantKey.toUpperCase(),
+  confidence: "high" | "medium" | "low" = "high",
 ): Proposal {
   return asProposal({
     group: { merchantKey, exampleDescription, lines: [], totalPence },
     outcome: {
       kind: "proposed",
       category,
-      confidence: "high",
+      confidence,
       reason: "Test proposal.",
     },
   });
@@ -41,11 +51,14 @@ function line(
  * when the line set changes — `proposal()` above always uses `lines: []`,
  * which cannot exercise the scope filter.
  *
- * ⚠️ Confidence is deliberately "medium", not "high". `decidingAnswer`
- * (lib/live-questions/effective-category.ts) looks a HIGH-confidence
- * proposal's answer up under `confirm_batch:<key>`, not `confirm_group:<key>`
- * — this file's `confirm_group:...` answers would silently orphan against a
- * high-confidence proposal and read as "unanswered" for an unrelated reason.
+ * ⚠️ Confidence is HIGH, and the scope tests below key their answers on
+ * `confirm_batch:<key>` to match. It used to be "medium", with a comment
+ * saying a `confirm_group` answer "would silently orphan against a
+ * high-confidence proposal" — true at the time, and a product DEFECT written
+ * up as a test-setup rule: `GROUP_SCOPED_QUESTION_ID_PREFIXES` omitted
+ * `confirm_batch:`, so the staleness filter could never fire for the majority
+ * (high-confidence) path at all. Both halves are fixed in build.ts, so these
+ * tests now run against the confidence a real card actually has.
  */
 function proposalWithLines(
   merchantKey: string,
@@ -63,7 +76,7 @@ function proposalWithLines(
     outcome: {
       kind: "proposed",
       category,
-      confidence: "medium",
+      confidence: "high",
       reason: "Test proposal.",
     },
   });
@@ -174,10 +187,15 @@ describe("buildExpenseForm", () => {
   // cannot represent. These pin the per-category table built to replace it.
 
   it("prefills a stored clothing answer onto qualifying_clothing, not business_use", () => {
+    // Stored under `confirm_batch:` because `proposal()` is HIGH confidence —
+    // the id that proposal's confirmation is genuinely asked and saved under.
+    // These tests used to store a `confirm_group:` answer against a
+    // high-confidence proposal, a pairing no real case can produce, so they
+    // passed while the production path prefilled nothing.
     const answers: Answer[] = [
       {
-        questionId: "confirm_group:arco",
-        kind: "confirm_group",
+        questionId: "confirm_batch:arco",
+        kind: "confirm_batch",
         accepted: true,
         category: "protective_clothing",
       },
@@ -199,8 +217,8 @@ describe("buildExpenseForm", () => {
   it("prefills an accountancy answer with an amount as 'both', and without one as 'business_accounts'", () => {
     const withAmount: Answer[] = [
       {
-        questionId: "confirm_group:hmrc accountants",
-        kind: "confirm_group",
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
         accepted: true,
         category: "professional_fees",
       },
@@ -232,8 +250,8 @@ describe("buildExpenseForm", () => {
 
     const withoutAmount: Answer[] = [
       {
-        questionId: "confirm_group:hmrc accountants",
-        kind: "confirm_group",
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
         accepted: true,
         category: "professional_fees",
       },
@@ -266,8 +284,8 @@ describe("buildExpenseForm", () => {
   it("prefills the accountancy amount onto business_fee_minor, never work_amount_minor", () => {
     const answers: Answer[] = [
       {
-        questionId: "confirm_group:hmrc accountants",
-        kind: "confirm_group",
+        questionId: "confirm_batch:hmrc accountants",
+        kind: "confirm_batch",
         accepted: true,
         category: "professional_fees",
       },
@@ -303,6 +321,81 @@ describe("buildExpenseForm", () => {
     expect(
       card?.fields.find((f) => f.id === "work_amount_minor"),
     ).toBeUndefined();
+  });
+
+  it("still prefills from confirm_group for a MEDIUM-confidence proposal", () => {
+    // The other half of the same rule: a proposal below high confidence is
+    // asked under `confirm_group:<key>`, so that is where its answer lives.
+    // Both branches are pinned so a future "simplification" to one id fails
+    // here rather than silently blanking half the cards on the page.
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("arco", "protective_clothing", 12_000, "ARCO", "medium"),
+      ],
+      answers: [
+        {
+          questionId: "confirm_group:arco",
+          kind: "confirm_group",
+          accepted: true,
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      form.cards
+        .find((c) => c.id === "arco")
+        ?.fields.find((f) => f.id === "qualifying_clothing")?.answer,
+    ).toEqual({ kind: "choice", value: "all" });
+  });
+
+  it("reads a high-confidence group as SOME, so its work-amount field is visible", () => {
+    // ⚠️ THE PERMANENT DEAD END THIS CLOSES. `work_amount_minor` is revealed
+    // by `business_use === "some"`, and the save route judges that same
+    // visibility server-side from these prior answers
+    // (`visibleCardFields(card.fields, priorFromCard(card))`). While the
+    // read-back looked the confirmation up under a hardcoded `confirm_group`
+    // id, a HIGH-confidence group's `business_use` was always null — so the
+    // field was never visible, and a subbie who chose "Some for work" and
+    // typed a figure got `not_answerable` for ever. They could answer only
+    // all or none.
+    const form = buildExpenseForm({
+      proposals: [proposal("travis perkins", "materials", 1_020_000)],
+      answers: [
+        {
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+        {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 786_000,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "travis perkins");
+    const fields = card?.fields ?? [];
+    expect(fields.find((f) => f.id === "business_use")?.answer).toEqual({
+      kind: "choice",
+      value: "some",
+    });
+    expect(fields.find((f) => f.id === "work_amount_minor")?.answer).toEqual({
+      kind: "money",
+      pence: 786_000,
+    });
+    // The reveal itself, judged exactly as the save route judges it.
+    const prior = new Map(
+      fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
+    );
+    expect(
+      visibleCardFields(fields, prior).some(
+        (f) => f.id === "work_amount_minor",
+      ),
+    ).toBe(true);
   });
 
   // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
@@ -440,8 +533,8 @@ describe("buildExpenseForm", () => {
   // set, before either `buildQuestions` or `applyAnswers` sees it.
   describe("stale group scope — re-ask when transactions change", () => {
     const answered: Answer = {
-      questionId: "confirm_group:travis perkins",
-      kind: "confirm_group",
+      questionId: "confirm_batch:travis perkins",
+      kind: "confirm_batch",
       accepted: true,
       category: "materials",
     };
@@ -460,7 +553,7 @@ describe("buildExpenseForm", () => {
         // The digest recorded when only the first line existed — a second
         // statement upload has since added the £50 line above.
         answerScopes: new Map([
-          ["confirm_group:travis perkins", scopeDigest(lineKeys(twoLines))],
+          ["confirm_batch:travis perkins", scopeDigest(lineKeys(twoLines))],
         ]),
         taxYear: TAX_YEAR,
       });
@@ -493,7 +586,7 @@ describe("buildExpenseForm", () => {
         ],
         answers: [answered],
         answerScopes: new Map([
-          ["confirm_group:travis perkins", scopeDigest(lineKeys(threeLines))],
+          ["confirm_batch:travis perkins", scopeDigest(lineKeys(threeLines))],
         ]),
         taxYear: TAX_YEAR,
       });
@@ -510,7 +603,7 @@ describe("buildExpenseForm", () => {
           proposalWithLines("travis perkins", "materials", threeLines),
         ],
         answers: [answered],
-        answerScopes: new Map([["confirm_group:travis perkins", null]]),
+        answerScopes: new Map([["confirm_batch:travis perkins", null]]),
         taxYear: TAX_YEAR,
       });
       const card = form.cards.find((c) => c.id === "travis perkins");
@@ -547,9 +640,9 @@ describe("buildExpenseForm", () => {
         ...originalLines,
         line("2025-05-13", "TRAVIS PERKINS", 5_000),
       ];
-      const confirmGroup: Answer = {
-        questionId: "confirm_group:travis perkins",
-        kind: "confirm_group",
+      const confirmBatch: Answer = {
+        questionId: "confirm_batch:travis perkins",
+        kind: "confirm_batch",
         accepted: true,
         category: "materials",
       };
@@ -563,9 +656,9 @@ describe("buildExpenseForm", () => {
       };
       const GROUP_TOTAL_PENCE = 15_000;
 
-      it("re-asks the WHOLE group when confirm_group is in scope but its amount is out of scope", () => {
+      it("re-asks the WHOLE group when the confirmation is in scope but its amount is out of scope", () => {
         // ⚠️ THE OVER-CLAIM THIS RULE EXISTS TO PREVENT. Filtering the amount
-        // answer ALONE would leave `confirm_group` (accepted, in scope) still
+        // answer ALONE would leave the confirmation (accepted, in scope) still
         // applied. `priorAnswersForGroup` cannot tell "accepted with no
         // amount answer" apart from the ALL state, so the card would claim
         // the group's FULL £150 rather than the £100 the subbie actually
@@ -575,11 +668,11 @@ describe("buildExpenseForm", () => {
           proposals: [
             proposalWithLines("travis perkins", "materials", currentLines),
           ],
-          answers: [confirmGroup, workAmount],
+          answers: [confirmBatch, workAmount],
           answerScopes: new Map([
-            // confirm_group's OWN recorded scope covers the CURRENT lines.
+            // The confirmation's OWN recorded scope covers the CURRENT lines.
             [
-              "confirm_group:travis perkins",
+              "confirm_batch:travis perkins",
               scopeDigest(lineKeys(currentLines)),
             ],
             // group_work_amount's OWN recorded scope covers only the OLD
@@ -598,7 +691,7 @@ describe("buildExpenseForm", () => {
         expect(form.draftTotalPence).toBe(0);
       });
 
-      it("also re-asks the whole group in the reverse direction — confirm_group out of scope, its amount in scope", () => {
+      it("also re-asks the whole group in the reverse direction — the confirmation out of scope, its amount in scope", () => {
         // Symmetric by construction, not merely "harmless": grouping first
         // means BOTH directions of a mixed state behave the same way (fully
         // re-asked), rather than one direction happening to be safe and the
@@ -607,10 +700,10 @@ describe("buildExpenseForm", () => {
           proposals: [
             proposalWithLines("travis perkins", "materials", currentLines),
           ],
-          answers: [confirmGroup, workAmount],
+          answers: [confirmBatch, workAmount],
           answerScopes: new Map([
             [
-              "confirm_group:travis perkins",
+              "confirm_batch:travis perkins",
               scopeDigest(lineKeys(originalLines)), // stale
             ],
             [

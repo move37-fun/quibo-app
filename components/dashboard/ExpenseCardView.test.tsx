@@ -42,11 +42,15 @@ describe("ExpenseCardView", () => {
     expect(
       screen.getByText("Spending found; not an approved tax deduction."),
     ).toBeTruthy();
-    // Confirmed in full via `confirm_batch`, not this card's own `confirm_group`
-    // — `cardStatusLine`'s "all" fallback for a ready_for_draft card with no
-    // local choice answer is what makes this read as fully confirmed rather
-    // than "Saved for checking.".
+    // Confirmed in full via `confirm_batch` — the id a HIGH-confidence
+    // proposal is asked under, and (since the read-side fix) the id
+    // `priorAnswersForGroup` reads it back under, so this card carries a real
+    // `business_use: "all"` answer rather than relying on `cardStatusLine`'s
+    // ready_for_draft fallback to describe it.
     expect(screen.getByText("£10,200.00 confirmed for work.")).toBeTruthy();
+    expect(
+      materials.fields.find((f) => f.id === "business_use")?.answer,
+    ).toEqual({ kind: "choice", value: "all" });
   });
 
   /**
@@ -87,8 +91,8 @@ describe("ExpenseCardView", () => {
       proposals: [proposal],
       answers: [
         {
-          questionId: "confirm_group:screwfix",
-          kind: "confirm_group",
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
           accepted: true,
           category: "materials",
         },
@@ -100,7 +104,7 @@ describe("ExpenseCardView", () => {
         },
       ],
       answerScopes: new Map([
-        ["confirm_group:screwfix", staleDigest],
+        ["confirm_batch:screwfix", staleDigest],
         ["group_work_amount:screwfix", staleDigest],
       ]),
       taxYear: "2025/26",

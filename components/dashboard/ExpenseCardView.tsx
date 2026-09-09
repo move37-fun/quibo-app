@@ -600,10 +600,17 @@ function primaryChoiceValue(card: ExpenseCard): string | null {
  * The "Anything else?" card is never answered in the outstanding sense (see
  * `ExpenseFormPage`'s resolution 2), so it gets `FORM_COPY.optional` rather
  * than a claim/hold sentence. Every other card falls back to "all" once
- * `ready_for_draft` with no local choice field of its own — this covers
- * Rich's specimen materials group, confirmed via `confirm_batch` rather than
- * this card's own `confirm_group`, and phone/vehicle cards, which have no
- * choice field at all.
+ * `ready_for_draft` with no local choice field of its own — which now means
+ * the PHONE and VEHICLE cards only, since they carry no choice field at all.
+ *
+ * ⚠️ It used to cover a third case — a `confirm_batch`-confirmed group whose
+ * card read its answer back under `confirm_group` and so rendered an empty
+ * control above a confirmed figure. That was a defect, not a presentation
+ * case, and this fallback was papering over it; `priorAnswersForGroup`
+ * (lib/expense-form/build.ts) now reads the confirmation under the id it was
+ * asked under, so such a card carries a real choice answer. Do not widen this
+ * fallback again to cover a blank control — a blank control means the answer
+ * is not being read.
  */
 function cardStatusLine(card: ExpenseCard): string {
   if (card.id === "additional_expenses") return FORM_COPY.optional;

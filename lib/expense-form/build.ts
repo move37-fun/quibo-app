@@ -53,14 +53,25 @@ export interface BuildExpenseFormInput {
 }
 
 /**
- * The three question KINDS that are keyed on a merchant group and therefore
- * carry a scope (see `fields.ts` — these are the only `questionId` calls that
- * take a `merchantKey`). Everything else (turnover, disposal, use-of-home,
- * "anything else", the vehicle roster, `vehicle_private_use`, ...) is
- * case-level or per-vehicle, has no group to go stale against, and must pass
- * through this filter untouched.
+ * The question KINDS that are keyed on a merchant group and therefore carry a
+ * scope (see `fields.ts` — these are the only `questionId` calls that take a
+ * `merchantKey`). Everything else (turnover, disposal, use-of-home, "anything
+ * else", the vehicle roster, `vehicle_private_use`, ...) is case-level or
+ * per-vehicle, has no group to go stale against, and must pass through this
+ * filter untouched.
+ *
+ * ⚠️ `confirm_batch:` AND `confirm_group:` — BOTH, and the first was missing.
+ * `buildQuestions` asks a HIGH-confidence proposal's group under
+ * `confirm_batch:<key>` and every other one under `confirm_group:<key>` (see
+ * `confirmQuestionIdForOutcome` below), and high confidence is the MAJORITY
+ * path. With only the `confirm_group` prefix listed, a high-confidence group's
+ * confirmation was recorded with a real scope digest by the save route and
+ * then never read here, so the whole staleness mechanism could never fire for
+ * exactly the groups it most applies to — a second upload silently widened
+ * their claim, which is the defect this module exists to prevent.
  */
 const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
+  "confirm_batch:",
   "confirm_group:",
   "group_work_amount:",
   "apportionment:",
@@ -84,8 +95,8 @@ function merchantKeyFromQuestionId(id: string): string {
 /**
  * ⚠️ THE DEFECT THIS CLOSES (see lib/expense-form/scope.ts and the migration
  * it reads back). A second statement upload can add lines to a merchant group
- * that already has a `confirm_group`/`group_work_amount`/`apportionment`
- * answer. The `question_id` is unchanged, so the "already answered?" check
+ * that already has a confirm (`confirm_batch`/`confirm_group`),
+ * `group_work_amount` or `apportionment` answer. The `question_id` is unchanged, so the "already answered?" check
  * would pass and an old "All for work" would silently cover transactions the
  * customer has never seen — the claim grows with nothing on screen to say so.
  *
@@ -96,7 +107,7 @@ function merchantKeyFromQuestionId(id: string): string {
  * is ever filtered; everything else is copied into `inScope` unconditionally.
  *
  * ⚠️ STALENESS IS DECIDED ONCE PER MERCHANT GROUP, NEVER PER QUESTION. A
- * group's `confirm_group`/`group_work_amount`/`apportionment` answers are
+ * group's confirm/`group_work_amount`/`apportionment` answers are
  * given together about ONE line set, so a later upload must age them out
  * together too — deciding per question lets them go stale in different
  * directions, and one of those directions over-claims:
@@ -141,8 +152,9 @@ function splitByScope(
   );
 
   // Pass 1: bucket every group-scoped answer by merchant key. A merchant
-  // group can carry up to three answers (confirm_group, group_work_amount,
-  // apportionment) and they must be judged together.
+  // group can carry up to three answers (its confirm_batch/confirm_group
+  // confirmation, group_work_amount, apportionment) and they must be judged
+  // together.
   const scopedByMerchant = new Map<string, Answer[]>();
   for (const answer of answers) {
     if (!isGroupScopedQuestionId(answer.questionId)) continue;
@@ -258,20 +270,42 @@ const CHOICE_FIELD_BY_PRESENTATION: Partial<
  * Split from the vehicle lookup below (resolution 2) rather than one function
  * switching on which argument is null — that is exactly how the synthetic
  * `"__vehicle__"` merchant key came to exist in the first place.
+ *
+ * ⚠️ `confirmQuestionId` IS PASSED IN, NEVER ASSUMED FROM THE KIND. This
+ * function used to read the confirmation back under a hardcoded
+ * `questionId("confirm_group", merchantKey)` while the card WRITES it under
+ * whichever id `buildQuestions` actually asked — `confirm_batch:<key>` for a
+ * high-confidence proposal, which is the majority path. So the lookup missed
+ * for exactly those groups, and three things followed: `business_use` read as
+ * unanswered forever, which meant the "Some for work" money field was never
+ * VISIBLE and the save route (which judges visibility from these same prior
+ * answers) refused that amount permanently; an answered card rendered an
+ * empty choice control above a confirmed figure; and no reader could see what
+ * the customer had actually chosen. `confirmQuestionIdForOutcome` fixed the
+ * write side — this is the matching read side, and both take the same resolved
+ * id from one call.
  */
 function priorAnswersForGroup(
   merchantKey: string,
   presentation: PresentationCategory,
+  confirmQuestionId: string,
   byId: ReadonlyMap<string, Answer>,
 ): ReadonlyMap<string, CardAnswerValue> {
   const out = new Map<string, CardAnswerValue>();
   const spec = CHOICE_FIELD_BY_PRESENTATION[presentation];
 
-  const confirm = byId.get(questionId("confirm_group", merchantKey));
+  const confirm = byId.get(confirmQuestionId);
   const amount = byId.get(questionId("group_work_amount", merchantKey));
   const hasAmount = amount?.kind === "group_work_amount";
 
-  if (spec && confirm?.kind === "confirm_group") {
+  // ONE `Answer` member covers both confirm kinds (`kind: "confirm_batch" |
+  // "confirm_group"`, lib/live-questions/types.ts) and both carry `accepted`,
+  // so either satisfies this read — `confirmQuestionId` is what decides which
+  // one this group's answer is actually stored under.
+  if (
+    spec &&
+    (confirm?.kind === "confirm_group" || confirm?.kind === "confirm_batch")
+  ) {
     // Table from resolution 1: declined -> NONE; accepted with an amount ->
     // SOME (falling back to ALL if this category has no SOME state, which
     // should never actually happen for accommodation); accepted with no
@@ -458,14 +492,28 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // record as NOT INCLUDED — never as legally disallowed.
     if (isSuppressed(presentation)) continue;
 
-    const prior = priorAnswersForGroup(p.group.merchantKey, presentation, byId);
-    // What a STALE (filtered-out) confirm_group/group_work_amount/apportionment
+    // Resolved ONCE and used by all three consumers below — the prefill, the
+    // stale-answer suggestion, and the field the card writes to — so the id
+    // read back can never drift from the id written. That drift is exactly
+    // what made a high-confidence group's "Some for work" amount unsavable.
+    const confirmQuestionId = confirmQuestionIdForOutcome(
+      p.outcome,
+      p.group.merchantKey,
+    );
+    const prior = priorAnswersForGroup(
+      p.group.merchantKey,
+      presentation,
+      confirmQuestionId,
+      byId,
+    );
+    // What a STALE (filtered-out) confirm/group_work_amount/apportionment
     // answer for this exact merchant would have rendered as — computed from
     // `staleAnswers` alone, which is disjoint from `byId` above, so a field
     // never carries both a real `answer` and a `suggestion` at once.
     const suggestions = priorAnswersForGroup(
       p.group.merchantKey,
       presentation,
+      confirmQuestionId,
       staleAnswers,
     );
     const status = cardStatusFor({
@@ -507,10 +555,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           vehicleKind: null,
           arrangementEstablished: false,
           answers: prior,
-          confirmQuestionId: confirmQuestionIdForOutcome(
-            p.outcome,
-            p.group.merchantKey,
-          ),
+          confirmQuestionId,
         }),
         suggestions,
       ),

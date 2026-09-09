@@ -42,6 +42,21 @@ describe("Rich's specimen — the golden master", () => {
     // 45600 × 0.70 = 31920 exactly. No rounding to argue about.
   });
 
+  it("renders the materials card's own answer back, not just its total", () => {
+    // ⚠️ THE ASSERTION EVERY OTHER ONE HERE MISSES. Totals, statuses and
+    // claimable amounts all came out right while the materials card's choice
+    // control rendered EMPTY above "£10,200.00 confirmed for work" — the
+    // read-back looked the confirmation up under `confirm_group:materials`
+    // while the specimen (like any high-confidence proposal) stores it under
+    // `confirm_batch:materials`. A card that shows a confirmed figure above an
+    // unanswered question is the one thing this screen exists not to do, and
+    // no figure assertion can see it.
+    const materials = form().cards.find((c) => c.id === "materials");
+    expect(
+      materials?.fields.find((f) => f.id === "business_use")?.answer,
+    ).toEqual({ kind: "choice", value: "all" });
+  });
+
   it("HOLDS the van at a possible £1,488 even though its percentage is answered", () => {
     // ⚠️ THE CASE THAT PROVES THE MODEL. The 80% work-use answer IS present
     // (as `vehicle_private_use:specimen-van`, keyed on the VEHICLE per

@@ -1235,12 +1235,18 @@ describe("the visibility refusal", () => {
     // Otherwise the claim does not match the answer the subbie gave. The
     // client reveals live for responsiveness; the SERVER decides what is
     // answerable.
+    //
+    // ⚠️ `confirm_batch:`, because TRAVIS_PERKINS_PROPOSAL is HIGH confidence
+    // and that is the id its confirmation is asked and stored under. Under
+    // `confirm_group:` this test still went 400 — but for the wrong reason
+    // (the group read as UNANSWERED rather than as declined), so it proved
+    // nothing about the None state it names.
     const confirmed = await POST(
       post({
         leadId: "lead-1",
         answer: {
-          questionId: "confirm_group:travis perkins",
-          kind: "confirm_group",
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
           accepted: false,
           category: "materials",
         },
@@ -1263,20 +1269,80 @@ describe("the visibility refusal", () => {
     expect((await res.json()).error).toBe("not_answerable");
   });
 
-  it("refuses a work amount larger than the group total", async () => {
-    // Establish "some" first (accepted, no amount yet) — otherwise this would
-    // 400 on visibility alone rather than exercising the bound specifically.
-    await POST(
+  it("accepts a work amount for a high-confidence group confirmed under confirm_batch", async () => {
+    // ⚠️ THE PERMANENT DEAD END. `work_amount_minor` is revealed by
+    // `business_use === "some"`, and `priorAnswersForGroup` reconstructs
+    // "some" from the group's confirmation PLUS an amount. While that
+    // read-back was hardcoded to `confirm_group:<key>`, a HIGH-confidence
+    // group's confirmation (stored under `confirm_batch:<key>`) was never
+    // found, `business_use` was always null, the field was never visible, and
+    // this POST returned 400 `not_answerable` FOR EVER — a subbie could
+    // answer only "all" or "none", never "some". No test in the suite posted
+    // this pair, which is why it survived to the whole-branch review.
+    const confirmed = await POST(
       post({
         leadId: "lead-1",
         answer: {
-          questionId: "confirm_group:travis perkins",
-          kind: "confirm_group",
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
           accepted: true,
           category: "materials",
         },
       }),
     );
+    expect(confirmed.status).toBe(201);
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          // Inside TRAVIS_PERKINS_GROUP.totalPence (800_000).
+          workPence: 300_000,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ answer: Answer }];
+    expect(saved.answer).toMatchObject({
+      kind: "group_work_amount",
+      workPence: 300_000,
+    });
+  });
+
+  it("refuses a work amount larger than the group total", async () => {
+    // ⚠️ THE BOUND, REACHED FOR REAL. Establishing "some" needs BOTH the
+    // confirmation AND an in-range amount: accepted-with-no-amount is the ALL
+    // state (`CHOICE_FIELD_BY_PRESENTATION`, build.ts), which leaves
+    // `work_amount_minor` invisible — so the earlier version of this test
+    // 400ed on VISIBILITY and never consulted the bound at all. Two POSTs
+    // first, then the over-limit one, so the only thing left to refuse it is
+    // the maxMinor check.
+    await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "confirm_batch:travis perkins",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      }),
+    );
+    const inRange = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "group_work_amount:travis perkins",
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 300_000,
+        },
+      }),
+    );
+    expect(inRange.status).toBe(201);
 
     const res = await POST(
       post({
@@ -1292,7 +1358,9 @@ describe("the visibility refusal", () => {
     );
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("not_answerable");
-    expect(saveAnswer).toHaveBeenCalledTimes(1); // only the confirm_group save
+    // The confirmation and the in-range amount only — the over-limit one was
+    // refused before any save.
+    expect(saveAnswer).toHaveBeenCalledTimes(2);
   });
 
   it("accepts not_sure and stores it as pending", async () => {

@@ -469,10 +469,15 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * the older per-vehicle QuestionRunner kinds (`motor_method`,
  * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
  * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
- * plus `confirm_batch`, `place_unknown`, `cash_withdrawal` and
- * `personal_spend`. Both cases are handled the same way by the caller: allow
- * rather than refuse, since refusing here would 400 a legitimate answer this
- * form was never built to gate.
+ * plus `place_unknown`, `cash_withdrawal` and `personal_spend`. Both cases are
+ * handled the same way by the caller: allow rather than refuse, since refusing
+ * here would 400 a legitimate answer this form was never built to gate.
+ *
+ * ⚠️ `confirm_batch` is NOT in that list, though this comment used to say it
+ * was. A high-confidence group's choice field mints exactly that id
+ * (`confirmQuestionIdForOutcome`, lib/expense-form/build.ts), so it IS found
+ * here — and must be, since it is the answer that reveals the group's
+ * work-amount field and therefore decides what is answerable next.
  */
 function findFieldCard(
   form: ExpenseForm,
