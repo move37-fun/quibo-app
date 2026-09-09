@@ -657,6 +657,7 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 9 | Car allowance outside every second-check rule | **Yes — by construction** |
 | 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided** |
 | 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
+| 12 | The upload screens never say a subbie can sign in and come back | **DECIDED 9 Sep 2026 — Gabriel: surface it.** Not built |
 
 ### Finding 1 — £90k: a dead end, two contradictory messages, and one ungated door
 
@@ -847,6 +848,44 @@ staging; unset, the alert is a silent no-op and the only trace is a `console.err
 
 **Recovery costs nothing:** `parsed_statements` is append-only, so the 14 good rows stand. Parse
 the remaining 10 by hand from `/admin/leads/[id]` (§5.4), then chain and categorise.
+
+### Finding 12 — the upload screens never tell a subbie they can sign in and come back
+
+**DECIDED: surface it. Gabriel, 9 Sep 2026, while testing.** *"You can sign in with your email and
+come back"* on the upload screens. Recorded here as decided-but-not-built, with the three things
+whoever builds it needs to know first.
+
+**The gap is real.** Neither the calculator's `"cis"` step nor its bank-statement step says
+anything about an account, and the one screen that *does* offer sign-in — the done screen —
+**silently loses the button on reload**: it is gated on `signInCtaDrawn`, which requires a *live
+upload token*, and that token is in memory only. So the prompt is designed to appear exactly where
+a refresh removes it. `/login` works throughout (capture created the account, and
+`shouldCreateUser: false` means it works *because* it exists), but nothing points anyone at it.
+
+**Three constraints, none of them a veto:**
+
+1. ⚠️ **`docs/signup-gate-position.md` freezes the gate position** — *"No change to gate position
+   ships before the campaign runs."* More prompts, earlier and more often, is a position change in
+   effect. Whether this ships before or after the campaign is Rich's call, not an implementation
+   detail.
+2. ⚠️ **A version of this was removed on 28 Aug 2026.** A footnote on the token page offering to
+   *"follow your claim without this link"* was pulled for friction (typing an address we already
+   hold) and for competing with `NextStepsPanel`'s one-tap button on the same page. **That
+   rationale is token-page-specific** — the calculator's upload screens have no such button — so it
+   does not transfer, but do not re-add it *there* without re-opening that decision.
+3. ⚠️ **It touches the only surviving intent metric.** `account_prompt_shown` fires **at most once
+   per calculator session** and is the denominator of
+   `account_prompt_shown → account_prompt_clicked`. The old capture→account rule is **VOID since
+   7 Sep** because capture now provisions the account unconditionally. Adding prompts to more
+   screens changes what that denominator means, and the doc is explicit that comparing across such
+   a change *"measures the code change, not behaviour."* **Decide whether the new copy counts as a
+   prompt for that event before writing it** — silently inflating `shown` would break the metric
+   without breaking any test.
+
+**Cheapest honest version:** copy only, no new CTA, not wired to `account_prompt_*` — so it informs
+without changing the measured funnel. The two adjacent fixes (mount `CaseProgress` on the done
+screen per finding 10, and stop the sign-in button vanishing on reload) close most of the same gap
+and touch no decision at all.
 
 ### Finding 8 — `needs_review` is unreachable
 
