@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorise/types";
+import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
@@ -19,6 +21,50 @@ vi.mock("@/config/expense-categories", async (importOriginal) => {
     },
   };
 });
+
+// Hoisted separately (rather than inlined in `state` below) so `beforeEach`
+// can reset `state.answers` back to this exact reference — see the comment
+// there for why the reset exists.
+const DEFAULT_ANSWERS = vi.hoisted((): unknown[] => [
+  {
+    questionId: "turnover_declared",
+    kind: "turnover_declared",
+    turnoverPence: 3_000_000,
+    cisDeductedPence: 600_000,
+  },
+  {
+    questionId: "use_of_home_hours",
+    kind: "use_of_home_hours",
+    hoursPerMonth: 10,
+  },
+  // Unconditional too, and for a related reason: the CIS materials figure is
+  // asked of everyone precisely so we can say we do not use it as a cost.
+  // Zero is "my statements show no materials".
+  {
+    questionId: "cis_materials_declared",
+    kind: "cis_materials_declared",
+    materialsPence: 0,
+  },
+  // Unconditional since the cash-basis disposal question landed: nothing can
+  // detect a sale, so it is asked of everyone and a case is not final until
+  // it is answered. Zero is the "sold nothing" answer.
+  {
+    questionId: "disposal_proceeds",
+    kind: "disposal_proceeds",
+    proceedsPence: 0,
+  },
+  // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
+  // rather than only of a case with categorised motor spend, because no bank
+  // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
+  // "I didn't use a vehicle" answer, and — like the zeroes above — a case is
+  // not final until it is given, since an unanswered roster may be hiding a
+  // mileage claim or a capital allowance.
+  {
+    questionId: "vehicle_roster",
+    kind: "vehicle_roster",
+    vehicles: [],
+  },
+]);
 
 const state = vi.hoisted(() => ({
   /**
@@ -46,47 +92,17 @@ const state = vi.hoisted(() => ({
       capturedAt: "2026-01-01",
     },
   ],
-  answers: [
-    {
-      questionId: "turnover_declared",
-      kind: "turnover_declared",
-      turnoverPence: 3_000_000,
-      cisDeductedPence: 600_000,
-    },
-    {
-      questionId: "use_of_home_hours",
-      kind: "use_of_home_hours",
-      hoursPerMonth: 10,
-    },
-    // Unconditional too, and for a related reason: the CIS materials figure is
-    // asked of everyone precisely so we can say we do not use it as a cost.
-    // Zero is "my statements show no materials".
-    {
-      questionId: "cis_materials_declared",
-      kind: "cis_materials_declared",
-      materialsPence: 0,
-    },
-    // Unconditional since the cash-basis disposal question landed: nothing can
-    // detect a sale, so it is asked of everyone and a case is not final until
-    // it is answered. Zero is the "sold nothing" answer.
-    {
-      questionId: "disposal_proceeds",
-      kind: "disposal_proceeds",
-      proceedsPence: 0,
-    },
-    // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
-    // rather than only of a case with categorised motor spend, because no bank
-    // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
-    // "I didn't use a vehicle" answer, and — like the zeroes above — a case is
-    // not final until it is given, since an unanswered roster may be hiding a
-    // mileage claim or a capital allowance.
-    {
-      questionId: "vehicle_roster",
-      kind: "vehicle_roster",
-      vehicles: [],
-    },
-  ] as unknown[],
+  answers: DEFAULT_ANSWERS,
   proposals: { kind: "none" } as { kind: string; proposals?: unknown[] },
+  /**
+   * What `listAnswerScopes` hands back — the recorded scope of each answer, or
+   * `null` for a FAILED READ. An empty map is the default because every
+   * fixture above is a case-level answer with no group to go stale against.
+   */
+  answerScopes: new Map<string, string | null>() as ReadonlyMap<
+    string,
+    string | null
+  > | null,
   // Empty by default so every other test here exercises the unflagged path. Note
   // `runSecondCheck` is MOCKED in this file, so these are not the live thresholds —
   // the gate opening on 2026-08-19 does not change what these fixtures mean.
@@ -127,6 +143,10 @@ vi.mock("@/lib/live-questions/store", () => ({
     listAnswers: async () => state.answers,
     listMethodLocks: async () => [],
     listVehicles: async () => [],
+    // The route reads this to drop any answer a later upload has outgrown
+    // BEFORE applyAnswers — it used to skip the read entirely, which is why
+    // this mock did not have the method at all.
+    listAnswerScopes: async () => state.answerScopes,
   }),
 }));
 
@@ -189,6 +209,13 @@ beforeEach(() => {
     },
   ];
   state.proposals = { kind: "none" };
+  // Reset alongside the rest of `state`: three tests below (the "answers a
+  // later upload has outgrown" suite) overwrite this with
+  // `answersWithConfirmedGroup()` and restore it manually AFTER their
+  // assertions, so a failed assertion in any of them used to skip the restore
+  // and leak a polluted answer set into every later test in the file.
+  state.answers = DEFAULT_ANSWERS;
+  state.answerScopes = new Map();
   state.secondCheckFlags = [];
   state.saveResult = true;
   state.mandate = null;
@@ -580,5 +607,126 @@ describe("POST /api/dashboard/authorise", () => {
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("lead_missing_tax_year");
+  });
+});
+
+/**
+ * ⚠️ THE SNAPSHOT IS WHY THIS MATTERS. `return_authorisations` records the
+ * figures at the moment of authorisation, so an answer a later upload has
+ * outgrown does not merely mis-render a screen here — it commits a wider claim
+ * than the customer ever saw, out of figures that are every one of them real.
+ *
+ * This route read `listAnswers` and never `listAnswerScopes`: the scope filter
+ * lived inside `buildExpenseForm`, which this route does not call at all. The
+ * mock in this file did not even have the method, which is how the gap stayed
+ * invisible.
+ */
+describe("POST /api/dashboard/authorise — answers a later upload has outgrown", () => {
+  const ORIGINAL_LINES = [
+    {
+      date: "2025-04-10",
+      description: "TRAVIS PERKINS",
+      moneyOutPence: 10_000,
+    },
+  ];
+  // The same group after a second statement upload added a £50 line.
+  const CURRENT_LINES = [
+    ...ORIGINAL_LINES,
+    { date: "2025-05-12", description: "TRAVIS PERKINS", moneyOutPence: 5_000 },
+  ];
+
+  /** Every case-level answer the route needs, PLUS the group's confirmation. */
+  function answersWithConfirmedGroup(): unknown[] {
+    return [
+      ...state.answers,
+      {
+        // `confirm_batch:` because the proposal below is HIGH confidence —
+        // the id `buildQuestions` asks that group under.
+        questionId: "confirm_batch:travis perkins",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "materials",
+      },
+    ];
+  }
+
+  function readyWithWidenedGroup() {
+    state.proposals = {
+      kind: "ready",
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "TRAVIS PERKINS",
+            lines: CURRENT_LINES,
+            totalPence: 15_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders merchant.",
+          },
+        }),
+      ],
+    };
+  }
+
+  it("refuses rather than snapshotting a widened claim", async () => {
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    // The confirmation was recorded about the ORIGINAL single line.
+    state.answerScopes = new Map([
+      ["confirm_batch:travis perkins", scopeDigest(lineKeys(ORIGINAL_LINES))],
+    ]);
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    // Filtered out, so the group's confirm question is outstanding again and
+    // the pre-existing outstanding guard refuses. Nothing is written and no
+    // fee is taken; the customer answers the group as it stands now.
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("questions_outstanding");
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+    state.answers = saved;
+  });
+
+  it("still authorises, and claims the group in full, when its scope is unchanged", async () => {
+    // The direction guard: a filter that refused everything would pass the
+    // test above and break every real authorisation. £150 of spend, £150 in
+    // box 20 — the boxes are whole pounds.
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    state.answerScopes = new Map([
+      ["confirm_batch:travis perkins", scopeDigest(lineKeys(CURRENT_LINES))],
+    ]);
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(201);
+    const input = saveAuthorisation.mock.calls[0]?.[0] as {
+      result: { boxes: { box20: number } };
+    };
+    expect(input.result.boxes.box20).toBe(150);
+    state.answers = saved;
+  });
+
+  it("503s when the scopes cannot be read, rather than applying every answer", async () => {
+    // `null` is "we could not read what these answers were about", NOT "they
+    // have no scope". Guessing the latter is precisely the widening this
+    // mechanism prevents, and this request commits the figure.
+    const saved = state.answers;
+    readyWithWidenedGroup();
+    state.answers = answersWithConfirmedGroup();
+    state.answerScopes = null;
+
+    const res = await POST(post({ leadId: "lead-1" }));
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("answer_scopes_unavailable");
+    expect(saveAuthorisation).not.toHaveBeenCalled();
+    state.answers = saved;
   });
 });

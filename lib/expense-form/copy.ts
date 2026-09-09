@@ -1,0 +1,156 @@
+// lib/expense-form/copy.ts
+/**
+ * Every customer-facing string on the expense form, in one place.
+ *
+ * Taken from Rich's screenshot (`quibo-one-page-expenses.png`) and interactive
+ * demo, which are the presentation authority. British English, per this repo's
+ * convention.
+ *
+ * ⚠️ This is REGULATED COPY. "Confirm answers" confirms the form; it does not
+ * file a return, and nothing here may imply that it does. An amount shown is
+ * spending found, not an approved deduction.
+ */
+import type { VehicleKind } from "@/lib/live-questions/method-lock";
+import type { ChoiceOption, PresentationCategory } from "./types";
+
+export const FORM_COPY = {
+  title: "Check your main work costs",
+  subtitle: "These questions are based on the payments in your statements.",
+  amountMeaning: "Spending found; not an approved tax deduction.",
+  confirm: "Confirm answers",
+  confirmFooter: "Only confirmed work costs will be included.",
+  leftOut: "This group will be left out.",
+  savedForChecking: "Saved for checking.",
+  optional: "Optional",
+  anythingElse: "Anything else?",
+  // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
+  // is RECORD-ONLY in this release: the items are stored on the case and read by
+  // a human, and nothing wires them into `lib/recompute` — a free-text,
+  // customer-declared cost with no evidence and no categorisation is an
+  // allowability question for the accountant, and we do not have his sign-off.
+  // So the wording must not imply the amount is included. A card that collects a
+  // claim and silently drops it is worse than no card; if this is ever wired into
+  // a figure, this sentence changes in the same commit.
+  anythingElseHelp:
+    "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
+  addAnother: "+ Add another cost",
+  heldHeading: "Still being checked",
+  heldHelp:
+    "We've found these but can't include them yet. They're not in the total above.",
+} as const;
+
+/** Category-level titles, per the screenshot. Merchants go in the helper text. */
+export const CARD_TITLES: Record<PresentationCategory, string> = {
+  tools_materials: "Tools & materials",
+  clothing: "Boots & clothing",
+  phone: "Phone",
+  // Overridden per vehicle kind by `vehicleCardTitle` — "Van costs", "Car
+  // costs", or this generic form when the kind is unknown. Rich: "If vehicle
+  // type is unknown, say 'Vehicle costs' and confirm car/van rather than
+  // guessing."
+  vehicle: "Vehicle costs",
+  accountancy: "Accountant",
+  accommodation: "Overnight stay",
+  // Never rendered — a suppressed card produces no view. Present so the review
+  // record can name the group as not included.
+  subsistence: "Food & shopping",
+  other: "Other work costs",
+};
+
+/**
+ * "Van costs" / "Car costs" / "Vehicle costs". Never guesses a kind.
+ *
+ * Takes the REAL `VehicleKind` (car, van OR motorcycle), not a narrower
+ * two-member union — a motorcycle is unusual enough here that a caller must
+ * not be able to coerce it into "car" or "van" just to satisfy this
+ * signature. `null` AND `"motorcycle"` both fall through to the generic
+ * `CARD_TITLES.vehicle`: there is no signed-off "Motorcycle costs" copy (Aaron
+ * ruled out building the motorcycle mileage rate on 2026-08-10 as "extremely
+ * rare"), and "Vehicle costs" is accurate where "Van costs" would be a false
+ * statement on a customer's screen. A dedicated motorcycle title would read
+ * better, but customer-facing wording is Rich's call, not ours to invent.
+ */
+export function vehicleCardTitle(kind: VehicleKind | null): string {
+  if (kind === "van") return "Van costs";
+  if (kind === "car") return "Car costs";
+  return CARD_TITLES.vehicle;
+}
+
+/**
+ * Option values are Rich's reference code's (`not_sure`); the labels are his
+ * demo's. His demo used `unknown` where the code used `not_sure` — the code is
+ * the machine contract, so `not_sure` wins.
+ */
+export const CHOICE_OPTIONS = {
+  toolsBusinessUse: [
+    { value: "all", label: "All for work" },
+    { value: "some", label: "Some for work" },
+    { value: "none", label: "None for work" },
+    { value: "not_sure", label: "Not sure" },
+  ],
+  qualifyingClothing: [
+    { value: "all", label: "All of them" },
+    { value: "some", label: "Some of them" },
+    { value: "none", label: "None of them" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
+  accountancyService: [
+    { value: "business_accounts", label: "Business accounts / bookkeeping" },
+    { value: "personal_tax_return", label: "Personal tax return" },
+    { value: "both", label: "Both" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
+  /**
+   * ⚠️ The empty-valued placeholder is FIRST and is not an answer — Rich:
+   * "never preselected as a fact". Hire purchase leads the real options
+   * deliberately, for this audience.
+   */
+  vehicleArrangement: [
+    { value: "", label: "Choose, or leave for checking" },
+    { value: "hp_or_finance", label: "Buying it with finance / hire purchase" },
+    { value: "bought_outright", label: "I bought it outright" },
+    { value: "ordinary_rental", label: "Rent / lease — I return the van" },
+    { value: "other_or_not_sure", label: "Another arrangement / not sure" },
+  ],
+  vehicleKind: [
+    { value: "", label: "Choose, or leave for checking" },
+    { value: "van", label: "A van" },
+    { value: "car", label: "A car" },
+  ],
+  overnightWork: [
+    { value: "yes", label: "Yes, I stayed away for work" },
+    { value: "no", label: "No" },
+    { value: "not_sure", label: "Not sure yet" },
+  ],
+} satisfies Record<string, readonly ChoiceOption[]>;
+
+const GBP = new Intl.NumberFormat("en-GB", {
+  style: "currency",
+  currency: "GBP",
+});
+
+/** Integer pence to a displayable pounds string. */
+export function formatPence(pence: number): string {
+  return GBP.format(pence / 100);
+}
+
+/**
+ * The line under a card's control, per the screenshot.
+ *
+ * `confirmed` is whether the answer actually produced a claim — an "All for
+ * work" whose group is still held reads "recorded for checking", not
+ * "confirmed", because saying "confirmed" about a held amount would tell the
+ * subbie their cost is in when it is not.
+ */
+export function statusLine(
+  choice: string | null,
+  pence: number,
+  confirmed: boolean,
+): string {
+  if (choice === "none") return FORM_COPY.leftOut;
+  if (choice === "not_sure" || choice === null)
+    return FORM_COPY.savedForChecking;
+  return confirmed
+    ? `${formatPence(pence)} confirmed for work.`
+    : `${formatPence(pence)} recorded for checking.`;
+}

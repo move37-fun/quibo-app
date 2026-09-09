@@ -156,7 +156,7 @@ describe("buildQuestions", () => {
 
   it("never asks about a never-allowable group", () => {
     // Aaron's deny list is regulated; the customer does not overrule it.
-    // Asserted per-merchant, NOT as a total count: `use_of_home_hours` is
+    // Asserted per-merchant, NOT as a total count: `turnover_declared` is
     // case-level and always present (see below), so a length assertion here
     // would be testing the wrong thing.
     const fine = proposal("parking fine", {
@@ -169,7 +169,7 @@ describe("buildQuestions", () => {
         (q) => "group" in q && q.group.merchantKey === "parking fine",
       ),
     ).toBe(false);
-    expect(questions.some((q) => q.kind === "use_of_home_hours")).toBe(true);
+    expect(questions.some((q) => q.kind === "turnover_declared")).toBe(true);
   });
 
   it("drops a question once it has been answered", () => {
@@ -193,13 +193,44 @@ describe("buildQuestions", () => {
     ).toBe(false);
   });
 
-  it("always asks use-of-home, because no bank line can ever reveal it", () => {
-    // config/expense-categories.ts on needsCustomerHours: "no bank line reveals
-    // how many hours someone worked at their kitchen table". Gating this on a
-    // proposal existing would mean NEVER asking it — a silent under-claim.
-    expect(ask([], [], null).some((q) => q.kind === "use_of_home_hours")).toBe(
-      true,
+  it("no longer asks about working from home unprompted", () => {
+    // Spec §10: v3.3 takes homeworking off the standard flow; it is reached
+    // through the "Anything else?" card instead. ⛔ The version that gates it
+    // on a PRIOR ANSWER is circular — that question is the only writer of its
+    // own answer, so it could never be asked at all. Do not reinstate that.
+    const questions = buildQuestions([], []);
+    expect(questions.map((q) => q.kind)).not.toContain("use_of_home_hours");
+  });
+
+  it("still asks the month count once hours have been given", () => {
+    // Reached through "Anything else?", the hours answer exists — and the
+    // months question must still follow it, because the flat rate is charged
+    // per month.
+    const questions = buildQuestions(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 60,
+        },
+      ],
     );
+    expect(questions.map((q) => q.kind)).toContain("use_of_home_months");
+  });
+
+  it("asks no month count below the 25-hour floor", () => {
+    const questions = buildQuestions(
+      [],
+      [
+        {
+          questionId: "use_of_home_hours",
+          kind: "use_of_home_hours",
+          hoursPerMonth: 5,
+        },
+      ],
+    );
+    expect(questions.map((q) => q.kind)).not.toContain("use_of_home_months");
   });
 
   it("always asks turnover, because nothing stored carries it", () => {
@@ -1013,7 +1044,6 @@ describe("the vehicle roster is unconditional", () => {
     // withdrawn by its answer, so nothing waits for it.
     const kinds = buildQuestions([], []).map((q) => q.kind);
     expect(kinds).toContain("vehicle_roster");
-    expect(kinds).toContain("use_of_home_hours");
     expect(kinds).toContain("turnover_declared");
     expect(kinds).toContain("cis_materials_declared");
   });

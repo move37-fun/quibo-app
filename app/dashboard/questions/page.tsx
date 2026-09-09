@@ -1,7 +1,7 @@
 /**
- * Live-questions runner — the screen that actually asks the outstanding
- * questions for one case, and hands each answer to LiveQuestionsFlow to
- * persist via POST /api/dashboard/answers.
+ * The customer's page of cards — the screen that shows the outstanding
+ * questions for one case as Rich's cards, and hands each answer to
+ * ExpenseFormPage to persist via POST /api/dashboard/answers.
  *
  * Session/case resolution mirrors app/dashboard/page.tsx exactly (same flag,
  * same `?case=` re-check discipline): a request for a `case` this session's
@@ -9,11 +9,43 @@
  * treated as no case selected, which sends the customer back to /dashboard to
  * pick one via AdoptionInterstitial. This page adds no second case-picking UI
  * of its own.
+ *
+ * ⚠️ Task 14 swapped the old one-question-at-a-time `LiveQuestionsFlow` for
+ * `ExpenseFormPage` here, but did NOT remove `QuestionRunner`/`LiveQuestionsFlow`
+ * — `ChangeAnswerPanel` below still uses its `SingleQuestion` renderer for
+ * back-editing on the all-answered branch, AND `LiveQuestionsFlow` itself is
+ * STILL RENDERED, below `ExpenseFormPage`, for the REMAINDER: every outstanding
+ * `Question` no `CardField` can answer. `buildExpenseForm`'s cards cover every
+ * per-merchant and per-vehicle question the fields library actually builds
+ * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
+ * vehicle_finance_type, "Anything else?"'s three fields), but a good deal more
+ * of `buildQuestions`' output has no `CardField` at all —
+ * `turnover_declared`/`cis_materials_declared`/`disposal_proceeds` (asked of
+ * everyone) and every OTHER per-vehicle motor question (`motor_method`,
+ * `vehicle_attribution`, `vehicle_acquisition`, `vehicle_co2`,
+ * `vehicle_new_and_unused`, `vehicle_finance_owner_option`,
+ * `missing_vehicle_costs`), `disposal_asset_kind`, `use_of_home_months`.
+ * `reachableQuestionIds` below derives "what the form CAN ask" from the cards
+ * themselves rather than a list of kinds, so this stays correct — the
+ * runner's remainder shrinking automatically — the moment a later task moves
+ * one of these onto a card, instead of silently double-asking it forever.
+ *
+ * ⚠️ `ExpenseFormPage` RENDERS ON BOTH BRANCHES. On the outstanding branch it
+ * is the main action; on the ALL-ANSWERED branch it is a correction path below
+ * the figure and the authorise control — `correctionForm` there. It used to be
+ * absent from that branch entirely, which closed the accepted optional-claims
+ * route ("Anything else?": home working, and a work cost no statement shows —
+ * spec §10) exactly where a subbie sits looking at their figure, and made a
+ * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
+ * since `editableAnswers` deliberately no longer offers it. It is withheld
+ * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
+ * `return_authorisations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
 import { AuthorisationFlow } from "@/components/dashboard/AuthorisationFlow";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
+import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
@@ -30,6 +62,9 @@ import { getPaymentStore } from "@/lib/billing/store";
 // upload link ("We're going through your statements") — reused here rather
 // than writing new copy, per Task 13.
 import { CASE_STAGE_COPY } from "@/lib/case-status/progress";
+import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { buildExpenseForm } from "@/lib/expense-form/build";
+import type { ExpenseForm } from "@/lib/expense-form/types";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
@@ -42,6 +77,27 @@ import { recompute } from "@/lib/recompute/recompute";
 import { runSecondCheck } from "@/lib/recompute/second-check";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Every `questionId` a `CardField` could write to, across every card
+ * `buildExpenseForm` produced — "what the form CAN ask".
+ *
+ * Derived by WALKING THE CARDS rather than enumerating `QuestionKind`s on
+ * purpose: a hand-kept list rots the first time a card gains a field for a
+ * kind it used to lack, silently double-asking it (once via the card, once
+ * via the runner) forever after — the tempting version of this function is
+ * the wrong one. Reading it off the cards means the runner's remainder
+ * shrinks automatically as `lib/expense-form` grows.
+ */
+function reachableQuestionIds(form: ExpenseForm): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const card of form.cards) {
+    for (const field of card.fields) {
+      if (field.questionId !== null) ids.add(field.questionId);
+    }
+  }
+  return ids;
+}
 
 /**
  * The panel that stands in for the figure while `loadCaseProposals` reports
@@ -63,6 +119,30 @@ function CheckingNotice() {
         <p>{body}</p>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The retry card, for a read this page cannot proceed without — the categorise
+ * proposals, or the answer scopes. One component rather than two copies of the
+ * same JSX, since both refusals say the same true thing: something failed on
+ * our side, and nothing already answered has been lost.
+ */
+function LoadFailureNotice() {
+  return (
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>We can&apos;t load your questions right now</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          <p>
+            Something went wrong on our side. Please refresh in a minute —
+            nothing you&apos;ve already answered has been lost.
+          </p>
+        </CardContent>
+      </Card>
+    </main>
   );
 }
 
@@ -104,35 +184,40 @@ export default async function QuestionsPage({
   // The locks and the vehicle roster are per PERSON, not per case: HMRC's method
   // rule follows the vehicle across tax years, so both are keyed on profile.id
   // while the answers are keyed on this lead.
+  //
+  // ⚠️ RESOLUTION 1. `answerScopes` is fetched here and fed to `splitByScope`
+  // below, whose filtered output (`scopedAnswers`) goes to `buildQuestions`,
+  // `buildExpenseForm`, `editableAnswers`, `applyAnswers` and
+  // `recomputeInputFromAnswers`. The filter sits at this one call site rather
+  // than inside `buildExpenseForm` because the page and the authorise route
+  // call `buildQuestions` and `applyAnswers` directly — a filter inside the
+  // form's builder would reach only the cards and leave the figure to be
+  // computed from stale answers, which is the exact defect the scope
+  // mechanism (lib/expense-form/scope.ts) exists to close: a second statement
+  // upload adding lines to an already-answered merchant group would let a
+  // stale "All for work" silently cover spend the customer has never seen.
   const store = getLiveQuestionStore();
-  const [answers, locks, knownVehicles] = await Promise.all([
+  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
     store.listAnswers(selectedCase.leadId),
     store.listMethodLocks(profile.id),
     store.listVehicles(profile.id),
+    store.listAnswerScopes(selectedCase.leadId),
   ]);
+
+  // ⚠️ A FAILED SCOPES READ REFUSES THE WHOLE PAGE. `null` is "we could not
+  // read what these answers were about", which is NOT the same as "they have
+  // no scope": treating it as the latter would apply every stored answer as
+  // still current and hand the customer a figure that may cover spend they
+  // have never seen. The retry card is the same one a failed proposals read
+  // shows, for the same reason.
+  if (answerScopes === null) return <LoadFailureNotice />;
 
   // Categorise is now WIRED: proposals for this case's newest reconciled batch
   // become the per-merchant questions. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
   const loaded = await loadCaseProposals(selectedCase.leadId);
-  if (loaded.kind === "unavailable") {
-    return (
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>We can&apos;t load your questions right now</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            <p>
-              Something went wrong on our side. Please refresh in a minute —
-              nothing you&apos;ve already answered has been lost.
-            </p>
-          </CardContent>
-        </Card>
-      </main>
-    );
-  }
+  if (loaded.kind === "unavailable") return <LoadFailureNotice />;
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -140,10 +225,12 @@ export default async function QuestionsPage({
   // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
   // version returned the "checking" card here and rendered nothing else, which
   // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
-  // asks turnover_declared, use_of_home_hours, cis_materials_declared,
-  // disposal_proceeds and vehicle_roster UNCONDITIONALLY — none of them derive
-  // from a proposal — so blocking the runner stranded the subbie on questions
-  // they could have answered while their statements sat in the queue. It also
+  // asks turnover_declared, cis_materials_declared, disposal_proceeds and
+  // vehicle_roster UNCONDITIONALLY (use_of_home_hours left this set on 8 Sep
+  // 2026 — see questions.ts — and is reached through "Anything else?" instead)
+  // — none of them derive from a proposal — so blocking the runner stranded
+  // the subbie on questions they could have answered while their statements
+  // sat in the queue. It also
   // put this page in direct contradiction with app/dashboard/page.tsx, which
   // counts those same questions and offers "Answer them now": the overview's
   // count and the runner it links to must never disagree, and keeping the
@@ -164,7 +251,32 @@ export default async function QuestionsPage({
   // reconciled batch, so no document to address — and an index into the wrong batch
   // would open a real file of theirs with nothing on screen to reveal the mix-up.
   const sourceBatchId = loaded.kind === "ready" ? loaded.batchId : null;
-  const questions = buildQuestions(proposals, answers, locks, knownVehicles);
+
+  // ⚠️ THE SCOPE FILTER, APPLIED ONCE, HERE — before ANY derivation runs.
+  // It used to live inside `buildExpenseForm`, which this page reaches only on
+  // the outstanding-questions branch: `buildQuestions` below (which decides
+  // whether that branch is taken at all) and `applyAnswers` → `recompute`
+  // further down (which decides the FIGURE) both saw the unfiltered list. So a
+  // subbie who answered everything and then uploaded another statement adding
+  // lines to an answered group took the all-answered branch, their stale "All
+  // for work" was applied to the widened group, and the refund grew with
+  // nothing on screen to say so — the exact defect the mechanism exists to
+  // prevent. Every figure involved is real, so it reconciles perfectly.
+  //
+  // `stale` is not discarded: it is handed to `buildExpenseForm` so the
+  // re-asked field can offer the old value as a suggestion.
+  const { inScope: scopedAnswers, stale: staleAnswers } = splitByScope(
+    answers,
+    proposals,
+    answerScopes,
+  );
+
+  const questions = buildQuestions(
+    proposals,
+    scopedAnswers,
+    locks,
+    knownVehicles,
+  );
   // A merchant categorise attempted but couldn't rebuild into a usable
   // Proposal (stale category id, unrecognised outcome — see
   // lib/bank-statements/proposal-status.ts's module doc) is neither proposed
@@ -174,6 +286,20 @@ export default async function QuestionsPage({
   // still unresolved behind the scenes.
   const missingMerchantKeys =
     loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
+
+  // Built BEFORE the branch, because BOTH branches render it now. On the
+  // outstanding branch it is the main action; on the all-answered branch it is
+  // the correction path below the figure (see `correctionForm` there).
+  const expenseForm = buildExpenseForm({
+    proposals,
+    // Already filtered above, with the stale half passed through so a re-asked
+    // field can offer the old value as a suggestion.
+    answers: scopedAnswers,
+    staleAnswers,
+    locks,
+    knownVehicles,
+    taxYear: selectedCase.taxYear ?? "",
+  });
 
   if (questions.length === 0) {
     // Has this lead already authorised? Read ONCE for the whole all-answered
@@ -202,12 +328,37 @@ export default async function QuestionsPage({
     // doc for why that distinction is the whole design).
     const editable = alreadyAuthorised
       ? []
-      : editableAnswers({ proposals, answers, locks, knownVehicles });
+      : editableAnswers({
+          proposals,
+          answers: scopedAnswers,
+          locks,
+          knownVehicles,
+        });
 
     const changePanel =
       editable.length === 0 ? null : (
         <ChangeAnswerPanel leadId={selectedCase.leadId} editable={editable} />
       );
+
+    // ⚠️ THE FORM RENDERS HERE TOO, and it did not before. This branch used to
+    // show the figure, the authorise control and `ChangeAnswerPanel` and
+    // nothing else, so the "Anything else?" card — the only route to home
+    // working, and to a work cost no statement shows (spec §10) — was absent
+    // exactly when a subbie is looking at their figure and thinking "what
+    // about X?". Worse, `editableAnswers` deliberately drops
+    // `use_of_home_hours` (it re-derives via `buildQuestions`, which no longer
+    // asks it), so a wrong hours figure — which DOES reach the return through
+    // `computeExpenseComponents` — could not be corrected from ANY surface.
+    // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
+    // down; this is what lets it apply.
+    //
+    // ⛔ NEVER ONCE AUTHORISED. `return_authorisations` snapshots the figures,
+    // so a later edit would leave the screen showing a figure the customer
+    // never authorised above a record of one they did — the same reason
+    // `changePanel` is withheld then.
+    const correctionForm = alreadyAuthorised ? null : (
+      <ExpenseFormPage leadId={selectedCase.leadId} form={expenseForm} />
+    );
 
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
@@ -220,12 +371,14 @@ export default async function QuestionsPage({
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
-              a wait the customer cannot see the end of. */}
+              a wait the customer cannot see the end of. Same for the form —
+              "Anything else?" is answerable with no processed statement at all. */}
           <StatementOpenerProvider
             leadId={selectedCase.leadId}
             batchId={sourceBatchId}
           >
             {changePanel}
+            {correctionForm}
           </StatementOpenerProvider>
         </main>
       );
@@ -236,10 +389,18 @@ export default async function QuestionsPage({
     // Recompute REFUSES rather than approximating, so each refusal falls back
     // to the plain card below rather than rendering a figure we don't stand
     // behind.
-    const applied = applyAnswers(proposals, answers, locks, knownVehicles);
+    // ⚠️ `scopedAnswers`, NEVER the raw list. This is the figure the customer
+    // sees and then authorises, so a stale answer applied here widens the
+    // claim into the authorisation snapshot.
+    const applied = applyAnswers(
+      proposals,
+      scopedAnswers,
+      locks,
+      knownVehicles,
+    );
     const built = recomputeInputFromAnswers({
       applied,
-      answers,
+      answers: scopedAnswers,
       taxYear: selectedCase.taxYear ?? "",
       // The lead's OWN region, not a default — recompute refuses a region we
       // hold no signed-off bands for, and it can only do that if it is told
@@ -302,10 +463,13 @@ export default async function QuestionsPage({
                   : null
               }
             />
-            {/* BELOW the figure, and below the authorise control. It is a
-                correction path, not the main action — and it is absent entirely
-                once authorised, since the snapshot cannot be re-cut. */}
+            {/* BELOW the figure, and below the authorise control. Both are
+                correction paths, not the main action — and both are absent
+                entirely once authorised, since the snapshot cannot be re-cut.
+                The panel first (it names the exact answers to revisit), then
+                the cards, which also carry "Anything else?". */}
             {changePanel}
+            {correctionForm}
           </StatementOpenerProvider>
         </main>
       );
@@ -325,7 +489,7 @@ export default async function QuestionsPage({
             </p>
           </CardContent>
         </Card>
-        {/* The branch that most needs it: this is where `recompute` REFUSED
+        {/* The branch that most needs both: this is where `recompute` REFUSED
             rather than approximating, and one of its refusals — a missing
             turnover — is an answer the customer can fix from right here. */}
         <StatementOpenerProvider
@@ -333,16 +497,25 @@ export default async function QuestionsPage({
           batchId={sourceBatchId}
         >
           {changePanel}
+          {correctionForm}
         </StatementOpenerProvider>
       </main>
     );
   }
 
+  // THE REMAINDER — every outstanding old-style Question no card field on
+  // this form can answer (see the module doc above for the full list). Asked
+  // through the OLD runner, on the SAME page, below the cards, rather than
+  // stranding the customer: every brand-new lead has turnover_declared etc.
+  // outstanding, and any lead with a vehicle has at least motor_method.
+  const reachable = reachableQuestionIds(expenseForm);
+  const runnerQuestions = questions.filter((q) => !reachable.has(q.id));
+
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       {/*
-        ABOVE the runner while statements are still being processed: the questions
+        ABOVE the cards while statements are still being processed: the questions
         below are answerable now, but the customer needs to know why answering them
         all will not immediately produce a figure. Nothing is hidden — only the
         authorise control is withheld, and it lives on the all-answered branch above.
@@ -352,10 +525,16 @@ export default async function QuestionsPage({
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}
       >
-        <LiveQuestionsFlow
-          leadId={selectedCase.leadId}
-          initialQuestions={questions}
-        />
+        <ExpenseFormPage leadId={selectedCase.leadId} form={expenseForm} />
+        {/* No empty card, no heading, when the cards cover everything
+            outstanding — most visibly once a later task teaches
+            buildExpenseForm one of the kinds this still hands to the runner. */}
+        {runnerQuestions.length > 0 ? (
+          <LiveQuestionsFlow
+            leadId={selectedCase.leadId}
+            initialQuestions={runnerQuestions}
+          />
+        ) : null}
       </StatementOpenerProvider>
     </main>
   );
