@@ -24,14 +24,16 @@
  */
 
 import "server-only";
-import { intakeTemplateSid } from "@/config/lead-form";
+import { estimateTemplateSid, intakeTemplateSid } from "@/config/lead-form";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
+import { intakeTemplateFor } from "@/lib/lead-form/intake-template";
 import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
 import { getLeadStore } from "@/lib/leads/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -390,11 +392,40 @@ export async function runLeadFormIntake(
     return { status: "refused", reason: "audit_unavailable", retryable: false };
   }
 
+  // `|| input.name` rather than `??`: a one-word name splits to itself, but a leading
+  // space would otherwise greet the subbie with an empty string.
+  const firstName = input.name.trim().split(/\s+/)[0] || input.name;
+
+  // WHICH TEMPLATE — and it is a choice about the MESSAGE, not just a variable.
+  //
+  // The estimate template quotes a refund range in its own placeholder, and Twilio
+  // substitutes a variable's SAMPLE when that variable is undefined at send time. So
+  // sending it with no figure would deliver the sample range to a subbie we never
+  // calculated anything for. `declaredEstimateFrom` is the ONE door to the arithmetic
+  // — the same function /estimate/[token] renders from, so the message and the page
+  // cannot quote different numbers — and four of the five outcomes it can return have
+  // no figure to put in the placeholder. intakeTemplateFor routes those to the
+  // figure-free wording instead; see that module for the full reasoning.
+  //
+  // Decided BEFORE the two consent gates below because it is pure and cheap, and
+  // because an unconfigured template should be reported the same cheap way it always
+  // was, rather than after two Supabase reads.
+  const template = intakeTemplateFor(
+    declaredEstimateFrom(String(input.declaredMonthlyPay ?? "")),
+    {
+      firstName,
+      link,
+      estimateSid: estimateTemplateSid(),
+      fallbackSid: intakeTemplateSid(),
+    },
+  );
+
   // A missing template is not a reason to lose a captured lead either: report it the
-  // same way a failed send is reported, and let a human send by hand.
-  const contentSid = intakeTemplateSid();
-  if (!contentSid) {
-    console.error("[lead-form] LEAD_FORM_TEMPLATE_SID is not configured", {
+  // same way a failed send is reported, and let a human send by hand. Null here means
+  // the branch we chose had no SID configured — in practice LEAD_FORM_TEMPLATE_SID
+  // being unset, since every figure-free outcome needs it.
+  if (!template) {
+    console.error("[lead-form] no WhatsApp intake template is configured", {
       lead: saved.id,
     });
     return {
@@ -481,13 +512,14 @@ export async function runLeadFormIntake(
     };
   }
 
-  // `|| input.name` rather than `??`: a one-word name splits to itself, but a leading
-  // space would otherwise greet the subbie with an empty string.
-  const firstName = input.name.trim().split(/\s+/)[0] || input.name;
-  const sent = await sendWhatsAppTemplate(input.mobile, contentSid, {
-    "1": firstName,
-    "2": link,
-  });
+  // Both the template and its variables were decided above, together — the placeholder
+  // values belong to the template that declares them, and a two-variable payload sent
+  // against the three-variable template would render the link into the amount.
+  const sent = await sendWhatsAppTemplate(
+    input.mobile,
+    template.contentSid,
+    template.variables,
+  );
   if (!sent.ok) {
     console.error("[lead-form] template send failed", {
       lead: saved.id,
@@ -505,7 +537,10 @@ export async function runLeadFormIntake(
     await recordOutboundTemplate({
       leadId: saved.id,
       to: input.mobile,
-      contentSid,
+      // The template that ACTUALLY went out, not the configured default — with two
+      // possible templates the audit row's `templateSid` is the only durable pointer
+      // back to which wording (and so whether a figure) this subbie was sent.
+      contentSid: template.contentSid,
       sent,
     });
   }

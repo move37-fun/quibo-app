@@ -6,18 +6,24 @@
  * details the generator needs (name / UTR / NI / address), then POSTs them together with the
  * figures already in calculator state to /api/prepared-return.
  *
- * THREE SCREENS, ONE STEP. The form submits ONCE, to `?format=boxes`, which validates
- * everything and hands back the prepared box rows. Only then does the subbie choose how to
- * file: the paper route (FilingRouteChoice re-POSTs `?format=pdf` for the official SA100 +
- * SA103S to print, sign and post — the earlier, 31 October deadline), or the online route
- * (OnlineHandoverView lists the self-employment figures and their boxes to type into their own
- * HMRC account — the following 31 January). Both deadlines are printed WITH THEIR YEAR from
- * config/hmrc-boxes.ts, never as literals in a component.
+ * TWO SCREENS, ONE STEP. The form submits ONCE, to `?format=boxes`, which validates
+ * everything and hands back the prepared box rows. Then `ReturnReadyView` shows the finished
+ * return with BOTH ways to file on it: the official SA100 + SA103S to download, print, sign and
+ * post (a second POST at `?format=pdf` — the earlier, 31 October deadline), and the
+ * self-employment figures with their box numbers to type into their own HMRC account, next to
+ * HMRC's sign-in link (the following 31 January). Both deadlines are printed WITH THEIR YEAR
+ * from config/hmrc-boxes.ts, never as literals in a component.
  * Either way the customer files: software-not-agent, we prepare the figures.
  *
- * Both new screens are states WITHIN this step, not step tokens — nothing here is reachable by
- * URL, because `clampStep` deliberately never restores `prepare_return` (see the declaration
- * comment in `requestBody`).
+ * WARNING: IT WAS THREE SCREENS UNTIL 9 SEP 2026 — a `FilingRouteChoice` screen sat in the
+ * middle and made the subbie pick print or online before showing either. Rich's page 8 of
+ * 4 September asks for one page with everything on it, so that screen is deleted and
+ * `PREPARE_PANES` holds a single token. Do not reintroduce the fork without taking it back
+ * to Rich.
+ *
+ * The second screen is a state WITHIN this step, not a step token — nothing here is reachable
+ * by URL, because `clampStep` deliberately never restores `prepare_return` (see the
+ * declaration comment in `requestBody`).
  *
  * PII HANDLING: the personal details live only in this form's state and the requests — they are
  * never sent to analytics, never logged and never persisted (the route is stateless). That
@@ -33,13 +39,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { FilingRouteChoice } from "@/components/file-help/FilingRouteChoice";
 import {
   CHOICE_UNANSWERED,
   ChoiceRow,
 } from "@/components/file-help/fields/ChoiceRow";
 import { TradingDateField } from "@/components/file-help/fields/TradingDateField";
-import { OnlineHandoverView } from "@/components/file-help/OnlineHandover";
+import { ReturnReadyView } from "@/components/file-help/ReturnReady";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
 import { Button } from "@/components/ui/button";
@@ -628,9 +633,9 @@ export function PrepareReturnForm({
     }
 
     setHandover(body.handover);
-    // Its own history entry, so Back from the choice screen returns HERE — to the
+    // Its own history entry, so Back from the finished return returns HERE — to the
     // form, with every typed value intact — instead of unmounting the step.
-    onPane("choice");
+    onPane("ready");
   }
 
   /**
@@ -715,33 +720,24 @@ export function PrepareReturnForm({
     );
   }
 
-  // Which screen shows is decided by the PANE, so each one has its own history entry
-  // and Back walks boxes → choice → form. Both still require `handover`: a pane
-  // restored or forward-navigated without prepared figures falls through to the form
-  // rather than rendering a route choice for a return the server never produced.
-  //
-  // The box list. Reached only from the choice screen, which is reached only from a prepared
-  // return — so there is no path to a figure the server didn't produce.
-  if (pane === "boxes" && handover) {
+  // Which screen shows is decided by the PANE, so the finished return has its own history
+  // entry and Back walks ready → form. It still requires `handover`: a pane restored or
+  // forward-navigated without prepared figures falls through to the form rather than
+  // rendering a finished return the server never produced.
+  if (pane === "ready" && handover) {
     return (
-      <OnlineHandoverView handover={handover} onBack={() => onPane("choice")} />
-    );
-  }
-
-  if (pane === "choice" && handover) {
-    return (
-      <FilingRouteChoice
-        taxYear={taxYear}
-        onFileOnline={() => {
-          onRouteChosen?.("online");
-          onPane("boxes");
-        }}
+      <ReturnReadyView
+        handover={handover}
         onDownloadPdf={() => {
           onRouteChosen?.("post");
           void downloadPdf();
         }}
         downloading={downloading}
-        error={pdfError}
+        downloadError={pdfError}
+        // The "online" half of `filing_route_chosen`. There is no route-choice click left
+        // to hang it on, so following HMRC's sign-in link carries it — see the prop's own
+        // comment for why that is the honest equivalent.
+        onSignInToHmrc={() => onRouteChosen?.("online")}
         // Return to the form. Returning the PANE to its ground state re-renders the
         // form JSX — but the SAME `form` (react-hook-form) instance keeps every typed
         // value, because it lives in this component's state and was never torn down;
@@ -757,11 +753,11 @@ export function PrepareReturnForm({
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
 
-        {/* Route-neutral: the subbie hasn't chosen how to file yet — that happens on the
-            choice screen once the return is prepared (FilingRouteChoice) — so this
-            screen names neither medium and carries no deadline. The one line that must
-            survive verbatim is "we don't file on your behalf": that's the product's
-            legal posture (software, not an agent), not decoration. */}
+        {/* Route-neutral: the subbie hasn't picked a way to file yet — both are offered
+            together once the return is prepared (ReturnReadyView) — so this screen names
+            neither medium and carries no deadline. The one line that must survive verbatim
+            is "we don't file on your behalf": that's the product's legal posture
+            (software, not an agent), not decoration. */}
         <h2 className="text-2xl font-bold">Prepare your return</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           We&apos;ll fill in your SA100 and SA103S for the {taxYear} tax year

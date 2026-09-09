@@ -405,15 +405,15 @@ describe("Calculator — filing_route_chosen", () => {
           .closest("form") as HTMLFormElement,
       );
     });
-    await screen.findByRole("button", { name: /show me my figures/i });
+    await screen.findByRole("button", { name: /download/i });
   }
 
   /**
    * Drive an already-captured calculator from "file_help" through the declaration
-   * gate and a fully-answered prepare-return form, ending on the filing route
-   * choice screen.
+   * gate and a fully-answered prepare-return form, ending on the finished return —
+   * the one page carrying both ways to file (Rich's page 8).
    */
-  async function mountAtFilingRouteChoice() {
+  async function mountAtFinishedReturn() {
     seed(stored({ captured: true, leadId: "lead-1" }));
     await mountAt(`/${trade.slug}?step=file_help`, true);
     await goToDeclaration();
@@ -434,11 +434,11 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
+    // The "online" route is reported by following HMRC's own link now the route-choice
+    // screen is gone — see ReturnReadyView's `onSignInToHmrc`.
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     const fired = calls.filter((c) => c.event === "filing_route_chosen");
@@ -465,9 +465,8 @@ describe("Calculator — filing_route_chosen", () => {
 
   it("fires at most once per route, even after going back and re-choosing it", async () => {
     // Task 7b's Back button is the first REPEATABLE path to this screen: without
-    // the guard in Calculator.tsx, bouncing to the box list and back and choosing
-    // "online" again would double-count the only signal this event exists to
-    // produce.
+    // the guard in Calculator.tsx, going back to the form and following HMRC's link
+    // again would double-count the only signal this event exists to produce.
     vi.stubGlobal("fetch", stubFetch());
     const events: TrackEvent[] = [];
     setTracker({
@@ -476,19 +475,14 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
-    // Back out of the box list to the choice screen, then back again to the
-    // (still filled-in) form, and resubmit it — the same route round-trip a
-    // second time.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
+    // Back out of the finished return to the (still filled-in) form and resubmit it —
+    // the same route round-trip a second time. ONE hop now, not two: the box list and
+    // the choice screen are the same page.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /back/i }));
     });
@@ -499,11 +493,9 @@ describe("Calculator — filing_route_chosen", () => {
           .closest("form") as HTMLFormElement,
       );
     });
-    await screen.findByRole("button", { name: /show me my figures/i });
+    await screen.findByRole("button", { name: /download/i });
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     expect(
@@ -530,19 +522,14 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
-    // Three "Back"s in sequence: out of the box list to the choice screen, out of
-    // the choice screen to the (still filled-in) form, then the FORM'S OWN Back —
-    // out to "file_help" entirely, unmounting PrepareReturnForm.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
+    // TWO "Back"s in sequence: out of the finished return to the (still filled-in)
+    // form, then the FORM'S OWN Back — out to "file_help" entirely, unmounting
+    // PrepareReturnForm. It was three while the route choice sat in the middle.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /back/i }));
     });
@@ -557,9 +544,7 @@ describe("Calculator — filing_route_chosen", () => {
     await confirmDeclarationAndContinue();
     await fillAndSubmitPrepareReturnForm();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     expect(

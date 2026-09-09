@@ -2,7 +2,7 @@
 
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Trade } from "@/config/trades";
+import { type Trade, withArticle } from "@/config/trades";
 
 /**
  * How far the on-demand sign-in link has got.
@@ -118,9 +118,9 @@ function DoneStep({
         Got it — we’ll come back with your number
       </h2>
       <p className="text-muted-foreground mt-2 text-sm">
-        We’ll be in touch to confirm exactly what you’re owed as a {trade.name}.
-        Keep your CIS statements handy — they speed things up. If you don’t hear
-        from us, check your spam folder.
+        We’ll be in touch to confirm exactly what you’re owed as{" "}
+        {withArticle(trade.name)}. Keep your CIS statements handy — they speed
+        things up. If you don’t hear from us, check your spam folder.
       </p>
 
       {/* PERSISTENCE, STATED — and only as far as it is TRUE of this capture.

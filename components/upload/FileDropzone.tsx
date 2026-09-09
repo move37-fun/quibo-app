@@ -1,10 +1,17 @@
 "use client";
 
 /**
- * The drop target that replaced the stock `<Input type="file">` on all three statement
- * zones a subbie meets in the calculator journey (CIS on page 4, bank and credit card
- * on page 5). Rich, 2026-09-08: the browser's own file button is "much less user
+ * The drop target that replaced the stock `<Input type="file">` on EVERY upload door in
+ * the product. Rich, 2026-09-08: the browser's own file button is "much less user
  * friendly, and design-wise it looks worse" than a dropzone.
+ *
+ * All four doors: the calculator journey's CIS step (page 4) and its bank and
+ * credit-card zones (page 5), plus the identity-bearing tokenised submission at
+ * `/upload/[token]`. There is no longer a stock file input anywhere in `app/` or
+ * `components/` — a `grep 'type="file"'` returns this file and the tests, and nothing
+ * else. Adding a new upload surface means reaching for this component, not the raw
+ * input; if you find yourself writing `<Input type="file">` again, that is the signal
+ * something here does not fit, and the fix is to widen this rather than fork it.
  *
  * IT IS A CONTROL, NOT A FORM. It owns exactly one thing — turning a drag-and-drop or a
  * picker choice into a `FileList` — and hands that straight to the caller's
