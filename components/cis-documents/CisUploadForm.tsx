@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
@@ -410,23 +411,17 @@ export function CisUploadForm({
               </span>
             </FormLabel>
             <FormControl>
-              <Input
-                type="file"
+              {/* The last stock file input in the app, swapped 8 Sep 2026 so every
+                  upload door in the product now uses the same box. This one was held
+                  back from the first pass because it is the identity-bearing tokenised
+                  submission; the swap is UI only, and touches neither the UTR/NI fields
+                  above it nor the single-use token claim behind it. */}
+              <FileDropzone
                 multiple
                 accept={ACCEPT}
-                // Same fix and same reasoning as StatementUploadForm's file input: the
-                // stock `h-8` input's 22px content box cannot hold a 24px
-                // `file:h-6` button, and `pt-2.5` pushed it down further still.
-                className="cursor-pointer py-0 file:align-middle"
+                prompt="Add your CIS statements"
                 disabled={selected.atLimit}
-                onChange={(e) => {
-                  selected.add(e.target.files);
-                  // Clear the native value so the SAME file can be picked again
-                  // after being removed. Without this the input still holds it, the
-                  // change event never fires, and re-adding looks broken — which is
-                  // the whole of "re-upload a file" as far as this form is concerned.
-                  e.target.value = "";
-                }}
+                onFiles={selected.add}
               />
             </FormControl>
             {selected.atLimit && (

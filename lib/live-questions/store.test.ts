@@ -9,9 +9,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
+import type { LiveQuestionStore, SaveAnswerInput } from "./store";
 import { createInMemoryLiveQuestionStore, getLiveQuestionStore } from "./store";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
+
+/**
+ * `listAnswerScopes` returns `null` for a FAILED READ (see its own doc: an
+ * empty map would read as "every answer in scope"). Every case below expects a
+ * real map, so this narrows and fails loudly rather than each test carrying a
+ * non-null assertion that would quietly hide the null path.
+ */
+async function scopesOrThrow(
+  store: LiveQuestionStore,
+  leadId: string,
+): Promise<ReadonlyMap<string, string | null>> {
+  const scopes = await store.listAnswerScopes(leadId);
+  if (scopes === null) throw new Error("expected a scopes map, got null");
+  return scopes;
+}
 
 describe("the in-memory store", () => {
   it("returns only the latest answer per question", async () => {
@@ -199,6 +215,151 @@ describe("the in-memory store", () => {
       { id: bike?.id, label: "Honda", kind: "motorcycle" },
     ]);
   });
+
+  describe("saveAnswer — scope columns", () => {
+    // No public read surface exposes scope yet (listAnswers returns only the
+    // Answer union, never the row's metadata) — a later task adds the re-ask
+    // check that consumes it. These reach into the stub's private `answers`
+    // array to pin that the fields are actually RETAINED rather than
+    // silently dropped, since "must round-trip them" has nothing else to
+    // assert against yet.
+    const baseInput: SaveAnswerInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_group:acme",
+        kind: "confirm_group",
+        accepted: true,
+        category: "materials",
+      },
+    };
+
+    it("round-trips scopeDigest, scopeLineCount and ruleVersion", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        ...baseInput,
+        scopeDigest: "digest-abc",
+        scopeLineCount: 4,
+        ruleVersion: "3.3",
+      });
+
+      const stored = (store as unknown as { answers: SaveAnswerInput[] })
+        .answers[0];
+      expect(stored.scopeDigest).toBe("digest-abc");
+      expect(stored.scopeLineCount).toBe(4);
+      expect(stored.ruleVersion).toBe("3.3");
+    });
+
+    it("stores no scope as null — not an empty string, not undefined", async () => {
+      // An empty string compares unequal to every future digest and re-asks
+      // forever, the same symptom as the defect this column exists to close,
+      // from a different cause; `undefined` (an omitted key) would be
+      // ambiguous with "this build predates the field" in a way `null`
+      // deliberately is not.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer(baseInput);
+
+      const stored = (store as unknown as { answers: SaveAnswerInput[] })
+        .answers[0];
+      expect(stored.scopeDigest).toBeNull();
+      expect(stored.scopeDigest).not.toBe("");
+      expect(stored.scopeLineCount).toBeNull();
+      expect(stored.ruleVersion).toBeNull();
+    });
+  });
+
+  describe("listAnswerScopes — task 16, the read side of the scope defect", () => {
+    // Nothing read `scope_digest` back until this method existed, so
+    // `scopeStillCovers` (lib/expense-form/scope.ts) had no caller and the
+    // re-ask this whole mechanism exists for could never fire. These pin that
+    // the scope now comes back keyed by question id, and that a NULL scope is
+    // reported as present-but-null rather than collapsed into "no answer".
+    it("returns the recorded scope of each answer, keyed by question id", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:travis perkins",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+        scopeDigest: "abc123",
+        scopeLineCount: 22,
+        ruleVersion: "3.3",
+      });
+
+      const scopes = await scopesOrThrow(store, "lead-1");
+      expect(scopes.get("confirm_group:travis perkins")).toBe("abc123");
+    });
+
+    it("reports a null scope for an answer saved without one", async () => {
+      // ⚠️ NULL means the answer predates the scope columns. It must come back
+      // as null rather than absent, because null RE-ASKS while absent means
+      // "no answer at all" — collapsing the two would silently keep the
+      // widening defect for every pre-existing row.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "turnover_declared",
+          kind: "turnover_declared",
+          turnoverPence: 1,
+          cisDeductedPence: 0,
+        },
+      });
+
+      const scopes = await scopesOrThrow(store, "lead-1");
+      expect(scopes.has("turnover_declared")).toBe(true);
+      expect(scopes.get("turnover_declared")).toBeNull();
+    });
+
+    it("returns an empty map for a lead with no answers", async () => {
+      const store = createInMemoryLiveQuestionStore();
+      const scopes = await scopesOrThrow(store, "lead-none");
+      expect(scopes.size).toBe(0);
+    });
+
+    it("returns only the LATEST row's scope per question, agreeing with listAnswers", async () => {
+      // A re-answer writes a new append-only row with its OWN scope. If this
+      // disagreed with listAnswers about which row is current, an answer could
+      // be applied from one row while a stale scope from an earlier row
+      // decided whether it still counts.
+      const store = createInMemoryLiveQuestionStore();
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:acme",
+          kind: "confirm_group",
+          accepted: true,
+          category: "materials",
+        },
+        scopeDigest: "old-digest",
+      });
+      await store.saveAnswer({
+        leadId: "lead-1",
+        profileId: "prof-1",
+        taxYear: "2025/26",
+        answer: {
+          questionId: "confirm_group:acme",
+          kind: "confirm_group",
+          accepted: true,
+          category: "tools_and_equipment",
+        },
+        scopeDigest: "new-digest",
+      });
+
+      const scopes = await scopesOrThrow(store, "lead-1");
+      expect(scopes.get("confirm_group:acme")).toBe("new-digest");
+    });
+  });
 });
 
 /**
@@ -239,6 +400,27 @@ function fakeLockClient(result: {
     order: () => chain,
   });
   return { from: () => chain } as unknown as SupabaseClient;
+}
+
+/**
+ * Fake covering `saveAnswer`'s single `.insert(row)` call. Captures the exact
+ * row object passed to `insert` — same pattern as
+ * lib/bank-statements/store.test.ts's `fakeClient` `captured.row` — so a test
+ * can assert what would actually be written, including that an omitted scope
+ * is sent as explicit `null` rather than an empty string or a dropped key.
+ */
+function fakeInsertClient(opts: {
+  captured?: { row?: Record<string, unknown> };
+  error?: { message: string } | null;
+}): SupabaseClient {
+  return {
+    from: () => ({
+      insert: async (row: Record<string, unknown>) => {
+        if (opts.captured) opts.captured.row = row;
+        return { error: opts.error ?? null };
+      },
+    }),
+  } as unknown as SupabaseClient;
 }
 
 describe("the Supabase-backed store (mocked client, no live database)", () => {
@@ -316,6 +498,74 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
     });
   });
 
+  describe("listAnswerScopes", () => {
+    it("collapses newest-first rows to the CURRENT scope per question_id — agreeing with listAnswers", async () => {
+      // Same fixture shape as "collapses newest-first rows..." above: the
+      // superseded row's scope ("old-digest") must not survive alongside the
+      // current row's ("new-digest") — the two methods must resolve "current"
+      // identically or an answer could be applied from one row while a
+      // different row's scope decides whether it still counts.
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: [
+            {
+              question_id: "confirm_group:acme",
+              scope_digest: "new-digest",
+              answered_at: "2026-08-10T09:00:00.000Z",
+            },
+            {
+              question_id: "confirm_group:acme",
+              scope_digest: "old-digest",
+              answered_at: "2026-08-10T08:00:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const scopes = await scopesOrThrow(getLiveQuestionStore(), "lead-1");
+
+      expect(scopes.get("confirm_group:acme")).toBe("new-digest");
+    });
+
+    it("reports a null scope as present rather than absent", async () => {
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: [
+            {
+              question_id: "turnover_declared",
+              scope_digest: null,
+              answered_at: "2026-08-10T09:00:00.000Z",
+            },
+          ],
+          error: null,
+        }),
+      );
+
+      const scopes = await scopesOrThrow(getLiveQuestionStore(), "lead-1");
+
+      expect(scopes.has("turnover_declared")).toBe(true);
+      expect(scopes.get("turnover_declared")).toBeNull();
+    });
+
+    it("returns NULL (never an empty map) when the query errors", async () => {
+      // ⚠️ An empty map means "this lead has no answers", which
+      // `splitByScope` correctly reads as nothing to filter — so returning one
+      // here would treat every stored answer as still in scope and silently
+      // reopen the claim-widening defect for that render, on the screen whose
+      // figure gets authorised. The callers refuse on null instead.
+      mockGetClient.mockReturnValue(
+        fakeAnswersClient({
+          data: null,
+          error: { message: "JWT expired" },
+        }),
+      );
+
+      const scopes = await getLiveQuestionStore().listAnswerScopes("lead-1");
+      expect(scopes).toBeNull();
+    });
+  });
+
   describe("listMethodLocks", () => {
     it("keeps the FIRST row per vehicle and discards the later override", async () => {
       // Rows arrive oldest-first (the query orders `chosen_at asc`), so the
@@ -386,6 +636,58 @@ describe("the Supabase-backed store (mocked client, no live database)", () => {
       await expect(
         getLiveQuestionStore().listMethodLocks("p-1"),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("saveAnswer — scope columns", () => {
+    // Task 12: a saved answer's scope is what closes the defect where a
+    // second upload silently widens an earlier "all for work" answer. These
+    // pin what actually reaches the insert row, since the whole point is
+    // invisible in the schema otherwise.
+    const baseInput = {
+      leadId: "lead-1",
+      profileId: "p-1",
+      taxYear: "2025/26",
+      answer: {
+        questionId: "confirm_group:acme",
+        kind: "confirm_group" as const,
+        accepted: true,
+        category: "materials" as const,
+      },
+    };
+
+    it("round-trips scopeDigest, scopeLineCount and ruleVersion onto the insert row", async () => {
+      const captured: { row?: Record<string, unknown> } = {};
+      mockGetClient.mockReturnValue(fakeInsertClient({ captured }));
+
+      const ok = await getLiveQuestionStore().saveAnswer({
+        ...baseInput,
+        scopeDigest: "digest-abc",
+        scopeLineCount: 4,
+        ruleVersion: "3.3",
+      });
+
+      expect(ok).toBe(true);
+      expect(captured.row).toMatchObject({
+        scope_digest: "digest-abc",
+        scope_line_count: 4,
+        rule_version: "3.3",
+      });
+    });
+
+    it("writes null — not an empty string, not an omitted key — when no scope is given", async () => {
+      // The trap this pins: an empty string compares unequal to every future
+      // digest and re-asks forever, the same symptom as the defect this
+      // column exists to close, from a different cause.
+      const captured: { row?: Record<string, unknown> } = {};
+      mockGetClient.mockReturnValue(fakeInsertClient({ captured }));
+
+      await getLiveQuestionStore().saveAnswer(baseInput);
+
+      expect(captured.row?.scope_digest).toBeNull();
+      expect(captured.row?.scope_digest).not.toBe("");
+      expect(captured.row?.scope_line_count).toBeNull();
+      expect(captured.row?.rule_version).toBeNull();
     });
   });
 });

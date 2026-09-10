@@ -142,6 +142,7 @@ export function AuthorisationSummary({
   applied,
   flags,
   onAuthorise,
+  savedFeePence,
 }: {
   result: RecomputeResult;
   applied: AppliedAnswers;
@@ -154,6 +155,23 @@ export function AuthorisationSummary({
    * purpose is that the customer can trust what it says.
    */
   onAuthorise?: () => void;
+  /**
+   * The filing fee to show against the authorise action, in pence, or null/absent
+   * when there is none to show.
+   *
+   * ⚠️ THIS IS THE AMOUNT ON THE STORED MANDATE, and it must stay that way. The
+   * caller reads it off the payment row (`latestMandateForLead(...).amountPence`) —
+   * the SAME row `chargeFilingFee` bills. It must NEVER be re-derived here from
+   * `feeToChargePence` or `bandedFeePence`: the fee is resolved and persisted when
+   * the mandate is created, so a fresh lookup against a claim that has moved since
+   * would quote a price the customer never authorised. `app/api/dashboard/authorise`
+   * makes the same point about its own `feePence`, for the same reason.
+   *
+   * OPTIONAL, and absent means today's plain authorise button. That is the correct
+   * rendering for an unpriced cohort (NULL, internal, legacy-free) and for anyone
+   * with no mandate yet — `CardMandateForm` shows the figure on that path instead.
+   */
+  savedFeePence?: number | null;
 }) {
   /**
    * The parts of box 20 that are NOT merchant claims.
@@ -192,18 +210,86 @@ export function AuthorisationSummary({
     },
   ].filter((a) => a.pence > 0);
 
+  /**
+   * The refund — Rich's page 7 leads with it ("Then they get amount to reclaim").
+   *
+   * ⚠️ IT IS A REFUND ONLY WHEN POSITIVE. `lib/recompute/recompute.ts` computes it as
+   * `box38 (CIS deducted) - taxDuePence`, so a subbie whose tax bill exceeds what was
+   * deducted at source gets a NEGATIVE figure: they owe money rather than being owed
+   * it. Rendering that under a "you're due back" heading would be both wrong and
+   * alarming, and `POST /api/prepared-return` refuses a net loss anyway — so the sign
+   * is branched on rather than assumed. Zero is its own case: nobody owes £0, so it
+   * must not read as a debt.
+   *
+   * Before 9 Sep 2026 this figure was never shown to the customer at all. It was
+   * persisted, and it sized the fee band, and that was all — so the screen asked them
+   * to authorise their EXPENSES total while the amount they would actually get back,
+   * and the reason they were in the £49 band rather than the £99 one, stayed invisible.
+   */
+  const reclaimPence = result.overpaidPence;
+
   return (
     <Card data-slot="authorisation-summary">
       <CardHeader>
-        <CardTitle>Your total expenses</CardTitle>
-        {/* Box 20 is a whole-pound figure; formatPence takes pence. */}
-        <p data-slot="box20-total" className="text-4xl tabular-nums">
-          {formatPence(result.boxes.box20 * 100)}
-        </p>
+        {reclaimPence > 0 ? (
+          <>
+            <CardTitle>You&apos;re due back</CardTitle>
+            <p data-slot="reclaim-total" className="text-4xl tabular-nums">
+              {formatPence(reclaimPence)}
+            </p>
+          </>
+        ) : reclaimPence === 0 ? (
+          <>
+            <CardTitle>No refund for this year</CardTitle>
+            <p data-slot="reclaim-none" className="text-sm">
+              These figures don&apos;t show a refund for this year. One of us
+              will go through them with you before anything is filed.
+            </p>
+          </>
+        ) : (
+          <>
+            {/* TODO(aaron): CUSTOMER-FACING REGULATED COPY, UNSIGNED. This tells a
+                subbie they may OWE tax — a statement about their liability, the
+                opposite direction from every other figure we show them. Gabriel chose
+                to state it (9 Sep 2026) rather than withhold the figure, over the
+                alternative of a neutral "we need to look at this with you" notice.
+                It is hedged deliberately ("suggest", "may", and nothing is filed on
+                it), and no fee or pay action is offered on this branch. Needs Aaron's
+                wording before it meets a real customer. A CIS subbie has 20% deducted
+                at source, so this branch is rare — which is why it did not block the
+                page, not a reason to leave it unreviewed. */}
+            <CardTitle>You may owe tax for this year</CardTitle>
+            <p data-slot="reclaim-owed" className="text-4xl tabular-nums">
+              {formatPence(-reclaimPence)}
+            </p>
+            <p data-slot="reclaim-owed-note" className="text-sm">
+              These figures suggest you may owe this rather than being due a
+              refund. Nothing is filed on that — one of us will go through it
+              with you first.
+            </p>
+          </>
+        )}
         <CardDescription>Estimate — confirm before you file.</CardDescription>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-6">
+        {/* The expenses total, demoted from the card's title on 9 Sep 2026 so the
+            refund could lead (Rich's page 7) — but kept directly above its own
+            itemisation, and still carrying `data-slot="box20-total"`.
+            ⚠️ Aaron made that itemisation a CORRECTNESS requirement, 10 Aug 2026 —
+            "for them to reliably authorise them" — so this figure and every line
+            feeding it stay on screen. Demoting the heading is presentational;
+            removing the total would not be. */}
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="font-medium">Total expenses</span>
+          <span
+            data-slot="box20-total"
+            className="text-lg font-semibold tabular-nums"
+          >
+            {/* Box 20 is a whole-pound figure; formatPence takes pence. */}
+            {formatPence(result.boxes.box20 * 100)}
+          </span>
+        </div>
         {/* Named, never silently dropped: a total missing a component the
             customer expects invites "why is my figure lower than my receipts". */}
         {result.expenses.withheld.length > 0 && (
@@ -393,6 +479,36 @@ export function AuthorisationSummary({
           <p data-slot="flagged-notice" className="text-sm">
             Please check the points above before you authorise this figure.
           </p>
+        ) : onAuthorise &&
+          typeof savedFeePence === "number" &&
+          reclaimPence > 0 ? (
+          /* Rich's page 7: "with the section to pay to see their completed form.
+             payment below at 49/99 (only show the one that they would qualify
+             for)". Only one figure can appear here BY CONSTRUCTION rather than by
+             filtering — `savedFeePence` is the single amount already resolved onto
+             this person's mandate, so there is no band list to pick from and no way
+             to show them the price they did not qualify for.
+             Gated on a POSITIVE reclaim too: there is no completed form to unlock
+             when the figures show no refund, and the prepared-return route refuses a
+             net loss. */
+          <div
+            data-slot="pay-to-see-form"
+            className="flex w-full flex-col gap-2"
+          >
+            <p className="font-medium">See your completed form</p>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">One-off fee</span>
+              <span
+                data-slot="filing-fee"
+                className="font-semibold tabular-nums"
+              >
+                {formatPence(savedFeePence)}
+              </span>
+            </div>
+            <Button onClick={onAuthorise} className="w-full">
+              Pay {formatPence(savedFeePence)} and see my form
+            </Button>
+          </div>
         ) : onAuthorise ? (
           <Button onClick={onAuthorise}>Authorise this figure</Button>
         ) : (

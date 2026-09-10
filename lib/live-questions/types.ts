@@ -172,7 +172,25 @@ export type QuestionKind =
    * Asked ONLY of the two held types. An outright purchase or a declared lease is
    * already decided, and re-asking would invite a stray answer to re-route it.
    */
-  | "vehicle_finance_owner_option";
+  | "vehicle_finance_owner_option"
+  /**
+   * The part of an ordinary merchant group the subbie says was for work — Rich's
+   * "Some" reveal, which opens one work-amount box.
+   *
+   * ⚠️ NO `Question` COUNTERPART, DELIBERATELY. `buildQuestions` never returns
+   * this kind: the expense-form card asks it directly rather than through the
+   * question runner's per-kind screens, so it exists here only so `questionId`
+   * can mint a stable id for it (a later task calls `questionId("group_work_amount", key)`).
+   */
+  | "group_work_amount"
+  /**
+   * Rich's "Anything else?" card — costs that are not on any statement.
+   *
+   * ⚠️ NO `Question` COUNTERPART, for the same reason as `group_work_amount`
+   * above: the expense-form card asks it directly, so this member exists only
+   * to let `questionId` mint its id.
+   */
+  | "additional_expenses";
 
 /**
  * A question's stable identity.
@@ -483,7 +501,44 @@ export type Answer =
       questionId: string;
       kind: "disposal_asset_kind";
       assetKind: DisposalAssetKind;
+    }
+  /**
+   * The part of an ordinary merchant group the subbie says was for work —
+   * Rich's "Some" reveal, which opens one work-amount box.
+   *
+   * FED INTO `claimFrom`'s EXISTING `declaredSpentPence`, not a second claim
+   * path: that parameter already exists for cash withdrawals, and reusing it
+   * means a partial group is reduced by exactly the same arithmetic as every
+   * other claim rather than by a parallel copy of it.
+   *
+   * Integer pence and never nullable. A blank box is an ABSENT answer (still
+   * pending), which is not the same as a declared zero — Rich: "A missing or
+   * unsure work amount remains pending; it does not become 100% or zero
+   * automatically."
+   */
+  | {
+      questionId: string;
+      kind: "group_work_amount";
+      merchantKey: string;
+      workPence: Pence;
+    }
+  /**
+   * Rich's "Anything else?" card — costs that are not on any statement.
+   *
+   * An EMPTY list is a real answer ("no, there's nothing else") and is what
+   * closes the card. Absent means still unanswered. Item and work cost are
+   * enough to save a row: Rich is explicit that a date or supporting
+   * explanation is asked for only where it resolves a real issue, and that a
+   * missing receipt is not an automatic rejection.
+   */
+  | {
+      questionId: string;
+      kind: "additional_expenses";
+      items: readonly { label: string; workPence: Pence }[];
     };
+// Hours worked at home per month, reached through "Anything else?" rather than
+// asked of everyone, reuses the EXISTING `use_of_home_hours` kind above — it is
+// distinct only in how it is REACHED, so no new Answer member is needed for it.
 
 /**
  * What the CLIENT posts for the roster question.
@@ -514,8 +569,37 @@ export interface VehicleRosterDraft {
   }[];
 }
 
+/**
+ * A work-use percentage for a merchant group, as the customer answered it.
+ *
+ * ⚠️ A DRAFT, not an `Answer`, and the distinction is load-bearing. Rich's form
+ * asks "What percentage was for work?"; we store PRIVATE use. The route converts
+ * through `privateUsePercentFromWorkUse` and saves an `apportionment` answer —
+ * so a client can never write a private-use field directly with a work-use
+ * number. Same discipline as `VehicleRosterDraft`, whose ids are minted
+ * server-side.
+ */
+export interface ApportionmentWorkUseDraft {
+  questionId: string;
+  kind: "apportionment_work_use";
+  merchantKey: string;
+  workUsePercent: number;
+}
+
+/** The same, per vehicle. Resolves to a `vehicle_private_use` answer. */
+export interface VehicleWorkUseDraft {
+  questionId: string;
+  kind: "vehicle_work_use";
+  vehicleId: string;
+  workUsePercent: number;
+}
+
 /** Anything the question runner can post — see `VehicleRosterDraft`. */
-export type AnswerDraft = Answer | VehicleRosterDraft;
+export type AnswerDraft =
+  | Answer
+  | VehicleRosterDraft
+  | ApportionmentWorkUseDraft
+  | VehicleWorkUseDraft;
 
 /**
  * How a claim got from the bank's figure to the claimed one.

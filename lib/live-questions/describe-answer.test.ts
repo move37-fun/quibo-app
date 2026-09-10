@@ -290,6 +290,68 @@ describe("describeAnswer", () => {
       }),
     ).toBe("Assigned to one of your vehicles");
   });
+
+  // ⚠️ CARRIED FROM AN EARLIER TASK: these four kinds were added to the union
+  // (`group_work_amount`, `additional_expenses`) and as drafts
+  // (`apportionment_work_use`, `vehicle_work_use`) before Task 13 made the
+  // drafts reachable through the save route. This file's own doc promises
+  // "one case per answer kind" — closing the gap here rather than leaving it
+  // for the next task to discover.
+  it("covers the newer expense-form kinds", () => {
+    expect(
+      describeAnswer({
+        questionId: "group_work_amount:travis perkins",
+        kind: "group_work_amount",
+        merchantKey: "travis perkins",
+        workPence: 45_000,
+      }),
+    ).toBe("£450.00 of this was for work");
+
+    // An empty list CLOSES the card ("no, there's nothing else") and must
+    // read as an answer, not a blank line — mirrors `disposal_proceeds`'s
+    // zero-is-real-answer treatment above.
+    expect(
+      describeAnswer({
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [],
+      }),
+    ).toBe("Nothing else to add");
+
+    expect(
+      describeAnswer({
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          { label: "Site radio", workPence: 4_500 },
+          { label: "Ladder", workPence: 5_500 },
+        ],
+      }),
+    ).toBe("2 extra costs totalling £100.00");
+
+    // Drafts never reach this line in production — the save route converts
+    // them to `apportionment`/`vehicle_private_use` before anything is
+    // stored (see app/api/dashboard/answers/route.ts) — but the exhaustive
+    // switch in `describeAnswer` still needs real wording for them, matching
+    // the private-use lines above.
+    expect(
+      describeAnswer({
+        questionId: "apportionment:vodafone",
+        kind: "apportionment_work_use",
+        merchantKey: "vodafone",
+        workUsePercent: 70,
+      }),
+    ).toBe("70% for work");
+
+    expect(
+      describeAnswer({
+        questionId: "vehicle_private_use:veh-1",
+        kind: "vehicle_work_use",
+        vehicleId: VAN.id,
+        workUsePercent: 60,
+      }),
+    ).toBe("60% for work");
+  });
 });
 
 describe("replaceability", () => {

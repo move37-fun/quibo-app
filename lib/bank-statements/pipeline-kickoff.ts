@@ -10,9 +10,12 @@
  * ⚠️ IT MUST NEVER FAIL AN UPLOAD. By the time this runs, the files are in the bucket
  * and the row is inserted. Every missing ingredient — flag off, no token, no
  * BASE_URL — is a silent no-op, so tests and local dev behave exactly like
- * production-with-automation-off. A hop 0 that is DISPATCHED and REFUSED is different:
- * automation was meant to run and did not, so that one alerts ops (fail-soft) rather
- * than only logging. See the non-ok branch below.
+ * production-with-automation-off. A hop 0 that is DISPATCHED and REFUSED, THROWN, or
+ * ACCEPTED-BUT-NEVER-SCHEDULED is different: automation was meant to run and did not,
+ * so each of those three alerts ops (fail-soft) rather than only logging — mirroring
+ * `dispatchNextHop`'s three reasons exactly, because for hop 0 specifically a dropped
+ * dispatch means the batch never starts at all (zero files parsed, not one), which is
+ * worse than a later hop dying mid-batch. See the branches below.
  *
  * Deliberately NOT the same function as `dispatchNextHop` (lib/bank-statements/
  * pipeline-runner.ts), even though the request they send is identical apart from
@@ -69,11 +72,48 @@ export async function kickOffStatementPipeline(batchId: string): Promise<void> {
         leadId: null,
         reason: "kickoff_failed",
       });
+      return;
+    }
+
+    // ⚠️ A 202 IS NOT YET PROOF HOP 0 WILL RUN — same risk `dispatchNextHop` guards
+    // against, and read IDENTICALLY: the route answers before scheduling any work, so
+    // an accepted-but-unscheduled hop (no Cloudflare `ctx`, or a runtime that drops
+    // `waitUntil`) looks exactly like a healthy one at the status line. Anything other
+    // than a definite `scheduled: true` — a body that will not parse, one missing the
+    // field, or an explicit `false` — is treated as NOT scheduled: "we could not tell"
+    // and "it did not run" cost the same thing here, and only one of them is safe to
+    // assume. Unlike every later hop, an unscheduled hop 0 means ZERO files parse and
+    // the batch never even starts — see this function's header.
+    let scheduled = false;
+    try {
+      const body = (await response.json()) as { scheduled?: unknown };
+      scheduled = body?.scheduled === true;
+    } catch {
+      scheduled = false;
+    }
+    if (!scheduled) {
+      console.error("[pipeline] kickoff accepted but not scheduled", {
+        batchId,
+      });
+      await notifyOpsPipelineStalled({
+        batchId,
+        leadId: null,
+        reason: "hop_not_scheduled",
+      });
     }
   } catch (err) {
+    // A DISTINCT reason from "kickoff_failed" (the route responded but refused) so an
+    // operator can tell a dispatch that never reached the route apart from one that
+    // did and said no — the fix is different in each case (network/DNS vs. token or
+    // flag configuration).
     console.error("[pipeline] kickoff dispatch threw", {
       batchId,
       error: err instanceof Error ? err.message : String(err),
+    });
+    await notifyOpsPipelineStalled({
+      batchId,
+      leadId: null,
+      reason: "kickoff_threw",
     });
   }
 }

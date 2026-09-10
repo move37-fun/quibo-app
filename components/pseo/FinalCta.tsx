@@ -20,8 +20,8 @@ export function FinalCta() {
             Check your number free
           </h2>
           <p className="text-muted-foreground mx-auto mt-3 max-w-md">
-            No sign-up to see your estimate. You&rsquo;ve nothing to lose but
-            the tax you overpaid.
+            No sign-up to see your estimate. You&rsquo;ve nothing to lose, just
+            potentially thousands to gain.
           </p>
           <Button className="mt-6" render={<a href="#calculator" />}>
             Check your number free →

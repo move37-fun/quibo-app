@@ -9,10 +9,17 @@
  * and what it would drift about is which category a subbie is asked to confirm. So the
  * proposals come from that function and this file only reshapes them for display.
  *
- * The one thing it adds is the MONEY-IN lines. `groupMoneyOut` skips them by design, so
- * a view built from groups alone silently loses every credit on the statement — which
+ * The one thing it adds is the OUT-OF-SCOPE money lines: a bank statement's money-in,
+ * and a card statement's payments/credits. `groupCandidates` never sees either —
+ * `candidateLinesFromBank` drops money-in before a line is even built, and
+ * `candidateLinesFromCard` (correctly, per Aaron's ruling) emits nothing for a
+ * payment or credit — so a view built from groups alone would silently lose every
+ * credit on a bank statement AND every payment/credit on a card statement, which
  * reads as a parse that missed rows, in a screen whose whole job is showing that
- * nothing was missed.
+ * nothing was missed. Both land in `incomeLines` under the SAME `{ kind: "income" }`
+ * status — this is a visibility fix only, so nothing here changes what is CLAIMED:
+ * a card payment or credit still produces no candidate line and never enters
+ * `totalOutPence`/`proposedTotalPence`.
  */
 
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
@@ -22,6 +29,7 @@ import type { MerchantGroup, Proposal } from "@/lib/expense-categorise/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 import type {
@@ -87,22 +95,47 @@ function sameConclusion(a: LineStatus, b: LineStatus | null): boolean {
 export function buildCategoriseReview(input: {
   groups: readonly MerchantGroup[];
   proposalRows: readonly ProposalRecord[];
-  /** Every reconciled statement in the batch — the source of the money-in lines. */
+  /**
+   * The reconciled statements from the BATCH'S BANK CHAIN ONLY — the source of
+   * the money-in lines. `load.ts` extracts just `verdict.chains`' bank member
+   * before calling this, and a card-only batch passes an empty array here.
+   */
   statements: readonly Reconciled<ParsedBankStatement>[];
+  /**
+   * The reconciled statements from the BATCH'S CARD CHAIN, if any — the source of
+   * the payment/credit lines. A card statement's `paymentOrCreditPence` (a bill
+   * payment OR a merchant refund/credit) reaches NO other surface: it is not
+   * spend, so `candidateLinesFromCard` correctly emits nothing for it, and unlike
+   * a bank statement's money-in there was previously nowhere at all it showed up.
+   * Rendered here as an out-of-scope `income` line for the SAME reason bank
+   * money-in is — a same-statement refund (e.g. a purchase paid back in full) is
+   * otherwise invisible, which is exactly the column the accountant's ruling
+   * concerns. A bank-only batch passes an empty array here.
+   */
+  cardStatements?: readonly Reconciled<ParsedCardStatement>[];
   /**
    * Which file of the batch each statement came from, as an index into that batch's
    * file list, so a line can link back to its source document.
    *
    * Optional and unused by the tests, which pass no statements. Pass the SAME resolver
-   * given to `groupMoneyOut`: the money-out lines are stamped there and the money-in
-   * lines here, and two different resolvers would have a line and its neighbour
-   * pointing at different files.
+   * given to `candidateLinesForVerdict`: the spend lines are stamped there and the
+   * money-in/payment-or-credit lines here, and two different resolvers would have a
+   * line and its neighbour pointing at different files. Widened to accept EITHER
+   * statement type since this builder now resolves both bank and card statements.
    */
   resolveSourceIndex?: (
-    statement: Reconciled<ParsedBankStatement>,
+    statement:
+      | Reconciled<ParsedBankStatement>
+      | Reconciled<ParsedCardStatement>,
   ) => number | null;
 }): CategoriseReview {
-  const { groups, proposalRows, statements, resolveSourceIndex } = input;
+  const {
+    groups,
+    proposalRows,
+    statements,
+    cardStatements,
+    resolveSourceIndex,
+  } = input;
 
   const summary = summariseProposals(groups, proposalRows);
   const byKey = new Map<string, Proposal>(
@@ -165,8 +198,9 @@ export function buildCategoriseReview(input: {
         direction: "out" as const,
         merchantKey: group.merchantKey,
         status,
-        // Stamped by `groupMoneyOut` when the caller passed a resolver; `?? null`
-        // because the field is optional there and absent for every other caller.
+        // Stamped by `candidateLinesFromBank`/`candidateLinesFromCard` when the
+        // caller passed a resolver; `?? null` because the field is optional
+        // there and absent for every other caller.
         sourceFileIndex: line.sourceFileIndex ?? null,
       })),
     };
@@ -176,8 +210,9 @@ export function buildCategoriseReview(input: {
   // spend, has no category, and must never be totalled with the money-out figures.
   const incomeLines: ReviewLine[] = [];
   for (const statement of statements) {
-    // Income lines never pass through `groupMoneyOut` — it discards money in — so this
-    // is the one place the resolver has to be called directly rather than read off an
+    // Income lines never pass through `candidateLinesFromBank`/`groupCandidates` —
+    // the former drops money in before a line is built — so this is the one place
+    // the resolver has to be called directly rather than read off an
     // already-stamped CandidateLine.
     const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
     for (const transaction of statement.transactions) {
@@ -190,6 +225,28 @@ export function buildCategoriseReview(input: {
         sourceFileIndex,
         // Null rather than the normalised key: nothing groups income, and giving it a
         // key would invite a join that must never happen.
+        merchantKey: null,
+        status: { kind: "income" },
+      });
+    }
+  }
+  // A card statement's payments/credits, under the SAME `income` status — the
+  // visibility fix. `candidateLinesFromCard` never sees these (correctly, per
+  // Aaron's ruling: a bill payment or merchant credit is never an expense), so
+  // without this loop they reached no surface at all — not even as an
+  // out-of-scope line a human reviewer could see, unlike a bank credit. This
+  // does NOT change what is claimed: nothing here feeds `groupCandidates`,
+  // `totalOutPence` or `proposedTotalPence`.
+  for (const statement of cardStatements ?? []) {
+    const sourceFileIndex = resolveSourceIndex?.(statement) ?? null;
+    for (const transaction of statement.transactions) {
+      if (transaction.paymentOrCreditPence === null) continue;
+      incomeLines.push({
+        date: transaction.date,
+        description: transaction.description,
+        amountPence: transaction.paymentOrCreditPence,
+        direction: "in",
+        sourceFileIndex,
         merchantKey: null,
         status: { kind: "income" },
       });

@@ -46,7 +46,9 @@ describe("EstimatePanel", () => {
     );
 
     // The field is not the first thing on the page when we already know the figure.
-    expect(screen.queryByLabelText(/what do you usually get paid/i)).toBeNull();
+    expect(
+      screen.queryByLabelText(/what's your average monthly pay/i),
+    ).toBeNull();
     expect(
       screen.getByRole("button", { name: /not what I get paid/i }),
     ).toBeTruthy();
@@ -57,7 +59,9 @@ describe("EstimatePanel", () => {
 
     // NEVER a £0 refund asserted at someone we invited by WhatsApp.
     expect(screen.queryByText(/£0/)).toBeNull();
-    expect(screen.getByLabelText(/what do you usually get paid/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText(/what's your average monthly pay/i),
+    ).toBeTruthy();
     // The hint is load-bearing: the whole estimate hangs on this being the money that
     // LANDS, after CIS. A subbie answering with their gross invoice is grossed up twice.
     expect(screen.getByText(/after CIS comes off/i)).toBeTruthy();
@@ -66,9 +70,12 @@ describe("EstimatePanel", () => {
   it("recomputes when the subbie corrects the figure", () => {
     render(<EstimatePanel initialMonthlyPay="" uploadHref="/upload/tok-1" />);
 
-    fireEvent.change(screen.getByLabelText(/what do you usually get paid/i), {
-      target: { value: "3000" },
-    });
+    fireEvent.change(
+      screen.getByLabelText(/what's your average monthly pay/i),
+      {
+        target: { value: "3000" },
+      },
+    );
 
     expect(screen.getByText(new RegExp(formatGBP(45_000)))).toBeTruthy();
   });
@@ -88,7 +95,9 @@ describe("EstimatePanel", () => {
     // The gate's own button must reveal the field: a refusal caused by a mistyped
     // figure has to be correctable, or it is a dead end.
     fireEvent.click(screen.getByRole("button", { name: /edit my numbers/i }));
-    expect(screen.getByLabelText(/what do you usually get paid/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText(/what's your average monthly pay/i),
+    ).toBeTruthy();
   });
 
   // Campaign-3 decision 4 — the account moment. This is the page Rich's flow puts it

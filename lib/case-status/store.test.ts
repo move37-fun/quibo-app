@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChainCall, ChainResult } from "../../test/stubs/supabase-chain";
+
+/**
+ * Unit tests for `loadCaseArtefacts`, against a stubbed Supabase builder
+ * (test/stubs/supabase-chain.ts). No test file existed for this module before, so the
+ * hand-written `.or("submitted_at.not.is.null,statements_received_at.not.is.null")`
+ * filter — the whole behavioural change of the two-marker column work, and something
+ * `tsc` cannot check — went unexercised. The one property that matters: a lead who has
+ * ONLY sent files through the in-calculator step (statements_received_at set,
+ * submitted_at still null) must still count as having sent CIS documents.
+ */
+
+const h = vi.hoisted(() => ({
+  queue: [] as unknown[],
+  calls: [] as unknown[],
+}));
+
+vi.mock("@/lib/supabase/server", async () => {
+  const { chainClient } = await import("../../test/stubs/supabase-chain");
+  return {
+    getServiceSupabase: () =>
+      chainClient(h.queue as ChainResult[], h.calls as ChainCall[]),
+  };
+});
+
+import { loadCaseArtefacts } from "./store";
+
+const queue = h.queue as ChainResult[];
+const calls = h.calls as ChainCall[];
+
+beforeEach(() => {
+  queue.length = 0;
+  calls.length = 0;
+});
+
+/** Queue the three counts in the order loadCaseArtefacts reads them: cis, batches, parsed. */
+function queueCounts(
+  cisCount: number,
+  batchCount: number,
+  parsedCount: number,
+) {
+  queue.push({ data: null, error: null, count: cisCount });
+  queue.push({ data: null, error: null, count: batchCount });
+  queue.push({ data: null, error: null, count: parsedCount });
+}
+
+describe("loadCaseArtefacts", () => {
+  it("counts a lead who has ONLY a files-only batch (statements_received_at set, submitted_at null) as having received CIS documents", async () => {
+    // The stub does not evaluate the filter clause itself — it returns whatever count
+    // is queued — so this row represents exactly that lead: `cis_documents` reports a
+    // match (count 1) even though `submitted_at` alone would have been null for it.
+    queueCounts(1, 0, 0);
+    const result = await loadCaseArtefacts("lead-1");
+    expect(result).toEqual({
+      cisDocumentsReceived: true,
+      statementBatchCount: 0,
+      parsedStatementCount: 0,
+    });
+  });
+
+  it("issues the CIS count against BOTH arrival markers, not just submitted_at", async () => {
+    queueCounts(0, 0, 0);
+    await loadCaseArtefacts("lead-1");
+    const cisCall = calls[0];
+    expect(cisCall.table).toBe("cis_documents");
+    const orCall = cisCall.methods.find((m) => m.name === "or");
+    expect(orCall?.args[0]).toBe(
+      "submitted_at.not.is.null,statements_received_at.not.is.null",
+    );
+  });
+
+  it("reports zero counts as false/0, not null, when every read succeeds", async () => {
+    queueCounts(0, 0, 0);
+    const result = await loadCaseArtefacts("lead-1");
+    expect(result).toEqual({
+      cisDocumentsReceived: false,
+      statementBatchCount: 0,
+      parsedStatementCount: 0,
+    });
+  });
+
+  it("returns null (never zeroed) when a read fails", async () => {
+    queue.push({ data: null, error: { message: "boom" } });
+    queue.push({ data: null, error: null, count: 0 });
+    queue.push({ data: null, error: null, count: 0 });
+    const result = await loadCaseArtefacts("lead-1");
+    expect(result).toBe(null);
+  });
+});

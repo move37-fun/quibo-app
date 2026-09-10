@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+  MAX_STATEMENT_TOTAL_MB,
+} from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
 
 // Both side effects `writeBatch` fires are mocked here so the door-coverage tests
@@ -115,6 +119,8 @@ function fakeClient(opts: {
   lead: { id: string; session_id: string | null } | null;
   uploadError?: boolean;
   insertError?: boolean;
+  /** Captures the inserted row so a test can assert what was actually written. */
+  captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
     from(table: string) {
@@ -129,14 +135,17 @@ function fakeClient(opts: {
       }
       // bank_statement_uploads insert
       return {
-        insert: (row: { id: string }) => ({
-          select: () => ({
-            single: async () =>
-              opts.insertError
-                ? { data: null, error: { message: "insert failed" } }
-                : { data: { id: row.id }, error: null },
-          }),
-        }),
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () =>
+                opts.insertError
+                  ? { data: null, error: { message: "insert failed" } }
+                  : { data: { id: row.id }, error: null },
+            }),
+          };
+        },
       };
     },
     storage: {
@@ -186,6 +195,257 @@ describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () =
     const res = await store.submitStatements(input());
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/couldn't upload/i);
+  });
+});
+
+/**
+ * The PER-FILE sourceType marker (page 5, "also/instead" — Rich, 2026-09-04). A batch can
+ * now hold bank AND credit-card statements together, so the marker is what a later parse
+ * task will use to pick a prompt — persisted here, not consumed (this store never reads
+ * it back).
+ */
+describe("SupabaseBankStatementStore — per-file sourceType marker", () => {
+  it("persists the sourceType tagged on each file", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    await store.submitStatements(
+      input({
+        files: [
+          pdf({ name: "jan.pdf", sourceType: "bank" }),
+          pdf({ name: "visa.pdf", sourceType: "credit_card" }),
+        ],
+      }),
+    );
+
+    const files = captured.row?.files as { name: string; sourceType: string }[];
+    expect(files.find((f) => f.name === "jan.pdf")?.sourceType).toBe("bank");
+    expect(files.find((f) => f.name === "visa.pdf")?.sourceType).toBe(
+      "credit_card",
+    );
+  });
+
+  it("defaults an untagged file to bank — the token/dashboard doors never set sourceType", async () => {
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    await store.submitStatements(input({ files: [pdf()] }));
+
+    const files = captured.row?.files as { sourceType: string }[];
+    expect(files[0].sourceType).toBe("bank");
+  });
+
+  it("accepts a card-only batch — Rich's 'also/instead': no bank statement required", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const res = await store.submitStatements(
+      input({ files: [pdf({ sourceType: "credit_card" })] }),
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it("still rejects an empty batch when BOTH families are empty", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const res = await store.submitStatements(input({ files: [] }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/at least one/i);
+  });
+
+  it("validates EACH sourceType against its OWN cap, not the combined count", async () => {
+    // 12 bank + 12 card = 24 files, well over MAX_BANK_STATEMENT_FILES (12) if the two
+    // were checked together — but neither sourceType alone exceeds its own cap.
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const bank = Array.from({ length: MAX_BANK_STATEMENT_FILES }, (_, i) =>
+      pdf({ name: `bank-${i}.pdf`, sourceType: "bank" }),
+    );
+    const card = Array.from({ length: MAX_CARD_STATEMENT_FILES }, (_, i) =>
+      pdf({ name: `card-${i}.pdf`, sourceType: "credit_card" }),
+    );
+    const res = await store.submitStatements(
+      input({ files: [...bank, ...card] }),
+    );
+    expect(res.ok).toBe(true);
+  });
+
+  it("rejects too many card files against the CARD cap, even with zero bank files", async () => {
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    const tooManyCards = Array.from(
+      { length: MAX_CARD_STATEMENT_FILES + 1 },
+      () => pdf({ sourceType: "credit_card" }),
+    );
+    const res = await store.submitStatements(input({ files: tooManyCards }));
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/no more than/i);
+  });
+
+  it("rejects a batch whose COMBINED bytes exceed the ceiling, even though EACH family sits under it alone", async () => {
+    // The defect this pins: validatePayload used to call validateStatementFiles once
+    // per family, and each call sums only the array it was handed — so a bank set
+    // sitting comfortably under the 90MB ceiling, plus a card set ALSO comfortably
+    // under it, passed both calls while their COMBINED total blew past the ~100MB
+    // Cloudflare Workers request-body cap MAX_STATEMENT_TOTAL_MB exists to stay
+    // under. Every file here stays under the per-file cap (15MB) and the per-family
+    // count caps (6 < 12 for each), so only a COMBINED total check can catch this.
+    const store = new SupabaseBankStatementStore(
+      fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
+    );
+    // Two-thirds of the ceiling per family (60MB each here) — each comfortably under
+    // MAX_STATEMENT_TOTAL_MB (90MB) alone, but their sum (120MB) is well over it.
+    // Spread across 6 files per family keeps every individual file under the 15MB
+    // per-file cap (10MB each).
+    const perFamilyBytes = Math.floor(
+      ((MAX_STATEMENT_TOTAL_MB * 2) / 3) * 1024 * 1024,
+    );
+    const perFileBytes = Math.floor(perFamilyBytes / 6);
+    const bank = Array.from({ length: 6 }, (_, i) =>
+      pdf({ name: `bank-${i}.pdf`, sourceType: "bank", size: perFileBytes }),
+    );
+    const card = Array.from({ length: 6 }, (_, i) =>
+      pdf({
+        name: `card-${i}.pdf`,
+        sourceType: "credit_card",
+        size: perFileBytes,
+      }),
+    );
+    // Sanity-check the fixture proves what the test claims: each family alone is
+    // under the ceiling, but the two combined are over it.
+    const bankTotalMb = bank.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
+    const combinedTotalMb =
+      [...bank, ...card].reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
+    expect(bankTotalMb).toBeLessThan(MAX_STATEMENT_TOTAL_MB);
+    expect(combinedTotalMb).toBeGreaterThan(MAX_STATEMENT_TOTAL_MB);
+
+    const res = await store.submitStatements(
+      input({ files: [...bank, ...card] }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/add up to too much/i);
+  });
+});
+
+/**
+ * Fake client that captures EVERY `storage.upload` call (path + bytes), not just the
+ * inserted row — needed to prove the two files actually landed at distinct objects,
+ * not merely that the row claims two distinct paths.
+ */
+function uploadCapturingFakeClient(opts: {
+  lead: { id: string; session_id: string | null };
+  uploads: { path: string; bytes: Uint8Array }[];
+  captured?: { row?: Record<string, unknown> };
+}): SupabaseClient {
+  return {
+    from(table: string) {
+      if (table === "leads") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: opts.lead, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: (row: Record<string, unknown>) => {
+          if (opts.captured) opts.captured.row = row;
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: row.id }, error: null }),
+            }),
+          };
+        },
+      };
+    },
+    storage: {
+      from: () => ({
+        upload: async (path: string, bytes: Uint8Array) => {
+          opts.uploads.push({ path, bytes });
+          return { error: null };
+        },
+      }),
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("SupabaseBankStatementStore — duplicate filename across the two upload zones", () => {
+  // THE CRITICAL fix this pins: page 5 runs two independent drop zones (bank + card),
+  // each deduping client-side WITHIN its own zone only, so nothing stops a bank
+  // "statement.pdf" and a card "statement.pdf" arriving in the SAME submission. The
+  // storage path used to be derived from the filename alone under `upsert: true`, so
+  // the second upload silently overwrote the first one's bytes and BOTH `files`
+  // entries then pointed at the survivor — index 0 (bank) and index 1 (credit_card)
+  // resolved to identical bytes, so `createSignedUrl` handed the CARD statement to the
+  // bank pipeline under the bank sourceType. The fix keys the stored path on the
+  // file's own index, so a same-name collision can no longer overwrite anything.
+  it("stores two distinct objects — one per index — for two same-named files in different families", async () => {
+    const bankBytes = new Uint8Array([1, 1, 1]);
+    const cardBytes = new Uint8Array([9, 9, 9]);
+    const uploads: { path: string; bytes: Uint8Array }[] = [];
+    const captured: { row?: Record<string, unknown> } = {};
+    const store = new SupabaseBankStatementStore(
+      uploadCapturingFakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        uploads,
+        captured,
+      }),
+    );
+
+    const res = await store.submitStatements(
+      input({
+        files: [
+          pdf({ name: "statement.pdf", sourceType: "bank", bytes: bankBytes }),
+          pdf({
+            name: "statement.pdf",
+            sourceType: "credit_card",
+            bytes: cardBytes,
+          }),
+        ],
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+    // Two uploads actually happened, at two DIFFERENT paths — no overwrite.
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0].path).not.toBe(uploads[1].path);
+    // Each object holds its OWN bytes — the collision this pins previously let the
+    // second upload's bytes answer for both entries.
+    expect(uploads[0].bytes).toBe(bankBytes);
+    expect(uploads[1].bytes).toBe(cardBytes);
+
+    // The recorded batch row is index-aligned with what was actually stored, and
+    // each index still carries its own sourceType.
+    const files = captured.row?.files as {
+      path: string;
+      sourceType: string;
+    }[];
+    expect(files[0].path).toBe(uploads[0].path);
+    expect(files[1].path).toBe(uploads[1].path);
+    expect(files[0].sourceType).toBe("bank");
+    expect(files[1].sourceType).toBe("credit_card");
+
+    // And a signed URL minted per index resolves to that index's own object, never
+    // the other family's — the downstream consequence the whole bug produced.
+    const signedClient = signedUrlsFakeClient({
+      paths: [files[0].path, files[1].path],
+    });
+    const signedStore = new SupabaseBankStatementStore(signedClient);
+    const bankUrl = await signedStore.createSignedUrl("batch-1", 0);
+    const cardUrl = await signedStore.createSignedUrl("batch-1", 1);
+    expect(bankUrl).not.toBe(cardUrl);
   });
 });
 

@@ -146,6 +146,15 @@
         // set, the intake still captures the lead, mints the upload link and audits it;
         // only the message is skipped (messageSent: false) for a human to send by hand.
         // "LEAD_FORM_TEMPLATE_SID": "HX…",
+        // Twilio Content SID of the lead-form template that QUOTES THE REFUND RANGE
+        // (three variables: first name, range, estimate link). NOT SET, and unset is the
+        // safe default — absent, every lead falls through to LEAD_FORM_TEMPLATE_SID above
+        // and no message quotes a figure. Set it only to a THREE-variable template: the
+        // two-variable sid here would render the link into the amount placeholder
+        // ("owed a CIS refund of £https://…"). ⛔ And never to a MARKETING one —
+        // nothing in code stops that; see the preview block's note for why.
+        // See config/lead-form.ts.
+        // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
         //
@@ -269,6 +278,35 @@
         // production needs its own sid and copying this one would send staging's
         // wording to real subbies.
         "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
+        // The range-quoting sibling of the sid above (three variables: first name,
+        // range, estimate link). DELIBERATELY UNSET — three candidate wordings were
+        // submitted for WhatsApp approval on 8 Sep 2026 and none has been chosen.
+        // Status as at 8 Sep, and it is NOT static — re-read it before setting this:
+        //   HXc5065301036f7f6220fb628f10c620bd  …_asserted    approved, UTILITY
+        //   HX57e3392b17b3d0bed8ca2a4ff4000b9a  …_hedged      pending, MARKETING
+        //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed  pending, UTILITY asked
+        // Unset leaves every lead on the figure-free wording above, so setting this one
+        // value is the whole enablement step.
+        //
+        // ⛔ NEVER SET IT TO A **MARKETING** SID. Meta reclassified …_hedged from the
+        // UTILITY we requested, and it can do the same to any of these
+        // (`allow_category_change` is true on all three). The `category === "UTILITY"`
+        // rule in lib/whatsapp/templates.ts does NOT protect this path — it filters
+        // only the admin inbox picker, while runLeadFormIntake passes whatever sid it
+        // is given straight to Twilio. Marketing carries stricter opt-in requirements
+        // than the lead-form consent covers, so that check is yours to make here.
+        //
+        // ⚠️ A PENDING TEMPLATE'S CATEGORY IS WHAT WE ASKED FOR, NOT META'S ANSWER —
+        // …_hedged sat at pending AND MARKETING, so the reclassification lands before
+        // approval does. Require `approved`, then re-read the category.
+        //
+        // ⚠️ APPROVAL IS NOT PERMISSION TO SHIP. None of the three yet carries Rich's
+        // expectation-setting points (30 minutes not "two minutes", the April 2025 to
+        // April 2026 tax year, check the junk folder, do it sat down with the
+        // documents), and all three inherited "takes about two minutes" from the
+        // template above, which contradicts him. See the Things task "Load James's
+        // expectation-setting WhatsApp copy into Twilio".
+        // "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HX…",
         // Stripe TEST-mode publishable key (non-secret, public by design — it ships to
         // every browser that loads the card form). The 51U3Y6nAjf7bFK8Y0 fragment is the
         // account id: this is the QUIBO SANDBOX (acct_1U3Y6nAjf7bFK8Y0), deliberately a
@@ -321,6 +359,32 @@
         // EXPENSE_TAXONOMY_SIGNED_OFF (true since Aaron's 5 Aug 2026 sign-off) and the
         // same ANTHROPIC_API_KEY secret, which --env preview already carries.
         "EXPENSE_CATEGORISE_ENABLED": "true",
+        // Automatic parse-and-categorise ON for staging — the operator click comes out
+        // of the journey, so a customer's upload drives the pipeline itself. Enabled
+        // 9 Sep 2026 so campaign 3's journey can be rehearsed genuinely unattended
+        // rather than with someone clicking parse in /admin between pages 5 and 6.
+        //
+        // ⛔ STAGING ONLY, AND DELIBERATELY SO. The production vars block above does NOT
+        // carry this var, and adding it there is a SEPARATE decision — this is the
+        // first unbounded spend path in the application (the trampoline is
+        // self-invoking, so a bug is a loop rather than a slow leak). The ceilings that
+        // bound it are plain constants in config/auto-pipeline.ts, reviewable in a diff
+        // and unit-tested, precisely so they cannot be widened by an env change.
+        //
+        // ⚠️ THE FLAG ALONE DOES NOTHING. It needs the PIPELINE_TOKEN secret as well:
+        // `kickOffStatementPipeline` reads BASE_URL and PIPELINE_TOKEN and returns
+        // early if either is missing, so an unset token leaves the journey exactly as
+        // manual as it was — fail-safe, never an unauthenticated POST, but also no
+        // automation. Set it with
+        // `npx wrangler secret put PIPELINE_TOKEN --env preview`.
+        //
+        // ⚠️ SET THAT SECRET FROM A REAL TERMINAL, or pipe it from a file. With no TTY
+        // `wrangler secret put` reads the value from STDIN, so a coding agent's shell
+        // (or CI without a pipe) uploads an EMPTY STRING and still prints "✨ Success!" —
+        // `secret list` then shows the name and everything looks configured while
+        // `readEnv` (which requires length > 0) takes its unset branch. Distinguishing
+        // symptom on the routes: 503 means empty, 403 means wrong.
+        "AUTO_PIPELINE_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
         // /dashboard and /dashboard/questions resolve at all: the live-questions

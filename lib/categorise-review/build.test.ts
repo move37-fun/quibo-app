@@ -3,6 +3,7 @@ import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
 import type { MerchantGroup } from "@/lib/expense-categorise/types";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 import { buildCategoriseReview } from "./build";
@@ -67,6 +68,23 @@ const statement = (
     transactions,
     unreadable: [],
   }) as unknown as Reconciled<ParsedBankStatement>;
+
+/**
+ * A reconciled card statement — same "cast because the brand is private" pattern
+ * as `statement` above.
+ */
+const cardStatement = (
+  transactions: ParsedCardStatement["transactions"],
+): Reconciled<ParsedCardStatement> =>
+  ({
+    cardLabel: null,
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalancePence: 0,
+    newBalancePence: 0,
+    transactions,
+    unreadable: [],
+  }) as unknown as Reconciled<ParsedCardStatement>;
 
 describe("buildCategoriseReview", () => {
   it("attaches each line to its group's outcome", () => {
@@ -158,6 +176,59 @@ describe("buildCategoriseReview", () => {
     });
     // Income is NOT spend and must never reach the money-out total.
     expect(review.totalOutPence).toBe(0);
+  });
+
+  it("shows a card statement's payments/credits as an out-of-scope income line, without changing what is claimed", () => {
+    // Reproduces the whole-branch review's finding: a £500 SCREWFIX purchase
+    // refunded in full on the SAME card statement, alongside £200 of genuine
+    // TOOLSTATION spend. Before this fix the refund reached NO surface — it is
+    // not a candidate line (`candidateLinesFromCard` correctly excludes a
+    // payment/credit from spend) and, unlike a bank credit, there was nowhere
+    // else on this screen it could show up either.
+    const review = buildCategoriseReview({
+      groups: [
+        group("toolstation", [
+          {
+            date: "2025-04-10",
+            description: "TOOLSTATION",
+            moneyOutPence: 20000,
+          },
+        ]),
+      ],
+      proposalRows: [row("toolstation")],
+      statements: [],
+      cardStatements: [
+        cardStatement([
+          {
+            date: "2025-04-05",
+            description: "SCREWFIX",
+            purchasePence: 50000,
+            paymentOrCreditPence: null,
+          },
+          {
+            date: "2025-04-20",
+            description: "SCREWFIX REFUND",
+            purchasePence: null,
+            paymentOrCreditPence: 50000,
+          },
+        ]),
+      ],
+    });
+
+    expect(review.incomeLines).toHaveLength(1);
+    expect(review.incomeLines[0]).toMatchObject({
+      direction: "in",
+      amountPence: 50000,
+      description: "SCREWFIX REFUND",
+      merchantKey: null,
+      status: { kind: "income" },
+    });
+    // THE POINT: the claimable total reflects only the TOOLSTATION group. The
+    // accountant's ruling — a card payment/credit is never an expense — is
+    // enforced upstream by `candidateLinesFromCard`; this pins that the
+    // VISIBILITY fix does not touch it.
+    expect(review.proposedTotalPence).toBe(20000);
+    expect(review.totalOutPence).toBe(20000);
   });
 
   it("counts only PROPOSED groups in the provisional total", () => {

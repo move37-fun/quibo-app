@@ -62,11 +62,18 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 
 const sendStatementForParse = vi.fn();
+const sendCardStatementForParse = vi.fn();
 vi.mock("@/lib/anthropic/parse-statement", () => ({
   // A fixed test value distinct from the real PARSE_MODEL, so a drift in one cannot
   // mask a drift in the other.
   PARSE_MODEL: "claude-opus-5-test",
   sendStatementForParse: (input: unknown) => sendStatementForParse(input),
+  // A SEPARATE mock, not a second call recorded on the bank one — the whole point
+  // of Task 10's dispatch is that a card file goes through a DIFFERENT function, so
+  // a test asserting `sendCardStatementForParse` was (or was not) called only means
+  // something if the two are distinguishable spies.
+  sendCardStatementForParse: (input: unknown) =>
+    sendCardStatementForParse(input),
 }));
 
 const sendGroupsForCategorise = vi.fn();
@@ -199,6 +206,11 @@ function reconciledRowFor(filePath: string, json: string = RECONCILING_JSON) {
     filePath,
     outcome: "reconciled" as const,
     reconCode: null,
+    // This whole module is the bank-statement pipeline (see the file header) —
+    // every fixture row it builds is a bank row. summariseParsedFiles now
+    // routes a row by this PERSISTED field, so a fixture omitting it would
+    // silently fall out of the bank pass and read as unparsed.
+    sourceType: "bank" as const,
     detail: null,
     parsed: parsed.value,
     model: "claude-opus-5-test",
@@ -259,10 +271,62 @@ const PROPOSALS_JSON = JSON.stringify({
   ],
 });
 
-/** One batch file, defaulting to a plausible PDF. */
-function makeFile(path: string, size = 100, type = "application/pdf") {
-  return { name: path.split("/").pop() as string, type, size, path };
+/**
+ * One batch file, defaulting to a plausible bank PDF with no `sourceType` set — the
+ * same untagged shape the token and dashboard doors persist (see
+ * lib/bank-statements/store.ts's `fileMetadata`), so the default here exercises the
+ * `?? "bank"` fallback rather than an explicit tag.
+ */
+function makeFile(
+  path: string,
+  size = 100,
+  type = "application/pdf",
+  sourceType?: "bank" | "credit_card",
+) {
+  return {
+    name: path.split("/").pop() as string,
+    type,
+    size,
+    path,
+    sourceType,
+  };
 }
+
+/**
+ * A well-formed CREDIT-CARD model response. £200.00 previous + £300.00 purchase −
+ * £50.00 payment = £450.00 new — reconciles on the CARD identity, which is the
+ * inverse of the bank one (see the warning on ParsedCardTransaction in
+ * lib/statement-parse/types.ts).
+ */
+function cardModelResponse(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    documentKind: "credit_card_statement",
+    cardLabel: "Barclaycard Platinum",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalance: "200.00",
+    newBalance: "450.00",
+    transactions: [
+      {
+        date: "2025-04-10",
+        description: "TRAVIS PERKINS",
+        purchase: "300.00",
+        paymentOrCredit: null,
+      },
+      {
+        date: "2025-04-20",
+        description: "PAYMENT RECEIVED THANK YOU",
+        purchase: null,
+        paymentOrCredit: "50.00",
+      },
+    ],
+    unreadable: [],
+    ...over,
+  });
+}
+
+/** Reconciles to the penny on the card identity. */
+const CARD_RECONCILING_JSON = cardModelResponse();
 
 beforeEach(() => {
   state.aiParseEnabled = true;
@@ -276,6 +340,12 @@ beforeEach(() => {
   sendStatementForParse.mockResolvedValue({
     ok: true,
     text: RECONCILING_JSON,
+    usage: null,
+  });
+  sendCardStatementForParse.mockReset();
+  sendCardStatementForParse.mockResolvedValue({
+    ok: true,
+    text: CARD_RECONCILING_JSON,
     usage: null,
   });
   recordParsedStatement.mockReset();
@@ -659,17 +729,247 @@ describe("runParseFile", () => {
     );
   });
 
-  it("never puts file contents or a transcribed figure in the audit metadata", async () => {
+  it("never puts file contents or a transcribed figure in the audit metadata, but DOES record the document family", async () => {
     await runParseFile({ batchId: BATCH, index: 0, force: false, actor: null });
 
     const entry = logAdminAction.mock.calls[0][0] as {
       metadata: Record<string, unknown>;
     };
+    // sourceType is metadata (the document FAMILY, e.g. "bank"), never a figure —
+    // its presence is what lets admin_audit_log say which prompt a file was sent
+    // under.
     expect(Object.keys(entry.metadata).sort()).toEqual([
       "bytes",
       "mime",
       "model",
+      "sourceType",
     ]);
+    expect(entry.metadata.sourceType).toBe("bank");
+  });
+
+  it("records sourceType credit_card in the pre-transmit audit metadata for a card file", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+    });
+
+    await runParseFile({ batchId: BATCH, index: 0, force: false, actor: null });
+
+    const entry = logAdminAction.mock.calls[0][0] as {
+      metadata: Record<string, unknown>;
+    };
+    expect(entry.metadata.sourceType).toBe("credit_card");
+  });
+
+  it("records sourceType in the failed-transport audit row too", async () => {
+    sendStatementForParse.mockResolvedValue({
+      ok: false,
+      error: "transport exploded",
+    });
+
+    await runParseFile({ batchId: BATCH, index: 0, force: false, actor: null });
+
+    const failedEntry = logAdminAction.mock.calls[1][0] as {
+      metadata: Record<string, unknown>;
+    };
+    expect(failedEntry.metadata).toMatchObject({ sourceType: "bank" });
+  });
+
+  /**
+   * Task 10: the dispatch that connects the card parser and gate (already built,
+   * previously with no caller) to the pipeline. Before this, EVERY file — however
+   * tagged — went through the bank transport, the bank parser and the bank gate.
+   *
+   * ⚠️ Each test below asserts on WHICH TRANSPORT WAS INVOKED, not merely on the
+   * outcome — a test that only checked the outcome would pass even if both families
+   * were silently sent through the bank door, which is the exact defect this task
+   * exists to fix.
+   */
+  describe("family dispatch (bank vs credit card)", () => {
+    it("sends a file with no sourceType through the BANK door — the regression guard on the live path", async () => {
+      // `makeFile(FILE_PATH)` (the suite's default fixture) sets no sourceType,
+      // matching the token/dashboard doors' untagged rows — see `?? \"bank\"` in
+      // both this pipeline and lib/bank-statements/store.ts's fileMetadata.
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendCardStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "bank", outcome: "reconciled" }),
+      );
+    });
+
+    it("sends a file explicitly tagged bank through the BANK door too", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "bank")],
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      expect(sendStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendCardStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "bank" }),
+      );
+    });
+
+    it("sends a file tagged credit_card through the CARD door, reconciles it on the card identity, and records sourceType credit_card", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "reconciled" },
+      });
+      // The transport used — not merely the outcome — is the assertion that matters.
+      expect(sendCardStatementForParse).toHaveBeenCalledTimes(1);
+      expect(sendStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "reconciled",
+        }),
+      );
+    });
+
+    it("fails a card file that does not close on the card identity, and still records it under sourceType credit_card", async () => {
+      // A plain reconciliation-failure regression: the card GATE (previous +
+      // purchases − payments = new) must still fire for a card file wired through
+      // this dispatch, and the failed row must still be attributed to the card
+      // family — nothing about routing a file to the card door should weaken the
+      // gate itself.
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+      sendCardStatementForParse.mockResolvedValue({
+        ok: true,
+        text: cardModelResponse({ newBalance: "999.00" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "balance_mismatch" },
+      });
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "failed",
+        }),
+      );
+    });
+
+    it("fails a card file whose response reports documentKind bank_statement as source_mismatch, WITHOUT retrying it as a bank statement", async () => {
+      getBatch.mockResolvedValue({
+        id: BATCH,
+        leadId: LEAD,
+        files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+      });
+      sendCardStatementForParse.mockResolvedValue({
+        ok: true,
+        text: cardModelResponse({ documentKind: "bank_statement" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "invalid_response" },
+      });
+      if (result.kind === "ok") {
+        expect(result.report.detail).toMatch(/source_mismatch/);
+      }
+      // A silent re-route is exactly the defect this dispatch exists to rule out:
+      // the bank transport must never be reached for a file the drop zone tagged
+      // credit_card, whatever the model's response said.
+      expect(sendStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "credit_card",
+          outcome: "failed",
+        }),
+      );
+    });
+
+    it("fails a BANK file whose response reports documentKind credit_card_statement as source_mismatch, WITHOUT retrying it as a card statement", async () => {
+      // The mirror-image mis-file: a credit-card statement dropped in the BANK
+      // zone. Before the bank-side documentKind check existed there was no
+      // refusal available here at all — the two identities are the same
+      // arithmetic shape, so a model mapping purchases to moneyIn and the card
+      // payment to moneyOut would reconcile to the penny and record every
+      // material purchase as income.
+      sendStatementForParse.mockResolvedValue({
+        ok: true,
+        text: modelResponse({ documentKind: "credit_card_statement" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "invalid_response" },
+      });
+      if (result.kind === "ok") {
+        expect(result.report.detail).toMatch(/source_mismatch/);
+      }
+      // Never silently re-routed to the card door.
+      expect(sendCardStatementForParse).not.toHaveBeenCalled();
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceType: "bank", outcome: "failed" }),
+      );
+    });
   });
 });
 

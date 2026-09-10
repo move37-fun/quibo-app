@@ -23,6 +23,7 @@
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORISE_ENABLED } from "@/config/expense-categorise";
+import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
@@ -33,6 +34,7 @@ import {
 } from "@/lib/anthropic/categorise-groups";
 import {
   PARSE_MODEL,
+  sendCardStatementForParse,
   sendStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import {
@@ -42,6 +44,7 @@ import {
 import {
   getParsedStatementsForBatch,
   recordParsedStatement,
+  type StatementSourceType,
 } from "@/lib/bank-statements/parsed-store";
 import { summariseProposals } from "@/lib/bank-statements/proposal-status";
 import {
@@ -51,12 +54,23 @@ import {
 } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { readEnv } from "@/lib/env";
+import { candidateLinesForVerdict } from "@/lib/expense-categorise/candidate-lines";
 import { categoriseGroups } from "@/lib/expense-categorise/categorise";
-import { groupMoneyOut } from "@/lib/expense-categorise/merchant";
+import { groupCandidates } from "@/lib/expense-categorise/merchant";
 import {
   parseBankStatementResponse,
   reconcileBankStatement,
 } from "@/lib/statement-parse/bank-statement";
+import {
+  parseCardStatementResponse,
+  reconcileCardStatement,
+} from "@/lib/statement-parse/card-statement";
+import type {
+  ParsedBankStatement,
+  ParsedCardStatement,
+  ParseResult,
+  ReconOutcome,
+} from "@/lib/statement-parse/types";
 
 /**
  * `FileReport` is NOT declared here. It lives in `@/lib/admin/parse-view` (#476), the
@@ -78,7 +92,16 @@ export type ParseRefusalCode =
   | "already_reconciled"
   | "audit_unavailable";
 
-export interface ParseFileInput {
+/**
+ * `& AuditActor` rather than independently-optional `actor`/`systemActor` fields:
+ * this type's whole reason to exist is being relayed straight through to
+ * `logAdminAction` (this function never decides who is ENTITLED to run — that stays
+ * with the caller's own gate), so it shares `AuditEntry`'s own actor/systemActor
+ * invariant instead of re-declaring a looser one that would let the forbidden
+ * `{ actor: Profile, systemActor: true }` combination back in between here and
+ * there.
+ */
+export type ParseFileInput = {
   batchId: string;
   /**
    * Which file of the batch to transcribe. A NON-NEGATIVE INTEGER — checked rather
@@ -88,20 +111,7 @@ export interface ParseFileInput {
   index: number;
   /** Re-send a file that already reconciled. Never inferred — see the header. */
   force: boolean;
-  /**
-   * Who is running this. Null when identity could not be resolved, which is what
-   * AuditEntry already allows; this function never decides whether the actor is
-   * ENTITLED to run — that stays with the caller's own gate.
-   */
-  actor: Profile | null;
-  /**
-   * Set by the background runner to attribute an automatic run to the named system
-   * actor rather than a bare null. Passed straight through to logAdminAction —
-   * this function does not interpret it, only relays it. `actor` stays null
-   * alongside it; see AuditEntry.systemActor for why.
-   */
-  systemActor?: true;
-}
+} & AuditActor;
 
 export type ParseFileResult =
   | { kind: "ok"; report: FileReport }
@@ -116,6 +126,169 @@ export type ParseFileResult =
       /** Human detail, when there is something a code cannot carry (a bad index). */
       message?: string;
     };
+
+/**
+ * Validate the model's raw text for ONE family and reconcile it on that family's own
+ * gate, recording a `parsed_statements` row either way.
+ *
+ * Generic over the statement/recon-code types so this one function serves both the
+ * bank and credit-card branches in `runParseFile` — the ONLY difference between a bank
+ * file and a card file downstream of the transport is exactly the pair of functions
+ * (`parse`, `reconcile`) passed in here, chosen from the same `sourceType` value that
+ * already chose which transport door sent the file. That is the mechanism that makes
+ * the four things — door, parser, gate, recorded `sourceType` — impossible to
+ * disagree: they are read off ONE variable at ONE call site (see `runParseFile`
+ * below), never re-derived separately for storage.
+ *
+ * A `source_mismatch` refusal from `parseCardStatementResponse` (the model reporting
+ * a different document kind than the drop zone promised) is just another
+ * `parse.ok === false` here — it surfaces through the ordinary `invalid_response`
+ * path below and is NEVER caught and retried against the other family's parser. A
+ * silent re-route is exactly how the wrong arithmetic identity would get applied.
+ */
+async function parseAndReconcile<
+  TStatement extends ParsedBankStatement | ParsedCardStatement,
+  TCode extends string,
+>(args: {
+  sourceType: StatementSourceType;
+  raw: string;
+  parse: (raw: string) => ParseResult<TStatement>;
+  reconcile: (statement: TStatement) => ReconOutcome<TStatement, TCode>;
+  fail: (reconCode: string, detail: string) => Promise<FileReport>;
+  filePath: string;
+  batchId: string;
+  leadId: string | null;
+  usage: { inputTokens: number; outputTokens: number };
+}): Promise<FileReport> {
+  const parsed = args.parse(args.raw);
+  if (!parsed.ok) {
+    return args.fail("invalid_response", parsed.error);
+  }
+
+  const outcome = args.reconcile(parsed.value);
+  if (outcome.status === "unreconciled") {
+    const first = outcome.issues[0];
+    const reconCode = first?.code ?? null;
+    const detail = first?.detail ?? null;
+    const stored = await recordParsedStatement({
+      batchId: args.batchId,
+      leadId: args.leadId,
+      filePath: args.filePath,
+      outcome: "failed",
+      reconCode,
+      sourceType: args.sourceType,
+      detail,
+      parsed: outcome.statement,
+      model: PARSE_MODEL,
+      usage: args.usage,
+    });
+    return {
+      path: args.filePath,
+      outcome: "failed",
+      reconCode,
+      detail,
+      stored,
+    };
+  }
+
+  const stored = await recordParsedStatement({
+    batchId: args.batchId,
+    leadId: args.leadId,
+    filePath: args.filePath,
+    outcome: "reconciled",
+    reconCode: null,
+    sourceType: args.sourceType,
+    detail: null,
+    parsed: outcome.statement,
+    model: PARSE_MODEL,
+    usage: args.usage,
+  });
+
+  return {
+    path: args.filePath,
+    outcome: "reconciled",
+    reconCode: null,
+    detail: null,
+    stored,
+  };
+}
+
+/**
+ * ONE LITERAL BINDING PER DOCUMENT FAMILY — the transport door, the parser, the
+ * gate, and the `sourceType` to record, all four written together in a SINGLE
+ * object literal per family.
+ *
+ * This is what the earlier draft of this dispatch got only half right. Reading
+ * `sourceType` once and branching on it (the mechanism `runParseFile` already
+ * used) type-checks the parser↔gate pairing — `parseAndReconcile`'s generic
+ * constraint makes handing it a mismatched pair a compile error. But writing the
+ * transport-door choice and the recorded-`sourceType` choice as SEPARATE
+ * `sourceType === "credit_card" ? … : …` expressions left both of those
+ * un-checked: nothing stops one such expression being edited (or mutated) without
+ * the other, and it still compiles, because they are independent ternaries that
+ * merely happen to test the same condition. Collapsing all four into ONE literal
+ * per family removes the independent edit points: there is exactly one place
+ * that names "bank"'s transport, parser, gate and recorded label, and one place
+ * for "credit_card"'s.
+ *
+ * `send`'s signature (`SendInput` → `Promise<TransportResult>`) is IDENTICAL
+ * across every transport door in lib/anthropic/parse-statement.ts, so
+ * `PARSE_FAMILY[sourceType].send` type-checks even while `sourceType` is still
+ * the unnarrowed `StatementSourceType` union — TypeScript collapses the two
+ * (structurally identical) `send` types into one. `parse` and `reconcile` are
+ * NOT shared — each family's statement type differs — so `runParseFile` narrows
+ * on `family.sourceType` (the same discriminant recorded here) before reading
+ * either of those two fields; see the comment at that narrowing point.
+ *
+ * ⚠️ THIS TABLE IS A LOCALITY IMPROVEMENT, NOT A TYPE-SAFETY ONE — do not read
+ * (or write) a comment implying otherwise. Only the parser↔gate pairing is
+ * compile-enforced, via `parseAndReconcile`'s generic constraint: handing it a
+ * mismatched `parse`/`reconcile` pair is a compile error. `send` and
+ * `sourceType` are NOT — proven by mutation: swapping the two `send` functions
+ * between the getters below, and separately swapping the two `sourceType`
+ * literals, both leave `npx tsc --noEmit` clean. `send`'s signature is
+ * identical across every door (that is WHY `family.send` type-checks pre-
+ * narrowing, per the paragraph above), and `sourceType: StatementSourceType`
+ * is a plain, unconstrained field with nothing tying its literal to
+ * `TStatement`. So a "bank" getter that wrongly held `sendCardStatementForParse`,
+ * or a "credit_card" getter that wrongly recorded `sourceType: "bank"`, would
+ * compile without complaint. What this table actually buys is REDUCING THE
+ * NUMBER OF PLACES a wrong edit could be made to one literal per family,
+ * instead of leaving `send`'s and `sourceType`'s choices as separate,
+ * independently-editable ternaries with no structural link to the parser/gate
+ * choice or to each other. Both of those two axes remain covered by TESTS
+ * only — see the "family dispatch" describe block in pipeline.test.ts.
+ *
+ * EACH ENTRY IS A GETTER, NOT A PLAIN PROPERTY — deliberately, not for style. A
+ * plain-property literal evaluates BOTH entries' function references as soon as
+ * this module loads (or, if built inside `runParseFile`, on every call), which
+ * touches `sendCardStatementForParse` even for a request that only ever uses the
+ * bank family. A test that mocks `@/lib/anthropic/parse-statement` and only
+ * stubs the bank export (a bank-only test has no reason to know about the card
+ * one) then fails to import this module at all — not a wrong answer, a crash
+ * before any test body runs. A getter defers evaluating its own body until that
+ * specific key is actually read, so `PARSE_FAMILY.credit_card` — and the
+ * `sendCardStatementForParse` reference inside it — is never touched by a call
+ * that only ever resolves to `PARSE_FAMILY.bank`.
+ */
+const PARSE_FAMILY = {
+  get bank() {
+    return {
+      sourceType: "bank" as const,
+      send: sendStatementForParse,
+      parse: parseBankStatementResponse,
+      reconcile: reconcileBankStatement,
+    };
+  },
+  get credit_card() {
+    return {
+      sourceType: "credit_card" as const,
+      send: sendCardStatementForParse,
+      parse: parseCardStatementResponse,
+      reconcile: reconcileCardStatement,
+    };
+  },
+};
 
 /**
  * Transcribe the file at `index` in `batchId`, or refuse.
@@ -183,6 +356,22 @@ export async function runParseFile(
 ): Promise<ParseFileResult> {
   const { batchId, index, force, actor, systemActor } = input;
 
+  /**
+   * The actor pair, narrowed ONCE and relayed as a unit.
+   *
+   * `AuditActor` is a discriminated union precisely so `{ actor: Profile,
+   * systemActor: true }` cannot be built — that pair writes the system label over a
+   * real person's email while `actor_id` still carries their uuid, i.e. a compliance
+   * record attributing a human's action to the system. Spreading two independently
+   * typed fields into each log call throws that correlation away at every site, so
+   * the pair is rebuilt here and spread as `...who`.
+   */
+  const who: AuditActor = actor
+    ? { actor }
+    : systemActor
+      ? { actor: null, systemActor: true }
+      : { actor: null };
+
   // The transport's own gate, separate from the dashboard's. While off, no document can
   // be transmitted however this is reached — including by a background runner, which is
   // why it is read here and not left to the admin route alone. That route also reads it
@@ -233,6 +422,18 @@ export async function runParseFile(
   const file = batch.files[index];
 
   // ---------------------------------------------------------------------------
+  // THE ONE VALUE THAT SELECTS TRANSPORT DOOR, PARSER, GATE AND RECORDED sourceType.
+  // ---------------------------------------------------------------------------
+  // A card statement reconciles on an IDENTITY INVERTED relative to a bank one (see
+  // types.ts's warning on ParsedCardTransaction), so all four of those must agree —
+  // a card file transcribed with the card prompt but reconciled on the bank gate is
+  // the same defect arriving by a different route. Reading `sourceType` exactly once
+  // here, and dispatching everything below from this one binding, is what makes that
+  // impossible: `?? "bank"` matches `fileMetadata`'s own default in
+  // lib/bank-statements/store.ts for the two doors that never set it.
+  const sourceType: StatementSourceType = file.sourceType ?? "bank";
+
+  // ---------------------------------------------------------------------------
   // DO NOT RE-SEND A FILE THAT ALREADY RECONCILED.
   // ---------------------------------------------------------------------------
   // This runs BEFORE the signed URL, the audit row and the transmission, because the
@@ -255,8 +456,7 @@ export async function runParseFile(
     // withholding it protects nothing. The transmission path below still fails closed.
     await logAdminAction({
       action: "statements_parsed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
@@ -281,6 +481,9 @@ export async function runParseFile(
       filePath: file.path,
       outcome: "failed",
       reconCode,
+      // The SAME sourceType that chose the transport door below — see the comment
+      // above its declaration. Never re-derived here.
+      sourceType,
       detail,
       parsed: null,
       model: PARSE_MODEL,
@@ -308,13 +511,21 @@ export async function runParseFile(
   // Log BEFORE transmitting, and fail closed. See the header.
   const recorded = await logAdminAction({
     action: "statements_parsed",
-    actor,
-    systemActor,
+    ...who,
     subjectType: "file",
     subjectId: `bank-statements/${file.path}`,
     leadId: batch.leadId,
-    // Metadata: size, type, model. NEVER contents or a transcribed figure.
-    metadata: { bytes: file.size, mime: file.type, model: PARSE_MODEL },
+    // Metadata: size, type, model, sourceType. NEVER contents or a transcribed
+    // figure. sourceType is the document FAMILY (e.g. "bank"/"credit_card"), not
+    // a figure — recording it is what lets admin_audit_log say which prompt a
+    // file was sent under, on a change whose entire subject is which door was
+    // used.
+    metadata: {
+      bytes: file.size,
+      mime: file.type,
+      model: PARSE_MODEL,
+      sourceType,
+    },
   });
   if (!recorded) {
     console.error(
@@ -324,80 +535,70 @@ export async function runParseFile(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  const sent = await sendStatementForParse({
-    bytes,
-    mime: file.type,
-    apiKey,
-  });
+  // ONE lookup binds transport door, parser, gate and recorded sourceType — see
+  // PARSE_FAMILY's own doc comment for why this replaced two independent
+  // `sourceType === "credit_card" ? … : …` expressions. `family.send` type-checks
+  // here even though `sourceType` (and so `family`) is not yet narrowed, because
+  // every transport door shares the same `SendInput → Promise<TransportResult>`
+  // shape.
+  const family = PARSE_FAMILY[sourceType];
+  const sent = await family.send({ bytes, mime: file.type, apiKey });
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "file",
       subjectId: `bank-statements/${file.path}`,
       leadId: batch.leadId,
       outcome: "failed",
-      metadata: { model: PARSE_MODEL },
+      // sourceType, so admin_audit_log can say which door a failed attempt used
+      // — see the equivalent metadata on the pre-transmit row above.
+      metadata: { model: PARSE_MODEL, sourceType },
     });
     return { kind: "ok", report: await fail("transport_failed", sent.error) };
   }
 
-  const parsed = parseBankStatementResponse(sent.text);
-  if (!parsed.ok) {
-    return { kind: "ok", report: await fail("invalid_response", parsed.error) };
-  }
+  // `family.parse`/`family.reconcile` are NOT shared across families (each
+  // family's statement type differs), so — unlike `family.send` above — reading
+  // them needs `family` narrowed first. Narrowing on `family.sourceType` (the
+  // SAME discriminant PARSE_FAMILY recorded for this entry) rather than the
+  // outer `sourceType` variable makes it visible that this is the identical
+  // binding `send` just used, not a second, independently-drivable decision.
+  //
+  // A card response whose `parseCardStatementResponse` reports `source_mismatch`
+  // (the model read a different document kind than the drop zone promised) fails
+  // here as an ordinary invalid_response — never caught and retried against the
+  // bank parser, which is exactly the silent re-route this dispatch exists to
+  // rule out. The bank side now carries the mirror-image check (see
+  // parseBankStatementResponse's own `documentKind` handling) for a card
+  // statement mis-filed in the BANK zone. See parseAndReconcile's own doc
+  // comment for the rest of this argument.
+  const report =
+    family.sourceType === "credit_card"
+      ? await parseAndReconcile({
+          sourceType: family.sourceType,
+          raw: sent.text,
+          parse: family.parse,
+          reconcile: family.reconcile,
+          fail,
+          filePath: file.path,
+          batchId,
+          leadId: batch.leadId,
+          usage: sent.usage,
+        })
+      : await parseAndReconcile({
+          sourceType: family.sourceType,
+          raw: sent.text,
+          parse: family.parse,
+          reconcile: family.reconcile,
+          fail,
+          filePath: file.path,
+          batchId,
+          leadId: batch.leadId,
+          usage: sent.usage,
+        });
 
-  const outcome = reconcileBankStatement(parsed.value);
-  if (outcome.status === "unreconciled") {
-    const first = outcome.issues[0];
-    const reconCode = first?.code ?? null;
-    const detail = first?.detail ?? null;
-    const stored = await recordParsedStatement({
-      batchId,
-      leadId: batch.leadId,
-      filePath: file.path,
-      outcome: "failed",
-      reconCode,
-      detail,
-      parsed: outcome.statement,
-      model: PARSE_MODEL,
-      usage: sent.usage,
-    });
-    return {
-      kind: "ok",
-      report: {
-        path: file.path,
-        outcome: "failed",
-        reconCode,
-        detail,
-        stored,
-      },
-    };
-  }
-
-  const stored = await recordParsedStatement({
-    batchId,
-    leadId: batch.leadId,
-    filePath: file.path,
-    outcome: "reconciled",
-    reconCode: null,
-    detail: null,
-    parsed: outcome.statement,
-    model: PARSE_MODEL,
-    usage: sent.usage,
-  });
-
-  return {
-    kind: "ok",
-    report: {
-      path: file.path,
-      outcome: "reconciled",
-      reconCode: null,
-      detail: null,
-      stored,
-    },
-  };
+  return { kind: "ok", report };
 }
 
 /** Report handed back on a successful categorise run. */
@@ -445,24 +646,18 @@ export type CategoriseRefusalCode =
   | "transport_failed"
   | "invalid_response";
 
-export interface CategoriseInput {
+/**
+ * `& AuditActor` for the same reason as `ParseFileInput` above — see its doc comment
+ * for the argument. Independently-optional `actor`/`systemActor` fields would let the
+ * forbidden `{ actor: Profile, systemActor: true }` pair form between a caller and
+ * `logAdminAction`, which is the combination that writes the system label over a real
+ * person's email.
+ */
+export type CategoriseInput = {
   batchId: string;
   /** Re-send a batch that was already categorised. Never inferred. */
   force: boolean;
-  /**
-   * Who is running this. Null when identity could not be resolved, which is what
-   * AuditEntry already allows; this function never decides whether the actor is
-   * ENTITLED to run — that stays with the caller's own gate.
-   */
-  actor: Profile | null;
-  /**
-   * Set by the background runner to attribute an automatic run to the named system
-   * actor rather than a bare null. Passed straight through to logAdminAction —
-   * this function does not interpret it, only relays it. `actor` stays null
-   * alongside it; see AuditEntry.systemActor for why.
-   */
-  systemActor?: true;
-}
+} & AuditActor;
 
 export type CategoriseResult =
   | { kind: "ok"; report: CategoriseReport }
@@ -583,6 +778,22 @@ export async function runCategorise(
 ): Promise<CategoriseResult> {
   const { batchId, force, actor, systemActor } = input;
 
+  /**
+   * The actor pair, narrowed ONCE and relayed as a unit.
+   *
+   * `AuditActor` is a discriminated union precisely so `{ actor: Profile,
+   * systemActor: true }` cannot be built — that pair writes the system label over a
+   * real person's email while `actor_id` still carries their uuid, i.e. a compliance
+   * record attributing a human's action to the system. Spreading two independently
+   * typed fields into each log call throws that correlation away at every site, so
+   * the pair is rebuilt here and spread as `...who`.
+   */
+  const who: AuditActor = actor
+    ? { actor }
+    : systemActor
+      ? { actor: null, systemActor: true }
+      : { actor: null };
+
   // Step 2: the transport's own gate, separate from the dashboard's AND from
   // AI_PARSE_ENABLED — enabling parse must never silently enable this second,
   // distinct disclosure. Then the taxonomy sign-off: every proposal is expressed
@@ -692,8 +903,9 @@ export async function runCategorise(
     };
   }
 
-  // Step 8: group every money-out line across the whole batch.
-  const groups = groupMoneyOut(verdict.statements);
+  // Step 8: normalise every chain's spend lines (both families, if both were
+  // uploaded) and group across the whole batch.
+  const groups = groupCandidates(candidateLinesForVerdict(verdict));
   if (groups.length === 0) {
     return { kind: "refused", code: "no_money_out", status: 409 };
   }
@@ -720,8 +932,7 @@ export async function runCategorise(
     // against, so batchId is what makes THIS disclosure attempt identifiable.
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -734,8 +945,7 @@ export async function runCategorise(
   // Step 10: audit BEFORE transmitting, and fail closed. See the doc comment.
   const recorded = await logAdminAction({
     action: "categorise_proposed",
-    actor,
-    systemActor,
+    ...who,
     subjectType: "lead",
     subjectId: batch.leadId,
     leadId: batch.leadId,
@@ -760,8 +970,7 @@ export async function runCategorise(
     // the attempt failed, mirroring the parse path's failed-transport logging.
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,
@@ -785,8 +994,7 @@ export async function runCategorise(
   if (!parsed.ok) {
     await logAdminAction({
       action: "categorise_proposed",
-      actor,
-      systemActor,
+      ...who,
       subjectType: "lead",
       subjectId: batch.leadId,
       leadId: batch.leadId,

@@ -37,6 +37,8 @@ const estimate: RefundEstimate = {
     expenses: 9000,
     profit: 33000,
     region: "rest_of_uk",
+    personalAllowance: 12570,
+    taxableIncome: 20430,
     incomeTax: 4100,
     class4Nic: 2200,
     taxDue: 6300,

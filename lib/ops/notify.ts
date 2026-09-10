@@ -44,6 +44,15 @@ import { sendSmsMessage } from "@/lib/whatsapp/send";
  * FAIL-SOFT because the caller is a customer-facing upload route that has ALREADY
  * SUCCEEDED: the subbie's documents are safely stored, and an alert failure must never
  * be reported to them as a failed upload.
+ *
+ * FIRES TWICE, EXPECTEDLY, for a lead who uses both CIS doors: once when the
+ * in-calculator `"cis"` step's files-only batch is recorded
+ * (POST /api/cis-documents/statements), and again when that same lead later completes
+ * the identity-bearing submission on the tokenised link (POST /api/cis-documents/submit).
+ * This is a consequence of the alert now sitting on the main funnel rather than the rare
+ * standalone-token-only door it was built for — not a bug to dedupe. An operator seeing
+ * two "CIS documents received" texts for one lead just means that lead used both doors,
+ * which is worth knowing either way (a batch and, later, a claimed submission).
  */
 
 /**
@@ -108,9 +117,12 @@ export async function notifyOpsDocumentsReceived(
  * runParseFile/runCategorise, or one the pipeline mints itself: "hop_ceiling",
  * "cap_exceeded", "batch_missing", "counts_unavailable", "state_unreadable",
  * "persist_failed" (the work ran and the row did not save), "runner_threw",
- * "kickoff_failed" (hop 0 was refused, so nothing ever started), "dispatch_failed" and
- * "hop_not_scheduled" (a hop answered 202 but was never going to run). `cap` names
- * which ceiling, when that is the reason, so one SMS points at one query.
+ * "kickoff_failed" (hop 0 was refused, so nothing ever started), "kickoff_threw" (the
+ * hop 0 dispatch itself threw — network/DNS, distinct from a refusal so an operator
+ * can tell them apart), "dispatch_failed" and "hop_not_scheduled" (a hop answered 202
+ * but was never going to run — for hop 0 this means the whole batch never starts, not
+ * just this step). `cap` names which ceiling, when that is the reason, so one SMS
+ * points at one query.
  *
  * FAIL-SOFT, ALWAYS, and for a sharper reason than its sibling's: this runs inside
  * ctx.waitUntil with no request left to fail, so an unhandled rejection here would be

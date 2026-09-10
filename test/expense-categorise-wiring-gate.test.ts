@@ -141,7 +141,7 @@ describe("the expense-categorise wiring gate", () => {
     for (const wiring of [
       'import { categoriseGroups } from "@/lib/expense-categorise/categorise";',
       'import type { Proposal } from "../../lib/expense-categorise/types";',
-      'export { groupMoneyOut } from "./expense-categorise/merchant";',
+      'export { groupCandidates } from "./expense-categorise/merchant";',
       'const mod = await import("@/lib/expense-categorise/categorise");',
       'const mod = require("@/lib/expense-categorise");',
     ]) {

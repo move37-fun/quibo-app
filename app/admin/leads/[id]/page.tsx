@@ -164,6 +164,14 @@ export default async function LeadDetailPage({
   // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
   // from the rows this page already loaded — no extra query. Computed on the server and
   // passed as a number so the "now" comparison can't hydrate differently in the browser.
+  //
+  // CORRECT AS-IS — deliberately checks `submittedAt` ONLY, not `statementsReceivedAt`.
+  // This is not a missed reader of the two-marker split documented in
+  // .claude/rules/document-intake.md: it asks a different question ("is the token still
+  // live and the identity-bearing submission still outstanding?"), not "have any
+  // documents arrived?". A files-only batch via the `"cis"` step never claims the token,
+  // so the link genuinely is still live and the identity submission genuinely is still
+  // outstanding regardless of statementsReceivedAt. Do not add it here.
   const now = Date.now();
   const liveUploadLinks = cisDocuments.filter(
     (d) =>
@@ -447,6 +455,14 @@ export default async function LeadDetailPage({
                       }
                     />
                     <Field label="Submitted" value={fmtDate(d.submittedAt)} />
+                    {/* Separate from "Submitted": this stamps when files-only statements
+                        arrived via the in-calculator step, which does not claim the token
+                        and never touches submitted_at. Lets an operator tell a files-only
+                        upload apart from a full identity-bearing submission (spec §4.5). */}
+                    <Field
+                      label="Documents received"
+                      value={fmtDate(d.statementsReceivedAt)}
+                    />
                     <Field label="Expires" value={fmtDate(d.tokenExpiresAt)} />
                   </dl>
                   {d.files.length > 0 ? (

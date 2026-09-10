@@ -35,6 +35,8 @@ function estimateStub(expensesWereDefaulted = false): RefundEstimate {
       expenses: 10500,
       profit: 31500,
       region: "rest_of_uk",
+      personalAllowance: 12570,
+      taxableIncome: 18930,
       incomeTax: 3766,
       class4Nic: 0,
       taxDue: 3766,
@@ -197,6 +199,8 @@ describe("clampStep", () => {
 
   describe("after capture", () => {
     it("restores the upload step when the lead id is held", () => {
+      // The regression this guards: folding "upload" in with "capture" would bounce a
+      // subbie who reloaded on the bank-statement step into re-skipping the CIS one.
       expect(clampStep("upload", CAPTURED)).toBe("upload");
     });
 
@@ -204,6 +208,13 @@ describe("clampStep", () => {
       // The upload has to bind to a lead; without an id the live flow went
       // straight to done (see onCaptured).
       expect(clampStep("upload", CAPTURED_NO_ID)).toBe("done");
+    });
+
+    it("clamps a cold-load ?step=cis exactly as ?step=upload", () => {
+      // Same reasoning as "upload": the step needs a lead behind it, and a shared or
+      // hand-edited URL has none.
+      expect(clampStep("cis", CAPTURED)).toBe("cis");
+      expect(clampStep("cis", CAPTURED_NO_ID)).toBe("done");
     });
 
     it("restores the post-capture screens", () => {
@@ -214,15 +225,15 @@ describe("clampStep", () => {
 
     // "capture" is NOT re-enterable once captured — see the comment on
     // clampStep. History after a successful capture is
-    // [.../result, .../capture, .../upload], because onCaptured pushes "upload"
+    // [.../result, .../capture, .../cis], because onCaptured pushes "cis"
     // rather than replacing "capture"; without this the browser Back button
     // could reopen a blank capture form and trigger a second lead submission
     // (a second `leads` row, `lead_captured` event, and Meta Pixel Lead
     // conversion — app/api/leads/route.ts has no dedupe). A captured request
-    // for "capture" therefore clamps to whatever "upload" resolves to: "upload"
+    // for "capture" therefore clamps to whatever "cis" resolves to: "cis"
     // when the lead id is held, "done" when it isn't.
     it("clamps a post-capture 'capture' request to where the live flow went next", () => {
-      expect(clampStep("capture", CAPTURED)).toBe("upload");
+      expect(clampStep("capture", CAPTURED)).toBe("cis");
       expect(clampStep("capture", CAPTURED_NO_ID)).toBe("done");
     });
 
@@ -305,10 +316,19 @@ describe("clampStep", () => {
       // only forward to upload/done. Listing it here would loosen this property
       // to something clampStep no longer does.
       CAPTURED_NO_ID: ["input", "result", "done", "file_help", "box_guide"],
-      CAPTURED: ["input", "result", "upload", "done", "file_help", "box_guide"],
+      CAPTURED: [
+        "input",
+        "result",
+        "cis",
+        "upload",
+        "done",
+        "file_help",
+        "box_guide",
+      ],
       PAPER_POST: [
         "input",
         "result",
+        "cis",
         "upload",
         "done",
         "file_help",
@@ -318,6 +338,7 @@ describe("clampStep", () => {
       PAPER_POST_DEFAULTED: [
         "input",
         "result",
+        "cis",
         "upload",
         "done",
         "file_help",

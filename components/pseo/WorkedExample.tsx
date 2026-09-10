@@ -8,7 +8,7 @@
  *  The engine is pure and runs fine server-side, so this stays a server component. */
 
 import { avgExpensePctFor, RATES_SIGNED_OFF } from "@/config/trade-rates";
-import type { Trade } from "@/config/trades";
+import { type Trade, withArticle } from "@/config/trades";
 import { calculateRefund } from "@/lib/engine/calculator";
 import { formatGBP } from "@/lib/format";
 
@@ -49,9 +49,9 @@ function SignedOffExample({ trade }: { trade: Trade }) {
   return (
     <>
       <p className="text-muted-foreground mt-2 max-w-xl">
-        Say you were paid {formatGBP(ILLUSTRATIVE_TOTAL)} over the year as a{" "}
-        {trade.name}, with CIS deducted at the standard 20% and a typical{" "}
-        {trade.name} expense profile. Here’s roughly how it works out.
+        Say you were paid {formatGBP(ILLUSTRATIVE_TOTAL)} over the year as{" "}
+        {withArticle(trade.name)}, with CIS deducted at the standard 20% and a
+        typical {trade.name} expense profile. Here’s roughly how it works out.
       </p>
 
       <dl className="bg-muted mt-6 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm sm:grid-cols-3">
@@ -63,7 +63,20 @@ function SignedOffExample({ trade }: { trade: Trade }) {
           label="Expenses (trade avg)"
           value={formatGBP(breakdown.expenses)}
         />
-        <Row label="Taxable profit" value={formatGBP(breakdown.profit)} />
+        {/* Same three rows as the calculator's result panel, for the same reason:
+            "Taxable profit" alone read as though no personal allowance had been
+            given (James, 8 Sep 2026). Keep the two surfaces telling one story —
+            this is the public page a subbie sees BEFORE they trust us with a
+            figure. */}
+        <Row label="Profit" value={formatGBP(breakdown.profit)} />
+        <Row
+          label="Tax-free allowance"
+          value={`−${formatGBP(breakdown.personalAllowance)}`}
+        />
+        <Row
+          label="Taxable income"
+          value={formatGBP(breakdown.taxableIncome)}
+        />
         <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
         <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
         <Row

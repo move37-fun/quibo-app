@@ -47,10 +47,19 @@ export interface CaseStatementGroup {
   files: CaseDocumentFile[];
 }
 
-/** A claimed CIS submission. Its files are enumerated from storage, not from a row. */
+/**
+ * CIS documents that have arrived on one upload-token row. Its files are enumerated
+ * from storage, not from a row.
+ *
+ * `receivedAt` is deliberately NOT called `submittedAt`: documents reach this row two
+ * ways, and only one of them is the identity-bearing submission. It answers "when did
+ * CIS documents FIRST arrive here", so a subbie who uploaded in the calculator and then
+ * completed the tokenised submission sees the date they actually sent their statements
+ * rather than the later date they filled in the identity form.
+ */
 export interface CaseCisGroup {
   id: string;
-  submittedAt: string | null;
+  receivedAt: string | null;
   files: CaseDocumentFile[];
 }
 
@@ -90,15 +99,28 @@ export async function loadCaseDocuments(
         )
         .eq("lead_id", leadId)
         .order("uploaded_at", { ascending: false }),
-      // Claimed submissions only, matching loadCaseArtefacts: a minted-but-unused row
-      // is a link we sent, not a document they returned — showing it would tell a
-      // subbie they had already sent their CIS statements when they had not.
+      // Rows where documents have actually ARRIVED, matching loadCaseArtefacts: a
+      // minted-but-unused row is a link we sent, not a document they returned —
+      // showing it would tell a subbie they had already sent their CIS statements
+      // when they had not. Either of the two arrival markers proves they did:
+      // `submitted_at` is the identity-bearing tokenised submission, and
+      // `statements_received_at` is the in-calculator files-only step. ⚠️ Narrow this
+      // back to `submitted_at` alone and a subbie who has just uploaded twelve
+      // statements gets NO CIS section at all — on a page where
+      // `loadCaseArtefacts`, reading the same row, says `documents_received`.
+      //
+      // Ordered on `created_at`, NOT on either marker: both markers are nullable, so
+      // ordering on one puts every row of the other kind in an undefined position,
+      // and PostgREST cannot coalesce two columns in `order`. `created_at` is
+      // non-null on every row and is the order the links themselves were minted in,
+      // so it sorts both kinds deterministically. (One row per upload token, so this
+      // is at most a handful of rows per lead.)
       client
         .from("cis_documents")
-        .select("id, upload_token, submitted_at")
+        .select("id, upload_token, submitted_at, statements_received_at")
         .eq("lead_id", leadId)
-        .not("submitted_at", "is", null)
-        .order("submitted_at", { ascending: false }),
+        .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+        .order("created_at", { ascending: false }),
     ]);
 
     let readFailed = Boolean(batches.error) || Boolean(cisRows.error);
@@ -156,9 +178,16 @@ export async function loadCaseDocuments(
           );
         }
       }
+      // FIRST arrival wins: the files-only step runs before the identity form, so
+      // when both markers are set `statements_received_at` is the earlier one and is
+      // the date the subbie actually sent these files.
+      const receivedAt =
+        (row.statements_received_at
+          ? String(row.statements_received_at)
+          : null) ?? (row.submitted_at ? String(row.submitted_at) : null);
       cis.push({
         id: String(row.id),
-        submittedAt: row.submitted_at ? String(row.submitted_at) : null,
+        receivedAt,
         files,
       });
     }

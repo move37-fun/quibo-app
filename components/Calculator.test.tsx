@@ -35,6 +35,7 @@ import {
 import { RESUME_STORAGE_KEY, type ResumeState } from "@/lib/calculator/resume";
 import { CookieConsentProvider } from "@/lib/consent/context";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
+import { fileInputIn, pdf, pick } from "../test/stubs/file-picker";
 
 // Declared type is Trade (not Trade | undefined) so the narrowing survives
 // capture by the closures below — TS reverts to a const's DECLARED type across
@@ -105,6 +106,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // Several helpers below stub `fetch`; unstubbing here keeps a stub from leaking
+  // into the next test, which would answer requests it never set up.
+  vi.unstubAllGlobals();
 });
 
 describe("Calculator resume", () => {
@@ -401,15 +405,15 @@ describe("Calculator — filing_route_chosen", () => {
           .closest("form") as HTMLFormElement,
       );
     });
-    await screen.findByRole("button", { name: /show me my figures/i });
+    await screen.findByRole("button", { name: /download/i });
   }
 
   /**
    * Drive an already-captured calculator from "file_help" through the declaration
-   * gate and a fully-answered prepare-return form, ending on the filing route
-   * choice screen.
+   * gate and a fully-answered prepare-return form, ending on the finished return —
+   * the one page carrying both ways to file (Rich's page 8).
    */
-  async function mountAtFilingRouteChoice() {
+  async function mountAtFinishedReturn() {
     seed(stored({ captured: true, leadId: "lead-1" }));
     await mountAt(`/${trade.slug}?step=file_help`, true);
     await goToDeclaration();
@@ -430,11 +434,11 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
+    // The "online" route is reported by following HMRC's own link now the route-choice
+    // screen is gone — see ReturnReadyView's `onSignInToHmrc`.
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     const fired = calls.filter((c) => c.event === "filing_route_chosen");
@@ -461,9 +465,8 @@ describe("Calculator — filing_route_chosen", () => {
 
   it("fires at most once per route, even after going back and re-choosing it", async () => {
     // Task 7b's Back button is the first REPEATABLE path to this screen: without
-    // the guard in Calculator.tsx, bouncing to the box list and back and choosing
-    // "online" again would double-count the only signal this event exists to
-    // produce.
+    // the guard in Calculator.tsx, going back to the form and following HMRC's link
+    // again would double-count the only signal this event exists to produce.
     vi.stubGlobal("fetch", stubFetch());
     const events: TrackEvent[] = [];
     setTracker({
@@ -472,19 +475,14 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
-    // Back out of the box list to the choice screen, then back again to the
-    // (still filled-in) form, and resubmit it — the same route round-trip a
-    // second time.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
+    // Back out of the finished return to the (still filled-in) form and resubmit it —
+    // the same route round-trip a second time. ONE hop now, not two: the box list and
+    // the choice screen are the same page.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /back/i }));
     });
@@ -495,11 +493,9 @@ describe("Calculator — filing_route_chosen", () => {
           .closest("form") as HTMLFormElement,
       );
     });
-    await screen.findByRole("button", { name: /show me my figures/i });
+    await screen.findByRole("button", { name: /download/i });
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     expect(
@@ -526,19 +522,14 @@ describe("Calculator — filing_route_chosen", () => {
       },
     });
 
-    await mountAtFilingRouteChoice();
+    await mountAtFinishedReturn();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
-    // Three "Back"s in sequence: out of the box list to the choice screen, out of
-    // the choice screen to the (still filled-in) form, then the FORM'S OWN Back —
-    // out to "file_help" entirely, unmounting PrepareReturnForm.
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /back/i }));
-    });
+    // TWO "Back"s in sequence: out of the finished return to the (still filled-in)
+    // form, then the FORM'S OWN Back — out to "file_help" entirely, unmounting
+    // PrepareReturnForm. It was three while the route choice sat in the middle.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /back/i }));
     });
@@ -553,9 +544,7 @@ describe("Calculator — filing_route_chosen", () => {
     await confirmDeclarationAndContinue();
     await fillAndSubmitPrepareReturnForm();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /show me my figures/i }),
-      );
+      fireEvent.click(screen.getByRole("link", { name: /sign in to hmrc/i }));
     });
 
     expect(
@@ -565,10 +554,111 @@ describe("Calculator — filing_route_chosen", () => {
 });
 
 /**
+ * Drive a REAL capture through to the CIS step, stopping there.
+ *
+ * Split out of `captureThenSkipToDone` (below) so the same capture drive can be
+ * reused by a test that wants to land on "cis" itself, without also performing the
+ * two skip clicks that walk past both upload steps to "done".
+ *
+ * The restore-based `skipUploadToDone` in the describe below cannot be used for the
+ * sign-in-link tests: it rehydrates from sessionStorage, and the upload token
+ * deliberately does not live there (it is a credential — see the state comments in
+ * Calculator.tsx). Only a genuine capture response carries the token and the
+ * account flag, and without both the button is not rendered at all.
+ */
+async function captureThenCisStep(
+  over: {
+    /** What POST /api/leads answers — the token and account flag come from here. */
+    captureResponse?: Record<string, unknown>;
+    /** What POST /api/upload/sign-in-link answers. */
+    signInLink?: { status: number; body: Record<string, unknown> };
+  } = {},
+) {
+  const captureResponse = over.captureResponse ?? {
+    ok: true,
+    id: "lead-1",
+    token: "tok_1",
+    account: true,
+  };
+  const signInLink = over.signInLink ?? {
+    status: 200,
+    body: { ok: true, maskedEmail: "d••••@hotmail.co.uk" },
+  };
+  const json = (body: Record<string, unknown>, status: number) =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (url === "/api/leads") return json(captureResponse, 201);
+    if (url === "/api/upload/sign-in-link")
+      return json(signInLink.body, signInLink.status);
+    throw new Error(`unexpected request to ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  seed(stored());
+  await mountAt(`/${trade.slug}?step=capture`, false, true);
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Dave Smith" },
+  });
+  fireEvent.change(screen.getByLabelText("Mobile number"), {
+    target: { value: "07700900123" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "dave@example.com" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: /I agree that Quibo/i }),
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /send me my exact figure/i }),
+    );
+  });
+  return fetchMock;
+}
+
+/**
+ * Drive a REAL capture through to the done screen.
+ *
+ * Awaits `captureThenCisStep` (the capture itself, landing on "cis") and then
+ * performs the two "I'll do this later" clicks needed to walk past both upload
+ * steps — the CIS one, then the bank-statement one — to "done". The CIS form's
+ * skip button carries the same text as the bank form's, so the same query
+ * resolves each in turn.
+ */
+async function captureThenSkipToDone(
+  over: Parameters<typeof captureThenCisStep>[0] = {},
+) {
+  const fetchMock = await captureThenCisStep(over);
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /i'll do this later/i }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: /i'll do this later/i }),
+    );
+  });
+  return fetchMock;
+}
+
+/** Press the done screen's sign-in-link button. */
+async function pressSignInLink() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /sign-in link/i }));
+  });
+}
+
+/**
  * The account gate's own instrumentation.
  *
- * The gate — the optional "create an account to send your statements" prompt on
- * the done screen — is where the funnel was decided to sit
+ * The gate — the optional "Email me a sign-in link" prompt on the done screen —
+ * is where the funnel was decided to sit
  * (docs/signup-gate-position.md), and NOTHING recorded it. Without these two
  * events a low capture-to-account conversion cannot be told apart from a CTA
  * nobody was shown, which is exactly the distinction the pre-committed decision
@@ -587,14 +677,17 @@ describe("Calculator — account prompt events", () => {
   }
 
   it("records the prompt when the done screen offers an account", async () => {
-    await skipUploadToDone(true);
+    // Driven through a real capture because that is now the only way the offer is
+    // drawn: the CTA needs a reported account and a live token, and the restore
+    // path carries neither. The assertion is what it always was.
+    await captureThenSkipToDone();
 
     expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
   });
 
   it("records NO prompt when accounts are dark, because none is rendered", async () => {
-    // CUSTOMER_DASHBOARD_ENABLED unset means DoneStep renders no account link at
-    // all. Recording a "shown" there would invent a denominator: every one of
+    // CUSTOMER_DASHBOARD_ENABLED unset means DoneStep renders no sign-in-link CTA
+    // at all. Recording a "shown" there would invent a denominator: every one of
     // those visitors would count as having declined an offer never made.
     await skipUploadToDone(false);
 
@@ -615,7 +708,7 @@ describe("Calculator — account prompt events", () => {
   it("records the prompt once per session, not once per visit to the screen", async () => {
     // "Help me file my return" and back is a repeatable route to this screen —
     // the same trap filing_route_chosen already guards against.
-    await skipUploadToDone(true);
+    await captureThenSkipToDone();
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: /help me file my return/i }),
@@ -628,13 +721,179 @@ describe("Calculator — account prompt events", () => {
     expect(events.filter((e) => e === "account_prompt_shown").length).toBe(1);
   });
 
-  it("records the click when the subbie takes the account link", async () => {
-    await skipUploadToDone(true);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("link", { name: /create an account/i }));
-    });
+  it("records the click when the subbie presses the sign-in-link button", async () => {
+    await captureThenSkipToDone();
+    await pressSignInLink();
 
     expect(events.filter((e) => e === "account_prompt_clicked").length).toBe(1);
+  });
+
+  it("offers no link at all on a restore, having lost the token", async () => {
+    // The token is never written to sessionStorage, so a reload on the done screen
+    // has nothing to authenticate the request with. The subbie signs in from
+    // /login instead — an absent button beats one that cannot work.
+    await skipUploadToDone(true);
+
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+  });
+
+  /**
+   * The committed rule, applied to the CTA's REAL conditions.
+   *
+   * docs/signup-gate-position.md commits the event to staying silent "with no CTA
+   * rendered", because a shown with no offer counts a visitor as having declined
+   * one that was never made. `accountsEnabled` used to be the whole of that, back
+   * when it was the CTA's single condition; it is now one of three, so both other
+   * ways the offer goes missing have to be silent too.
+   */
+  it("records NO prompt when the token is gone, since nothing was offered", async () => {
+    await skipUploadToDone(true);
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
+  });
+
+  it("records NO prompt when provisioning made no account", async () => {
+    // The case that would have distorted the metric hardest: a GoTrue outage
+    // suppresses real clicks and, unfixed, would have inflated the denominator at
+    // the same moment — the conversion rate reading worse for two reasons at once.
+    await captureThenSkipToDone({
+      captureResponse: {
+        ok: true,
+        id: "lead-1",
+        token: "tok_1",
+        account: false,
+      },
+    });
+
+    expect(events.filter((e) => e === "account_prompt_shown").length).toBe(0);
+  });
+});
+
+/**
+ * The sign-in link itself — the one thing the done screen's button was missing.
+ *
+ * It used to report the click and POST nothing, so a subbie who asked for a link
+ * got an event and no email. The token that authenticates the request reaches the
+ * browser exactly once, in the capture response, which is why these tests drive a
+ * real capture rather than restoring one.
+ */
+/**
+ * Where the "cis" step sits in the journey, and where BOTH of its exits lead —
+ * filed under its own heading rather than the sign-in-link describe below, because a
+ * step-ordering invariant is not where anyone would look for it under a heading about
+ * upload tokens.
+ */
+describe("Calculator — step ordering around the cis step", () => {
+  it("sends a captured lead to the CIS step, not straight to the bank upload", async () => {
+    // Rich's order: CIS statements (page 4) come before bank statements (page 5).
+    // Uses the capture half of captureThenSkipToDone and stops before the skips.
+    await captureThenCisStep();
+    expect(screen.getByText(/send us your CIS statements/i)).toBeTruthy();
+  });
+
+  it("continues to the bank-statement step after a successful CIS upload, not only after skipping it", async () => {
+    // The skip path (captureThenSkipToDone) already proves onSkip -> "upload". This
+    // proves the OTHER exit — a real, successful submission's onDone -> "upload" —
+    // which nothing at the Calculator level exercised before: CisStatementUploadForm's
+    // own test proves onDone fires, but not what step the Calculator moves to next.
+    const fetchMock = await captureThenCisStep();
+    fetchMock.mockImplementation((url: string) => {
+      const json = (body: Record<string, unknown>, status: number) =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      if (url === "/api/cis-documents/statements")
+        return json({ ok: true }, 201);
+      throw new Error(`unexpected request to ${url}`);
+    });
+
+    const input = fileInputIn(document.body);
+    pick(input, [pdf("cis-april.pdf")]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /send my statements/i }),
+      );
+    });
+    await screen.findByText(/statements received/i);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    });
+
+    // Page 5's heading now states the tax year rather than saying "bank statements"
+    // (it also offers a credit-card zone) — see StatementUploadForm.test.tsx.
+    expect(screen.getByText(/6 April 2025/)).toBeTruthy();
+  });
+});
+
+describe("Calculator — the done screen's sign-in link", () => {
+  it("posts the upload token to the sign-in-link route", async () => {
+    const fetchMock = await captureThenSkipToDone();
+    await pressSignInLink();
+
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/upload/sign-in-link",
+    );
+    if (!call) throw new Error("the sign-in-link route was never called");
+    // The token is the ONLY thing in the body — no email, no lead id, no figure.
+    expect(JSON.parse((call[1] as { body: string }).body)).toEqual({
+      token: "tok_1",
+    });
+  });
+
+  it("confirms to the subbie that the email went, and where to look", async () => {
+    await captureThenSkipToDone();
+    await pressSignInLink();
+
+    expect(screen.getByRole("status").textContent).toMatch(
+      /d••••@hotmail\.co\.uk/,
+    );
+    expect(screen.getByText(/junk folder/i)).toBeTruthy();
+  });
+
+  it("says wait, not broken, when GoTrue is rate-limiting", async () => {
+    // 30 auth emails an hour, project-wide and shared with /login. A generic
+    // failure would send someone to support over a problem that clears itself.
+    await captureThenSkipToDone({
+      signInLink: { status: 429, body: { ok: false, error: "rate_limited" } },
+    });
+    await pressSignInLink();
+
+    expect(screen.getByRole("status").textContent).toMatch(/give it a minute/i);
+  });
+
+  it("shows a failure when the route could not send", async () => {
+    await captureThenSkipToDone({
+      signInLink: { status: 502, body: { ok: false, error: "failed" } },
+    });
+    await pressSignInLink();
+
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn.t send/i);
+  });
+
+  it("makes no account promise when provisioning made no account", async () => {
+    // A GoTrue outage still saves the lead and still returns 201, so this screen
+    // must not tell the subbie their account is ready — and must not offer a link
+    // to it, since signInWithOtp creates nothing and would send no mail while the
+    // route still answers ok.
+    await captureThenSkipToDone({
+      captureResponse: {
+        ok: true,
+        id: "lead-1",
+        token: "tok_1",
+        account: false,
+      },
+    });
+
+    expect(screen.queryByText(/your account is ready/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
+    // The lead is still captured and the reassurance still holds.
+    expect(
+      screen.getByText(/won.t need to fill any of that in again/i),
+    ).toBeTruthy();
   });
 });
 

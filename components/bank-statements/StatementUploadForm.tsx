@@ -1,22 +1,36 @@
 "use client";
 
 /**
- * Bank-statement upload form (client island), rendered in TWO places: as a step in the
- * calculator right after lead capture, and on the tokenised upload page for a subbie who
- * never ran the calculator. Mirrors components/cis-documents/CisUploadForm.tsx:
- * react-hook-form + zod for the text fields, shadcn Form primitives, files held in local
- * state and assembled into a multipart FormData on submit (the browser sets the
- * boundary), and a friendly success panel.
+ * Bank/credit-card statement upload form (client island), rendered in THREE places: as
+ * page 5 of the calculator right after lead capture, on the tokenised upload page for a
+ * subbie who never ran the calculator, and on the signed-in customer's own dashboard.
+ * Mirrors components/cis-documents/CisUploadForm.tsx: react-hook-form + zod for the text
+ * fields, shadcn Form primitives, files held in local state and assembled into a
+ * multipart FormData on submit (the browser sets the boundary), and a friendly success
+ * panel.
+ *
+ * TWO DROP ZONES, not one with per-file tagging (Rich, 2026-09-04: "Next page bank
+ * statements, and c[redit] card if they use also/instead"). The zone a file lands in on
+ * the client IS its source type (StatementSourceType) — one decision per submission
+ * rather than N, and the batch
+ * still carries only one accountLabel/period for the whole thing, which could not
+ * describe a mixed batch on its own. A card statement is accepted with NO bank statement
+ * at all: neither zone is individually required at submit, only that the batch overall
+ * isn't empty. The card zone (CardStatementZone) is gated to the SESSION ownership door
+ * (page 5) — the token and dashboard doors stay bank-only, matching their routes, which
+ * do not yet read a `cardFiles` field (see the module doc on
+ * lib/bank-statements/store.ts).
  *
  * The flow is repeatable — one account/batch at a time — so the success panel offers
- * "Add another account" (reset for a fresh batch). Uploading is optional in both hosts.
+ * "Add another account" (reset for a fresh batch). Uploading is optional in every host.
  *
  * OWNERSHIP IS A DISCRIMINATED PROP, not two optional ids. Each host proves the upload
- * belongs to its lead a different way — a calculator session, or a server-minted upload
- * token — and they post to different endpoints as a result. Modelling it as a union
- * means a call site cannot supply half of one proof, or accidentally supply neither; the
- * endpoint is derived from the same value rather than passed alongside it, so the two
- * cannot disagree. No PII goes in either shape, and no lead id at all in the token one.
+ * belongs to its lead a different way — a calculator session, a server-minted upload
+ * token, or a signed-in customer's own case — and they post to different endpoints as a
+ * result. Modelling it as a union means a call site cannot supply half of one proof, or
+ * accidentally supply neither; the endpoint (and, now, whether the card zone renders) is
+ * derived from the same value rather than passed alongside it, so they cannot disagree.
+ * No PII goes in either of the first two shapes, and no lead id at all in the token one.
  *
  * The client guards are a courtesy; the server (route + store + DB) re-validates and is
  * authoritative — including the ownership proof, which is never checked here.
@@ -27,6 +41,7 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { CardStatementZone } from "@/components/bank-statements/CardStatementZone";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -42,10 +57,12 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 import {
   ALLOWED_STATEMENT_MIME,
   MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILE_MB,
 } from "@/config/uploads";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
@@ -112,6 +129,12 @@ export function StatementUploadForm({
   // the file cap cannot drift between the two forms.
   const selected = useSelectedFiles(MAX_BANK_STATEMENT_FILES);
   const files = selected.files;
+  // A SECOND, independent selection for the credit-card zone — its own cap, its own
+  // dedupe, its own error. Always created (hooks can't be conditional) even though the
+  // zone itself renders only for the "session" ownership door; on the other two doors
+  // this simply never receives any files.
+  const selectedCard = useSelectedFiles(MAX_CARD_STATEMENT_FILES);
+  const showCardZone = ownership.kind === "session";
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const consentGiven = form.watch("consent");
@@ -119,8 +142,21 @@ export function StatementUploadForm({
   async function onSubmit(values: UploadValues) {
     setServerError(null);
 
-    // The one place an empty selection IS an error — see the hook's `validate`.
-    if (selected.validate()) return;
+    const bankHasFiles = selected.files.length > 0;
+    const cardHasFiles = selectedCard.files.length > 0;
+    // Rich, 2026-09-04 ("also/instead"): a card statement is accepted with NO bank
+    // statement at all, so neither zone alone is required — only that the batch as a
+    // whole isn't empty. Each zone's own validate() treats an EMPTY selection as an
+    // error (the "one place an empty selection IS an error" rule from a single-zone
+    // world), which would wrongly block a card-only or bank-only batch here — so only
+    // a zone that actually has files is asked to validate itself (cap/mime/size); the
+    // "attach at least one" case is handled once, for the combined batch.
+    if (!bankHasFiles && !cardHasFiles) {
+      setServerError("Please attach at least one statement.");
+      return;
+    }
+    if (bankHasFiles && selected.validate()) return;
+    if (cardHasFiles && selectedCard.validate()) return;
 
     // The proof and the endpoint come from the SAME value, so a session payload can
     // never be posted at the token door or vice versa.
@@ -150,7 +186,11 @@ export function StatementUploadForm({
     if (values.periodStart) body.set("periodStart", values.periodStart);
     if (values.periodEnd) body.set("periodEnd", values.periodEnd);
     body.set("consent", values.consent ? "true" : "false");
+    // The zone a file was dropped in IS its source type: bank files ride "files"
+    // (unchanged field name, so the token/dashboard routes need no change), card
+    // files ride a second "cardFiles" field the session route alone reads today.
     for (const file of files) body.append("files", file);
+    for (const file of selectedCard.files) body.append("cardFiles", file);
 
     let result: { ok: boolean; error?: string };
     try {
@@ -180,6 +220,7 @@ export function StatementUploadForm({
       consent: false,
     });
     selected.clear();
+    selectedCard.clear();
     setServerError(null);
     setSent(false);
   }
@@ -223,10 +264,15 @@ export function StatementUploadForm({
       <form onSubmit={form.handleSubmit(onSubmit)} className="p-1">
         <FormErrorSummary className="mb-4" />
 
-        <h2 className="text-2xl font-bold">Send us your bank statements</h2>
+        {/* States the tax year rather than asking the subbie to type dates (Rich,
+            2026-09-04), matching the wording on the CIS step. */}
+        <h2 className="text-2xl font-bold">
+          Send us your statements — 6 April 2025 – 5 April 2026
+        </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Upload one account at a time (PDF or photo). We store these securely
-          to work out your refund — you can skip and do this later.
+          Send whichever accounts hold most of your work expenses — you don’t
+          need to send them all. We store these securely to work out your refund
+          — you can skip and do this later.
         </p>
 
         <div className="mt-4 grid gap-4">
@@ -301,8 +347,11 @@ export function StatementUploadForm({
           </div>
 
           <FormItem>
+            {/* Labelled "Bank statements" (not bare "Statements") now that a second,
+                credit-card zone sits alongside it — the two need distinct names so a
+                subbie, and getByLabelText, can tell them apart. */}
             <FormLabel>
-              Statements{" "}
+              Bank statements{" "}
               <span className="text-muted-foreground font-normal">
                 (PDF or photo — up to {MAX_BANK_STATEMENT_FILES} files,{" "}
                 {MAX_STATEMENT_FILE_MB}MB each)
@@ -323,31 +372,13 @@ export function StatementUploadForm({
               cover the whole set.
             </p>
             <FormControl>
-              <Input
-                type="file"
+              <FileDropzone
                 multiple
                 accept={ACCEPT}
-                // `py-0 file:align-middle`, NOT the `pt-2.5` this replaces. The stock
-                // Input is `h-8` with `py-1`, leaving a 22px content box — but the
-                // file-selector button is `file:h-6` (24px), so it never fitted, and
-                // `pt-2.5` pushed it down another 10px on top of that. The old value
-                // was compensating for a taller input that no longer exists (the
-                // component went to shadcn's stock sizes). Dropping the vertical
-                // padding gives the button the full 30px box, and `align-middle`
-                // centres it there instead of sitting it on the text baseline.
-                //
-                // Applied HERE and not in components/ui/input.tsx on purpose: that file
-                // is deliberately stock, and a text input must keep its `py-1`.
-                className="cursor-pointer py-0 file:align-middle"
+                prompt="Add your bank statements"
                 disabled={selected.atLimit}
                 aria-describedby="statement-upload-hint"
-                onChange={(e) => {
-                  selected.add(e.target.files);
-                  // Clear the native value so the SAME file can be picked again
-                  // after being removed. Without this the input still holds it,
-                  // the change event never fires, and re-adding looks broken.
-                  e.target.value = "";
-                }}
+                onFiles={selected.add}
               />
             </FormControl>
             {selected.atLimit && (
@@ -369,6 +400,10 @@ export function StatementUploadForm({
               onClear={selected.clear}
             />
           </FormItem>
+
+          {/* Page 5's second zone (Rich, "also/instead") — session door only; see the
+              module doc for why the token/dashboard doors stay bank-only for now. */}
+          {showCardZone && <CardStatementZone selected={selectedCard} />}
         </div>
 
         <FormField
