@@ -12,6 +12,12 @@
  * customer's typed value on screen (the draft map is untouched) rather than
  * silently reverting it.
  *
+ * ⚠️ ONE EXCEPTION TO "one answer per POST": a group's "Some for work"
+ * confirmation and its work amount go together, as `{ ownership, answers }`
+ * (`handleSavePair`). Selecting "some" saves NOTHING on its own, because a
+ * stored confirmation with no amount reads back as ALL — which is what made
+ * the amount box vanish a beat after the click.
+ *
  * Cards split into three groups, by `card.status`:
  *  - OPEN, always interactive: every `ready_for_draft` card, plus
  *    "Anything else?" unconditionally — see the resolution-2 note below.
@@ -120,17 +126,32 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
    */
   const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
 
-  // Reset the whole draft map whenever a NEW `form` prop arrives (after a save
-  // triggers `router.refresh()`) — same "reset on a fresh server prop" rule
-  // QuestionRunner's own `questions` prop follows, and for the same reason:
-  // the incoming `form` already reflects every answer that actually saved.
+  // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
+  // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
+  // rule QuestionRunner's own `questions` prop follows, and for the same
+  // reason: the incoming `form` reflects every answer that actually saved.
+  // MERGED rather than replaced — see the branch below.
   const [seededFor, setSeededFor] = useState(form);
   const [drafts, setDrafts] = useState<Record<string, CardAnswerValue>>(() =>
     seedDrafts(form),
   );
   if (seededFor !== form) {
     setSeededFor(form);
-    setDrafts(seedDrafts(form));
+    // ⚠️ MERGE, NOT REPLACE. The server seed wins on every field it has an
+    // answer for — a saved answer is the truth, and a local draft contradicting
+    // it must lose. But a field the server has NOTHING for is either untouched
+    // or mid-answer, and "Some for work" is now deliberately in that state
+    // (`choiceAnswerDraft`): it reveals the amount box and saves nothing until
+    // the figure arrives. Replacing the map wholesale discarded exactly that,
+    // re-hiding the box the customer was about to type in — the reported bug,
+    // surviving its own fix.
+    setDrafts((prev) => {
+      const seeded = seedDrafts(form);
+      for (const [key, value] of Object.entries(prev)) {
+        if (!(key in seeded)) seeded[key] = value;
+      }
+      return seeded;
+    });
     // Same rule, same reason: the incoming form already reflects every answer
     // that saved, so a "still to answer" line from before that save would be
     // reporting a state the server has already moved past.
@@ -162,13 +183,22 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     });
   }
 
-  async function handleSave(answer: AnswerDraft) {
+  /**
+   * ONE POST for any number of answers that must land together.
+   *
+   * `handleSave` and `handleSavePair` both go through here so a single place
+   * owns the error copy and the refresh. Never two `handleSave` calls for a
+   * pair: a confirmation that lands while the amount fails reads back as "All
+   * for work" and claims the group's full total — see the route's
+   * `parseAnswerPair`.
+   */
+  async function post(body: object) {
     setError(null);
     try {
       const res = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership, answer }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         setError(
@@ -183,6 +213,20 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
       return;
     }
     router.refresh();
+  }
+
+  /** One field's answer — every control on the page except the paired money box. */
+  async function handleSave(answer: AnswerDraft) {
+    await post({ ownership, answer });
+  }
+
+  /**
+   * A group's confirmation AND its work amount, atomically. The route folds
+   * both into one rebuild before judging either, and inserts them through a
+   * single multi-row statement, so a partial write is impossible.
+   */
+  async function handleSavePair(confirm: AnswerDraft, amount: AnswerDraft) {
+    await post({ ownership, answers: [confirm, amount] });
   }
 
   const openCards = form.cards.filter(
@@ -231,6 +275,9 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
           onChange={(fieldId, value) => handleChange(card, fieldId, value)}
           onSave={(draft) => {
             void handleSave(draft);
+          }}
+          onSavePair={(confirm, amount) => {
+            void handleSavePair(confirm, amount);
           }}
         />
       ))}
@@ -284,6 +331,9 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
               onChange={(fieldId, value) => handleChange(card, fieldId, value)}
               onSave={(draft) => {
                 void handleSave(draft);
+              }}
+              onSavePair={(confirm, amount) => {
+                void handleSavePair(confirm, amount);
               }}
             />
           ))}
@@ -344,6 +394,9 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
                   }
                   onSave={(draft) => {
                     void handleSave(draft);
+                  }}
+                  onSavePair={(confirm, amount) => {
+                    void handleSavePair(confirm, amount);
                   }}
                 />
               </CollapsibleContent>

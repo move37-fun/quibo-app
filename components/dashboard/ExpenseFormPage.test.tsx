@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asProposal } from "@/lib/expense-categorise/types";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import {
   SPECIMEN_VAN,
@@ -375,5 +376,198 @@ describe("ExpenseFormPage — the Anything else? card remembers what was said", 
     );
     expect(screen.getByText(/we'll review it with you/i)).toBeTruthy();
     expect(screen.getByText(/isn't included in the total yet/i)).toBeTruthy();
+  });
+});
+
+/**
+ * ⛔ THE REPORTED BUG. "Selecting 'Some for work' opens an extra input, but
+ * clicking away closes it and the choice resets to 'All for work', so the
+ * amount can never be set."
+ *
+ * Clicking away was never the trigger — a radio group cannot even be
+ * dismissed. Selecting "some" USED TO post `confirm{accepted:true}` on the
+ * spot, and `priorAnswersForGroup` (lib/expense-form/build.ts) can only tell
+ * SOME from ALL by whether a `group_work_amount` answer exists — which at that
+ * moment it does not. So the `router.refresh()` that followed handed this
+ * component a form reading "All for work", the `when` gate closed, and the box
+ * vanished a beat after the click.
+ */
+describe('ExpenseFormPage — "Some for work" holds its amount box open', () => {
+  /**
+   * ONE tools card, carrying whatever answers the case has — `[]` is the state
+   * a subbie meets a new group in.
+   *
+   * ⚠️ NOT the specimen, deliberately. Its materials group is already
+   * confirmed in full, so `priorAnswersForGroup` reads `business_use` back as
+   * "All for work" and the server seed legitimately OWNS that key — the one
+   * case the reseed merge must let the server win. The reported bug happens on
+   * an unanswered group.
+   */
+  function toolsForm(answers: readonly Answer[] = []) {
+    return buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "materials",
+            exampleDescription: "Travis Perkins",
+            lines: [],
+            totalPence: 20_000,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Builders' merchant.",
+          },
+        }),
+      ],
+      answers,
+      taxYear: "2025/26",
+    });
+  }
+
+  /**
+   * The form the SERVER would hand back on the `router.refresh()` — rebuilt
+   * from the answers this render actually POSTED.
+   *
+   * ⚠️ THE TEST IS ONLY A REGRESSION TEST BECAUSE OF THIS. A rerender with a
+   * hand-fixed "identical content" form passes whether or not a POST fired, so
+   * it guards the reseed merge alone and is blind to the save suppression —
+   * the half the bug report is actually about. Deriving the refreshed form from
+   * the fetch calls reproduces the real coupling: save a bare confirmation and
+   * `priorAnswersForGroup` reads the group back as ALL, exactly as production
+   * did. With nothing posted the content is identical and only the object
+   * identity is new, which is the case the merge has to survive.
+   */
+  function formAfterPostedAnswers() {
+    const posted = vi.mocked(fetch).mock.calls.flatMap((call) => {
+      const body = JSON.parse((call[1] as RequestInit).body as string) as {
+        answer?: Answer;
+        answers?: readonly Answer[];
+      };
+      return body.answers ?? (body.answer ? [body.answer] : []);
+    });
+    return toolsForm(posted);
+  }
+
+  /**
+   * Scoped to this field's own radio group. `CHOICE_OPTIONS.toolsBusinessUse`
+   * is shared with the "other" category's `business_use`, so a page-wide role
+   * query is genuinely ambiguous on a fuller fixture.
+   */
+  function businessUse(optionName: string): HTMLElement {
+    return within(
+      screen.getByLabelText("Were these purchases for work?"),
+    ).getByRole("radio", { name: optionName });
+  }
+
+  it("saves nothing when 'some' is chosen, and keeps the amount box open", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+
+    // NOT A REFINEMENT — the whole fix. A bare "some" is not a storable state:
+    // stored alone it reads back as ALL and claims the group's full total.
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  it("posts the confirmation and the amount together once an amount is entered", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    await userEvent.type(screen.getByLabelText("How much was for work?"), "50");
+    await userEvent.tab();
+
+    // ONE request, both members. Two requests over-claim in one order and are
+    // refused in the other — see the route's `parseAnswerPair`.
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    const body = JSON.parse((call[1] as RequestInit).body as string) as {
+      ownership: { kind: string; leadId: string };
+      answers: { kind: string; accepted?: boolean; workPence?: number }[];
+    };
+    expect(body.ownership).toEqual({ kind: "session", leadId: "lead-1" });
+    expect(body.answers).toHaveLength(2);
+    // The confirmation FIRST, under whichever confirm kind this proposal's
+    // confidence is asked under (`confirm_batch` here — it is high).
+    expect(body.answers[0].kind).toMatch(/^confirm_/);
+    expect(body.answers[0].accepted).toBe(true);
+    expect(body.answers[1].kind).toBe("group_work_amount");
+    expect(body.answers[1].workPence).toBe(5000);
+  });
+
+  // The regression this whole task exists for.
+  it("keeps 'some' selected and the box open across a refresh", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    // A fresh server prop, as `router.refresh()` produces — rebuilt from
+    // whatever was POSTED, so this fails if the bare "some" starts saving
+    // again as well as if the reseed goes back to replacing the draft map.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formAfterPostedAnswers()}
+      />,
+    );
+
+    // `aria-checked`, never `.checked`: Base UI puts the role and the state on
+    // a `<span>`, not on the hidden native input, so `.checked` has no runtime
+    // backing there and produces an assertion that cannot fail.
+    expect(businessUse("Some for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
+  });
+
+  it("still lets the server's own answer win over a stale local draft", async () => {
+    // The other half of the merge rule, and the one that keeps it honest: a
+    // SAVED answer is the truth. A form arriving with this group confirmed —
+    // which `priorAnswersForGroup` reads back as "All for work", since no
+    // `group_work_amount` accompanies it — must beat the local "some" draft
+    // and take its amount box away with it.
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm()}
+      />,
+    );
+
+    await userEvent.click(businessUse("Some for work"));
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={toolsForm([
+          {
+            questionId: "confirm_batch:materials",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+        ])}
+      />,
+    );
+
+    expect(businessUse("All for work").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 });

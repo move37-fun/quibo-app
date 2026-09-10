@@ -52,30 +52,35 @@ describe("ExpenseCardView", () => {
         values={new Map()}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
     const options = screen.getAllByRole("radio");
     expect(options).toHaveLength(4);
   });
 
-  it("reports the chosen option to its parent", async () => {
+  it("reports the chosen option to its parent, and saves nothing for it", async () => {
     const onChange = vi.fn();
+    const onSave = vi.fn();
     render(
       <ExpenseCardView
         card={toolsCard()}
         values={new Map()}
         onChange={onChange}
-        onSave={noop}
+        onSave={onSave}
+        onSavePair={noop}
       />,
     );
-    // ⚠️ Deliberately NOT also asserting `onSave` was not called here — at this
-    // task "some" still saves. Task 12 is what stops it (its first test covers
-    // that directly, at the `fetch` layer that owns it).
     await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
     expect(onChange).toHaveBeenCalledWith("business_use", {
       kind: "choice",
       value: "some",
     });
+    // ⚠️ "SOME" IS A LOCAL REVEAL, NOT A STORABLE ANSWER (spec §1.1): stored
+    // alone it reads back as ALL and claims the group's full total, so the
+    // confirmation waits for the amount and they go together via `onSavePair`.
+    // The page-level counterpart asserts this at the `fetch` layer.
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("shows the title, the amount found, the helper text and the status line", () => {
@@ -94,6 +99,7 @@ describe("ExpenseCardView", () => {
         values={new Map()}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
@@ -201,6 +207,7 @@ describe("ExpenseCardView", () => {
         values={new Map()}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
@@ -250,6 +257,7 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={(draft) => saved.push(draft)}
+        onSavePair={noop}
       />,
     );
 
@@ -290,6 +298,7 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
@@ -316,6 +325,7 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={noop}
+        onSavePair={noop}
       />,
     );
 
@@ -337,6 +347,7 @@ describe("ExpenseCardView", () => {
         values={seededValues(card)}
         onChange={noop}
         onSave={(draft) => saved.push(draft)}
+        onSavePair={noop}
       />,
     );
 

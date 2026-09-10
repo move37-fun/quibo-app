@@ -63,6 +63,17 @@ export interface ExpenseCardViewProps {
   onChange: (fieldId: string, value: CardAnswerValue | null) => void;
   /** Persist one field's answer. The caller owns the POST and the refresh. */
   onSave: (draft: AnswerDraft) => void;
+  /**
+   * Persist a group's confirmation AND its work amount as ONE request — the
+   * only pair `POST /api/dashboard/answers` accepts.
+   *
+   * Fired by the money box when the share it belongs to is still an unsaved
+   * "Some for work" draft (see `pendingConfirmDraft`). ⛔ Never two `onSave`
+   * calls instead: a confirmation that lands while the amount fails reads back
+   * as ALL and claims the group's full total from a customer who declared part
+   * of it — the route's `parseAnswerPair` doc spells out both orders.
+   */
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }
 
 /**
@@ -84,6 +95,40 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
   ordinary_rental: "lease",
   other_or_not_sure: "not_sure",
 };
+
+/**
+ * The confirmation a confirm-backed choice field stores — THE ONE
+ * CONSTRUCTION, deliberately shared.
+ *
+ * `choiceAnswerDraft` uses it for every value that saves on selection;
+ * `MoneyControl`'s blur uses it for the "some" that deliberately does not (see
+ * `pendingConfirmDraft`). Hand-rolling the second copy is how the pair's two
+ * halves drift into disagreeing about the kind or the category the group was
+ * confirmed under.
+ *
+ * ⚠️ THE KIND IS READ OFF THE QUESTION ID, NEVER HARDCODED. `build.ts`'s
+ * `confirmQuestionIdForOutcome` resolves a field's questionId to whichever
+ * confirm question `buildQuestions` is actually waiting on —
+ * `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
+ * otherwise — so the saved `Answer.kind` must match the id it is stored under,
+ * the same discipline `QuestionRunner`'s `ConfirmQuestion` follows. Sending
+ * the wrong kind under the right id would make the append-only
+ * `live_question_answers` row lie about which question it answers.
+ */
+function confirmAnswerDraft(
+  card: ExpenseCard,
+  confirmQuestionId: string,
+  rawValue: string,
+): AnswerDraft {
+  return {
+    questionId: confirmQuestionId,
+    kind: confirmQuestionId.startsWith("confirm_batch:")
+      ? "confirm_batch"
+      : "confirm_group",
+    accepted: rawValue !== "none" && rawValue !== "no",
+    category: card.claimCategory,
+  };
+}
 
 /**
  * A choice control's raw value → the `AnswerDraft` to save, or `null` when
@@ -164,28 +209,27 @@ function choiceAnswerDraft(
     };
   }
 
+  // ⚠️ "SOME" SAVES NOTHING BY ITSELF, and this is the fix for the reported
+  // reset. A stored `confirm{accepted:true}` with no `group_work_amount` is
+  // indistinguishable from ALL (`priorAnswersForGroup`, build.ts), so saving on
+  // selection meant the very next `router.refresh()` read the group back as
+  // "All for work" and re-hid the amount box the customer was about to type in.
+  // The share and the figure are ONE answer to this form; they are posted
+  // together by `onSavePair` when the amount arrives (see MoneyControl's blur).
+  //
+  // Only `split()`'s fields carry a `some` value at all
+  // (`CHOICE_OPTIONS.toolsBusinessUse` / `qualifyingClothing`), so this reaches
+  // exactly them: accountancy's own two-part state is `both` and is untouched
+  // here.
+  if (rawValue === "some") return null;
+
   // The uniform mapping for every confirm-backed choice field (business_use,
   // qualifying_clothing, service, overnight_work): "none"/"no" decline the
   // group, everything else (including accountancy's category-only options,
-  // which have no decline state at all) accepts it.
-  //
-  // ⚠️ THE KIND IS READ OFF `field.questionId`, NEVER HARDCODED. `build.ts`'s
-  // `confirmQuestionIdForOutcome` now resolves this field's questionId to
-  // whichever confirm question `buildQuestions` is actually waiting on —
-  // `confirm_batch:<key>` for a high-confidence proposal, `confirm_group:<key>`
-  // otherwise — so the saved `Answer.kind` must match the id it is stored
-  // under, the same discipline `QuestionRunner`'s `ConfirmQuestion` already
-  // follows (`kind: question.kind`, never a fixed literal). Sending the wrong
-  // kind under the right id would make the append-only `live_question_answers`
-  // row lie about which question it answers.
-  return {
-    questionId: field.questionId,
-    kind: field.questionId.startsWith("confirm_batch:")
-      ? "confirm_batch"
-      : "confirm_group",
-    accepted: rawValue !== "none" && rawValue !== "no",
-    category: card.claimCategory,
-  };
+  // which have no decline state at all) accepts it. Constructed by
+  // `confirmAnswerDraft`, which the pair path shares — see its doc for why the
+  // kind comes off the question id.
+  return confirmAnswerDraft(card, field.questionId, rawValue);
 }
 
 /** A work-use draft for the field's own questionId — apportionment or per-vehicle. */
@@ -235,8 +279,10 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
  * choice.
  *
  * ⚠️ This is NOT what fixed "Some for work" resetting to "All for work". That
- * was the server read-back (see `handleSomeForWork` and the spec's §1.1); a
- * control swap alone would have left it.
+ * was the server read-back (spec §1.1): the fix is `choiceAnswerDraft`
+ * declining to save a bare "some", `pendingConfirmDraft` carrying it to the
+ * money box instead, and `ExpenseFormPage`'s reseed MERGING rather than
+ * replacing the draft map. A control swap alone would have left it.
  */
 function ChoiceControl({
   id,
@@ -318,14 +364,22 @@ function MoneyControl({
   id,
   field,
   value,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  /**
+   * The card's unsaved "Some for work" confirmation, or null when the share
+   * needs no companion save (`pendingConfirmDraft`).
+   */
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
   // Local text, decoupled from the parsed value, so a mid-typing state like
   // "12." doesn't get clobbered by round-tripping through a number.
@@ -357,12 +411,24 @@ function MoneyControl({
       }}
       onBlur={() => {
         if (!valid || field.questionId === null || parsedPence === null) return;
-        onSave({
+        const amount: AnswerDraft = {
           questionId: field.questionId,
           kind: "group_work_amount",
           merchantKey: keyFromQuestionId(field.questionId),
           workPence: parsedPence,
-        });
+        };
+        // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
+        // saved nothing on selection, because stored alone it reads back as
+        // ALL — so this blur is the first point at which either half can go in,
+        // and both go in ONE request. Without a pending confirmation (the
+        // accountancy fee box, gated on "both", or an amount re-edited after
+        // the share is already stored) nothing has changed: one answer, one
+        // POST.
+        if (pendingConfirm !== null) {
+          onSavePair(pendingConfirm, amount);
+          return;
+        }
+        onSave(amount);
       }}
     />
   );
@@ -589,14 +655,19 @@ function FieldRow({
   card,
   field,
   value,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   card: ExpenseCard;
   field: CardField;
   value: CardAnswerValue | null;
+  /** The card's unsaved "some" confirmation — only the money control uses it. */
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
 }) {
   const id = `${card.id}-${field.id}`;
 
@@ -620,8 +691,10 @@ function FieldRow({
           id={id}
           field={field}
           value={value}
+          pendingConfirm={pendingConfirm}
           onChange={onChange}
           onSave={onSave}
+          onSavePair={onSavePair}
         />
       );
       break;
@@ -705,12 +778,51 @@ function FieldRow({
   );
 }
 
-/** The primary confirm-style choice field on this card, if it has one (vehicle/phone don't). */
-function primaryChoiceValue(card: ExpenseCard): string | null {
-  const primary = card.fields.find(
-    (f) => f.control === "choice" && f.when === null,
+/**
+ * The primary confirm-style choice field on this card, if it has one
+ * (vehicle/phone don't). "Primary" is the ungated one — a `when` field is
+ * revealed BY a choice, never the choice itself.
+ */
+function primaryChoiceField(card: ExpenseCard): CardField | null {
+  return (
+    card.fields.find((f) => f.control === "choice" && f.when === null) ?? null
   );
+}
+
+/** That field's SAVED value — the server's answer, not the local draft. */
+function primaryChoiceValue(card: ExpenseCard): string | null {
+  const primary = primaryChoiceField(card);
   return primary?.answer?.kind === "choice" ? primary.answer.value : null;
+}
+
+/**
+ * The confirmation this card's money box must carry WITH it, or `null`.
+ *
+ * Non-null exactly when the primary choice's LOCAL draft is "some". That
+ * choice deliberately stores nothing on selection (see `choiceAnswerDraft`),
+ * because a lone `confirm{accepted:true}` reads back as ALL — so the amount's
+ * blur is the first moment either half is storable, and `onSavePair` puts both
+ * in one request.
+ *
+ * ⚠️ Reads the DRAFT map, never `field.answer`: the whole point is that the
+ * server has nothing for this key yet.
+ *
+ * A share ALREADY stored as "some" (confirmation and amount both on record)
+ * still matches, so re-editing the amount re-posts the identical confirmation.
+ * That is harmless rather than intended: `live_question_answers` is
+ * append-only and latest-wins per question id, so an unchanged value cannot
+ * change anything, and MoneyControl's blur already re-saves an unchanged
+ * amount the same way.
+ */
+function pendingConfirmDraft(
+  card: ExpenseCard,
+  values: ReadonlyMap<string, CardAnswerValue>,
+): AnswerDraft | null {
+  const primary = primaryChoiceField(card);
+  if (primary === null || primary.questionId === null) return null;
+  const draft = values.get(primary.id);
+  if (draft?.kind !== "choice" || draft.value !== "some") return null;
+  return confirmAnswerDraft(card, primary.questionId, draft.value);
 }
 
 /**
@@ -744,8 +856,13 @@ export function ExpenseCardView({
   values,
   onChange,
   onSave,
+  onSavePair,
 }: ExpenseCardViewProps) {
   const visible = visibleCardFields(card.fields, values);
+  // Computed once for the card, from the SAME draft map `visibleCardFields`
+  // reads — so the box the "some" draft reveals is the box that carries that
+  // draft's confirmation to the server.
+  const pendingConfirm = pendingConfirmDraft(card, values);
 
   return (
     <Card data-slot="expense-card" data-card-id={card.id}>
@@ -775,8 +892,10 @@ export function ExpenseCardView({
             card={card}
             field={field}
             value={values.get(field.id) ?? null}
+            pendingConfirm={pendingConfirm}
             onChange={(value) => onChange(field.id, value)}
             onSave={onSave}
+            onSavePair={onSavePair}
           />
         ))}
       </CardContent>
