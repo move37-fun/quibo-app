@@ -175,16 +175,39 @@ list as specified, and leave `personal_spend` alone in this piece of work — wi
 staleness net over an existing answer kind changes what already-stored answers mean, which
 is a separate decision with its own migration question. Record it as a known asymmetry.
 
-### 4.3 ⚠️ Answerable, never asked
+### 4.3 ⚠️ Answerable, never asked — and what that does NOT mean
 
-`buildQuestions` keeps skipping `never_allowable` (`questions.ts:251`). **Do not add a
-`Question` member for this kind.** If it entered the outstanding set, every subbie would be
-asked to confirm their own parking fines, the "things to check" count would grow, and
-Aaron's "stated, not negotiable" ruling would be inverted into an interrogation.
+**Do not add a `Question` member for `deny_list_correction`.** If it entered the outstanding
+set, every subbie would be asked to confirm their own parking fines, the "things to check"
+count would grow, and Aaron's "stated, not negotiable" ruling would be inverted into an
+interrogation.
 
 A card field whose `questionId` is never outstanding is an established pattern here:
 `works_from_home` and `additional_expenses` both work that way, and `answerScope` in the
 save route judges answerability from **field visibility**, never from outstandingness.
+
+⚠️ **NARROWED 10 Sep 2026, because as first written this constraint caused a Critical
+defect.** It said only that `buildQuestions` keeps skipping `never_allowable`
+(`questions.ts:251`), and that was read — reasonably — as "never touch that branch". The
+consequence: a rescued group reached `claimFrom` with no `apportionment:<key>` answer able to
+exist, because `questions.ts` `continue`s on the outcome *before* the `pushApportionment`
+that the `personal` rescue reaches. So a rescued `motor_and_fuel` or `phone_and_internet`
+group claimed its **full** total on box 20, private share never asked and never deducted —
+while the identical correction routed through `personal_spend` was apportioned. Two doors,
+one customer fact, two different tax outcomes, and every figure real enough to reconcile.
+
+The line runs between two different questions:
+
+- **Forbidden — "is this deny-listed cost claimable?"** An *unanswered* deny-list group must
+  produce **zero** questions. That is the whole of Aaron's ruling and it is unchanged.
+- **Required — "how much of this already-rescued cost was private?"** A group the customer
+  has affirmatively rescued with a non-null category gets exactly the same follow-ups —
+  attribution first, then apportionment — that every other rescued group gets. Withholding
+  them is not caution; it is an over-claim.
+
+So `buildQuestions`' `never_allowable` branch **does** fall through to the shared post-answer
+path once a correction with a non-null category exists. The `Question` union still gains
+nothing.
 
 ### 4.4 Informed, not a bigger-refund button
 
@@ -364,7 +387,8 @@ proposals (categorise_proposals + live parse)
   ├─ splitByScope ─────────────► inScope / stale
   │
   └─ buildExpenseForm
-       ├─ buildQuestions ──────► outstanding  (never_allowable still skipped — §4.3)
+       ├─ buildQuestions ──────► outstanding  (never_allowable asked only AFTER a
+       │                                       rescue, and never about the rule — §4.3)
        ├─ applyAnswers ────────► confirmed / excluded  (deny-list correction honoured — §4.2)
        ├─ effectiveCategory ───► presentation + claimCategory  (§3.4)
        └─ fieldsFor
