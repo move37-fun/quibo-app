@@ -80,6 +80,23 @@ import { runSecondCheck } from "@/lib/recompute/second-check";
 export const dynamic = "force-dynamic";
 
 /**
+ * The page shell, shared by all four branches so they cannot drift in width.
+ *
+ * ⚠️ WIDER THAN THE `max-w-lg` (512px) IT SHIPPED WITH, and the reason is the
+ * payment list rather than taste. An expanded card renders a five-column row —
+ * date, description, amount, category, "Statement" — of which the description
+ * is the only flexible column, so at 512px it wrapped character by character
+ * into an unreadable ribbon. Gabriel, 10 Sep 2026: *"we can't read the
+ * transaction's description, it reads as a column."*
+ *
+ * `max-w-3xl` (768px) gives the description real room while keeping the
+ * question copy inside a readable measure. ⛔ Do not narrow this back without
+ * also changing GroupLines' row layout — the two are load-bearing on each other.
+ */
+const PAGE_SHELL =
+  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+
+/**
  * Every `questionId` a `CardField` could write to, across every card
  * `buildExpenseForm` produced — "what the form CAN ask".
  *
@@ -367,7 +384,7 @@ export default async function QuestionsPage({
     // that state suppresses; the runner above it renders as normal.
     if (awaitingProcessing) {
       return (
-        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+        <main className={PAGE_SHELL}>
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           <CheckingNotice />
           {/* Offered even here: the case-level figures were answerable while the
@@ -446,7 +463,7 @@ export default async function QuestionsPage({
       // branch and passed in: the component never queries anything.
 
       return (
-        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+        <main className={PAGE_SHELL}>
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           {/* Wraps the summary so each confirmed payment can link to its source
               document — the same capability the question flow below gets. */}
@@ -491,7 +508,7 @@ export default async function QuestionsPage({
     }
 
     return (
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+      <main className={PAGE_SHELL}>
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
         <Card>
           <CardHeader>
@@ -527,7 +544,7 @@ export default async function QuestionsPage({
   const runnerQuestions = questions.filter((q) => !reachable.has(q.id));
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
+    <main className={PAGE_SHELL}>
       <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
       {/*
         ABOVE the cards while statements are still being processed: the questions
@@ -536,6 +553,23 @@ export default async function QuestionsPage({
         authorise control is withheld, and it lives on the all-answered branch above.
       */}
       {awaitingProcessing ? <CheckingNotice /> : null}
+      {/* WHICH CASE IS THIS? The page never said, and on 10 Sep 2026 an older
+          sign-in link opened an EMPTY case whose screen — the checking notice
+          beside one question — was indistinguishable from a failed parse. A
+          count and a date settle it in a glance.
+
+          ⛔ A COUNT AND A DATE ONLY: no filename, no storage path, no money. */}
+      {loaded.kind === "ready" ? (
+        <p className="text-muted-foreground text-sm">
+          From the {loaded.fileCount} statements you sent on{" "}
+          {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })}
+          .
+        </p>
+      ) : null}
       <StatementOpenerProvider
         leadId={selectedCase.leadId}
         batchId={sourceBatchId}

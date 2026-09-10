@@ -64,6 +64,9 @@ function batchRow(paths: (string | null)[] = ["a.pdf"]) {
   return {
     id: "batch-1",
     leadId: "lead-1",
+    // Carried through to the screen so it can NAME the case it is showing —
+    // a count and a date, never a filename or a path.
+    uploadedAt: "2026-09-01T10:00:00.000Z",
     files: paths.map((path, i) => ({
       name: `file-${i}`,
       type: "application/pdf",
@@ -143,6 +146,11 @@ describe("loadCaseProposals", () => {
       // stale id here would address a real document of theirs from a superseded
       // upload, with nothing on screen to reveal it.
       batchId: "batch-newest",
+      // How many documents these questions came from, and when they arrived.
+      // The screen renders both so an empty or stale case cannot be mistaken
+      // for a failed parse — which cost an hour on 10 Sep 2026.
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
     });
     // Newest batch id only — never the older one.
     expect(getBatch).toHaveBeenCalledWith("batch-newest");
@@ -527,6 +535,8 @@ describe("loadCaseProposals", () => {
       proposals: [],
       missingMerchantKeys: ["some-merchant"],
       batchId: "batch-1",
+      fileCount: 1,
+      uploadedAt: "2026-09-01T10:00:00.000Z",
     });
   });
 
