@@ -470,6 +470,51 @@ describe("applyAnswers", () => {
     expect(applied.excluded[0]?.reason).toContain("parking fine");
   });
 
+  it("asks the private-use share of a corrected deny-list group before claiming all of it", () => {
+    // ⚠️ THE OVER-CLAIM GUARD. `phone_and_internet` needs apportionment
+    // (config/expense-categories.ts: "around 10% is typical"), and a correction
+    // is an unrestricted category choice — so without the follow-up question a
+    // rescued group puts its WHOLE total on SA103S box 20 with the private
+    // share never asked for. Every figure would be real and it would reconcile.
+    const bill = proposal(
+      "bt payment on account",
+      { kind: "never_allowable", matched: "payment on account" },
+      60_000,
+    );
+    const correction: Answer = {
+      questionId: questionId("deny_list_correction", "bt payment on account"),
+      kind: "deny_list_correction",
+      category: "phone_and_internet",
+    };
+
+    const asked = applyWith([bill], [correction], actuals);
+    expect(
+      asked.outstanding.some(
+        (q) =>
+          q.kind === "apportionment" &&
+          q.group.merchantKey === "bt payment on account",
+      ),
+    ).toBe(true);
+
+    // Answered, the claim is REDUCED — asserted in pence, because the bucket
+    // alone cannot fail on a 100% claim.
+    const answered = applyWith(
+      [bill],
+      [
+        correction,
+        {
+          questionId: questionId("apportionment", "bt payment on account"),
+          kind: "apportionment",
+          privateUsePercent: 10,
+        },
+      ],
+      actuals,
+    );
+    expect(answered.confirmed).toHaveLength(1);
+    expect(answered.confirmed[0]?.claimablePence).toBe(54_000);
+    expect(answered.confirmed[0]?.basis?.privateUsePercent).toBe(10);
+  });
+
   it("refuses a deny-list correction to motor spend under a mileage claim", () => {
     // THE REASON THIS BRANCH SHARES THE `personal` BRANCH'S TAIL. A correction
     // is an ordinary claim from here on, so it must meet the same mileage
@@ -1020,6 +1065,43 @@ describe("applyAnswers with more than one vehicle", () => {
       applied.outstanding.some(
         (q) =>
           q.kind === "vehicle_attribution" && q.group.merchantKey === "shell",
+      ),
+    ).toBe(true);
+  });
+
+  it("asks which vehicle a corrected deny-list motor group belongs to", () => {
+    // ⚠️ THE THIRD-BUCKET GUARD for this branch. `motorDisposition` returns
+    // "unattributed" whenever the vehicles disagree on method and nothing names
+    // one, and `claimRescuedGroup` returns early on it — which is safe ONLY
+    // because the attribution question is asked. Skip that and the group is
+    // invisible in all three buckets with no reason given, the failure mode
+    // this module's own header exists to prevent.
+    const charge = proposal(
+      "tfl congestion charge penalty",
+      { kind: "never_allowable", matched: "congestion charge penalty" },
+      15_000,
+    );
+    const applied = applyAnswers(
+      [charge],
+      [
+        ...mixed,
+        {
+          questionId: questionId(
+            "deny_list_correction",
+            "tfl congestion charge penalty",
+          ),
+          kind: "deny_list_correction",
+          category: "motor_and_fuel",
+        },
+      ],
+    );
+    expect(applied.confirmed).toHaveLength(0);
+    expect(applied.excluded).toHaveLength(0);
+    expect(
+      applied.outstanding.some(
+        (q) =>
+          q.kind === "vehicle_attribution" &&
+          q.group.merchantKey === "tfl congestion charge penalty",
       ),
     ).toBe(true);
   });

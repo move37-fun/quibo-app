@@ -244,11 +244,64 @@ export function buildQuestions(
     });
   };
 
+  /**
+   * The follow-ups a group needs once the customer has named its category —
+   * shared by every branch that can reach one, so the three cannot drift.
+   *
+   * ⚠️ ORDER IS DELIBERATE: which vehicle BEFORE how much of it is private. If
+   * it turns out to be the mileage van the group is dropped whole, and the
+   * private-use question was friction on spend we never claim.
+   *
+   * `drop` and `unattributed` are the two motor dead ends, and they are not the
+   * same thing: `drop` is decided (apply.ts excludes it with a reason), while
+   * `unattributed` is a genuine question — and asking it is what stops
+   * apply.ts's matching early return leaving the group in NO bucket at all.
+   *
+   * Returns nothing; pushes into `questions`, or pushes nothing when the
+   * category needs no follow-up (seven of the nine).
+   */
+  const pushCategoryFollowUps = (
+    group: MerchantGroup,
+    category: ExpenseCategoryId,
+  ): void => {
+    if (category === "motor_and_fuel") {
+      const disposition = dispositionFor(group.merchantKey);
+      if (disposition === "drop") return; // excluded anyway
+      if (disposition === "unattributed") {
+        pushAttribution(group);
+        return;
+      }
+    }
+    pushApportionment(questions, answered, group, category);
+  };
+
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
 
-    // Regulated deny-list hits are stated elsewhere, never asked.
-    if (outcome.kind === "never_allowable") continue;
+    if (outcome.kind === "never_allowable") {
+      // ⚠️ NEVER ASKED WHETHER IT IS CLAIMABLE. Aaron's deny list is stated,
+      // not negotiable, and a subbie must not be interrogated about their own
+      // parking fines — so an UNCORRECTED group produces nothing at all, and
+      // there is no `deny_list_correction` member of the `Question` union for
+      // one to be asked through. The correction is answerable only from the
+      // group's own card.
+      //
+      // But once they have AFFIRMATIVELY corrected the match to a real
+      // category, that claim needs the same follow-ups as any other rescue.
+      // Skipping them is not neutral: `phone_and_internet` and
+      // `motor_and_fuel` both need a private-use share, so the group would put
+      // its WHOLE total on the return with nothing having asked for the private
+      // part — and a motor group on a mixed-method case would land in none of
+      // apply.ts's three buckets.
+      const category = effectiveCategory(
+        outcome,
+        decidingAnswer(proposal, byId),
+      );
+      // Uncorrected, or corrected to `null` — they agreed with us. Nothing to ask.
+      if (category === null) continue;
+      pushCategoryFollowUps(group, category);
+      continue;
+    }
 
     // A merchant the classifier read as private or household spending. Unlike
     // never_allowable — Aaron's deny list, which is stated and not negotiable —
@@ -273,15 +326,7 @@ export function buildQuestions(
         decidingAnswer(proposal, byId),
       );
       if (category === null) continue;
-      if (category === "motor_and_fuel") {
-        const disposition = dispositionFor(group.merchantKey);
-        if (disposition === "drop") continue;
-        if (disposition === "unattributed") {
-          pushAttribution(group);
-          continue;
-        }
-      }
-      pushApportionment(questions, answered, group, category);
+      pushCategoryFollowUps(group, category);
       continue;
     }
 
@@ -302,18 +347,7 @@ export function buildQuestions(
         decidingAnswer(proposal, byId),
       );
       if (category === null) continue; // "not a business cost" — nothing to ask
-      if (category === "motor_and_fuel") {
-        const disposition = dispositionFor(group.merchantKey);
-        if (disposition === "drop") continue; // excluded anyway
-        if (disposition === "unattributed") {
-          // Which vehicle comes BEFORE how much of it is private: if it turns
-          // out to be the mileage van the group is dropped whole, and the
-          // private-use question was friction on spend we never claim.
-          pushAttribution(group);
-          continue;
-        }
-      }
-      pushApportionment(questions, answered, group, category);
+      pushCategoryFollowUps(group, category);
       continue;
     }
 
