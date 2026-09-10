@@ -801,6 +801,36 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
 
     expect(await store.getBatch("batch-1")).toBeNull();
   });
+
+  it("returns the batch's server-stamped upload time", async () => {
+    // `resumeBatch` needs a reference time for "how long has nothing happened",
+    // and a batch with no claim rows — the kickoff-never-ran case — has no
+    // activity to measure from. This is the only other date the row carries.
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                id: "batch-1",
+                lead_id: "lead-1",
+                uploaded_at: "2026-09-09T10:00:00.000Z",
+                files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const store = new SupabaseBankStatementStore(client);
+
+    await expect(store.getBatch("batch-1")).resolves.toMatchObject({
+      id: "batch-1",
+      leadId: "lead-1",
+      uploadedAt: "2026-09-09T10:00:00.000Z",
+    });
+  });
 });
 
 /**
