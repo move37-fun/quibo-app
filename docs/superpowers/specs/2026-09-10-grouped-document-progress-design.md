@@ -133,7 +133,7 @@ a dead end.
 | Where credit-card statements are uploaded | **The token door too** — the card zone moves with the flow |
 | What happens at the end | **Sub-project C** — the question cards on the token surface |
 | When C goes live | **For the campaign** — the freeze is overridden, see below |
-| Whether authorise stays session-gated | ⛔ **OPEN** — the one unresolved decision, see P5 |
+| Whether authorise stays session-gated | **No — a one-time SMS code to the captured phone instead.** No session is minted, see P5 |
 
 ⛔ **Suppressing the banner on `/upload` would be a bug, not a shortcut.** The provider forces
 `bannerOpen` false wherever `suppressed` is true, and the justification on record is that
@@ -357,7 +357,29 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
 - **It ships live**, per the override above — no flag defaulting closed.
 - **It is the destination of P3's ending.** Once `categorised === "done"`, the screen offers
   "Review what we found" pointing at the token surface. That is the answer to "nothing happened".
-- ⛔ **AUTHORISE IS NOW CONTESTED, AND THIS IS THE ONE DECISION LEFT OPEN.** The token-scoped
+- ✅ **DECIDED 10 Sep 2026 (Gabriel): a one-time code to the captured phone, before authorise.**
+  The reasoning and the alternatives that were declined are kept below, because the decision only
+  makes sense with the risk it answers. Implementation notes:
+
+  - **Built on `sendSmsMessage`** ([lib/whatsapp/send.ts](../../../lib/whatsapp/send.ts)), which
+    already exists — so this is a code-and-verify layer over transport we ship, not a new
+    integration.
+  - ⛔ **SMS, NOT WhatsApp.** A WhatsApp OTP would need an approved template (a rejected name is
+    burned for 30 days) and would sit behind `whatsapp_opt_in` and the STOP suppression record —
+    so a subbie who once sent STOP could never pay. CLAUDE.md is explicit that **a WhatsApp
+    refusal must never block an SMS**, and this is exactly that case.
+  - ⛔ **THE CODE MUST NOT MINT A SUPABASE SESSION.** Using GoTrue's phone provider would issue
+    one, and a session is precisely what this whole design avoids — it reopens the case-adoption
+    path the token was chosen to sidestep. The code proves **possession for this token's payment
+    step**, nothing more, and grants no dashboard access.
+  - **Stored hashed, with an expiry and an attempt ceiling**, scoped to the lead. A plaintext code
+    in the database is a credential at rest for a step that authorises money.
+  - **Per-lead send throttle**, following the `leads.last_sign_in_link_sent_at` precedent from
+    PR #522 — widening who can trigger an outbound message widens who can burn spend.
+  - ⚠️ **Twilio numbers must be US1** (error 21663 is a From-number region mismatch), which the
+    existing number already satisfies. Do not provision a GB number for this.
+
+- ⛔ **THE DECISION THIS REPLACED, AND WHY IT WAS CONTESTED.** The token-scoped
   review spec drew its boundary here — *"exactly one sign-in remains, at the point money moves"* —
   and the end-to-end flow above puts **payment at step 7, on the token surface**. Both cannot
   stand. Stated rather than quietly resolved, because it is the only place in this design with a
@@ -382,9 +404,16 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
   payment, and `whatsapp_opt_in` / STOP suppression rules apply to the WhatsApp channel — a
   refusal there must never block an SMS.
 
-  **Alternatives, if the OTP is rejected:** keep the sign-in at authorise only (one email, at the
-  end, where intent is highest); or accept token-only payment as a deliberate, recorded risk
-  acceptance. ⚠️ The third option needs a named owner the way the gate override has one.
+  **Alternatives, declined 10 Sep 2026:** keeping the sign-in at authorise only (one email, at the
+  end, where intent is highest) — declined because it reintroduces the email round-trip the flow
+  exists to remove; and accepting token-only payment as a recorded risk acceptance — declined
+  because a forwarded link would reach money and a PDF full of identity with nothing standing in
+  the way.
+
+  ⚠️ **What the OTP does NOT solve.** It proves possession of the phone **at the moment of
+  payment**, so everything before step 7 — the uploaded statements, the merchant-level spending,
+  the answers — remains reachable by anyone holding the link. That is the accepted residual risk,
+  and it is the reason the 90-day TTL question below is now worth answering rather than carrying.
 
 ⚠️ **`account_prompt_shown` is still the denominator of the only surviving intent metric.** New
 copy with no CTA must not be wired to it. With the gate moving for the campaign, whether that
@@ -415,19 +444,20 @@ fraction inside a file does not exist.
 | P2 corrupts `assessBatchForGrouping` | Decide P2's shape in its own spec; a CIS statement has no balance chain and must never enter the chain check |
 | The gate override is later mistaken for an oversight | Recorded above with the date, the owner and the declined alternative |
 | The campaign measures a funnel nobody described | `signup-gate-position.md`'s pre-committed rule is superseded for C's window — say so before reading the batch |
+| **An undelivered SMS blocks payment outright** | The OTP sits at the one step where failure costs revenue directly. Needs a resend, a visible "wrong number?" route, and ops visibility on send failures — a silent Twilio error here reads to the subbie as a broken product at the moment they were about to pay |
+| The OTP quietly grows into a session | Asserted by test (P5). A session would reopen the case-adoption path the token design exists to avoid |
+| A mistyped phone at capture is discovered only at payment | The number is captured at step 2 and not used again until step 7. Consider proving it earlier, or offering a correction path that does not lose the case |
 
 ## Open decisions
 
-- ⛔ **Does authorise stay session-gated?** The one decision with a real loss either way. Payment
-  at step 7 on the token surface contradicts the boundary the token-scoped review spec drew.
-  Recommendation and alternatives in [P5](#p5--sub-project-c-live-for-the-campaign). **Needs an
-  answer before P5 is planned, not before P1 or P3.**
 - ⚠️ **P2's shape** — CIS run of its own, or batches extended. Needs a proper read of the lease and
   ceiling accounting before recommending. **Not decided here on purpose.**
 - ⚠️ **Does `/cookie-policy` gain a line** once P1 lands. Recommend factual addition, not a
   correction.
-- ⚠️ **Is 90 days still right** for a token that now also opens merchant-level spending — carried
-  forward, and sharpened by P5.
+- ⚠️ **Is 90 days still right** for a token that now opens merchant-level spending, and is the
+  entry point to payment? **Answer this rather than carry it again.** It has been deferred by two
+  specs; the OTP covers the money step but nothing before it, so the TTL is now the only control
+  on how long everything up to step 6 stays reachable from a forwarded link.
 - ⚠️ **Is `account_prompt_shown` still interpretable** once the gate moves for the campaign.
 
 ## Testing
@@ -436,11 +466,16 @@ fraction inside a file does not exist.
   asserted separately.
 - **P3:** three groups, correct counts, failed never counted; spinner on the claimed index only;
   expired claim shows none; no percentage.
-- **P4:** the link renders for a lead with a token and is absent without one; copy does not imply
-  signing in.
+- **P4:** capture with a token redirects to `/upload/<token>`; capture **without** one falls back
+  to the in-flow `cis` step and does not strand the subbie; the card zone renders on the token
+  door and the token route stores `cardFiles`; the by-token CIS submission stamps
+  `statements_received_at`, never `submitted_at`, and **does not spend the token**.
 - **P2:** per its own spec. At minimum, a CIS statement must never reach the balance-chain check.
 - **P5:** both ownership proofs on the answers route, including that a body-supplied lead id is
-  ignored in the token case; authorise still refuses without a session.
+  ignored in the token case. For the OTP: authorise **refuses without a verified code**; a
+  verified code **mints no Supabase session** (assert it, this is the invariant most likely to be
+  broken by a later "improvement"); the code is stored hashed; attempts are capped; the send is
+  throttled per lead; a WhatsApp STOP on that number **does not** block the SMS.
 - **End to end:** [docs/document-intake-test-plan.md](../../document-intake-test-plan.md) —
   A7/A7b already describe the list; add a case for a CIS group and one for the ending.
 
