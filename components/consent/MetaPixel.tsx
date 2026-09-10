@@ -16,10 +16,19 @@
  * persisted and the pixel simply doesn't load on the next page load
  * (reload-to-clear; no runtime teardown).
  *
- * There is deliberately NO route check here. The provider forces
- * `analyticsGranted` false on internal staff routes (lib/consent/routes.ts), so
- * this component is already correct on /admin — a second check would duplicate
- * the route list.
+ * There is deliberately NO route check here, and there are now TWO route lists
+ * feeding the one gate this component reads. The provider forces
+ * `analyticsGranted` false on internal staff routes AND on credential-bearing
+ * routes — `/upload`, `/estimate`, `/connect`, whose URL is itself a token
+ * (lib/consent/routes.ts). Both arrive through `analyticsGranted`, so this
+ * component is already correct on all of them; a check here would duplicate a
+ * list that is now longer and easier to get wrong.
+ *
+ * ⛔ THE SECOND LIST EXISTS BECAUSE OF WHAT THIS COMPONENT SENDS. PageView
+ * carries the FULL DOCUMENT URL, so on a tokenised route it was handing Meta a
+ * live 90-day credential to a subbie's own case — finding 15, 10 Sep 2026. The
+ * two lists suppress different things (the internal one also hides the banner)
+ * and must never be merged.
  *
  * THERE IS STILL NO RUNTIME TEARDOWN, and the honest version of that limit is:
  * on a soft navigation away from a public page `fbevents.js` stays resident, and

@@ -97,6 +97,49 @@ describe("CookieConsentProvider route gating", () => {
     });
   });
 
+  /**
+   * ⛔ FINDING 15. The Pixel reports the full document URL, and on these routes
+   * that URL IS a live credential — a 90-day link into the subbie's own case.
+   * It was on no suppression list at all.
+   */
+  it("withholds analytics on a credential-bearing route", () => {
+    mocks.pathname = "/upload/tok_abcdef";
+    expect(renderProbe()).toMatchObject({ analyticsGranted: false });
+  });
+
+  it("still offers the banner there, because the subbie IS the data subject", () => {
+    // THE ASYMMETRY IS THE FIX. Suppressing the banner is right for staff —
+    // "staff are not the data subjects" — and wrong for a customer looking at
+    // their own documents. `suppressed` stays FALSE so the banner renders and a
+    // choice can still be made and changed.
+    mocks.pathname = "/upload/tok_abcdef";
+    expect(renderProbe()).toMatchObject({
+      analyticsGranted: false,
+      suppressed: false,
+    });
+  });
+
+  it("covers the estimate and connect links, which carry tokens too", () => {
+    // /estimate is deliberately the SAME token as /upload, so covering only one
+    // would shut half a door; /connect carries the bank-feed link token.
+    mocks.pathname = "/estimate/tok_abcdef";
+    expect(renderProbe()).toMatchObject({ analyticsGranted: false });
+    cleanup();
+    mocks.pathname = "/connect/tok_abcdef";
+    expect(renderProbe()).toMatchObject({ analyticsGranted: false });
+  });
+
+  it("leaves the stored choice untouched on a credential-bearing route", () => {
+    // Derived, never destructive — the same rule the internal gate follows. A
+    // subbie who accepted analytics must still have analytics on the marketing
+    // pages after visiting their upload link.
+    mocks.pathname = "/upload/tok_abcdef";
+    renderProbe();
+    cleanup();
+    mocks.pathname = "/";
+    expect(renderProbe()).toMatchObject({ analyticsGranted: true });
+  });
+
   it("still reports a choice as decided on an internal route", () => {
     mocks.pathname = "/admin";
     // `decided` answers "has the user chosen", which the route doesn't change.

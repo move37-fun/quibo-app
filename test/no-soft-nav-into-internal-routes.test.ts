@@ -101,6 +101,39 @@ describe("no soft navigation from a public page into a suppressed route", () => 
     },
   );
 
+  /**
+   * ⛔ THE SAME MECHANISM, A SHARPER STAKE — finding 15.
+   *
+   * `CREDENTIAL_ROUTE_PREFIXES` (`/upload`, `/estimate`, `/connect`) makes the
+   * provider report `analyticsGranted: false`, exactly as the internal list
+   * does. And exactly as there, that gate stops OUR calls and nothing else: a
+   * resident `fbevents.js` carried across the boundary by a SOFT navigation can
+   * keep transmitting the current URL — which on these routes IS the
+   * credential, a 90-day link into the subbie's own case.
+   *
+   * ⚠️ THIS PASSES ON DAY ONE, AND THAT IS THE POINT. It is a RATCHET, not a
+   * bug fix: nothing links into a token route today, and the job of this test
+   * is to fail the day something does. P4 adds a post-capture redirect to
+   * `/upload/<token>` — it must be a DOCUMENT navigation
+   * (`window.location.assign`, or a server redirect), never `router.push` or
+   * `<Link>`, or it walks the pixel straight into the credential and silently
+   * undoes the fix this test guards.
+   */
+  it.each(CONSENT.CREDENTIAL_ROUTE_PREFIXES)(
+    "has no public <Link> pointing at %s",
+    (prefix) => {
+      const offenders = publicFiles.filter((file) =>
+        linkTags(readFileSync(file, "utf8")).some((tag) =>
+          tag.includes(`"${prefix}`),
+        ),
+      );
+
+      // Use a plain <a>, or redirect server-side. `<Link>` keeps the document —
+      // and the pixel — alive across the boundary.
+      expect(offenders).toEqual([]);
+    },
+  );
+
   it("still routes the navbar's signed-in account link at /login", () => {
     // The fix must not have been "point it somewhere public". Deciding the role
     // in the browser is what /login's server-side redirect exists to avoid, so
