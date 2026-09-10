@@ -24,8 +24,8 @@ Copied verbatim from the spec and the repo rules. **Every task's requirements im
 - **No "keep this tab open" warning and no decorative spinner-as-progress.** `kickOffStatementPipeline` is awaited *inside* the upload route and every later hop is a server-to-server POST, so closing the tab changes nothing. Such a warning would state a dependency that does not exist.
 - **No timeframe promise.** `CASE_RESPONSE_TIME` is `null` until Aaron sets one. Nothing added here may say how long anything takes.
 - **Retry covers DISPATCH GAPS, never a failed parse.** A file with a terminal outcome is never re-run. `nextStep` already encodes this and must not be modified.
-- **`AUTO_PIPELINE_ENABLED` gates every automatic dispatch.** Unset ⇒ false. The sweep route 404s when it is off, exactly as the step route does.
-- **`PIPELINE_TOKEN` unset ⇒ LOCKED, NOT OPEN.** Its own secret — never `LEAD_FORM_TOKEN` or `CIS_OPS_TOKEN`.
+- **`AUTO_PIPELINE_ENABLED` gates every automatic dispatch.** Unset ⇒ false. The sweep route 404s when it is off, exactly as the step route does. **Set on staging AND production as of #512 (10 Sep 2026)** — no longer staging-only.
+- **`PIPELINE_TOKEN` unset ⇒ LOCKED, NOT OPEN** on a route, and **⇒ a silent no-op** on a dispatch (`kickOffStatementPipeline`: `if (!base || !token) return;`). Its own secret — never `LEAD_FORM_TOKEN` or `CIS_OPS_TOKEN`. **Set on staging, NOT yet on production**, so "the flag is on" is not evidence the pipeline runs.
 - **Fail-closed reads.** A failed count is never zero-filled; `null` means "could not establish", and the caller must render nothing rather than a default. `loadCaseArtefacts`'s rule: *"a zeroed set renders as 'we're waiting for your documents', which to someone who uploaded last week reads as 'you have lost my bank statements'."*
 - **The pipeline modules never throw.** They run inside `ctx.waitUntil` with no request to fail cleanly. New functions in `lib/bank-statements/*` return values, never reject.
 - **Ceilings are plain constants, not env vars** — reviewable in a diff and asserted by unit test. Only on/off gates are env-driven.
@@ -666,6 +666,8 @@ The PR body must state: the reload asymmetry (`leadId` persisted, `uploadToken` 
 
 **One PR.** Depends on nothing. This is the phase that fixes the observed defect: batch `d9649dea` on staging, 9 Sep 2026 — **14 of 24 files parsed, every one reconciled, then silence.** Fourteen steps `succeeded`, zero claimed, nothing new. Not a cap (27 per batch, 3 batches per lead per day, 300 per day, against 14 steps in 1 batch) and not a parse failure. A dropped hop ends the run permanently, by design.
 
+⚠️ **This got more urgent on 10 Sep 2026, mid-plan.** #512 set `AUTO_PIPELINE_ENABLED` in **production**, so the unattended pipeline is one secret away from running for real customers — and the case with nobody watching is exactly the case A exists for. `PIPELINE_TOKEN` is not set there yet (that PR says so in terms), so nothing is dispatching in production today; **the moment it is set, a dropped hop there costs a real customer with no operator click behind them.** Task 8's `not_configured` guard exists because of that gap: see [open item 2](#open-items-for-a-human-before-or-during-execution).
+
 **What changes, and what does not.** `nextStep` is untouched: it already refuses to re-run a terminal file, and that refusal is the reason retry can be added at all. `advancePipeline` is untouched: it already checks the flag, the hop ceiling, the caps, expires stale leases, claims before transmitting and releases on every outcome. **A adds one function that decides whether to ask `advancePipeline` for another hop, and one scheduled caller for it.**
 
 ⚠️ **The cron mechanism the spec assumed is not available, and this is the plan's one deviation from it.** The spec says *"Cron backstop — ships WITH A, as its only caller."* A Cloudflare Cron Trigger needs a `scheduled()` handler on the Worker, and OpenNext generates `.open-next/worker.js` exporting **only** `fetch` (verified in `@opennextjs/cloudflare@1.20.4` at `dist/cli/templates/worker.js:15-16`; `wrangler.jsonc` declares no `triggers`/`crons`). That is the **same objection that rejected Cloudflare Queues** in `docs/superpowers/specs/2026-09-03-auto-parse-categorise-trigger-design.md` — *"a `queue()` handler, which means customising the worker entry OpenNext generates"*. A cron trigger declared without that handler fires into nothing and reports success, which is the exact class of silent failure this pipeline keeps warning about.
@@ -1105,7 +1107,12 @@ git commit -m "feat(bank-statements): carry a batch's upload time on BatchRow"
 - Produces:
 
 ```ts
-export type ResumeIdleReason = "disabled" | "in_flight" | "too_soon" | "nothing_to_do";
+export type ResumeIdleReason =
+  | "disabled"
+  | "not_configured"
+  | "in_flight"
+  | "too_soon"
+  | "nothing_to_do";
 export type ResumeBlockedReason =
   | "activity_unreadable"
   | "batch_missing"
@@ -1143,7 +1150,9 @@ vi.mock("./parsed-store", () => ({ getParsedStatementsForBatch: vi.fn() }));
 vi.mock("./proposal-store", () => ({ getProposalsForBatch: vi.fn() }));
 vi.mock("./store", () => ({ getBankStatementStore: vi.fn() }));
 vi.mock("@/lib/ops/notify", () => ({ notifyOpsPipelineStalled: vi.fn() }));
+vi.mock("@/lib/env", () => ({ readEnv: vi.fn() }));
 
+import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { readBatchClaimActivity } from "./pipeline-lease";
@@ -1161,6 +1170,7 @@ const mockParsed = vi.mocked(getParsedStatementsForBatch);
 const mockProposals = vi.mocked(getProposalsForBatch);
 const mockStore = vi.mocked(getBankStatementStore);
 const mockAlert = vi.mocked(notifyOpsPipelineStalled);
+const mockEnv = vi.mocked(readEnv);
 
 const quiet = () => new Date(Date.now() - PIPELINE_STALL_AFTER_MS - 1_000).toISOString();
 
@@ -1195,6 +1205,14 @@ const reconciledRow = (index: number) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Configured by default; the "not configured" test below overrides this.
+  mockEnv.mockImplementation((key) =>
+    key === "BASE_URL"
+      ? "https://staging.quibo.co.uk"
+      : key === "PIPELINE_TOKEN"
+        ? "tok"
+        : undefined,
+  );
   mockStore.mockReturnValue({
     getBatch: vi.fn().mockResolvedValue(batchWith()),
   } as unknown as ReturnType<typeof getBankStatementStore>);
@@ -1371,6 +1389,32 @@ describe("resumeBatch", () => {
     expect(mockDispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("claims no dispatch when PIPELINE_TOKEN is unset", async () => {
+    // THE STATE PRODUCTION IS IN TODAY (#512, 10 Sep 2026): the flag is on, the
+    // secret is not set. `dispatchNextHop` returns void either way, so without this
+    // branch the sweep would count resumes that never left and the watched list
+    // would tell a subbie we had picked their batch back up when we had not.
+    mockEnv.mockImplementation((key) =>
+      key === "BASE_URL" ? "https://quibo.co.uk" : undefined,
+    );
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "not_configured",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("claims no dispatch when BASE_URL is unset", async () => {
+    mockEnv.mockImplementation((key) => (key === "PIPELINE_TOKEN" ? "tok" : undefined));
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "not_configured",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
   it("does nothing when the activity read fails", async () => {
     mockActivity.mockResolvedValue(null);
 
@@ -1499,6 +1543,7 @@ import {
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
+import { readEnv } from "@/lib/env";
 import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
 import { summariseParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
@@ -1513,6 +1558,18 @@ import { getBankStatementStore } from "./store";
 export type ResumeIdleReason =
   /** AUTO_PIPELINE_ENABLED is off. */
   | "disabled"
+  /**
+   * BASE_URL or PIPELINE_TOKEN is unset, so a dispatch would be a silent no-op.
+   *
+   * ⚠️ NOT THE SAME AS `disabled`, and this distinction is live right now: as of
+   * 10 Sep 2026 production has AUTO_PIPELINE_ENABLED set and PIPELINE_TOKEN NOT
+   * yet set, which `kickOffStatementPipeline` degrades to the manual journey
+   * (`if (!base || !token) return;`). Without this branch a resume would return
+   * `dispatched` for a hop that never left, so the sweep would report `resumed`
+   * for nothing and the watched list would tell a subbie we had picked their batch
+   * back up when we had not.
+   */
+  | "not_configured"
   /** A step is claimed and inside its lease: the chain is alive. */
   | "in_flight"
   /** Something happened recently enough that a gap cannot be distinguished yet. */
@@ -1609,6 +1666,22 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // and a resumed chain that keeps stalling converges on the ceiling instead of
     // looping forever. Restarting at 0 would disarm the counter entirely.
     const hop = activity.rowCount;
+
+    // ⚠️ CHECKED HERE BECAUSE `dispatchNextHop` RETURNS VOID. With BASE_URL or
+    // PIPELINE_TOKEN unset it logs "not configured" and returns, which is the right
+    // behaviour (never an unauthenticated POST, never a guessed relative URL) but is
+    // indistinguishable from a successful dispatch to this caller. Reporting
+    // `dispatched` there would make the sweep count resumes that never left and make
+    // the watched list tell a subbie we had picked their batch back up when we had
+    // not. Reading the same two vars is duplication; claiming a dispatch that did not
+    // happen is a lie on a customer's screen.
+    //
+    // LIVE AS OF 10 SEP 2026: production has AUTO_PIPELINE_ENABLED set and
+    // PIPELINE_TOKEN still unset (#512), so this is the branch production takes today.
+    if (!readEnv("BASE_URL") || !readEnv("PIPELINE_TOKEN")) {
+      return { kind: "idle", reason: "not_configured" };
+    }
+
     // Awaited, and it alerts ops itself on a refused, unscheduled or thrown dispatch —
     // the three reasons that already exist. Nothing is added to that vocabulary here.
     await dispatchNextHop({ batchId, hop, leadId: batch.leadId });
@@ -1629,7 +1702,7 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run lib/bank-statements/pipeline-resume.test.ts`
-Expected: PASS (16 tests)
+Expected: PASS (18 tests)
 
 - [ ] **Step 5: Commit**
 
@@ -2177,7 +2250,9 @@ git commit -m "feat(pipeline): add the internal sweep route that resumes stalled
 - Consumes: `POST /api/internal/statement-pipeline/sweep` (Task 10).
 - Produces: a GitHub Actions schedule. Configuration: repository **variable** `PIPELINE_SWEEP_BASE_URL` and repository **secret** `PIPELINE_SWEEP_TOKEN`. **Either unset ⇒ the job logs why and exits 0**, matching every other gate in this codebase.
 
-**One host per run, deliberately.** `AUTO_PIPELINE_ENABLED` is set on staging and unset in production, and the two environments hold different `PIPELINE_TOKEN` values. A single variable/secret pair covers the one environment where automation is on; the route 404s where it is off, so pointing this at production before enablement would be a reported no-op rather than a failure. Widening to both environments is a second pair or a matrix, and is not worth building before production has automation at all.
+**One host per run, deliberately — and the right host is now a real question.** As of **#512, 10 Sep 2026**, `AUTO_PIPELINE_ENABLED` is set on **both** staging and production, but production's `PIPELINE_TOKEN` secret is **not yet set**, which that PR states plainly: the pipeline there is *"effectively manual until it is set"*, because `kickOffStatementPipeline` is `if (!base || !token) return;`. So the sweep route in production would answer `200` (the flag is on) while every resume it attempted returned `not_configured` — reported honestly by Task 8's guard rather than counted as a resume.
+
+**Point the sweep at staging until production's `PIPELINE_TOKEN` is set, then move it or add a second pair.** The two environments hold different token values, so one variable/secret pair can only cover one; the route's `404` behind the flag makes a mis-pointed sweep a reported no-op, and Task 8's `not_configured` makes a token-less environment a reported no-op too. Both directions fail safe, which is why a matrix is not worth building before there is a second configured environment to sweep.
 
 - [ ] **Step 1: Write the workflow**
 
@@ -3542,7 +3617,7 @@ Run against the spec with fresh eyes, per the writing-plans checklist.
 | A — retries dispatch gaps, never a failed parse | Task 8's header; enforced by delegating to the unmodified `nextStep` |
 | A — the three existing alert reasons keep alerting | Untouched; `dispatchNextHop` is called, not replaced |
 | A — a resume that finds nothing is a no-op, not an error | Task 8's `idle` outcomes, and the test that asserts no alert |
-| A — the six-case test table | Task 8 step 1, one test each, plus ten more |
+| A — the six-case test table | Task 8 step 1, one test each, plus twelve more |
 | A — check `OPS_ALERT_NUMBER` per environment | Task 11 step 3's doc note ⚠️ **see open item 1** |
 | B2 — polling read over `ParseFileView` | Task 13, projected rather than reused — see the deviation note below |
 | B2 — header carrying files read, transactions found, merchants grouped | Task 13's counts, Task 15's copy |
@@ -3555,6 +3630,8 @@ Run against the spec with fresh eyes, per the writing-plans checklist.
 | B2 — component tests over the four `ParseFileView` states | Task 15's "renders one row per file" test |
 | Disclosure: say AI reads these at the upload moment | Task 15's sub-line |
 | C — questions on the token surface | **Not in this plan.** See below |
+
+**One addition the spec could not have anticipated.** `ResumeOutcome` carries a `not_configured` idle reason, added after **#512 landed mid-plan** and set `AUTO_PIPELINE_ENABLED` in production without `PIPELINE_TOKEN`. `dispatchNextHop` returns `void` and degrades to a logged no-op when either var is missing, so without the guard `resumeBatch` would report `dispatched` for a hop that never left — the sweep counting resumes that did not happen, and the watched list telling a subbie we had picked their batch back up when we had not. **The guard exists so `restarted` and `resumed` can never overstate.**
 
 **Two deviations from the spec, both deliberate and both recorded where they bite:**
 
@@ -3580,6 +3657,6 @@ Run against the spec with fresh eyes, per the writing-plans checklist.
 ## Open items for a human, before or during execution
 
 1. ⚠️ **Is `OPS_ALERT_NUMBER` set on staging?** The spec flags it: unset, every `notifyOpsPipelineStalled` call is a silent no-op with a `console.error` as the only trace — including the new `resume_hop_ceiling`. Worth confirming before phase A ships, because the alert is how a batch beyond automatic help gets noticed at all. Check it the way the deployment doc describes, not by reading a status code.
-2. ⚠️ **Which environment should the sweep point at first?** Staging is the only one with `AUTO_PIPELINE_ENABLED` today, so `PIPELINE_SWEEP_BASE_URL` should be `https://staging.quibo.co.uk` until production enables automation — at which point it moves, or gains a second pair. The route 404s where the flag is off, so a mis-pointed sweep is a reported no-op rather than a failure.
+2. ⚠️ **Which environment should the sweep point at first?** **Staging** — set `PIPELINE_SWEEP_BASE_URL` to `https://staging.quibo.co.uk`. Production has had `AUTO_PIPELINE_ENABLED` since **#512 (10 Sep 2026)** but **not** `PIPELINE_TOKEN`, so its pipeline is still effectively manual and a sweep there would resume nothing. **Move the sweep to production in the same change that sets that secret** — from that moment the unattended pipeline is live for real customers with nobody watching, which is precisely the case phase A exists for. ⚠️ Set the secret in a **real terminal**: with no TTY `wrangler secret put` reads stdin, uploads an empty string and still prints success. **503 means empty, 403 means wrong.**
 3. ⚠️ **Does `/upload/[token]` draw its bank-statement section for a `used` token?** Task 16 needs the answer to gate the list consistently. A subbie who has already submitted their CIS identity reads as `used` to `resolveToken` and is exactly the person most likely to be watching.
 
