@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
   getBatch: vi.fn(),
+  readBatch: vi.fn(),
   countPipelineClaims: vi.fn(),
   claimPipelineStep: vi.fn(),
   finishPipelineStep: vi.fn(),
@@ -75,7 +76,10 @@ vi.mock("./pipeline-lease", async (importOriginal) => ({
 }));
 
 vi.mock("./store", () => ({
-  getBankStatementStore: () => ({ getBatch: h.getBatch }),
+  getBankStatementStore: () => ({
+    getBatch: h.getBatch,
+    readBatch: h.readBatch,
+  }),
 }));
 
 vi.mock("./parsed-store", () => ({
@@ -122,6 +126,7 @@ beforeEach(() => {
   for (const fn of [
     h.fetch,
     h.getBatch,
+    h.readBatch,
     h.countPipelineClaims,
     h.claimPipelineStep,
     h.finishPipelineStep,
@@ -148,17 +153,20 @@ beforeEach(() => {
     status: 202,
     json: async () => ({ ok: true, scheduled: true }),
   });
-  h.getBatch.mockResolvedValue({
-    id: BATCH,
-    leadId: LEAD,
-    files: [
-      {
-        name: "jan.pdf",
-        type: "application/pdf",
-        size: 10,
-        path: "l/1/jan.pdf",
-      },
-    ],
+  h.readBatch.mockResolvedValue({
+    kind: "found",
+    batch: {
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        {
+          name: "jan.pdf",
+          type: "application/pdf",
+          size: 10,
+          path: "l/1/jan.pdf",
+        },
+      ],
+    },
   });
   h.countPipelineClaims.mockResolvedValue({
     stepsForBatch: 0,
@@ -212,7 +220,7 @@ describe("advancePipeline — what it refuses to do", () => {
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
 
-    expect(h.getBatch).not.toHaveBeenCalled();
+    expect(h.readBatch).not.toHaveBeenCalled();
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
   });
@@ -282,10 +290,8 @@ describe("advancePipeline — what it refuses to do", () => {
     );
   });
 
-  it("stops when the batch cannot be read", async () => {
-    // getBatch returns null for BOTH "no such batch" and "the read failed", and
-    // neither is a state to transmit a document from.
-    h.getBatch.mockResolvedValue(null);
+  it("stops with batch_missing when there is genuinely no such batch", async () => {
+    h.readBatch.mockResolvedValue({ kind: "absent" });
 
     await advancePipeline({ batchId: BATCH, hop: 0 });
 
@@ -293,6 +299,31 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.claimPipelineStep).not.toHaveBeenCalled();
     expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "batch_missing" }),
+    );
+  });
+
+  it("stops with batch_unreadable, and the error, when the READ failed", async () => {
+    // ⚠️ THE DISTINCTION THIS WHOLE BRANCH EXISTS FOR. Five staging batches stopped
+    // here with a row that was present and readable throughout, and the alert said
+    // `batch_missing` — sending whoever read it looking for a deleted row. The two
+    // outcomes need different investigations, so they must not share a reason, and
+    // the underlying error has to travel with it: the Worker log that already holds
+    // it is gone in minutes and `wrangler tail` dropped these very invocations.
+    h.readBatch.mockResolvedValue({
+      kind: "unreadable",
+      error: "fetch failed",
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+
+    expect(h.countPipelineClaims).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.notifyOpsPipelineStalled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "batch_unreadable",
+        detail: "fetch failed",
+      }),
     );
   });
 
@@ -510,7 +541,9 @@ describe("advancePipeline — the lease and the hop", () => {
   });
 
   it("never rejects, even when a read throws before any claim", async () => {
-    h.getBatch.mockRejectedValue(new Error("supabase down"));
+    // readBatch's own contract is "never throws", so this is belt-and-braces on
+    // advancePipeline's outer catch rather than a reachable store behaviour.
+    h.readBatch.mockRejectedValue(new Error("supabase down"));
 
     await expect(
       advancePipeline({ batchId: BATCH, hop: 0 }),
