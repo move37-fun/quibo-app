@@ -904,6 +904,12 @@ In `lib/expense-form/copy.ts`, inside `FORM_COPY`:
     "This looked like personal or household spending, so we left it out.",
   cashWithdrawalPointer:
     "We've asked about this below, where you can tell us what the cash was spent on.",
+  // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
+  // It must NOT read as a refusal: the cost is being claimed, just not here, and
+  // a customer who reads "not counted" about a cost that IS counted will try to
+  // add it again. Say where it went.
+  claimedElsewhere:
+    "This is already included a different way — through the mileage rate or the working-from-home rate — so we've left it out here to avoid claiming it twice.",
 ```
 
 Add this to `copy.test.ts` — the placeholder is the contract with the call site, and a
@@ -965,6 +971,23 @@ In `lib/expense-form/fields.ts`, add `exclusionReason: ExclusionReason | null` t
         }),
       ];
     case "cash_withdrawal":
+      return [];
+    // ⚠️ ADDED DURING TASK 4's FIX ROUND — a sixth reason this plan was written
+    // without. An accepted (or unanswered) `proposed` group that `applyAnswers`
+    // excludes through a DOUBLE-CLAIM REFUSAL: the mileage lock already claiming
+    // this spend as part of a flat rate, or the use-of-home flat rate already
+    // covering it. Before it existed such a card was stamped
+    // `exclusionReason: null`, which the field's own doc defines as *claimable* —
+    // so the card read as claimable while its status said excluded, and any
+    // renderer keyed on the reason showed it no explanation at all.
+    //
+    // NO CONTROL, and that is the point: unlike every other reason here, there
+    // is nothing for the customer to correct. The cost is not disallowed and was
+    // not misread — it is genuinely claimed, by a different mechanism. Offering
+    // a category picker would invite them to claim it twice. The card needs a
+    // truthful sentence and nothing else, and "this is already claimed a
+    // different way" is a different sentence from "you declined this".
+    case "claimed_elsewhere":
       return [];
     case "place_unknown":
       return [
