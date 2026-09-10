@@ -297,6 +297,27 @@ const DVLA_PROPOSAL: Proposal = asProposal({
   outcome: { kind: "never_allowable", matched: "parking fine" },
 });
 
+// A classifier `personal` call on a mobile direct debit — the ordinary case
+// the BLOCKING round-2 finding names: rescued into `phone_and_internet`
+// (needs apportionment), it must still be answerable from the runner's
+// `apportionment` question even though no card field exists for it yet.
+const EE_MOBILE_GROUP = {
+  merchantKey: "ee mobile",
+  exampleDescription: "EE MOBILE",
+  totalPence: 3_600,
+  lines: [
+    { date: "2025-05-01", description: "EE MOBILE", moneyOutPence: 3_600 },
+  ],
+};
+const EE_MOBILE_PROPOSAL: Proposal = asProposal({
+  group: EE_MOBILE_GROUP,
+  outcome: {
+    kind: "personal",
+    confidence: "high",
+    reason: "Looks like a personal mobile contract.",
+  },
+});
+
 const VODAFONE_GROUP = {
   merchantKey: "vodafone",
   exampleDescription: "VODAFONE",
@@ -1366,6 +1387,51 @@ describe("the visibility refusal", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("not_answerable");
     expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
+  // ⚠️ THE BLOCKING FIX (fix round 2). A `personal`/`unplaceable`/
+  // `never_allowable` group rescued into `phone_and_internet` — which
+  // `needsCustomerApportionment` — gets a real card with `fields: []` (no
+  // `proposed` outcome behind it, so no `confirm_batch`/`confirm_group`
+  // choice field to hang an apportionment field on), AND an outstanding
+  // `apportionment:<key>` question (`pushApportionment`,
+  // lib/live-questions/questions.ts, fired by `pushCategoryFollowUps` for
+  // EVERY branch that can produce a claim, not only `proposed`). The
+  // question is answerable from no OTHER surface, so refusing it here would
+  // strand the customer — this is the exact scenario the merchant-key-only
+  // check from fix round 1 could not distinguish from a genuinely unasked
+  // one, and it is the ordinary case for an AI `personal` call on a mobile
+  // or broadband line, not a corner.
+  it("accepts an apportionment for a rescued group whose follow-up question is still outstanding", async () => {
+    state.proposals = [EE_MOBILE_PROPOSAL];
+    const rescued = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "personal_spend:ee mobile",
+          kind: "personal_spend",
+          category: "phone_and_internet",
+        },
+      }),
+    );
+    expect(rescued.status).toBe(201);
+
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "apportionment:ee mobile",
+          kind: "apportionment",
+          privateUsePercent: 10,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ answer: Answer }];
+    expect(saved.answer).toMatchObject({
+      kind: "apportionment",
+      privateUsePercent: 10,
+    });
   });
 
   it("accepts a work amount for a high-confidence group confirmed under confirm_batch", async () => {

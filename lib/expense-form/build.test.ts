@@ -7,6 +7,7 @@ import {
   type Proposal,
 } from "@/lib/expense-categorise/types";
 import { applyAnswers } from "@/lib/live-questions/apply";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 import { splitByScope } from "./answer-scope";
@@ -233,6 +234,38 @@ describe("buildExpenseForm", () => {
     ).toBeNull();
   });
 
+  // ⚠️ THE REACHABLE "if (effective === null) continue" CASE, VERIFIED, NOT
+  // MERELY REASONED ABOUT. `isValidAnswer` (app/api/dashboard/answers/
+  // route.ts) never cross-checks that a stored answer's `kind` matches what
+  // its `questionId` prefix implies, so a row can exist whose `questionId`
+  // is a merchant's real confirm id but whose `kind` is a DIFFERENT
+  // question's shape entirely. `decidingAnswer` looks the row up by
+  // questionId alone and hands it to `effectiveCategory`, which reads the
+  // mismatched `kind` and returns null; `buildQuestions` separately marks
+  // the SAME questionId "answered" (it only checks the id string), so the
+  // group is neither claimable, excluded, NOR outstanding — before this fix
+  // it vanished from every surface at once. The fix falls back to the raw
+  // PROPOSED category and builds the ordinary card anyway: visibly wrong
+  // (nothing here looks confirmed) but recoverable, because a fresh,
+  // well-formed answer at this same questionId supersedes the malformed row.
+  it("still builds a card when a stored answer's kind does not match its own questionId, rather than vanishing", () => {
+    const mismatched: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "personal_spend",
+      category: null,
+    };
+    const form = buildExpenseForm({
+      proposals: [proposal("screwfix", "materials", 50_000)],
+      answers: [mismatched],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((c) => c.id === "screwfix");
+    expect(card).toBeDefined();
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.claimCategory).toBe("materials");
+    expect(card?.exclusionReason).toBeNull();
+  });
+
   // ⚠️ THE CASE THE THREE-WAY CONDITION MUST NOT DROP. `personal_spend` is a
   // real `Question` the still-mounted runner already asks (independent of
   // Task 5's card fields), so a customer can RESCUE a `personal` call today.
@@ -422,6 +455,119 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "energyco");
     expect(card?.status).toBe("excluded");
     expect(card?.exclusionReason).toBe("claimed_elsewhere");
+  });
+
+  // ⚠️ ROUND 1'S RULING WAS UNIVERSAL, NOT JUST THE PER-MERCHANT CARD. A
+  // single rostered vehicle on MILEAGE makes `motorDisposition` "drop" for
+  // every motor group, so `applyAnswers` excludes all of them and
+  // `cardStatusFor` falls the vehicle card through to `status: "excluded"`
+  // with nothing outstanding and nothing confirmed — the SAME
+  // `claimed_elsewhere` cause as the energyco case above, computed fresh at
+  // the vehicle-card site (the loop's own `reason` local is per-MERCHANT and
+  // is never consulted for a motor group, which never reaches the ordinary
+  // per-merchant push at all).
+  it("gives the vehicle card a real reason too when a mileage lock excludes it, never null alongside excluded", () => {
+    const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 18_600)],
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [VAN],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "mileage",
+          businessMiles: 8_000,
+        },
+      ],
+      knownVehicles: [VAN],
+      taxYear: TAX_YEAR,
+    });
+    const vehicle = form.cards.find(
+      (c) => c.presentationCategory === "vehicle",
+    );
+    expect(vehicle?.status).toBe("excluded");
+    expect(vehicle?.exclusionReason).toBe("claimed_elsewhere");
+  });
+
+  // ⚠️ THE INVARIANT PIN. One test combining every excluded-producing case at
+  // once — declined, never_allowable, an unrescued personal call, an
+  // unrescued unplaceable merchant, a double-claim refusal, AND the vehicle
+  // card under a mileage lock — asserting that NO card anywhere in the
+  // output ever carries `status: "excluded"` alongside `exclusionReason:
+  // null`. That combination reads as claimable to any renderer keyed on the
+  // reason. This single test would have caught BOTH the per-merchant-card
+  // gap (fix round 1) and the vehicle-card gap (fix round 2) at once, which
+  // is worth more than either individual regression test above.
+  it("never lets any card carry status excluded with exclusionReason null", () => {
+    const VAN: Vehicle = { id: "veh-van", label: "White Transit", kind: "van" };
+    const form = buildExpenseForm({
+      proposals: [
+        proposal("screwfix", "materials", 50_000), // declined below
+        {
+          group: group("dvla", 60_00),
+          outcome: { kind: "never_allowable", matched: "parking fine" },
+        },
+        {
+          group: group("tesco", 40_00),
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Looks like household spending.",
+          },
+        },
+        {
+          group: group("cashpoint", 20_00),
+          outcome: {
+            kind: "unplaceable",
+            reason: "Cannot tell what this merchant sells.",
+          },
+        },
+        proposal("energyco", "use_of_home", 30_00), // double-claim refused
+        proposal("shell", "motor_and_fuel", 18_600), // dropped by the mileage lock
+      ] as Proposal[],
+      answers: [
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "materials",
+        },
+        {
+          questionId: "confirm_batch:energyco",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "use_of_home",
+        },
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [VAN],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "mileage",
+          businessMiles: 8_000,
+        },
+      ],
+      knownVehicles: [VAN],
+      taxYear: TAX_YEAR,
+    });
+
+    const excludedCards = form.cards.filter((c) => c.status === "excluded");
+    // A non-trivial check: the invariant below would pass vacuously on an
+    // empty list, so first prove the fixture actually produced excluded
+    // cards to check it against — one for each of the six cases above.
+    expect(excludedCards).toHaveLength(6);
+    for (const card of excludedCards) {
+      expect(card.exclusionReason).not.toBeNull();
+    }
   });
 
   it("aggregates every motor group onto one vehicle card", () => {

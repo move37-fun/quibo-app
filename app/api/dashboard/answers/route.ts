@@ -86,6 +86,7 @@ import {
 } from "@/lib/live-questions/method-lock";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { promoteLeadArtefacts } from "@/lib/live-questions/promote";
+import { buildQuestions } from "@/lib/live-questions/questions";
 import {
   getLiveQuestionStore,
   type SaveAnswerInput,
@@ -93,6 +94,7 @@ import {
 import type {
   Answer,
   ApportionmentWorkUseDraft,
+  Question,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
 
@@ -513,15 +515,27 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * ⚠️ NOR ARE `group_work_amount` AND `apportionment` — a miss for either of
  * THESE is handled specially by `answerScope`, below, rather than folded
  * into the generic allow-on-miss above. Both are gated by a PRIOR
- * confirm/rescue field's visibility, so unlike `place_unknown` etc. they
- * genuinely can be answerable for one merchant and not another — and a miss
- * for them can mean "a card exists for this merchant but currently carries
- * no fields at all" (an `excludedCard`, or a rescued merchant on the
- * ordinary path — both pass `fields: []`, lib/expense-form/build.ts) rather
- * than "this form never renders this kind". Folding that into a blanket
- * allow let a work amount or an apportionment past a `never_allowable`,
- * `personal`, `unplaceable` or rescued merchant with 201, with no confirm or
- * rescue field ever having granted it visibility.
+ * confirm/rescue field OR question, so unlike `place_unknown` etc. they
+ * genuinely can be answerable for one merchant and not another, by TWO
+ * separate tests that must BOTH hold before refusing:
+ *
+ *  1. A card genuinely exists under this merchant's key — never true when
+ *     `proposals` degraded to `[]` (a read outage; see the caller's own
+ *     comment on that) or the merchant is simply unknown to this case, which
+ *     must stay a silent allow exactly as it always has, rather than a
+ *     visibility rule blocking a save this route has no data to judge.
+ *  2. The question is not currently OUTSTANDING — the SAME legitimacy
+ *     signal `answerScope` already applies to card fields via
+ *     `visibleCardFields`, and the one that matters for a
+ *     `personal`/`unplaceable`/`never_allowable` group the customer has
+ *     RESCUED into a category that needs apportioning: `pushApportionment`
+ *     (lib/live-questions/questions.ts) asks exactly that
+ *     `apportionment:<key>` question through the still-mounted runner,
+ *     ahead of any card ever carrying a field for it. A "does a card exist"
+ *     test ALONE cannot see this — the card exists (with `fields: []`) at
+ *     the same time the runner is legitimately asking — so refusing on that
+ *     alone stranded the customer with the question answerable from NO
+ *     surface at all.
  */
 function findFieldCard(
   form: ExpenseForm,
@@ -540,10 +554,8 @@ function findFieldCard(
  * `merchantKey`; `apportionment`'s only lives in its `questionId` suffix
  * (`apportionment:<key>`, `lib/live-questions/types.ts` `questionId()`).
  *
- * Used by `answerScope` alone, to tell "no card carries this questionId
- * because this kind is never rendered" apart from "a card exists for this
- * merchant, but it currently carries no fields at all" — see the warning on
- * `findFieldCard` above for why only these two kinds need it.
+ * Used by `answerScope` alone — see the warning on `findFieldCard` above for
+ * why only these two kinds need this check at all.
  */
 function groupScopedMerchantKey(answer: Answer): string | null {
   if (answer.kind === "group_work_amount") return answer.merchantKey;
@@ -595,9 +607,17 @@ function priorFromCard(
  *
  * Also enforces the money bounds `isValidAnswer` cannot: a shape check has no
  * visibility into the group total.
+ *
+ * `outstanding` is `buildQuestions` run over the SAME `(proposals, answers,
+ * locks, knownVehicles)` the caller built `form` from (BEFORE `answer` is
+ * folded in — unlike `form`, this is the state the runner rendered this
+ * question against). It is the legitimacy test for a `group_work_amount`/
+ * `apportionment` miss below: see that branch's comment for why a "does a
+ * card exist" proxy is wrong.
  */
 function answerScope(
   form: ExpenseForm,
+  outstanding: readonly Question[],
   answer: Answer,
 ):
   | {
@@ -618,15 +638,16 @@ function answerScope(
   const found = findFieldCard(form, answer.questionId);
   if (!found) {
     // ⚠️ NOT a blanket allow for `group_work_amount`/`apportionment` — see
-    // `findFieldCard`'s doc. A merchant CARD existing with no matching field
-    // means this group's spend has no live confirm/rescue field to have
-    // granted either of these two visibility right now — an `excludedCard`
-    // (never_allowable/personal/unplaceable), or a rescued merchant on the
-    // ordinary path, both of which carry `fields: []` — so refuse rather
-    // than silently persisting a work amount or an apportionment nothing
-    // actually revealed.
+    // `findFieldCard`'s doc for the two tests, BOTH required, before
+    // refusing. `merchantKey` is null for every other kind, so this whole
+    // block is a no-op for them — they keep the generic allow below.
     const merchantKey = groupScopedMerchantKey(answer);
-    if (merchantKey !== null && form.cards.some((c) => c.id === merchantKey)) {
+    const cardExists =
+      merchantKey !== null && form.cards.some((c) => c.id === merchantKey);
+    const stillOutstanding = outstanding.some(
+      (q) => q.id === answer.questionId,
+    );
+    if (cardExists && !stillOutstanding) {
       return { ok: false };
     }
     return { ok: true, scope: null };
@@ -988,15 +1009,27 @@ export async function POST(request: Request) {
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
   const proposalsResult = await loadCaseProposals(leadId);
+  const proposals =
+    proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
   const form = buildExpenseForm({
-    proposals:
-      proposalsResult.kind === "ready" ? proposalsResult.proposals : [],
+    proposals,
     answers: [...storedAnswers, answer],
     locks: existingLocks,
     knownVehicles: ownedVehicles,
     taxYear,
   });
-  const answerability = answerScope(form, answer);
+  // ⚠️ `storedAnswers` ALONE, NOT `[...storedAnswers, answer]` — the PRE-save
+  // outstanding set, matching what the runner actually rendered this
+  // question against. Folding `answer` in first would mark its own
+  // questionId answered and remove it from `outstanding`, making every
+  // legitimate `apportionment` answer read as illegitimate.
+  const outstanding = buildQuestions(
+    proposals,
+    storedAnswers,
+    existingLocks,
+    ownedVehicles,
+  );
+  const answerability = answerScope(form, outstanding, answer);
   if (!answerability.ok) {
     return NextResponse.json({ error: "not_answerable" }, { status: 400 });
   }

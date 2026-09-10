@@ -424,9 +424,33 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       cards.push(excludedCard(p, reason));
       continue;
     }
-    if (effective === null) continue; // nothing claimable and no reason: leave it out entirely
 
-    const claimCategory = effective;
+    // ⚠️ REACHABLE, not a defensive no-op — verified, not merely reasoned
+    // about (see build.test.ts's regression test). `decidingAnswer` looks up
+    // whatever row sits at the exact confirm questionId, REGARDLESS of that
+    // row's own `kind` — `isValidAnswer` (app/api/dashboard/answers/route.ts)
+    // never cross-checks that a stored answer's `kind` matches what its
+    // `questionId` prefix implies. A row like `{questionId:
+    // "confirm_batch:tesco", kind: "personal_spend", category: null}` reads
+    // back as `effective === null` here (the mismatched `kind` satisfies
+    // `personal_spend`'s branch in `effectiveCategory`, returning its
+    // `category: null`) while ALSO satisfying `buildQuestions`'
+    // `answered.has(id)` check — using the SAME questionId string — so the
+    // group is not outstanding either. `effective === null` with
+    // `reason === null` (i.e. reaching this point at all) is ONLY possible
+    // for a `proposed` outcome: the other three kinds' `exclusionReasonFor`
+    // branches are unconditional on the outcome kind alone, so any of them
+    // reaching `effective === null` was already intercepted by the branch
+    // above. Falling back to the RAW proposed category (never the
+    // untrustworthy answer) rebuilds the ordinary ready-to-answer card
+    // `cardStatusFor` would show for a genuinely unanswered group — visibly
+    // wrong (nothing about it looks confirmed), and RECOVERABLE the moment a
+    // fresh, well-formed answer supersedes the malformed row at this exact
+    // questionId (`listAnswers` is latest-wins). A silently absent card is
+    // not recoverable at all — the customer cannot fix what they cannot see.
+    const claimCategory =
+      effective ?? (p.outcome.kind === "proposed" ? p.outcome.category : null);
+    if (claimCategory === null) continue; // truly nothing to build a card from
     // ⚠️ SELECTED ON `effective`, NEVER RE-DERIVED FROM `p.outcome.category`
     // below — `motorGroups` (declared above the loop) is the vehicle block's
     // own input, so a `personal`/`unplaceable`/`never_allowable` group the
@@ -596,10 +620,20 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       statementTotalPence: total,
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
-      // A vehicle card is never one of the `excludedCard` cards — either it
-      // is claimable (possibly held) or nothing motor-related exists at all,
-      // in which case this card is never pushed.
-      exclusionReason: null,
+      // ⚠️ NOT "always null" — a vehicle card never goes through the
+      // `excludedCard` HELPER, but it can still land on `status: "excluded"`:
+      // a single rostered vehicle on MILEAGE makes every motor group's
+      // `motorDisposition` "drop", so `applyAnswers` excludes all of them
+      // (`refusalBeforeAsking`) and `cardStatusFor` falls through to
+      // "excluded" with nothing outstanding and nothing confirmed. That is
+      // the ONLY way this card reaches "excluded" — a dropped motor group's
+      // confirm question is never even asked (`buildQuestions`'
+      // `if (motorDisposed === "drop") continue;`), so there is no path to a
+      // motor-group DECLINE here the way an ordinary merchant card has one —
+      // so `claimed_elsewhere` is always correct whenever the status is
+      // "excluded", never merely one candidate reason among several.
+      exclusionReason:
+        status.status === "excluded" ? "claimed_elsewhere" : null,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:
