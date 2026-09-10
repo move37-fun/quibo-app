@@ -620,11 +620,26 @@ Replace the block at `lib/live-questions/apply.ts:269`:
         category === "motor_and_fuel"
           ? dispositionFor(group.merchantKey)
           : "claim";
+      // ⚠️ `"unattributed"` is the ONLY disposition that returns early here, and
+      // it is safe ONLY because `buildQuestions` pushes the attribution question
+      // for a rescued group — "neither bucket" then means "outstanding", not
+      // "vanished". A `"drop"` must NOT return early: route it through the shared
+      // tail, where `refusalBeforeAsking` turns it into an exclusion carrying
+      // "Excluded: mileage was claimed instead." An early `continue` there leaves
+      // the group in no bucket at all, off the customer's screen with no reason.
       if (disposition === "unattributed") continue;
-      if (disposition === "drop") continue;
-      // …then fall into whatever the `personal` branch does to mint the claim.
+      // …then fall into the shared tail the `personal` branch uses to mint the claim.
     }
 ```
+
+⚠️ **This fence was itself the source of a Critical defect and has been corrected in
+place.** As first written it carried `if (disposition === "drop") continue;` on the line
+after the `"unattributed"` check, and it was pasted verbatim — which stranded a corrected
+motor group in neither `confirmed` nor `excluded`. The line is gone rather than merely
+annotated, because a fence in a plan is an instruction to paste, not a historical record:
+prose beside it does not survive an implementer extracting the block. What the removed
+line said, and why it was wrong, is kept in this note and in the shipped comments at
+`lib/live-questions/apply.ts` and `lib/live-questions/types.ts`.
 
 ⚠️ **Do not hand-roll the claim minting.** Read the `personal` branch immediately
 below (its `refusal`/`pushClaim` tail) and route the corrected group through the same
