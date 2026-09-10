@@ -447,8 +447,67 @@ pressed, and a tester reasonably read that as broken. **P5 owns the fix**, becau
 the page somewhere to go: once a case is complete the primary action should carry the subbie on to
 authorise rather than silently re-fetch. ⛔ **Do not "fix" it by relabelling.**
 
-⛔ **THE QUESTIONS ARE GATED AND THE GATING IS INVISIBLE.** Found live, 10 Sep 2026, and it cost
-an hour of debugging a system that was working correctly.
+⛔ **THE "STILL BEING CHECKED" BUCKET HIDES EVERY QUESTION THE SUBBIE HAS TO ANSWER.**
+Found live, 10 Sep 2026, from a DOM dump of a real case. **This is the highest-conversion-impact
+defect in this document.**
+
+`components/dashboard/ExpenseFormPage.tsx`:
+
+```ts
+const HELD_STATUSES: ReadonlySet<CardStatus> = new Set([
+  "needs_answer",
+  "needs_review",
+]);
+```
+
+`needs_answer` means *the customer must answer this*. Those cards are filed under a heading that
+says **"Still being checked"**, with helper text **"We've found these but can't include them yet.
+They're not in the total above."** Both sentences describe **our** processing state. The screen
+therefore tells the subbie to wait for something that is waiting for **them**.
+
+**The observed case:** 19 proposals → **11 cards in the held bucket** (Tools & materials ×4,
+Overnight stay ×3, Accountant, Phone, Boots & clothing, Vehicle costs), 4 excluded, **nothing
+ready**, total **£0.00**. The only open card was the optional `additional_expenses`. The tester
+concluded the parse had failed; it had completed perfectly.
+
+⚠️ **The cards ARE answerable** — each held row renders a full, interactive `ExpenseCardView`
+inside its `CollapsibleContent`, identical to an open card. They are merely **collapsed behind
+copy that says not to bother**. So this is a copy-and-affordance defect, not a logic one, and the
+fix is correspondingly cheap.
+
+⛔ **AND THE ROWS DO NOT LOOK CLICKABLE.** Gabriel, 10 Sep 2026: *"These rows need to have hovered
+states, active states, etc. I didn't even know they could be clicked!"* The DOM confirms it — the
+trigger is a bare button carrying only layout classes:
+
+```html
+<button type="button" data-slot="collapsible-trigger"
+  class="flex w-full items-center justify-between gap-4 text-left text-sm">
+```
+
+No hover background, no `cursor-pointer`, no `focus-visible` ring, no chevron, no rotation on
+open. The **excluded** collapsible directly beneath it at least carries `underline
+underline-offset-4`, so the one bucket that genuinely needs no action looks more interactive than
+the eleven that do.
+
+**P5 owns it. Minimum bar:**
+- **Affordance:** hover and active background, `cursor-pointer`, a visible `focus-visible` ring,
+  and a chevron that rotates on expand. Keyboard and pointer users both get a signal.
+- **Copy:** cards that are `needs_answer` must read as *yours to answer* — a heading separate from
+  the genuinely-held `needs_review`, and a count (*"3 things to check"*).
+- **Default state:** `needs_answer` rows open rather than collapsed. Discoverability should not
+  depend on curiosity.
+- ⛔ **Do not merge the two statuses to solve it.** `needs_review` really is ours, and
+  `heldTotalPence` sums over both by Rich's §6 design — merging them would put a customer
+  obligation and an internal hold under one word again, which is the bug.
+
+⚠️ **Related, same surface: the runner renders nothing here.** `runnerQuestions` filters out every
+question any card *could* ask (`reachableQuestionIds` walks all cards, held ones included), so with
+every card held, the remainder is empty and `LiveQuestionsFlow` is not rendered at all. That is
+correct — the cards do cover them — but it means the held bucket is the **only** route to those
+questions, which is what makes the copy defect above total rather than partial.
+
+⛔ **A gating question can also stand alone, and that is separate.** `buildQuestions` takes an
+early return when there is motor spend and no vehicle roster:
 
 `buildQuestions` ([lib/live-questions/questions.ts](../../../lib/live-questions/questions.ts))
 takes an **early return** when there is motor spend and no vehicle roster:
