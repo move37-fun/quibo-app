@@ -2112,6 +2112,22 @@ helper over a form, exporting costs nothing, and asserting through rendered outp
 the property far less directly. Do **not** duplicate the function in the test, which
 would assert nothing about the real one.
 
+- [ ] **Step 3b: Fix the rule-file counts this branch made stale**
+
+`.claude/rules/expense-pipeline.md` states that `QuestionKind`/`Answer` have 24 members with
+`Question` covering 22. Task 3 added `deny_list_correction` to `QuestionKind` and `Answer`
+but deliberately **not** to `Question`, so the true figures moved — and later tasks may move
+them again.
+
+⚠️ **Re-count from the source; do not trust any number written in this plan or the ledger.**
+Read the three unions in `lib/live-questions/types.ts` and count them. The surrounding
+warning in that rule file is still correct and gains a third kind — check whether it names
+the kinds individually, and if so add this one.
+
+This is not cosmetic. This repo treats doc drift as a first-class defect: CLAUDE.md's entire
+corrections log exists because stale docs sent people after questions that were already
+answered, or asserted a component was unmounted when it was live in two flows.
+
 - [ ] **Step 4: Run the pre-PR gauntlet**
 
 ```bash
