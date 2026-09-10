@@ -154,7 +154,22 @@
         // staging +447414145403 (ONLINE) and the Twilio sandbox +14155238886 (OFFLINE).
         // One WABA ⇒ one approval namespace ⇒ this sid is approved for production too.
         // Re-measure rather than trusting this line if a second WABA is ever added.
-        "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
+        //
+        // ⬆️ UPDATED 2026-09-10 to lead_form_intake_media (HXc7605a…), submitted and
+        // approved by Meta the same day. Still exactly two variables in the same order,
+        // so nothing about intakeTemplateFor's fallback branch changes. What changed is
+        // the template itself: it now carries the "what to send" PICTURE (James Barlow's
+        // ask — subbies do not know what a CIS statement looks like) and Rich's 90-day
+        // come-back wording, and it drops "takes about two minutes" for the 30-minute
+        // framing the estimate variant already used.
+        //
+        // ⚠️ BEING twilio/media IT IS INVISIBLE TO THE STAFF PICKER, deliberately:
+        // sendableTemplates accepts twilio/text ONLY. Harmless for this key — the intake
+        // path reads the sid straight from env and sends by ContentSid, never through
+        // that filter — but it does mean whatsapp_messages stores the rendered text
+        // without the image, so our own history of the thread shows less than the subbie
+        // saw. Same trade-off the filter's rule 2 already documents for quick-replies.
+        "LEAD_FORM_TEMPLATE_SID": "HXc7605a5456c711d091598e96afe9d524",
         // Twilio Content SID of the lead-form template that QUOTES THE REFUND RANGE
         // (three variables: first name, range, estimate link). NOT SET on production.
         // Set it only to a THREE-variable template: the two-variable sid here would
@@ -215,6 +230,17 @@
         // 6 April 2025 to 5 April 2026 tax year, and check the junk folder — plus a STOP
         // line. It is the same sid staging runs (#509), which is what makes staging a
         // real rehearsal of this wording rather than of a different one.
+        //
+        // ⚠️ "CHECK THE JUNK FOLDER" IS A DEFECT IN THIS BODY, NOT A MUST-SAY TO KEEP.
+        // Rich's junk-folder point belongs where mail has actually gone — NextStepsPanel's
+        // sent state, where it already is. At lead-form intake NO email is sent:
+        // createCustomerAccount passes email_confirm: true, which SUPPRESSES it, and
+        // nothing in that path mints a sign-in link. So this template, which
+        // intakeTemplateFor PREFERS whenever there is a figure, sends most subbies
+        // hunting for post that never left. A corrected template without that one
+        // sentence and otherwise byte-identical is with Meta now
+        // (lead_form_intake_estimate_expectations_v2, HX2e262fbd…); move this sid to it
+        // once approved. Do NOT re-add the sentence.
         "LEAD_FORM_ESTIMATE_TEMPLATE_SID": "HXa022e76d74e3355faf9453a0598a4a9c",
         // Admin-triggered AI statement parse + expense categorisation, ON for production
         // as of 12 Aug 2026 (Gabriel's decision, ahead of the first Facebook campaigns).
@@ -381,7 +407,13 @@
         // before filling in the production block; if it does turn out to be two WABAs,
         // production needs its own sid and copying this one would send staging's
         // wording to real subbies.
-        "LEAD_FORM_TEMPLATE_SID": "HXa1991cfb1c1124ed78b5a8b8a5bd3e6a",
+        //
+        // ⬆️ UPDATED 2026-09-10 to lead_form_intake_media (HXc7605a…), same as
+        // production — and the "UNCONFIRMED" caution above is now ANSWERED rather than
+        // still open: GET /v2/Channels/Senders?Channel=whatsapp shows all three senders
+        // on ONE WABA (2210115749786416), so a Content SID approved from this account is
+        // approved for both. See the production block for what the new template carries.
+        "LEAD_FORM_TEMPLATE_SID": "HXc7605a5456c711d091598e96afe9d524",
         // The range-quoting sibling of the sid above (three variables: {{1}} first
         // name, {{2}} the refund range, {{3}} the estimate link), matching what
         // intakeTemplateFor builds in lib/lead-form/intake-template.ts.
@@ -396,7 +428,16 @@
         // of Rich's must-say points — 30 minutes rather than "two minutes", the
         // 6 April 2025 to 5 April 2026 tax year, check the junk folder, do it sat down
         // with the paperwork — on top of the attributed "from the monthly pay you gave
-        // us" framing. Full state as at 9 Sep 2026, and it is NOT static:
+        // us" framing.
+        //
+        // ⚠️ EXCEPT "check the junk folder", which is a DEFECT here rather than a
+        // must-say: no email is sent at lead-form intake (createCustomerAccount passes
+        // email_confirm: true, which suppresses it), so it sends subbies looking for
+        // post that never left. Corrected template HX2e262fbd… is with Meta; move this
+        // sid to it once approved, and do not re-add the sentence. See the production
+        // block for the full reasoning.
+        //
+        // Full state as at 9 Sep 2026, and it is NOT static:
         //   HXa022e76d74e3355faf9453a0598a4a9c  …_expectations  approved, UTILITY ⬅️ SET
         //   HX62f7752ceea5ef15f3da18bffb7a702f  …_attributed    approved, UTILITY
         //   HXc5065301036f7f6220fb628f10c620bd  …_asserted      approved, UTILITY
