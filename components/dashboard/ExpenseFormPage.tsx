@@ -29,13 +29,14 @@
  *  - EXCLUDED, in a plain collapsed list — nothing to answer, just a total.
  */
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Separator } from "@/components/ui/separator";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import type {
   CardAnswerValue,
@@ -182,14 +183,13 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   /**
-   * Whether "Confirm answers" was last pressed while questions were still
-   * outstanding. Drives the line under the button.
-   *
-   * Reset by the same `form`-identity check below as the drafts: a fresh server
-   * prop means the refresh brought new state, so a stale "still to answer" must
-   * not survive an answer that has just landed.
+   * Whether "Confirm answers" has been pressed since outstanding work last
+   * went to zero. The VISIBLE message is a derived value below
+   * (`showOutstanding`), not this flag directly — see Task 16.
    */
   const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
+  /** The "your questions" section, so the button can move focus into it. */
+  const yourQuestionsRef = useRef<HTMLElement | null>(null);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -244,10 +244,13 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
       }
       return seeded;
     });
-    // Same rule, same reason: the incoming form already reflects every answer
-    // that saved, so a "still to answer" line from before that save would be
-    // reporting a state the server has already moved past.
-    setPressedWithOutstanding(false);
+    // ⚠️ `pressedWithOutstanding` is NOT reset here, and that is the fix. This
+    // branch exists to reseed DRAFTS from a fresh server prop; clearing the
+    // message with it made the count flash and vanish on the very refresh the
+    // button itself triggers — indistinguishable from a dead button, which is
+    // exactly the defect this line was added to fix in the first place. It
+    // clears below, when the outstanding count actually reaches zero
+    // (`showOutstanding` is derived from `yourCards.length`, not stored).
   }
 
   function valuesFor(card: ExpenseCard): ReadonlyMap<string, CardAnswerValue> {
@@ -350,8 +353,14 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     await post({ ownership, answers: [confirm, amount] });
   }
 
+  // ⚠️ Task 14: "Anything else?" NO LONGER shares this bucket — it is its own
+  // slot below, rendered last of the answerable sections (spec §6.1: open →
+  // your questions → held → "Anything else?" → excluded). Splitting it out is
+  // a REORDER only; `isAlwaysOpen` still decides whether it renders open at
+  // all, and that must keep returning true (see its own doc — a collapsed
+  // "Anything else?" makes an hours answer write-once).
   const openCards = form.cards.filter(
-    (c) => isAlwaysOpen(c) || c.status === "ready_for_draft",
+    (c) => !isAlwaysOpen(c) && c.status === "ready_for_draft",
   );
   // Waiting on the SUBBIE. Rendered open, under their own heading — never
   // collapsed behind copy that says we are handling it.
@@ -365,6 +374,15 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
     (c) => !isAlwaysOpen(c) && AWAITING_US.has(c.status),
   );
   const excludedCards = form.cards.filter((c) => c.status === "excluded");
+  // The one always-open card, in its own slot now — see the reorder note
+  // above. `find`, not `filter`: `isAlwaysOpen` matches exactly one card id.
+  const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  // DERIVED, not stored. The flag records only that the button was pressed
+  // while something was outstanding; the message shows while that is true AND
+  // work is genuinely still outstanding, so an answer landing (which shrinks
+  // `yourCards` on the next `form` prop) clears it with no second piece of
+  // state to keep in step.
+  const showOutstanding = pressedWithOutstanding && yourCards.length > 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -412,8 +430,10 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
 
           Long is fine. Eleven questions IS eleven questions, and a long page
           beats an invisible one. */}
+      {yourCards.length > 0 ? <Separator /> : null}
       {yourCards.length > 0 ? (
         <section
+          ref={yourQuestionsRef}
           data-slot="your-questions"
           className="flex flex-col gap-4 rounded-lg border border-border p-3"
         >
@@ -461,6 +481,7 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
         </section>
       ) : null}
 
+      {heldCards.length > 0 ? <Separator /> : null}
       {heldCards.length > 0 ? (
         <section
           data-slot="held-expenses"
@@ -526,10 +547,37 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
         </section>
       ) : null}
 
+      {/* Task 14 — spec §6.1's own order: "Anything else?" sits LAST of the
+          answerable cards, immediately before the excluded section, never
+          folded into `openCards` where it used to render first. Still always
+          open (`isAlwaysOpen`, unchanged) — see that function's own doc for
+          why: this is a REORDER, never a change to whether the card is
+          collapsible. */}
+      {anythingElseCard !== null ? (
+        <>
+          <Separator />
+          <ExpenseCardView
+            key={anythingElseCard.id}
+            card={anythingElseCard}
+            values={valuesFor(anythingElseCard)}
+            onChange={(fieldId, value) =>
+              handleChange(anythingElseCard, fieldId, value)
+            }
+            onSave={(draft) => {
+              void handleSave(draft);
+            }}
+            onSavePair={(confirm, amount) => {
+              void handleSavePair(confirm, amount);
+            }}
+          />
+        </>
+      ) : null}
+
       {/* Rich's own screenshot: excluded groups get their own cards, with the
           payments behind them and a way to put a wrong exclusion right —
           never a bare list of title-and-amount. Still collapsed by default:
           this is the one section with nothing outstanding. */}
+      {excludedCards.length > 0 ? <Separator /> : null}
       {excludedCards.length > 0 ? (
         <Collapsible data-slot="excluded-expenses">
           <CollapsibleTrigger className="text-muted-foreground text-sm underline underline-offset-4">
@@ -565,19 +613,29 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
             enough to move a fully-answered case on to authorisation. */}
         <Button
           onClick={() => {
-            // UNCHANGED, and deliberately so: re-reading server state is how a
-            // completed form reaches the all-answered branch that owns
-            // authorisation. This button files nothing.
+            // ⚠️ ENABLED, NOT DISABLED, deliberately. A disabled button tells
+            // the customer they are stuck without telling them why, and the
+            // six reasons are off-screen. `router.refresh()` stays — that is
+            // how a completed form reaches the all-answered branch that owns
+            // authorisation, and this button files nothing. Moving focus
+            // turns the same information (count + highlighted cards) into an
+            // action instead.
             router.refresh();
-            // What was missing. With questions outstanding the refresh finds
-            // the same state and the screen used to say nothing at all, which
-            // reads as a dead button — see FORM_COPY.stillOutstandingOne.
             setPressedWithOutstanding(yourCards.length > 0);
+            // The first card the customer can actually act on. `focus()`
+            // rather than `scrollIntoView()`: it scrolls too, and unlike a
+            // scroll it also works for someone using a keyboard or a screen
+            // reader, who get nothing from a scroll alone.
+            yourQuestionsRef.current
+              ?.querySelector<HTMLElement>(
+                'input, select, button, [tabindex]:not([tabindex="-1"])',
+              )
+              ?.focus();
           }}
         >
           {FORM_COPY.confirm}
         </Button>
-        {pressedWithOutstanding ? (
+        {showOutstanding ? (
           <p role="status" className="text-sm font-medium">
             {yourCards.length === 1
               ? FORM_COPY.stillOutstandingOne

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asProposal } from "@/lib/expense-categorise/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
+import { FORM_COPY } from "@/lib/expense-form/copy";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -834,5 +835,205 @@ describe('ExpenseFormPage — "Some for work" holds its amount box open', () => 
       expect(businessUse(option).getAttribute("aria-checked")).toBe("false");
     }
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+  });
+});
+
+/**
+ * Task 14: Rich's spec §6.1 order — open → your questions → held →
+ * "Anything else?" → excluded. It used to render first, inside `openCards`.
+ */
+describe("ExpenseFormPage — section order", () => {
+  it("puts 'Anything else?' last, immediately before the excluded section", () => {
+    // The specimen's own open + held cards, PLUS an excluded one, so every
+    // bucket this order spans is actually present — a fixture missing a
+    // bucket would prove nothing about where the boundary falls.
+    const fullForm = buildExpenseForm({
+      proposals: [
+        ...specimenProposals(),
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "TRAVIS PERKINS",
+                moneyOutPence: 5_000,
+              },
+            ],
+            totalPence: 5_000,
+          },
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        }),
+      ],
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+      isSpecimen: true,
+    });
+
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={fullForm}
+      />,
+    );
+
+    // `data-card-id` marks a mounted card; `data-slot="excluded-expenses"`
+    // marks the excluded section's OWN wrapper, which renders (collapsed)
+    // whether or not it has been opened — unlike its cards, which Base UI's
+    // Collapsible does not mount until then.
+    const order = Array.from(
+      document.querySelectorAll(
+        '[data-card-id], [data-slot="excluded-expenses"]',
+      ),
+    ).map((el) => el.getAttribute("data-card-id") ?? "excluded");
+    expect(order.indexOf("additional_expenses")).toBe(
+      order.indexOf("excluded") - 1,
+    );
+  });
+});
+
+/**
+ * Task 16: "Confirm answers" said nothing was outstanding for one beat and
+ * then the message vanished on the button's OWN refresh — indistinguishable
+ * from a dead button — and pressing it gave no route to the actual
+ * questions.
+ */
+describe("ExpenseFormPage — the outstanding message persists, and focus moves", () => {
+  /** `count` merchant groups, none yet confirmed — each a `needs_answer` card. */
+  function formWithOutstanding(count: number) {
+    const proposals = Array.from({ length: count }, (_, i) =>
+      asProposal({
+        group: {
+          merchantKey: `merchant-${i}`,
+          exampleDescription: `MERCHANT ${i}`,
+          lines: [],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Test merchant.",
+        },
+      }),
+    );
+    return buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" });
+  }
+
+  /** The same `count` groups, each confirmed "all for work" — ready_for_draft. */
+  function formAllAnswered(count: number) {
+    const proposals = Array.from({ length: count }, (_, i) =>
+      asProposal({
+        group: {
+          merchantKey: `merchant-${i}`,
+          exampleDescription: `MERCHANT ${i}`,
+          lines: [],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "materials",
+          confidence: "high",
+          reason: "Test merchant.",
+        },
+      }),
+    );
+    const answers: Answer[] = proposals.map((_, i) => ({
+      questionId: `confirm_batch:merchant-${i}`,
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+    }));
+    return buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+  }
+
+  it("keeps the outstanding-questions message visible across a refresh", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+    expect(
+      screen.getByText(FORM_COPY.stillOutstandingOther.replace("{count}", "6")),
+    ).toBeTruthy();
+
+    // A FRESH server prop, exactly what `router.refresh()` produces — same
+    // content, new object identity. This is the regression: the old code
+    // cleared the flag in the reseed branch, so the message vanished here.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+    expect(
+      screen.getByText(FORM_COPY.stillOutstandingOther.replace("{count}", "6")),
+    ).toBeTruthy();
+  });
+
+  it("clears the message once nothing is outstanding", async () => {
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+    expect(screen.getByRole("status")).toBeTruthy();
+
+    // The genuine "answers landed" case — a fresh form with nothing left in
+    // `yourCards`. `showOutstanding` is DERIVED from this, not a second flag
+    // to clear by hand.
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formAllAnswered(6)}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("moves focus to the first card that needs an answer", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: FORM_COPY.confirm }),
+    );
+
+    const first = document.querySelector(
+      '[data-slot="your-questions"] [data-slot="expense-card"]',
+    );
+    if (!first) throw new Error("expected the first outstanding card");
+    expect(first.contains(document.activeElement)).toBe(true);
+  });
+
+  it("keeps the button enabled with work still outstanding", async () => {
+    // Rich's customer asked whether the button should be disabled instead.
+    // It must stay enabled — see the button's own comment for why — so a
+    // press still reaches the refresh and the focus move above.
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithOutstanding(6)}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: FORM_COPY.confirm });
+    expect(button.hasAttribute("disabled")).toBe(false);
   });
 });
