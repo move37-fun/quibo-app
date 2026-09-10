@@ -69,6 +69,54 @@ Pixel reads the full document URL. That refusal was right about the mechanism an
 the door was shut: it is already open on `/upload/[token]`. Tokenising is therefore **not a new
 risk to weigh** but **an existing leak to close first**, which is what P1 does.
 
+## The journey, end to end
+
+Added 10 Sep 2026 after the sub-project list, because Gabriel asked for **one clear flow** rather
+than five improvements to the existing one:
+
+> Users upload documents, then AI parses them. In the table, they can expand groups to track the
+> AI's progress and see each step. After parsing, guide them through questions about their
+> documents. **Save the UTR and National Insurance form for last to help convert users.** The goal
+> is to move users quickly from document upload to payment and receiving their PDF form.
+
+| # | Step | Where | Asks for |
+| --- | --- | --- | --- |
+| 1 | One question, an estimate | calculator | monthly net pay |
+| 2 | Capture | calculator | name, email, phone |
+| 3 | **Redirect on Next** | → `/upload/<token>` | nothing |
+| 4 | Upload everything | token page | CIS + bank + card files, **no identity** |
+| 5 | Watch it being read | token page | nothing |
+| 6 | Answer the questions | token page | spending detail |
+| 7 | Pay | token page | card |
+| 8 | **Identity, last** | prepare-return | UTR, NI, DOB, address, bank |
+| 9 | The PDF | prepare-return | — |
+
+⚠️ **STEP 8 IS ALREADY WHERE IT BELONGS, AND THAT IS THE USEFUL SURPRISE.** The dashboard path
+already runs authorise → `prepare_return` → PDF, so identity already follows payment. The only
+place identity is asked early is the **tokenised page**, whose `CisUploadForm` is identity-bearing
+and spends the token. So "save UTR for last" is not a re-architecture; it is removing one anomaly.
+
+⚠️ **What that anomaly costs to remove.** `POST /api/cis-documents/statements` — the files-only
+CIS door that stamps `statements_received_at` and does NOT spend the token — is **session-only**
+(`leadId` + `sessionId`), and its header states the omission was deliberate:
+
+> There is no by-token variant on purpose: the tokenised page already has its own CIS form.
+
+That rationale is precisely what step 4 retires, so a by-token variant is now the consistent
+choice rather than a workaround. **Record it as a reversal with a reason, not as a gap someone
+forgot to fill.**
+
+⛔ **THE CARD ZONE LIVES ON THE DOOR THIS FLOW STOPS USING.**
+`StatementUploadForm` sets `showCardZone = ownership.kind === "session"`, and the token route does
+not read a `cardFiles` field at all. So redirecting at step 3 **removes the only surface that
+accepts credit-card statements** unless the card zone moves to the token door in the same change.
+This is load-bearing for "upload all required documents", not a nice-to-have.
+
+⚠️ **The in-flow `cis` / `upload` steps STAY.** `provisionCapturedLead` is best-effort and never
+throws, so a capture can return a lead id and no token — a real state, not a hypothetical. That
+capture keeps the existing in-flow path. Removing those steps would turn a provisioning blip into
+a dead end.
+
 ## Decisions taken
 
 | Question | Decision |
@@ -80,8 +128,12 @@ risk to weigh** but **an existing leak to close first**, which is what P1 does.
 | Where the in-flight signal comes from | **The live claim's `file_index`**, never a guess |
 | What CIS files do | **Enter the auto pipeline** (P2); shown honestly labelled until it lands |
 | Where the durable link lives | **`/upload/[token]`**, not the calculator URL |
+| Where the journey continues after capture | **Redirect to `/upload/<token>`** when Next is pressed |
+| When identity (UTR / NI) is asked | **Last**, at prepare-return, after payment |
+| Where credit-card statements are uploaded | **The token door too** — the card zone moves with the flow |
 | What happens at the end | **Sub-project C** — the question cards on the token surface |
 | When C goes live | **For the campaign** — the freeze is overridden, see below |
+| Whether authorise stays session-gated | ⛔ **OPEN** — the one unresolved decision, see P5 |
 
 ⛔ **Suppressing the banner on `/upload` would be a bug, not a shortcut.** The provider forces
 `bannerOpen` false wherever `suppressed` is true, and the justification on record is that
@@ -116,29 +168,35 @@ missed. Anyone revisiting `signup-gate-position.md` should read that document's 
 measurement rule as **superseded for C's window**, because the batch it describes will now run
 against a funnel whose gate has moved.
 
-## Decomposition: P1 → P5 → P3 → P4 → P2
+## Decomposition: P1 → P4 → P5 → P3 → P2
 
 | # | Sub-project | Depends on | Why separate |
 | --- | --- | --- | --- |
 | **P1** | Close the token-in-URL leak | nothing | A live privacy defect. Ships alone, fastest |
-| **P5** | Sub-project C — questions on the token surface | **P1** | Carries the gate override, and the campaign date |
+| **P4** | The tokenised page becomes the destination | **P1** | The flow itself: redirect, card zone, files-only CIS |
+| **P5** | Sub-project C — questions on the token surface | **P1**, and **P4** to be useful | Carries the gate override and the campaign date |
 | **P3** | Grouped, collapsible list with true per-file state | nothing | Pure surface over state that exists |
-| **P4** | Surface the durable link | **P1** | Meaningless — and unsafe — before the leak is shut |
 | **P2** | CIS into the auto pipeline | nothing technically | Structural. Its own spec |
 
-⚠️ **THE ORDER IS SET BY A DATE, NOT BY SIZE.** The campaign launches **Mon 14 Sep 2026** and C
-was decided to be live for it, so P5 has a hard external deadline that none of the others has. P1
-comes first only because P5 depends on it — shipping a token surface into the campaign while the
-token is still reaching Meta would be the worst possible ordering. Everything after P5 is
-deadline-free and ordered by value per day of work.
+⚠️ **THE ORDER IS SET BY A DATE, NOT BY SIZE.** The campaign launches **Mon 14 Sep 2026** and the
+end-to-end flow was decided to be live for it, so **P4 and P5 together** carry a hard external
+deadline none of the others has.
 
-**P2 sits last despite being the most-requested**, because it is the largest by a wide margin and
-its shape is not yet decided. **P3 ships with the CIS group present and honestly labelled**, then
-P2 upgrades that group in place — so the CIS files stop being invisible in P3, days before P2.
+**P1 is first because both depend on it.** After P4, *every* captured lead has a token in their
+address bar rather than only the lead-form path, so shipping P4 into a campaign with the leak open
+would multiply the exposure at exactly the wrong moment.
 
-⚠️ **If P1 and P5 cannot both land by Friday 13 Sep**, the decision to revisit is *C going live for
-the campaign*, **not** whether to ship P5 on top of an open leak. Say so early rather than
-discovering it on the Friday.
+⚠️ **P4 BEFORE P5, and the reverse is a trap.** P5 puts the question cards on the token surface;
+P4 is what sends subbies there. Shipping P5 first would place the review step on a page the web
+journey does not reach — working code, delivering nothing, and easy to mistake for done.
+
+**P3 sits fourth despite being the most visible**, because it improves a screen the flow already
+reaches: valuable, not blocking. **P2 sits last** — largest by a wide margin, shape undecided.
+P3 ships with the CIS group present and honestly labelled, then P2 upgrades it in place.
+
+⚠️ **If P1, P4 and P5 cannot all land by Friday 13 Sep**, the thing to revisit is *the flow going
+live for the campaign* — **not** whether to ship onto an open leak, and **not** whether to ship P4
+without the card zone. Say so early rather than discovering it on the Friday.
 
 ---
 
@@ -217,17 +275,39 @@ asserts a percentage.
 
 ---
 
-## P4 — surface the durable link
+## P4 — the tokenised page becomes the destination
 
-**The page already exists.** `/upload/[token]` renders `CaseProgress` **and** `ParseProgressList`
-today. The gap is that a **web-captured** subbie is never shown the URL: the token is minted at
-capture (`provisionCapturedLead`) and delivered over WhatsApp on the **lead-form path only**.
+**Restated 10 Sep 2026.** P4 was "surface the durable link". Gabriel's flow makes it larger and
+simpler at the same time: the tokenised page stops being a link we might show and becomes **where
+the journey continues**.
 
-So P4 is *surfacing a link that already exists*, not building one — which is why it is small.
+**The page already exists** and renders `CaseProgress` and `ParseProgressList` today. A
+web-captured subbie is simply never shown the URL — the token is minted at capture
+(`provisionCapturedLead`) and delivered over WhatsApp on the **lead-form path only**.
 
-⚠️ **It must not become a second sign-in door.** `NextStepsPanel` is already documented as
-"the only door" for its own surface; a link shown on the done screen is a **bookmark**, not an
-authentication step, and its copy must not imply otherwise.
+**Four changes, and only the first is trivial:**
+
+1. **Redirect on Next.** `onCaptured` already receives the token and deliberately discards it, so
+   the routing itself is a few lines. ⚠️ Fall back to the existing in-flow `cis` step when the
+   capture returns **no token** — provisioning is best-effort, so that path must keep working.
+2. **The card zone moves to the token door.** `showCardZone` becomes true for the token ownership,
+   and the token route learns to read `cardFiles`. Without this, "upload all required documents"
+   is false and card statements have no door at all.
+3. **A by-token variant of the files-only CIS door**, so CIS statements arrive without identity —
+   stamping `statements_received_at`, never `submitted_at`, and **not spending the token**. See
+   the reversal note in [The journey](#the-journey-end-to-end).
+4. **The identity form moves off this page** to prepare-return, where the dashboard path already
+   asks it.
+
+⚠️ **It must not become a second sign-in door.** `NextStepsPanel` is documented as "the only door"
+for its own surface; this page is where the subbie already *is*, not a place they authenticate.
+
+⚠️ **The token now sees far more traffic.** Today only the lead-form/WhatsApp path puts one in an
+address bar; after this, **every captured lead** has one. That multiplies the exposure P1 closes,
+which is why P1 is a blocker here rather than a preference.
+
+**Open:** whether 90 days remains right once the same link also reveals merchant-level spending —
+and now payment. Sharpened, not softened, by P5.
 
 **Open:** whether 90 days remains right once the same link also reveals merchant-level spending —
 carried forward unresolved from the token-scoped review spec, and P5 makes it sharper, not softer.
@@ -277,9 +357,34 @@ renders `ExpenseFormPage` plus the runner remainder unchanged.
 - **It ships live**, per the override above — no flag defaulting closed.
 - **It is the destination of P3's ending.** Once `categorised === "done"`, the screen offers
   "Review what we found" pointing at the token surface. That is the answer to "nothing happened".
-- ⚠️ **Authorise stays session-gated.** Approving a real figure and firing a charge on a
-  never-verified email is a different order of risk from reading proposals. The no-email goal is
-  met for capture → upload → parse → review; exactly one sign-in remains, where money moves.
+- ⛔ **AUTHORISE IS NOW CONTESTED, AND THIS IS THE ONE DECISION LEFT OPEN.** The token-scoped
+  review spec drew its boundary here — *"exactly one sign-in remains, at the point money moves"* —
+  and the end-to-end flow above puts **payment at step 7, on the token surface**. Both cannot
+  stand. Stated rather than quietly resolved, because it is the only place in this design with a
+  real loss attached.
+
+  **What the boundary was protecting:** authorise approves a real tax figure, fires a charge, and
+  leads to a PDF carrying UTR, NI number, DOB, address and bank details. A token in a URL is
+  forwardable — by the subbie themselves, helpfully, with no attacker involved — so a token-only
+  path means a forwarded link reaches money and a document full of identity.
+
+  **Why the old argument does not transfer intact:** the sign-in requirement elsewhere exists to
+  stop *case adoption* — a mistyped address matching someone else's verified email
+  ([lib/live-questions/adopt.ts](../../../lib/live-questions/adopt.ts)). A token minted at this
+  capture adopts nothing; it only ever opens the case it was minted for. So the risk is narrower
+  than the rule that was written for it: it is **forwarding**, not impersonation.
+
+  **Recommendation — a possession check that is not an email round-trip.** The phone number is
+  captured at step 2 and Twilio is already wired, so a one-time code to that number before
+  authorise proves possession of something the URL alone does not carry. It keeps Gabriel's goal
+  (no email round-trip, fast to payment) while restoring a proof at the exact point money and
+  identity appear. ⚠️ **It is NOT free:** an SMS/WhatsApp step is friction at the moment of
+  payment, and `whatsapp_opt_in` / STOP suppression rules apply to the WhatsApp channel — a
+  refusal there must never block an SMS.
+
+  **Alternatives, if the OTP is rejected:** keep the sign-in at authorise only (one email, at the
+  end, where intent is highest); or accept token-only payment as a deliberate, recorded risk
+  acceptance. ⚠️ The third option needs a named owner the way the gate override has one.
 
 ⚠️ **`account_prompt_shown` is still the denominator of the only surviving intent metric.** New
 copy with no CTA must not be wired to it. With the gate moving for the campaign, whether that
@@ -313,6 +418,10 @@ fraction inside a file does not exist.
 
 ## Open decisions
 
+- ⛔ **Does authorise stay session-gated?** The one decision with a real loss either way. Payment
+  at step 7 on the token surface contradicts the boundary the token-scoped review spec drew.
+  Recommendation and alternatives in [P5](#p5--sub-project-c-live-for-the-campaign). **Needs an
+  answer before P5 is planned, not before P1 or P3.**
 - ⚠️ **P2's shape** — CIS run of its own, or batches extended. Needs a proper read of the lease and
   ceiling accounting before recommending. **Not decided here on purpose.**
 - ⚠️ **Does `/cookie-policy` gain a line** once P1 lands. Recommend factual addition, not a
