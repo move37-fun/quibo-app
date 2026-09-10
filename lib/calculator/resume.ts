@@ -107,6 +107,25 @@ const resumeStateSchema = z.strictObject({
   captured: z.boolean(),
   /** Present only when the capture returned an id; needed to bind the upload step. */
   leadId: z.string().optional(),
+  /**
+   * Whether provisioning reported a customer account for THIS capture.
+   *
+   * Persisted so the done screen's "Email me a sign-in link" CTA survives a reload
+   * (finding 14). It used to live in memory alongside `uploadToken`, so a refresh
+   * withdrew the offer while `DoneCaseProgress` — keyed on the persisted `leadId` —
+   * kept rendering: the screen looked healthy with the only route back gone.
+   *
+   * ⚠️ NOT the token, which stays in memory deliberately. This is a boolean fact
+   * about the past, carrying no credential and no PII; the token is a credential and
+   * belongs nowhere near web storage. The CTA is keyed on this plus `leadId`, and the
+   * server resolves the token itself — see app/api/upload/sign-in-link/route.ts.
+   *
+   * OPTIONAL for the same reason as `region`: this is a strictObject that CLEARS
+   * storage on any parse failure, so a required key would wipe every session written
+   * before this shipped, mid-journey, on the deploy that shipped it. Absent reads as
+   * false, which is the pre-existing behaviour.
+   */
+  accountReady: z.boolean().optional(),
 });
 
 export type ResumeFigures = z.infer<typeof figuresSchema>;

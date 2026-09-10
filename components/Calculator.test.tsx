@@ -271,6 +271,32 @@ describe("Calculator resume", () => {
     expect(screen.queryByText("Send us your statements →")).toBeNull();
   });
 
+  it("keeps the sign-in-link button after a reload, alongside the case progress", async () => {
+    // FINDING 14, and the reason this test exists rather than an assertion inside
+    // another one. The button used to be keyed on the upload token, which is a
+    // credential and so is deliberately absent from resume.ts's allow-list. A refresh
+    // therefore withdrew the subbie's ONLY route back to their own case, while
+    // DoneCaseProgress — keyed on the persisted `leadId` — carried on rendering: the
+    // screen looked completely healthy with the way back silently gone.
+    //
+    // A restore is exactly the state that used to fail: nothing is in memory, every
+    // value comes from sessionStorage.
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: true }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(screen.getByText(/Email me a sign-in link/)).toBeDefined();
+  });
+
+  it("still withholds the sign-in-link button when no account was provisioned", async () => {
+    // The other half: `accountReady` is persisted too, so a restore must not start
+    // promising an account that provisioning never created. provisionCapturedLead is
+    // best-effort and never throws, so this is a real state, not a hypothetical.
+    seed(stored({ captured: true, leadId: "lead-1", accountReady: false }));
+    await mountAt(`/${trade.slug}?step=done`, false, true);
+
+    expect(screen.queryByText(/Email me a sign-in link/)).toBeNull();
+  });
+
   it("fires no analytics on any restore", async () => {
     // One refresh must not read as another completed calculation.
     seed(stored({ captured: true, leadId: "lead-1" }));
@@ -888,7 +914,7 @@ describe("Calculator — step ordering around the cis step", () => {
 });
 
 describe("Calculator — the done screen's sign-in link", () => {
-  it("posts the upload token to the sign-in-link route", async () => {
+  it("posts the LEAD ID to the sign-in-link route, not the upload token", async () => {
     const fetchMock = await captureThenSkipToDone();
     await pressSignInLink();
 
@@ -896,9 +922,15 @@ describe("Calculator — the done screen's sign-in link", () => {
       ([url]) => url === "/api/upload/sign-in-link",
     );
     if (!call) throw new Error("the sign-in-link route was never called");
-    // The token is the ONLY thing in the body — no email, no lead id, no figure.
+    // The lead id is the ONLY thing in the body — no email, no token, no figure.
+    //
+    // It used to be the token, and the swap is the fix for finding 14 rather than a
+    // preference: the token is in-memory only (a credential resume.ts refuses to
+    // persist), so a reload withdrew this button while the case-progress panel — keyed
+    // on the PERSISTED lead id — kept rendering. The route accepts either and the
+    // tokenised page still posts a token.
     expect(JSON.parse((call[1] as { body: string }).body)).toEqual({
-      token: "tok_1",
+      leadId: "lead-1",
     });
   });
 

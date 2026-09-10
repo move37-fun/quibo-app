@@ -663,6 +663,7 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
 | 12 | The upload screens never say a subbie can sign in and come back | **DECIDED 9 Sep 2026 — Gabriel: surface it.** Not built |
 | 13 | The calculator prepares a real return from self-reported figures — no documents, no second check, no charge | **No — never raised** (found 10 Sep 2026) |
+| 14 | A refresh removes the subbie's only route back to their own case, and keeps the progress panel showing | **No — never raised** (found 10 Sep 2026) |
 
 ### Finding 1 — £90k: a dead end, two contradictory messages, and one ungated door
 
@@ -903,6 +904,10 @@ a refresh removes it. `/login` works throughout (capture created the account, an
    prompt for that event before writing it** — silently inflating `shown` would break the metric
    without breaking any test.
 
+⚠️ **Read finding 14 alongside this one.** Copy telling a subbie they can sign in and come back is
+worth little while the button that does it disappears on refresh. Fixing this one alone produces a
+screen that *promises* a way back next to a control that is no longer there.
+
 **Cheapest honest version:** copy only, no new CTA, not wired to `account_prompt_*` — so it informs
 without changing the measured funnel. The two adjacent fixes (mount `CaseProgress` on the done
 screen per finding 10, and stop the sign-in button vanishing on reload) close most of the same gap
@@ -950,6 +955,49 @@ an accident that happens to be protecting the paid product, not a control anyone
 self-reported return something Quibo offers at all? If yes it needs a price and a second check; if
 no, the calculator's prepare-return CTA should route into the document journey rather than around
 it. Either answer makes finding 7 straightforward. Neither can be settled in the code.
+
+### Finding 14 — a refresh deletes the way back, and leaves the progress panel showing
+
+**Sibling of finding 12, but a different mechanism.** Finding 12 is that we never *tell* a subbie
+they can sign in and come back. This is that the one control which would let them **disappears on
+reload**, silently, while the screen still looks healthy.
+
+`Calculator.tsx` states the asymmetry itself:
+
+> `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts persists the id and
+> deliberately excludes the token as a credential. That asymmetry is the whole reason this panel is
+> keyed on the id while the sign-in button below is keyed on the token — **a refresh loses the
+> button and keeps the progress.**
+
+So after a refresh on the done screen the subbie sees their case progress — because
+`DoneCaseProgress` is keyed on `leadId`, which `resume.ts` persists — and **no** "Email me a
+sign-in link" button, because `onSendSignInLink` is withheld without `uploadToken`, which is
+in-memory only. The screen reads as working. The only route back is gone.
+
+**Close the tab and it is worse:** `sessionStorage` (`qb_calc_v2`) is per-tab and dies with it, so
+returning through browser history gives `?step=done` and nothing else — no figures, no `leadId`.
+
+⚠️ **The data is NOT lost, and that is the point.** `provisionCapturedLead` has already written the
+lead, created the customer account and minted the upload token with a **90-day** TTL
+(`UPLOAD_TOKEN_TTL_HOURS = 2160`). The case is sitting there, linked and waiting. What is missing is
+purely the subbie's route to it — and no mail is sent at capture (deliberate: a session granted on a
+typed address would open an existing subbie's claim, and auth email is capped at 30/hour project-wide
+shared with `/login`), and the upload URL is never shown on web capture.
+
+⛔ **THE OBVIOUS FIX IS THE WRONG ONE — do not put the token in the URL.** It is tempting, and the
+opaque-token pattern already exists (`/estimate/[token]`, `/upload/[token]`, the same token). But
+`fbq` sends the **full document URL** in its PageView payload — the very reason `resume.ts` keeps
+figures out of the query string — so Meta would receive a live credential that opens
+`/upload/[token]`, and any shared or pasted link would become an account-opening link. That trades a
+recoverability problem for a security one. The WhatsApp path can carry the token precisely because
+it delivers to a **verified number**, not to a browser address bar.
+
+**The narrow fix** is to key the done-screen CTA on `leadId` — which already survives a reload —
+rather than on `uploadToken`, and let the server resolve the token. **The question that has to be
+answered first is a credential one:** is a `leadId` sufficient proof to cause an email to be sent to
+the address already on that lead? It grants no read access, and the mail goes to the lead's own
+inbox, so the worst case is rate-limitable nuisance mail rather than disclosure — but that is a
+judgement to record, not to slip into a commit.
 
 ### Finding 8 — `needs_review` is unreachable
 
