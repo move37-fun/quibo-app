@@ -1,5 +1,6 @@
 // lib/expense-form/fields.test.ts
 import { describe, expect, it } from "vitest";
+import { questionId } from "@/lib/live-questions/types";
 import { fieldsFor, visibleCardFields } from "./fields";
 import type { CardAnswerValue } from "./types";
 
@@ -14,6 +15,7 @@ function ctx(over: Partial<Parameters<typeof fieldsFor>[0]> = {}) {
     arrangementEstablished: false,
     answers: new Map<string, CardAnswerValue>(),
     confirmQuestionId: null,
+    exclusionReason: null,
     ...over,
   };
 }
@@ -141,5 +143,43 @@ describe("fieldsFor", () => {
       expect(f.questionId ?? "").not.toContain("__vehicle__");
       expect(f.id).not.toContain("__vehicle__");
     }
+  });
+
+  // ── Task 5: exclusion-reason dispatch, which WINS over presentation ────────
+  it("offers a category picker for a classifier personal call", () => {
+    const fields = fieldsFor(
+      ctx({ exclusionReason: "personal", merchantKey: "tesco" }),
+    );
+    const picker = fields.find((f) => f.control === "category");
+    expect(picker?.questionId).toBe(questionId("personal_spend", "tesco"));
+    expect(picker?.help.length).toBeGreaterThan(0);
+  });
+
+  it("offers a correction for a deny-list match", () => {
+    const fields = fieldsFor(
+      ctx({ exclusionReason: "never_allowable", merchantKey: "dvla" }),
+    );
+    const picker = fields.find((f) => f.control === "category");
+    expect(picker?.questionId).toBe(questionId("deny_list_correction", "dvla"));
+  });
+
+  // The deviation note: a cash withdrawal needs an amount as well as a category,
+  // which `when: {field, equals}` cannot reveal conditionally, so the runner keeps it.
+  it("offers no card control for a cash withdrawal", () => {
+    const fields = fieldsFor(
+      ctx({ exclusionReason: "cash_withdrawal", merchantKey: "atm" }),
+    );
+    expect(fields.filter((f) => f.questionId !== null)).toHaveLength(0);
+  });
+
+  it("re-offers the ordinary choice control for a customer's own decline", () => {
+    const fields = fieldsFor(
+      ctx({
+        exclusionReason: "declined",
+        presentation: "tools_materials",
+        merchantKey: "screwfix",
+      }),
+    );
+    expect(fields.find((f) => f.id === "business_use")?.control).toBe("choice");
   });
 });

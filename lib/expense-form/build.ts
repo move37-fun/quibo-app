@@ -312,16 +312,24 @@ function confirmQuestionIdForOutcome(
 
 /**
  * The card for a merchant group that is NOT being claimed — a deny-list hit,
- * a classifier `personal` call, an unplaceable merchant, or the customer's own
- * decline — real now, not the old fabricated stand-in (`fields: []`,
- * `claimCategory: "other"`, empty `groups`) that gave a wrongly-excluded
- * subbie no control anywhere on the page to put it right.
+ * a classifier `personal` call, or an unplaceable merchant — real now, not
+ * the old fabricated stand-in (`fields: []`, `claimCategory: "other"`, empty
+ * `groups`) that gave a wrongly-excluded subbie no control anywhere on the
+ * page to put it right.
  *
- * `fields: []` and the merchant's own description as the title are
- * PROVISIONAL: Task 5 adds the per-reason field sets (the choice to reverse a
- * decline, the correction for a deny-list match, …) and the real copy. Until
- * then this card is inspectable (`groups`/`lines` are real, so `GroupLines`
- * can show the payments behind it) but not yet actionable.
+ * ⚠️ TITLE KEEPS THE MERCHANT'S OWN DESCRIPTION, never a category-level
+ * `CARD_TITLES` lookup — this card's `presentationCategory`/`claimCategory`
+ * are both fixed at `"other"` for every reason that reaches here, so titling
+ * it "Other work costs" would be a lie about a merchant the classifier could
+ * not place at all. (A customer's own `declined` reason, and a
+ * `claimed_elsewhere` double-claim refusal, both require a `proposed`
+ * outcome and so never reach this function — the caller's guard below is
+ * `p.outcome.kind !== "proposed"` — so `declined` keeps its real
+ * `CARD_TITLES[presentation]` on the ordinary card path instead, where the
+ * presentation IS known.) `fieldsFor` now receives `reason` so a
+ * `personal`/`never_allowable`/`place_unknown` card carries its own
+ * correction control; `cash_withdrawal` deliberately returns no fields (see
+ * that switch's own comment).
  */
 function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
   return {
@@ -337,7 +345,18 @@ function excludedCard(p: Proposal, reason: ExclusionReason): ExpenseCard {
     exclusionReason: reason,
     possiblePence: null,
     claimablePence: null,
-    fields: [],
+    fields: fieldsFor({
+      presentation: "other",
+      merchantKey: p.group.merchantKey,
+      merchants: [p.group.exampleDescription],
+      statementTotalPence: p.group.totalPence,
+      vehicleId: null,
+      vehicleKind: null,
+      arrangementEstablished: false,
+      answers: new Map(),
+      confirmQuestionId: null,
+      exclusionReason: reason,
+    }),
     lines: p.group.lines,
     // Only a deny-list hit has a phrase; `matched` lives on that outcome
     // alone, so this is a type-narrowed read, never an optional-chain over a
@@ -626,6 +645,13 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
               vehicleKind: null,
               arrangementEstablished: false,
               answers: prior,
+              // `reason` here is `null` (claimable/held) or `"declined"` — the
+              // only two reasons this call site can carry, since this branch
+              // is reached only for a `proposed` outcome (see the guard
+              // above the loop). Both are cases `fieldsFor`'s
+              // exclusion-reason switch falls through on, so the ordinary
+              // per-presentation fields below are unaffected.
+              exclusionReason: reason,
               confirmQuestionId,
             }),
             suggestions,
@@ -667,6 +693,17 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       reviewReasons: [],
     });
     const workShare = prior.get("work_use_percent");
+    // Computed ONCE and reused for both the card's own `exclusionReason` and
+    // the `fieldsFor` call below — see that field's comment for why neither
+    // "always null" nor "always claimed_elsewhere" holds here. Reusing the
+    // single value (rather than calling `vehicleCardExclusionReason` twice)
+    // is what lets `fieldsFor`'s dispatch return the right control:
+    // `declined` falls through to this card's ordinary vehicle fields
+    // (unchanged), `claimed_elsewhere` returns none (nothing to correct).
+    const vehicleExclusionReason =
+      status.status === "excluded"
+        ? vehicleCardExclusionReason(groups, motorExclusionReasons)
+        : null;
 
     cards.push({
       id: vehicle?.id ?? "vehicle",
@@ -693,10 +730,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       // §3.2: the customer's own decline is theirs to reverse). Decided per
       // card via `vehicleCardExclusionReason`, across every group it
       // aggregates, rather than assumed from one cause.
-      exclusionReason:
-        status.status === "excluded"
-          ? vehicleCardExclusionReason(groups, motorExclusionReasons)
-          : null,
+      exclusionReason: vehicleExclusionReason,
       matchedPhrase: null,
       claimablePence: status.claimablePence,
       possiblePence:
@@ -715,6 +749,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
         vehicleKind: vehicle?.kind ?? null,
         arrangementEstablished: arrangement,
         answers: prior,
+        exclusionReason: vehicleExclusionReason,
         // The vehicle card has no confirm_group/confirm_batch choice field at
         // all (`fieldsFor`'s "vehicle" case never calls `split()`), so there is
         // nothing for this to resolve — always null here.

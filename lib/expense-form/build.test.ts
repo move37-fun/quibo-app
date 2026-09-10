@@ -191,11 +191,7 @@ describe("buildExpenseForm", () => {
     expect(card?.statementTotalPence).toBe(60_00);
   });
 
-  // ⚠️ TODO(Task 5): this task passes `fields: []` on every excluded card
-  // provisionally — Task 5 adds `fieldsFor`'s exclusion field sets (including
-  // `personal_spend`), at which point this assertion starts passing and
-  // should move back to a plain `it`.
-  it.todo("gives a classifier personal call a card with a personal_spend field", () => {
+  it("gives a classifier personal call a card with a personal_spend field", () => {
     const form = buildExpenseForm({
       proposals: [
         {

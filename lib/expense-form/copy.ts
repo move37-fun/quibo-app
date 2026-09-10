@@ -78,6 +78,28 @@ export const FORM_COPY = {
     "{count} questions still to answer — they’re in the list above.",
   yoursHelp:
     "Quick questions about what we found. Answering them is what puts these costs in your total.",
+
+  // ── Task 5: excluded-card copy — each exclusion reason's own control ───────
+  excludedHeading: "Not counted as expenses",
+  excludedHelp:
+    "These aren't in your total. If we've got one wrong, put it right here.",
+  // ⚠️ REGULATED WORDING. It must say what the deny list ASSUMED, never that the
+  // customer may claim a cost the rules disallow. The phrase that matched is
+  // substituted at the call site, so this stays a plain string and the
+  // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
+  denyListWarning:
+    "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out — none of which can go on a tax return.",
+  denyListCorrect: "That's not what this was",
+  personalWarning:
+    "This looked like personal or household spending, so we left it out.",
+  cashWithdrawalPointer:
+    "We've asked about this below, where you can tell us what the cash was spent on.",
+  // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
+  // It must NOT read as a refusal: the cost is being claimed, just not here, and
+  // a customer who reads "not counted" about a cost that IS counted will try to
+  // add it again. Say where it went.
+  claimedElsewhere:
+    "This is already included a different way — through the mileage rate or the working-from-home rate — so we've left it out here to avoid claiming it twice.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

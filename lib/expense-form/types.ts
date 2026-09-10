@@ -40,7 +40,8 @@ export type FieldControl =
   | "percentage"
   | "short_text"
   | "linked_costs"
-  | "item_amount_rows";
+  | "item_amount_rows"
+  | "category";
 
 export interface ChoiceOption {
   value: string;
@@ -65,7 +66,16 @@ export type CardAnswerValue =
     }
   | { kind: "text"; text: string }
   | { kind: "items"; items: readonly { label: string; pence: Pence }[] }
-  | { kind: "linked_costs"; transactionIds: readonly string[] };
+  | { kind: "linked_costs"; transactionIds: readonly string[] }
+  | {
+      /**
+       * A category the CUSTOMER named, or null for "not for the business".
+       * Distinct from `choice` because its values are `ExpenseCategoryId`s, and
+       * a plain string choice would let a presentation value reach a claim.
+       */
+      kind: "category";
+      category: ExpenseCategoryId | null;
+    };
 
 export interface CardField {
   /** Stable within the card. Matches Rich's field ids where one exists. */

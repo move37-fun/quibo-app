@@ -29,7 +29,8 @@
 import type { VehicleKind } from "@/lib/live-questions/method-lock";
 import { questionId } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
-import { CHOICE_OPTIONS, formatPence } from "./copy";
+import { CHOICE_OPTIONS, FORM_COPY, formatPence } from "./copy";
+import type { ExclusionReason } from "./exclusion-reason";
 import type { CardAnswerValue, CardField, PresentationCategory } from "./types";
 
 export interface FieldContext {
@@ -37,6 +38,13 @@ export interface FieldContext {
   merchantKey: string;
   merchants: readonly string[];
   statementTotalPence: Pence;
+  /**
+   * WHY this card is excluded, or null for a claimable/held card. Read FIRST
+   * in `fieldsFor` — it wins over `presentation` for the reasons that need
+   * their own correction control. See the dispatch's own comment for which
+   * reasons those are and which deliberately fall through.
+   */
+  exclusionReason: ExclusionReason | null;
   /** Null for a non-vehicle card. */
   vehicleId: string | null;
   /**
@@ -183,6 +191,71 @@ function workUsePercent(ctx: FieldContext, help: string): CardField {
 
 export function fieldsFor(ctx: FieldContext): readonly CardField[] {
   const found = `We found ${formatPence(ctx.statementTotalPence)} at ${listMerchants(ctx.merchants)}.`;
+
+  // ⚠️ EXCLUSION REASON WINS OVER PRESENTATION, and only for the reasons that
+  // need their own control. `declined` deliberately falls through to the
+  // ordinary switch below: a customer's own "None for work" is reversed with the
+  // very same all/some/none control they used, prefilled to NONE by
+  // `priorAnswersForGroup` — there is nothing extra to build for it.
+  switch (ctx.exclusionReason) {
+    case "personal":
+      return [
+        field(ctx, {
+          id: "personal_category",
+          questionId: questionId("personal_spend", ctx.merchantKey),
+          label: "Was any of this for work?",
+          control: "category",
+          help: FORM_COPY.personalWarning,
+          when: null,
+        }),
+      ];
+    case "never_allowable":
+      return [
+        field(ctx, {
+          id: "deny_list_category",
+          questionId: questionId("deny_list_correction", ctx.merchantKey),
+          label: FORM_COPY.denyListCorrect,
+          control: "category",
+          // The matched phrase is substituted by the CARD, which has the
+          // outcome; this module is not given it.
+          help: FORM_COPY.denyListWarning,
+          when: null,
+        }),
+      ];
+    case "cash_withdrawal":
+      return [];
+    // ⚠️ ADDED DURING TASK 4's FIX ROUND — a sixth reason this plan was written
+    // without. An accepted (or unanswered) `proposed` group that `applyAnswers`
+    // excludes through a DOUBLE-CLAIM REFUSAL: the mileage lock already claiming
+    // this spend as part of a flat rate, or the use-of-home flat rate already
+    // covering it. Before it existed such a card was stamped
+    // `exclusionReason: null`, which the field's own doc defines as *claimable* —
+    // so the card read as claimable while its status said excluded, and any
+    // renderer keyed on the reason showed it no explanation at all.
+    //
+    // NO CONTROL, and that is the point: unlike every other reason here, there
+    // is nothing for the customer to correct. The cost is not disallowed and was
+    // not misread — it is genuinely claimed, by a different mechanism. Offering
+    // a category picker would invite them to claim it twice. The card needs a
+    // truthful sentence and nothing else, and "this is already claimed a
+    // different way" is a different sentence from "you declined this".
+    case "claimed_elsewhere":
+      return [];
+    case "place_unknown":
+      return [
+        field(ctx, {
+          id: "place_unknown_category",
+          questionId: questionId("place_unknown", ctx.merchantKey),
+          label: "What was this payment for?",
+          control: "category",
+          help: "We couldn't tell what this one was. Tell us and we'll put it in the right place.",
+          when: null,
+        }),
+      ];
+    case "declined":
+    case null:
+      break;
+  }
 
   switch (ctx.presentation) {
     case "tools_materials":

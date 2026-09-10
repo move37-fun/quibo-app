@@ -56,4 +56,11 @@ describe("form copy", () => {
     expect(formatPence(31_920)).toBe("£319.20");
     expect(formatPence(0)).toBe("£0.00");
   });
+
+  // The placeholder is the contract with the call site — the deny-list card
+  // substitutes the matched phrase into it. A copy edit that dropped it would
+  // render the warning with no phrase in it.
+  it("keeps the {matched} placeholder the deny-list card substitutes into", () => {
+    expect(FORM_COPY.denyListWarning).toContain("{matched}");
+  });
 });
