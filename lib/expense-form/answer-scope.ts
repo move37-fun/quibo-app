@@ -65,12 +65,19 @@ import { lineKeys, scopeStillCovers } from "./scope";
  * high-confidence group's confirmation had a real scope digest stamped on save
  * and then never read here, so staleness could never fire for exactly the
  * groups it most applies to.
+ *
+ * ⚠️ `deny_list_correction:` is listed here while its sibling `personal_spend:`
+ * is NOT — a deliberate, recorded asymmetry, not an oversight. Both are
+ * merchant-keyed category answers, so both COULD age out when a later upload
+ * widens the group; adding `personal_spend:` would change what already-stored
+ * answers mean and needs its own decision. See the spec's §4.2.
  */
 const GROUP_SCOPED_QUESTION_ID_PREFIXES = [
   "confirm_batch:",
   "confirm_group:",
   "group_work_amount:",
   "apportionment:",
+  "deny_list_correction:",
 ] as const;
 
 function isGroupScopedQuestionId(id: string): boolean {

@@ -195,9 +195,11 @@ const listAnswerScopes = vi.fn(
  * over every current row — lib/live-questions/store.ts), and it is the whole
  * mechanism of the defect this exists to catch: `splitByScope` reads a PRESENT
  * key with a null digest as "predates the scope columns" and re-asks the group
- * on the very next render. A test that seeds an EMPTY map instead — which
- * every other route and page test does — can never observe that, because
- * `answerScopes.has()` is false and staleness never fires at all.
+ * on the very next render. Other suites already seed non-empty maps and cover
+ * staleness in both directions (`app/dashboard/questions/page.test.tsx` with
+ * real digests, `app/dashboard/page.test.tsx` with a non-empty map) — what was
+ * actually missing here was a MOTOR group plus a map derived from what THIS
+ * route persisted, nulls included, which is what this helper adds.
  */
 function persistedAnswerScopes(): Map<string, string | null> {
   const out = new Map<string, string | null>();
@@ -1897,9 +1899,6 @@ describe("answer scope", () => {
     // `not.toBeNull()` first, deliberately: a null digest is what the defect
     // persisted, and `toMatch` reports it only as "expected a string, got
     // object" — which reads as a broken assertion rather than as the bug.
-    // `not.toBeNull()` first, deliberately: a null digest is what the defect
-    // persisted, and `toMatch` reports it only as "expected a string, got
-    // object" — which reads as a broken assertion rather than as the bug.
     expect(onRecord.get("confirm_batch:shell")).not.toBeNull();
     expect(onRecord.get("apportionment:shell")).not.toBeNull();
     expect(onRecord.get("confirm_batch:shell")).toMatch(/^[0-9a-f]{64}$/);
@@ -1925,6 +1924,43 @@ describe("answer scope", () => {
     expect(nextRenderOutstanding.map((q) => q.id)).not.toContain(
       "apportionment:shell",
     );
+  });
+
+  // Task 7: `deny_list_correction` was rejected by `isValidAnswer`'s
+  // `default: return false` before this — see the `NEVER_ALLOWABLE`
+  // misfire this correction exists for (config/expense-categories.ts,
+  // "payment on account"). Group-scoped like `confirm_batch`/`apportionment`
+  // above, so it must stamp a real scope from its own merchant group, not
+  // `scope: null`.
+  it("accepts a deny-list correction and stamps it with the group's scope", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "deny_list_correction:travis perkins",
+          kind: "deny_list_correction",
+          category: "materials",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const [saved] = saveAnswer.mock.calls.at(-1) as [{ scopeDigest?: string }];
+    expect(saved.scopeDigest).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("refuses a deny-list correction naming a category that does not exist", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "deny_list_correction:travis perkins",
+          kind: "deny_list_correction",
+          category: "not_a_category",
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
   });
 });
 

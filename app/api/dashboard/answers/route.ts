@@ -230,6 +230,13 @@ function isValidAnswer(value: unknown): value is Answer {
     // question kind's doc in lib/live-questions/types.ts.
     case "personal_spend":
       return isValidCategory(v.category);
+    // Identical shape and semantics to `personal_spend` above: `null` means
+    // "agreed, leave it out" (the deny-list match stands), a real category
+    // rescues it as business spend — see `effectiveCategory`'s doc. Validated
+    // against the real category list, never a bare string check, so an
+    // unrecognised id is refused here rather than reaching a claim.
+    case "deny_list_correction":
+      return isValidCategory(v.category);
     case "cash_withdrawal":
       return isValidCategory(v.category) && isNonNegativeInteger(v.spentPence);
     case "apportionment":
@@ -661,9 +668,11 @@ function scopeForGroupScopedAnswer(
 
 /**
  * The scope for an answer settled by a field found on `card` whose question id
- * is NOT group-scoped — the vehicle card's `vehicle_private_use:<id>`,
- * `vehicle_finance_type:<id>` and `vehicle_roster` fields (`fields.ts`'s
- * "vehicle" case mints only those three).
+ * is NOT group-scoped — the vehicle card's `vehicle_private_use:<id>` and
+ * `vehicle_finance_type:<id>` fields (`fields.ts`'s "vehicle" case also mints
+ * a `vehicle_roster` field, but that kind is in `CASE_LEVEL_ANSWER_KINDS` and
+ * `answerScope` returns `scope: null` for it long before reaching here, so it
+ * can never arrive at this function).
  *
  * ⚠️ DIAGNOSTIC ONLY. `splitByScope` never looks at a non-group-scoped id, so
  * nothing ever compares this digest — which is exactly why the aggregation
