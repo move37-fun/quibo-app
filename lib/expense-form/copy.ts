@@ -37,6 +37,47 @@ export const FORM_COPY = {
   heldHeading: "Still being checked",
   heldHelp:
     "We've found these but can't include them yet. They're not in the total above.",
+
+  /**
+   * ⚠️ TWO BUCKETS, TWO OWNERS — and this split is a bug fix, not a polish.
+   *
+   * `heldTotalPence` sums `needs_answer` AND `needs_review`, so both used to
+   * render under "Still being checked": copy that describes OUR processing. But
+   * `needs_answer` is waiting on the CUSTOMER, and in production it is the ONLY
+   * one of the two that occurs — no caller supplies `reviewReasons` (see
+   * lib/expense-form/status.ts), so that bucket was, in practice, ENTIRELY
+   * questions we were telling the subbie to sit and wait for.
+   *
+   * Observed live 10 Sep 2026: a case with 19 proposals showed eleven cards
+   * under "Still being checked", a £0.00 total, and one optional card open. The
+   * tester concluded the parse had failed. It had completed perfectly.
+   *
+   * The count is part of the copy: "some things" moves nobody.
+   *
+   * ⚠️ TWO STRINGS RATHER THAN A FUNCTION, deliberately. The regulated-copy
+   * scan in copy.test.ts walks `Object.values(FORM_COPY)` and lowercases each
+   * one, so a function value would silently EXEMPT this heading from the check
+   * that no customer-facing copy here promises a filing. `{count}` is
+   * substituted at the call site.
+   */
+  yoursHeadingOne: "1 thing to check",
+  yoursHeadingOther: "{count} things to check",
+
+  /**
+   * Said when "Confirm answers" is pressed with work still outstanding.
+   *
+   * ⚠️ THE BUTTON IS NOT BROKEN AND MUST NOT BE CHANGED TO FILE ANYTHING. It
+   * calls `router.refresh()`, which is correct: the page's all-answered branch
+   * owns the authorise control, so re-reading server state IS how a finished
+   * form moves on. The defect was only that pressing it with questions
+   * outstanding re-fetched, found the same state and said NOTHING —
+   * indistinguishable from a dead button.
+   */
+  stillOutstandingOne: "1 question still to answer — it’s in the list above.",
+  stillOutstandingOther:
+    "{count} questions still to answer — they’re in the list above.",
+  yoursHelp:
+    "Quick questions about what we found. Answering them is what puts these costs in your total.",
 } as const;
 
 /** Category-level titles, per the screenshot. Merchants go in the helper text. */

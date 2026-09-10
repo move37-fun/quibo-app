@@ -56,11 +56,28 @@ function seedDrafts(form: ExpenseForm): Record<string, CardAnswerValue> {
   return out;
 }
 
-/** Rich's §6 "held" bucket — the two statuses `heldTotalPence` sums over. */
-const HELD_STATUSES: ReadonlySet<CardStatus> = new Set([
-  "needs_answer",
-  "needs_review",
-]);
+/**
+ * Rich's §6 "held" bucket is the two statuses `heldTotalPence` sums over, and
+ * that FIGURE still spans both. The PRESENTATION does not, and splitting it is
+ * a bug fix rather than a refinement.
+ *
+ * ⛔ THE OLD SINGLE BUCKET TOLD SUBBIES TO WAIT FOR THEIR OWN HOMEWORK.
+ * `needs_answer` means the CUSTOMER must answer; `needs_review` means we must.
+ * Both rendered under "Still being checked" — "We've found these but can't
+ * include them yet" — which describes OUR processing. And in production only
+ * one of the two occurs: no caller supplies `reviewReasons`
+ * (lib/expense-form/status.ts), so that bucket was ENTIRELY questions waiting on
+ * the subbie, collapsed behind copy telling them not to bother.
+ *
+ * Observed live 10 Sep 2026: 19 proposals, eleven cards under that heading, a
+ * £0.00 total, one optional card open — read as a failed parse by the person who
+ * built the pipeline. It had completed perfectly.
+ *
+ * ⛔ DO NOT MERGE THESE TWO SETS BACK. One word covering a customer obligation
+ * and an internal hold is the defect itself.
+ */
+const AWAITING_CUSTOMER: ReadonlySet<CardStatus> = new Set(["needs_answer"]);
+const AWAITING_US: ReadonlySet<CardStatus> = new Set(["needs_review"]);
 
 /**
  * "Anything else?" is never held, however `buildExpenseForm` status-tags it.
@@ -83,6 +100,15 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
 export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Whether "Confirm answers" was last pressed while questions were still
+   * outstanding. Drives the line under the button.
+   *
+   * Reset by the same `form`-identity check below as the drafts: a fresh server
+   * prop means the refresh brought new state, so a stale "still to answer" must
+   * not survive an answer that has just landed.
+   */
+  const [pressedWithOutstanding, setPressedWithOutstanding] = useState(false);
 
   // Reset the whole draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — same "reset on a fresh server prop" rule
@@ -95,6 +121,10 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
   if (seededFor !== form) {
     setSeededFor(form);
     setDrafts(seedDrafts(form));
+    // Same rule, same reason: the incoming form already reflects every answer
+    // that saved, so a "still to answer" line from before that save would be
+    // reporting a state the server has already moved past.
+    setPressedWithOutstanding(false);
   }
 
   function valuesFor(card: ExpenseCard): ReadonlyMap<string, CardAnswerValue> {
@@ -148,8 +178,16 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
   const openCards = form.cards.filter(
     (c) => isAlwaysOpen(c) || c.status === "ready_for_draft",
   );
+  // Waiting on the SUBBIE. Rendered open, under their own heading — never
+  // collapsed behind copy that says we are handling it.
+  const yourCards = form.cards.filter(
+    (c) => !isAlwaysOpen(c) && AWAITING_CUSTOMER.has(c.status),
+  );
+  // Waiting on US. Unreachable in production today (no caller supplies
+  // `reviewReasons`), kept because `cardStatusFor` still implements it and a
+  // future card-level hold has to land somewhere.
   const heldCards = form.cards.filter(
-    (c) => !isAlwaysOpen(c) && HELD_STATUSES.has(c.status),
+    (c) => !isAlwaysOpen(c) && AWAITING_US.has(c.status),
   );
   const excludedCards = form.cards.filter((c) => c.status === "excluded");
 
@@ -187,6 +225,61 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
         />
       ))}
 
+      {/* THE SUBBIE'S OWN QUESTIONS, open and named as theirs.
+          Rendered exactly like the open cards above — a plain ExpenseCardView
+          list, no Collapsible — because the defect this fixes was discoverability:
+          eleven answerable cards sat collapsed behind a heading saying we were
+          handling them, on rows with no hover, cursor, focus ring or chevron.
+          Gabriel, 10 Sep 2026: "I didn't even know they could be clicked!"
+
+          Long is fine. Eleven questions IS eleven questions, and a long page
+          beats an invisible one. */}
+      {yourCards.length > 0 ? (
+        <section
+          data-slot="your-questions"
+          className="flex flex-col gap-4 rounded-lg border border-border p-3"
+        >
+          <div>
+            <h2 className="font-medium">
+              {yourCards.length === 1
+                ? FORM_COPY.yoursHeadingOne
+                : FORM_COPY.yoursHeadingOther.replace(
+                    "{count}",
+                    String(yourCards.length),
+                  )}
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              {FORM_COPY.yoursHelp}
+            </p>
+            {/* THE HELD TOTAL LIVES HERE NOW, and it has to: it spans both
+                statuses, and the bucket it used to sit in is unreachable in
+                production — so leaving it there deleted the figure from every
+                real screen. ⚠️ If `needs_review` ever becomes reachable, this
+                figure covers BOTH sections and must be split or moved to a
+                neutral position rather than left attributed to this one. */}
+            {form.heldTotalPence > 0 ? (
+              <p className="text-sm">
+                Held so far:{" "}
+                <span className="font-semibold tabular-nums">
+                  {formatPence(form.heldTotalPence)}
+                </span>
+              </p>
+            ) : null}
+          </div>
+          {yourCards.map((card) => (
+            <ExpenseCardView
+              key={card.id}
+              card={card}
+              values={valuesFor(card)}
+              onChange={(fieldId, value) => handleChange(card, fieldId, value)}
+              onSave={(draft) => {
+                void handleSave(draft);
+              }}
+            />
+          ))}
+        </section>
+      ) : null}
+
       {heldCards.length > 0 ? (
         <section
           data-slot="held-expenses"
@@ -205,7 +298,10 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
                 no combined number (see `ExpenseForm.heldTotalPence`). Zero
                 earns no line: it means nothing held is quantifiable yet, and
                 "£0.00 still being checked" reads as a decided nil. */}
-            {form.heldTotalPence > 0 ? (
+            {/* ONLY when the section above did not already show it. The figure
+                spans both statuses, so rendering it twice would read as two
+                different held totals. */}
+            {form.heldTotalPence > 0 && yourCards.length === 0 ? (
               <p className="text-sm">
                 Held so far:{" "}
                 <span className="font-semibold tabular-nums">
@@ -216,7 +312,12 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
           </div>
           {heldCards.map((card) => (
             <Collapsible key={card.id}>
-              <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 text-left text-sm">
+              {/* AFFORDANCES, not decoration. This trigger shipped carrying
+                  layout classes only — no hover, no cursor, no focus ring, no
+                  chevron — while the EXCLUDED collapsible below it had an
+                  underline. The one bucket needing no action looked more
+                  interactive than the ones that did. */}
+              <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                 <span>{card.title}</span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {card.possiblePence !== null
@@ -265,7 +366,30 @@ export function ExpenseFormPage({ leadId, form }: ExpenseFormPageProps) {
         {/* Confirms the FORM, never files anything (FORM_COPY is regulated
             copy — see its own module doc). Re-checking the server state is
             enough to move a fully-answered case on to authorisation. */}
-        <Button onClick={() => router.refresh()}>{FORM_COPY.confirm}</Button>
+        <Button
+          onClick={() => {
+            // UNCHANGED, and deliberately so: re-reading server state is how a
+            // completed form reaches the all-answered branch that owns
+            // authorisation. This button files nothing.
+            router.refresh();
+            // What was missing. With questions outstanding the refresh finds
+            // the same state and the screen used to say nothing at all, which
+            // reads as a dead button — see FORM_COPY.stillOutstandingOne.
+            setPressedWithOutstanding(yourCards.length > 0);
+          }}
+        >
+          {FORM_COPY.confirm}
+        </Button>
+        {pressedWithOutstanding ? (
+          <p role="status" className="text-sm font-medium">
+            {yourCards.length === 1
+              ? FORM_COPY.stillOutstandingOne
+              : FORM_COPY.stillOutstandingOther.replace(
+                  "{count}",
+                  String(yourCards.length),
+                )}
+          </p>
+        ) : null}
         <p className="text-muted-foreground text-sm">
           {FORM_COPY.confirmFooter}
         </p>

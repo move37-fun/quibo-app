@@ -100,8 +100,17 @@ export function GroupLines({
               className="flex flex-col border-b border-border py-1 last:border-b-0"
             >
               {/* The row itself. Wrapped in a column so a failed open can put its
-                  message underneath rather than squeezing into the row. */}
-              <div className="flex justify-between gap-4">
+                  message underneath rather than squeezing into the row.
+
+                  ⚠️ `flex-wrap` AND a minimum on the description, because five
+                  columns do not fit a phone. Without them the description is the
+                  only flexible column, so it absorbs every pixel the other four
+                  do not want and wraps character by character into a ribbon —
+                  which is exactly what it did at the page's old 512px width
+                  (Gabriel, 10 Sep 2026). Widening the page fixed the desktop; a
+                  narrow screen still needs the row to break onto a second line
+                  rather than crush the one column that carries the meaning. */}
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
                 <span className="text-muted-foreground">{line.date}</span>
                 {/* Raw bank narrative — rendered as text, never as markup. `title`
                   is a no-op on touch (this audience's device), so a long
@@ -109,7 +118,7 @@ export function GroupLines({
                   of being truncated with no way to read the tail; `title`
                   stays for the pointer-device case where hover works. */}
                 <span
-                  className="min-w-0 flex-1 break-words"
+                  className="min-w-[12rem] flex-1 break-words"
                   title={line.description}
                 >
                   {line.description}

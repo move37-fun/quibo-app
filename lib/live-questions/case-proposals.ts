@@ -85,6 +85,21 @@ export type CaseProposals =
        * storage reference on a customer screen.
        */
       batchId: string;
+      /**
+       * How many documents these questions were built from, and when they
+       * arrived — so the screen can NAME the case it is showing.
+       *
+       * ⚠️ ADDED BECAUSE THE PAGE WAS UNIDENTIFIABLE. A sign-in link that opened
+       * an empty case rendered the "still being checked" notice beside a single
+       * question, which is indistinguishable from a parsing failure; an hour was
+       * lost to it on 10 Sep 2026. A count and a date settle it at a glance.
+       *
+       * ⛔ A COUNT AND A DATE ONLY. No filename, no storage path, no money — the
+       * same boundary lib/upload/parse-progress.ts holds for the pre-account
+       * surface. `getBatch` is already called above, so this costs no extra read.
+       */
+      fileCount: number;
+      uploadedAt: string;
     }
   /** Nothing was ever uploaded. Legitimate — a labour-only subbie has no
    * bank statements, and is entitled to authorise a return with no
@@ -205,5 +220,8 @@ export async function loadCaseProposals(
     proposals: summary.proposals,
     missingMerchantKeys: summary.missingMerchantKeys,
     batchId,
+    // From the batch already fetched above — no second read.
+    fileCount: batch.files.length,
+    uploadedAt: batch.uploadedAt,
   };
 }
