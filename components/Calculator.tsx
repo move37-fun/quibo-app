@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { DoneCaseProgress } from "@/components/calculator/DoneCaseProgress";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import {
   DoneStep,
@@ -642,6 +643,17 @@ export function Calculator({
       {step === "done" && (
         <DoneStep
           trade={trade}
+          // ONLY WITH A LEAD TO ASK ABOUT. A capture that returned no id skips
+          // straight to this screen (see onCaptured), and there is nothing to read a
+          // stage from — so no panel at all, rather than one that says we are
+          // waiting for documents.
+          //
+          // `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts
+          // persists the id and deliberately excludes the token as a credential.
+          // That asymmetry is the whole reason this panel is keyed on the id while
+          // the sign-in button below is keyed on the token — a refresh loses the
+          // button and keeps the progress.
+          progress={leadId ? <DoneCaseProgress leadId={leadId} /> : undefined}
           accountsEnabled={accountsEnabled ?? false}
           // What provisioning reported for this capture — false after a reload,
           // which is honest: the response is gone and no account can be named.
