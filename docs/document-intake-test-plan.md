@@ -662,6 +662,7 @@ confirm the code does what it does. Each needs someone to decide whether the beh
 | 10 | The done screen shows **no case progress**, though `CaseProgress` exists | **No — undecided** |
 | 11 | The pipeline stalled mid-batch on 9 Sep 2026 (14 of 24) | **Observed, cause unknown** |
 | 12 | The upload screens never say a subbie can sign in and come back | **DECIDED 9 Sep 2026 — Gabriel: surface it.** Not built |
+| 13 | The calculator prepares a real return from self-reported figures — no documents, no second check, no charge | **No — never raised** (found 10 Sep 2026) |
 
 ### Finding 1 — £90k: a dead end, two contradictory messages, and one ungated door
 
@@ -804,6 +805,11 @@ what nobody decided** — and the same redesign cut the strapline that used to t
 screen that everything else is a trade average, so the honesty now rests entirely on the range
 copy. Most likely way a real customer loses the filing flow without ever knowing it existed.
 
+⛔ **Do not fix this one on its own — read finding 13 first.** The obvious remedy (tell people to
+press "Edit my numbers" so the branch lights up) sends them to a return built from self-reported
+figures, with no second check and no charge. The guard described here is currently the main thing
+keeping that path hard to reach.
+
 ### Finding 10 — the done screen tells a subbie nothing about their documents
 
 ⛔ **First, kill the tempting wrong version of this.** The pipeline does **not** depend on the
@@ -901,6 +907,49 @@ a refresh removes it. `/login` works throughout (capture created the account, an
 without changing the measured funnel. The two adjacent fixes (mount `CaseProgress` on the done
 screen per finding 10, and stop the sign-in button vanishing on reload) close most of the same gap
 and touch no decision at all.
+
+### Finding 13 — the calculator prepares a real return from self-reported figures, free and unexamined
+
+**This is finding 7 seen from the other side.** Finding 7 is about what happens when the
+`expensesWereDefaulted` guard *fires*. This is about what it opens when it does **not**.
+
+`POST /api/prepared-return` has **two figure sources and one output**, and its own header says why:
+
+> The calculator posts `figures` — the subbie's own estimate. The dashboard posts
+> `authorisedCase: { leadId }` and no figures, and the money is then loaded SERVER-SIDE from the
+> `return_authorisations` snapshot they already authorised, **so an evidence-backed box 20 reaches
+> the form instead of a self-reported one.**
+
+On the dashboard path boxes 9, 20, 25, 24.1 and 38 all come from the authorised snapshot — the
+product as sold: upload, parse, categorise, confirm, authorise, pay. On the **calculator** path the
+entire guard is `paperPostEnabled && estimate && !estimate.expensesWereDefaulted`, and that path:
+
+- requires **no documents at all** — nothing in the guard mentions an upload, a batch or a parse;
+- runs **no second check** — that lives on the authorise path (`409 second_check_flags`), so the
+  30%-of-turnover and £5,000-single-claim rules never see these figures;
+- takes **no payment** — there is no `billing`, `mandate`, `payment`, `charge`, `stripe` or
+  `cohort` reference anywhere in `app/api/prepared-return/route.ts`, and `isBillingEligible` is
+  called only from `app/dashboard/questions/page.tsx` and `lib/billing/mandate.ts`.
+
+So the deliverable priced at **£49 / £99** (`bandedFeePence`) is obtainable free, from figures the
+subbie typed, with nothing examining them — and it is **live in production**, since
+`PAPER_POST_FLOW_ENABLED` is `true` in both environments.
+
+**Nobody chose this either; it is a chronology.** Paper-post shipped **21–23 Jul 2026** (#100,
+#111), when the calculator path was the *only* route to a return and had no choice but to ask for
+expenses. The pipeline only began running unattended on **9–10 Sep 2026**. The calculator branch
+was never revisited against the product that grew up beside it.
+
+⚠️ **Findings 7 and 13 pull in OPPOSITE directions — do not fix 7 in isolation.** The obvious
+remedy for 7 is to nudge people toward "Edit my numbers" so the filing branch lights up on the
+default path. That **widens this one**: more subbies reaching a free, unevidenced return instead of
+the document journey. Today the finding-7 guard is the main thing keeping this path hard to find —
+an accident that happens to be protecting the paid product, not a control anyone designed.
+
+**The decision needed is a product one, not an engineering one:** is a document-free,
+self-reported return something Quibo offers at all? If yes it needs a price and a second check; if
+no, the calculator's prepare-return CTA should route into the document journey rather than around
+it. Either answer makes finding 7 straightforward. Neither can be settled in the code.
 
 ### Finding 8 — `needs_review` is unreachable
 

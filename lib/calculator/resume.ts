@@ -17,7 +17,7 @@
  */
 
 import { z } from "zod";
-
+import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -366,7 +366,15 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   // /api/prepared-return can only re-validate what the client sends. Mounting that
   // form from a URL would therefore assert a declaration the subbie never made, so
   // a restore lands on the gate and asks again.
+  // SELF_REPORTED_FILING_OPEN is false, so this floors to "file_help" for everyone
+  // today — the calculator no longer prepares a return from typed figures at all
+  // (finding 13). Kept as a conjunct rather than deleting the arm: the other two
+  // conditions are still the right ones if the branch is ever re-opened, and the
+  // URL door has to close with the CTA or the bypass survives as a hand-typed
+  // ?step=declaration.
   const paperPostReachable =
-    ctx.paperPostEnabled && !estimate.expensesWereDefaulted;
+    SELF_REPORTED_FILING_OPEN &&
+    ctx.paperPostEnabled &&
+    !estimate.expensesWereDefaulted;
   return paperPostReachable ? "declaration" : "file_help";
 }
