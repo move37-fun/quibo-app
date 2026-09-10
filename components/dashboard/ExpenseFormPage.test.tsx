@@ -289,6 +289,91 @@ describe("ExpenseFormPage", () => {
 });
 
 /**
+ * ⛔ THE CUSTOMER'S BIGGEST COMPLAINT, VISIBLE HALF: "the 'Not counted as
+ * expenses' section should look like the other sections, meaning they have
+ * their own cards, with the payments associated, etc." — it used to be a bare
+ * `<ul>` of title-and-amount with no way to revert a wrong exclusion.
+ */
+describe("ExpenseFormPage — excluded cards", () => {
+  /** One deny-list-excluded group, built through the real `buildExpenseForm`. */
+  function formWithExcluded() {
+    return buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "travis perkins",
+            exampleDescription: "Travis Perkins",
+            lines: [
+              {
+                date: "2026-01-01",
+                description: "TRAVIS PERKINS",
+                moneyOutPence: 5_000,
+              },
+            ],
+            totalPence: 5_000,
+          },
+          outcome: { kind: "never_allowable", matched: "payment on account" },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+  }
+
+  it("renders excluded groups as cards with their payments, not as a bare list", async () => {
+    const { container } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+      />,
+    );
+
+    // Collapsed by default (Base UI's Collapsible.Panel does not even mount
+    // its content until opened) — this is the one section with nothing
+    // outstanding, so the trigger has to be opened first, exactly as a real
+    // subbie would.
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    const section = container.querySelector('[data-slot="excluded-expenses"]');
+    if (!section) throw new Error("expected the excluded-expenses section");
+    expect(
+      section.querySelectorAll('[data-slot="expense-card"]').length,
+    ).toBeGreaterThan(0);
+    // The payment behind the card, not just its total — Aaron's condition
+    // that a subbie can inspect the individual payments.
+    expect(within(section as HTMLElement).getByText(/1 payment/i)).toBeTruthy();
+  });
+
+  it("lets a customer correct a deny-list card from inside the excluded section", async () => {
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        form={formWithExcluded()}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Not counted as expenses/));
+
+    expect(screen.getByText(/payment on account/)).toBeTruthy();
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "materials",
+    );
+
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    const body = JSON.parse((call[1] as RequestInit).body as string) as {
+      answer: { questionId: string; kind: string; category: string };
+    };
+    expect(body.answer).toEqual({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: "materials",
+    });
+  });
+});
+
+/**
  * ⚠️ THE "ANYTHING ELSE?" CARD LOST ITEMS ACROSS TWO ORDINARY VISITS. Its three
  * fields were hardcoded `answer: null`, and `commit` posts the WHOLE list
  * rebuilt from local rows while `listAnswers` is latest-wins — so a subbie who

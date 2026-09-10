@@ -526,22 +526,35 @@ export function ExpenseFormPage({ ownership, form }: ExpenseFormPageProps) {
         </section>
       ) : null}
 
+      {/* Rich's own screenshot: excluded groups get their own cards, with the
+          payments behind them and a way to put a wrong exclusion right —
+          never a bare list of title-and-amount. Still collapsed by default:
+          this is the one section with nothing outstanding. */}
       {excludedCards.length > 0 ? (
         <Collapsible data-slot="excluded-expenses">
           <CollapsibleTrigger className="text-muted-foreground text-sm underline underline-offset-4">
-            Not counted as expenses ({excludedCards.length})
+            {FORM_COPY.excludedHeading} ({excludedCards.length})
           </CollapsibleTrigger>
-          <CollapsibleContent className="pt-2">
-            <ul className="flex flex-col gap-1 text-sm">
-              {excludedCards.map((card) => (
-                <li key={card.id} className="flex justify-between gap-4">
-                  <span>{card.title}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {formatPence(card.statementTotalPence)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+          <CollapsibleContent className="flex flex-col gap-4 pt-2">
+            <p className="text-muted-foreground text-sm">
+              {FORM_COPY.excludedHelp}
+            </p>
+            {excludedCards.map((card) => (
+              <ExpenseCardView
+                key={card.id}
+                card={card}
+                values={valuesFor(card)}
+                onChange={(fieldId, value) =>
+                  handleChange(card, fieldId, value)
+                }
+                onSave={(draft) => {
+                  void handleSave(draft);
+                }}
+                onSavePair={(confirm, amount) => {
+                  void handleSavePair(confirm, amount);
+                }}
+              />
+            ))}
           </CollapsibleContent>
         </Collapsible>
       ) : null}

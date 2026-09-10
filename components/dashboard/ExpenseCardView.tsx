@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -36,12 +37,14 @@ import {
   SegmentedRadioItem,
 } from "@/components/ui/segmented-radio";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
+import type { ExpenseCategoryId } from "@/config/expense-categories";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
   asWorkUsePercent,
   type WorkUsePercent,
 } from "@/lib/expense-form/percent";
+import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import type {
   CardAnswerValue,
   CardField,
@@ -49,6 +52,8 @@ import type {
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
+import { cn } from "@/lib/utils";
+import { CategoryOptions } from "./CategoryOptions";
 import { GroupLines } from "./GroupLines";
 
 export interface ExpenseCardViewProps {
@@ -357,6 +362,101 @@ function ChoiceControl({
         </SegmentedRadioItem>
       ))}
     </SegmentedRadio>
+  );
+}
+
+/**
+ * ⚠️ THE ONE CONTROL ON THIS PAGE THAT STAYS A NATIVE `<select>`, and
+ * deliberately. Nine categories plus a "not for the business" escape hatch is
+ * a list, not a segmented choice, and shadcn's `Select` IS the Base UI Select
+ * that positions its popup through Floating UI — which needs real layout
+ * measurements jsdom does not provide, making it the flakiest thing to test on
+ * this whole page. The all/some/none/not_sure controls above moved to radios
+ * (Task 11) precisely because `SegmentedRadio` is Radio-based and has no such
+ * dependency; this control does, so it stays native. Same class QuestionRunner
+ * already uses for its own category pickers (place_unknown/cash_withdrawal).
+ */
+const nativeSelectClass = cn(
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
+);
+
+/**
+ * The `Answer` kind a `category` control's field saves under — read off the
+ * field's OWN `questionId` prefix, exactly like `confirmAnswerDraft` reads the
+ * confirm kind off its id, never hardcoded. A stored row must not lie about
+ * which question it answers: `personal_category`, `deny_list_category` and
+ * `place_unknown_category` (fields.ts) are the only fields this control ever
+ * renders for, and each carries a `questionId` of the matching shape.
+ */
+function categoryAnswerDraft(
+  fieldQuestionId: string,
+  category: ExpenseCategoryId | null,
+): AnswerDraft {
+  const kind = fieldQuestionId.slice(0, fieldQuestionId.indexOf(":"));
+  switch (kind) {
+    case "personal_spend":
+      return { questionId: fieldQuestionId, kind: "personal_spend", category };
+    case "deny_list_correction":
+      return {
+        questionId: fieldQuestionId,
+        kind: "deny_list_correction",
+        category,
+      };
+    case "place_unknown":
+      return { questionId: fieldQuestionId, kind: "place_unknown", category };
+    default:
+      // Unreachable for any field `fieldsFor` actually builds — see the doc
+      // above. Throwing rather than silently coercing to one of the three
+      // means a future fourth `category` field is caught here, not by a wrong
+      // row landing on `live_question_answers`.
+      throw new Error(
+        `unexpected category-control questionId: ${fieldQuestionId}`,
+      );
+  }
+}
+
+function CategoryControl({
+  id,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  // `NOT_BUSINESS` displays as its own option; a real category shows as
+  // itself; nothing chosen yet shows the disabled "Choose one" placeholder.
+  const current =
+    value?.kind === "category" ? (value.category ?? NOT_BUSINESS) : "";
+
+  return (
+    <select
+      id={id}
+      className={nativeSelectClass}
+      value={current}
+      onChange={(e) => {
+        const raw = e.target.value;
+        // Nothing chosen: clear the local draft, save nothing.
+        if (raw === "") {
+          onChange(null);
+          return;
+        }
+        const category =
+          raw === NOT_BUSINESS ? null : (raw as ExpenseCategoryId);
+        onChange({ kind: "category", category });
+        // Every field this control renders for carries a real questionId
+        // (fields.ts never gives a `category` control a null one) — the guard
+        // is type narrowing, not a runtime possibility.
+        if (field.questionId === null) return;
+        onSave(categoryAnswerDraft(field.questionId, category));
+      }}
+    >
+      <CategoryOptions notBusinessLabel="Not for the business" />
+    </select>
   );
 }
 
@@ -752,7 +852,29 @@ function FieldRow({
         />
       );
       break;
+    case "category":
+      control = (
+        <CategoryControl
+          id={id}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
   }
+
+  // The deny-list card's ONE field carries a warning, not plain help text —
+  // the phrase that matched is substituted into `FORM_COPY.denyListWarning`
+  // HERE, at the call site, never inside `copy.ts`: `copy.test.ts` scans
+  // every `Object.values(FORM_COPY)` and lowercases it looking for
+  // filing-adjacent language, and a function value there would silently
+  // exempt this regulated string from that check. Showing the trigger phrase
+  // is what makes the correction informed — a customer who sees we objected
+  // to "payment on account" can tell us it was their builders' merchant.
+  const isDenyListWarning =
+    field.control === "category" && card.exclusionReason === "never_allowable";
 
   return (
     // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
@@ -763,7 +885,22 @@ function FieldRow({
     // stays a plain paragraph between the description and the control.
     <Field>
       <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
-      <FieldDescription data-testid="field-help">{field.help}</FieldDescription>
+      {isDenyListWarning ? (
+        <Item variant="outline">
+          <ItemContent>
+            <ItemDescription data-testid="field-help">
+              {FORM_COPY.denyListWarning.replace(
+                "{matched}",
+                card.matchedPhrase ?? "",
+              )}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      ) : (
+        <FieldDescription data-testid="field-help">
+          {field.help}
+        </FieldDescription>
+      )}
       {field.suggestion !== null ? (
         <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
           You previously said{" "}
@@ -851,6 +988,28 @@ function cardStatusLine(card: ExpenseCard): string {
   return statusLine(choice, pence, card.status === "ready_for_draft");
 }
 
+/**
+ * The explanation for the two exclusion reasons `fieldsFor` gives NO field at
+ * all — `cash_withdrawal` (answered instead through the still-mounted
+ * question runner, which is where the cash's category is actually named) and
+ * `claimed_elsewhere` (nothing to correct: the mileage rate or the
+ * working-from-home flat rate already covers this spend, so a picker would
+ * invite claiming it twice). Every other reason explains itself through a
+ * field's own help text (`personal`, `never_allowable`, `place_unknown`) or
+ * needs no explanation at all (`declined` — the customer's own reversible
+ * choice control is still right there). `null` for every other reason,
+ * including a claimable card, so this renders nothing by default.
+ */
+function exclusionOnlyCopy(card: ExpenseCard): string | null {
+  if (card.exclusionReason === "cash_withdrawal") {
+    return FORM_COPY.cashWithdrawalPointer;
+  }
+  if (card.exclusionReason === "claimed_elsewhere") {
+    return FORM_COPY.claimedElsewhere;
+  }
+  return null;
+}
+
 export function ExpenseCardView({
   card,
   values,
@@ -886,6 +1045,13 @@ export function ExpenseCardView({
             category={card.claimCategory}
           />
         ))}
+        {/* The two exclusion reasons with no field at all (see the function's
+            own doc) still owe the customer a truthful sentence. */}
+        {exclusionOnlyCopy(card) !== null ? (
+          <p className="text-sm text-muted-foreground">
+            {exclusionOnlyCopy(card)}
+          </p>
+        ) : null}
         {visible.map((field) => (
           <FieldRow
             key={field.id}

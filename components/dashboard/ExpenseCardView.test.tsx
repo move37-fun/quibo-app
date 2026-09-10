@@ -39,6 +39,114 @@ function toolsCard(): ExpenseCard {
   return card;
 }
 
+/**
+ * A deny-list card, built through the real `buildExpenseForm` rather than a
+ * hand-written `ExpenseCard` literal — Aaron's deny list is stated, never
+ * negotiable, and only the MATCH is correctable, so this fixture pins the
+ * real `matchedPhrase` the way the card actually carries it.
+ */
+function denyListCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "travis perkins",
+          exampleDescription: "Travis Perkins",
+          lines: [],
+          totalPence: 5_000,
+        },
+        outcome: {
+          kind: "never_allowable",
+          matched: "payment on account",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "travis perkins");
+  if (!card) throw new Error("fixture missing the deny-list card");
+  return card;
+}
+
+/**
+ * A `personal` card — the classifier's own guess that this merchant is
+ * private spending, offered back with a route to correct it.
+ */
+function personalCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "netflix",
+          exampleDescription: "NETFLIX.COM",
+          lines: [],
+          totalPence: 1_000,
+        },
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Streaming subscription.",
+        },
+      }),
+    ],
+    answers: [],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.id === "netflix");
+  if (!card) throw new Error("fixture missing the personal card");
+  return card;
+}
+
+/** A `claimed_elsewhere` card — no field at all (`fieldsFor` returns `[]`),
+ * built via `applyAnswers`' own double-claim refusal (a mileage lock already
+ * claiming the group) rather than hand-stamping the reason, so the fixture
+ * cannot drift from what actually produces it. */
+function claimedElsewhereCard(): ExpenseCard {
+  const form = buildExpenseForm({
+    proposals: [
+      asProposal({
+        group: {
+          merchantKey: "shell",
+          exampleDescription: "SHELL",
+          lines: [],
+          totalPence: 3_000,
+        },
+        outcome: {
+          kind: "proposed",
+          category: "motor_and_fuel",
+          confidence: "high",
+          reason: "Fuel.",
+        },
+      }),
+    ],
+    answers: [
+      // `roster` (apply.ts/questions.ts) is derived from THIS answer, never
+      // from `knownVehicles` directly — omitting it left `caseMethods` empty
+      // and `motorDisposition` defaulted to "claim" on the first pass of this
+      // fixture, which is exactly the bug this whole fixture exists to avoid
+      // hand-waving past.
+      {
+        questionId: questionId("vehicle_roster"),
+        kind: "vehicle_roster",
+        vehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+      },
+      {
+        questionId: questionId("motor_method", "van-1"),
+        kind: "motor_method",
+        vehicleId: "van-1",
+        method: "mileage",
+        businessMiles: 8_000,
+      },
+    ],
+    knownVehicles: [{ id: "van-1", label: "White Transit", kind: "van" }],
+    taxYear: "2025/26",
+  });
+  const card = form.cards.find((c) => c.presentationCategory === "vehicle");
+  if (!card) throw new Error("fixture missing the vehicle card");
+  return card;
+}
+
 describe("ExpenseCardView", () => {
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
@@ -354,6 +462,104 @@ describe("ExpenseCardView", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
 
     expect(saved).toEqual([]);
+  });
+
+  // ── Task 13: excluded cards get their own control ─────────────────────────
+
+  it("shows a deny-list card the phrase that matched, and a way to correct it", () => {
+    render(
+      <ExpenseCardView
+        card={denyListCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/payment on account/)).toBeTruthy();
+    expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
+  });
+
+  it("offers no use_of_home option in any category picker", () => {
+    render(
+      <ExpenseCardView
+        card={personalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByRole("option", { name: /home/i })).toBeNull();
+  });
+
+  it("saves a corrected category, and 'not for the business' as null", async () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={denyListCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "materials",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: "materials",
+    });
+
+    await userEvent.selectOptions(
+      screen.getByLabelText("That's not what this was"),
+      "Not for the business",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "deny_list_correction:travis perkins",
+      kind: "deny_list_correction",
+      category: null,
+    });
+  });
+
+  it("saves a personal-spend correction under personal_spend, never a hardcoded kind", async () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={personalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("Was any of this for work?"),
+      "materials",
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "personal_spend:netflix",
+      kind: "personal_spend",
+      category: "materials",
+    });
+  });
+
+  it("renders claimed_elsewhere with no control at all, and copy that isn't a refusal", () => {
+    render(
+      <ExpenseCardView
+        card={claimedElsewhereCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.getByText(/already included a different way/)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 });
 
