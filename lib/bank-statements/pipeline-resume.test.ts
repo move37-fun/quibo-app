@@ -1,0 +1,370 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_PIPELINE_STEPS_PER_BATCH,
+  PIPELINE_STALL_AFTER_MS,
+} from "@/config/auto-pipeline";
+import type { ParsedStatementRecord } from "./parsed-store";
+
+vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/auto-pipeline")>()),
+  AUTO_PIPELINE_ENABLED: true,
+}));
+vi.mock("./pipeline-lease", () => ({ readBatchClaimActivity: vi.fn() }));
+vi.mock("./pipeline-runner", () => ({ dispatchNextHop: vi.fn() }));
+vi.mock("./parsed-store", () => ({ getParsedStatementsForBatch: vi.fn() }));
+vi.mock("./proposal-store", () => ({ getProposalsForBatch: vi.fn() }));
+vi.mock("./store", () => ({ getBankStatementStore: vi.fn() }));
+vi.mock("@/lib/ops/notify", () => ({ notifyOpsPipelineStalled: vi.fn() }));
+vi.mock("@/lib/env", () => ({ readEnv: vi.fn() }));
+
+import { readEnv } from "@/lib/env";
+import { notifyOpsPipelineStalled } from "@/lib/ops/notify";
+import { getParsedStatementsForBatch } from "./parsed-store";
+import { readBatchClaimActivity } from "./pipeline-lease";
+import { resumeBatch } from "./pipeline-resume";
+import { dispatchNextHop } from "./pipeline-runner";
+import { getProposalsForBatch } from "./proposal-store";
+import { getBankStatementStore } from "./store";
+
+const BATCH = "44444444-4444-4444-4444-444444444444";
+const LEAD = "55555555-5555-5555-5555-555555555555";
+
+const mockActivity = vi.mocked(readBatchClaimActivity);
+const mockDispatch = vi.mocked(dispatchNextHop);
+const mockParsed = vi.mocked(getParsedStatementsForBatch);
+const mockProposals = vi.mocked(getProposalsForBatch);
+const mockStore = vi.mocked(getBankStatementStore);
+const mockAlert = vi.mocked(notifyOpsPipelineStalled);
+const mockEnv = vi.mocked(readEnv);
+
+/** Long enough ago that the batch counts as quiet. */
+const quiet = () =>
+  new Date(Date.now() - PIPELINE_STALL_AFTER_MS - 1_000).toISOString();
+
+/** `files` for a batch of `n` files, each with a path so it can be summarised. */
+const batchWith = (n = 2) => ({
+  id: BATCH,
+  leadId: LEAD,
+  uploadedAt: quiet(),
+  files: Array.from({ length: n }, (_, i) => ({
+    name: `statement-${i}.pdf`,
+    type: "application/pdf",
+    size: 1,
+    path: `${BATCH}/statement-${i}.pdf`,
+  })),
+});
+
+const withBatch = (batch: unknown) =>
+  mockStore.mockReturnValue({
+    getBatch: vi.fn().mockResolvedValue(batch),
+  } as unknown as ReturnType<typeof getBankStatementStore>);
+
+/**
+ * A row for file `index` that FAILED to reconcile.
+ *
+ * Deliberately the terminal state used throughout this file rather than a
+ * hand-written "reconciling" statement: `summariseParsedFiles` and the real
+ * reconcilers are NOT mocked here, so a payload invented to look reconciling could
+ * silently fail its gate and make a "nothing to do" assertion pass for the wrong
+ * reason. `parsed: null` cannot reconcile under any gate, so `failed` is
+ * unambiguous — and `nextStep` treats it as terminal, which is exactly what these
+ * cases need to exercise.
+ */
+const failedRow = (index: number): ParsedStatementRecord =>
+  ({
+    batchId: BATCH,
+    leadId: LEAD,
+    filePath: `${BATCH}/statement-${index}.pdf`,
+    outcome: "failed",
+    reconCode: "closing_mismatch",
+    sourceType: "bank",
+    detail: "closing 918342 vs 918000",
+    parsed: null,
+    model: "m",
+    usage: null,
+    parsedAt: quiet(),
+  }) as unknown as ParsedStatementRecord;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // Configured by default; the "not configured" cases override this.
+  mockEnv.mockImplementation((key) =>
+    key === "BASE_URL"
+      ? "https://staging.quibo.co.uk"
+      : key === "PIPELINE_TOKEN"
+        ? "tok"
+        : undefined,
+  );
+  withBatch(batchWith());
+  mockActivity.mockResolvedValue({
+    rowCount: 1,
+    liveClaim: false,
+    lastActivityAt: quiet(),
+  });
+  mockParsed.mockResolvedValue([]);
+  mockProposals.mockResolvedValue([]);
+});
+
+describe("resumeBatch", () => {
+  it("dispatches the next hop when work is outstanding and nothing is live", async () => {
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "dispatched",
+      hop: 1,
+    });
+    expect(mockDispatch).toHaveBeenCalledWith({
+      batchId: BATCH,
+      hop: 1,
+      leadId: LEAD,
+    });
+  });
+
+  it("takes the hop from the claim row count, so the ceiling still bounds it", async () => {
+    mockActivity.mockResolvedValue({
+      rowCount: 14,
+      liveClaim: false,
+      lastActivityAt: quiet(),
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "dispatched",
+      hop: 14,
+    });
+  });
+
+  it("does nothing while a claim is live", async () => {
+    mockActivity.mockResolvedValue({
+      rowCount: 3,
+      liveClaim: true,
+      lastActivityAt: new Date().toISOString(),
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "in_flight",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("dispatches when the lease has expired", async () => {
+    // A crashed runner leaves outcome='claimed' past the TTL, which
+    // readBatchClaimActivity reports as NOT live. advancePipeline expires it before
+    // its own claim, and the retried insert is still protected by the unique index.
+    mockActivity.mockResolvedValue({
+      rowCount: 5,
+      liveClaim: false,
+      lastActivityAt: quiet(),
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toMatchObject({
+      kind: "dispatched",
+    });
+  });
+
+  it("does nothing while the last activity is still recent", async () => {
+    mockActivity.mockResolvedValue({
+      rowCount: 2,
+      liveClaim: false,
+      lastActivityAt: new Date().toISOString(),
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "too_soon",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("dates a batch with no claim rows by its upload time", async () => {
+    // The kickoff-never-ran case. Nothing has happened, so there is no activity to
+    // measure from — and this is the case a watching customer needs most.
+    mockActivity.mockResolvedValue({
+      rowCount: 0,
+      liveClaim: false,
+      lastActivityAt: null,
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "dispatched",
+      hop: 0,
+    });
+  });
+
+  it("will not resume a batch uploaded moments ago with no claim rows yet", async () => {
+    mockActivity.mockResolvedValue({
+      rowCount: 0,
+      liveClaim: false,
+      lastActivityAt: null,
+    });
+    withBatch({ ...batchWith(), uploadedAt: new Date().toISOString() });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "too_soon",
+    });
+  });
+
+  it("stops and alerts at the hop ceiling, without dispatching", async () => {
+    mockActivity.mockResolvedValue({
+      rowCount: MAX_PIPELINE_STEPS_PER_BATCH,
+      liveClaim: false,
+      lastActivityAt: quiet(),
+    });
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "hop_ceiling",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(mockAlert).toHaveBeenCalledWith({
+      batchId: BATCH,
+      leadId: LEAD,
+      reason: "resume_hop_ceiling",
+      cap: "batch_steps",
+    });
+  });
+
+  it("is a no-op, not an error, when nextStep has nothing to run", async () => {
+    // Every file terminal. A failed file is NEVER re-run — that is nextStep's rule,
+    // inherited rather than restated here.
+    withBatch(batchWith(1));
+    mockParsed.mockResolvedValue([failedRow(0)]);
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "nothing_to_do",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("does NOT re-alert when nextStep stops", async () => {
+    // advancePipeline already alerted when it hit this stop. A resume that
+    // re-alerted every sweep would turn one stall into an SMS every fifteen minutes
+    // and train ops to ignore the channel.
+    withBatch(batchWith(1));
+    mockParsed.mockResolvedValue([failedRow(0)]);
+
+    await resumeBatch(BATCH);
+
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it("dispatches for an unparsed file even when an earlier one failed", async () => {
+    // nextStep's existing rule: outstanding parses come first, IN ORDER, even when
+    // an earlier file has already failed. The failed file is never re-run.
+    mockParsed.mockResolvedValue([failedRow(0)]);
+
+    await expect(resumeBatch(BATCH)).resolves.toMatchObject({
+      kind: "dispatched",
+    });
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("claims no dispatch when PIPELINE_TOKEN is unset", async () => {
+    // THE STATE PRODUCTION IS IN TODAY (#512, 10 Sep 2026): the flag is on, the
+    // secret is not set. `dispatchNextHop` returns void either way, so without this
+    // branch the sweep would count resumes that never left and the watched list
+    // would tell a subbie we had picked their batch back up when we had not.
+    mockEnv.mockImplementation((key) =>
+      key === "BASE_URL" ? "https://quibo.co.uk" : undefined,
+    );
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "not_configured",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("claims no dispatch when BASE_URL is unset", async () => {
+    mockEnv.mockImplementation((key) =>
+      key === "PIPELINE_TOKEN" ? "tok" : undefined,
+    );
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "not_configured",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the activity read fails", async () => {
+    mockActivity.mockResolvedValue(null);
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "activity_unreadable",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the batch cannot be read", async () => {
+    withBatch(null);
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "batch_missing",
+    });
+  });
+
+  it("does nothing when the parse state cannot be read", async () => {
+    mockParsed.mockResolvedValue(null);
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "state_unreadable",
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the proposal state cannot be read", async () => {
+    mockProposals.mockResolvedValue(null);
+
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "blocked",
+      reason: "state_unreadable",
+    });
+  });
+
+  it("checks the live claim before reading the batch at all", async () => {
+    // The cheapest possible no: a live claim ends it before a batch is fetched.
+    const getBatch = vi.fn().mockResolvedValue(batchWith());
+    mockStore.mockReturnValue({ getBatch } as unknown as ReturnType<
+      typeof getBankStatementStore
+    >);
+    mockActivity.mockResolvedValue({
+      rowCount: 1,
+      liveClaim: true,
+      lastActivityAt: new Date().toISOString(),
+    });
+
+    await resumeBatch(BATCH);
+
+    expect(getBatch).not.toHaveBeenCalled();
+  });
+
+  it("never throws, whatever the store does", async () => {
+    mockStore.mockReturnValue({
+      getBatch: vi.fn().mockRejectedValue(new Error("boom")),
+    } as unknown as ReturnType<typeof getBankStatementStore>);
+
+    await expect(resumeBatch(BATCH)).resolves.toMatchObject({
+      kind: "blocked",
+    });
+  });
+});
+
+describe("resumeBatch with automation off", () => {
+  it("does nothing at all", async () => {
+    vi.resetModules();
+    vi.doMock("@/config/auto-pipeline", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/config/auto-pipeline")>()),
+      AUTO_PIPELINE_ENABLED: false,
+    }));
+    const { resumeBatch: gated } = await import("./pipeline-resume");
+
+    await expect(gated(BATCH)).resolves.toEqual({
+      kind: "idle",
+      reason: "disabled",
+    });
+  });
+});
