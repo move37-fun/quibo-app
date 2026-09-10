@@ -137,8 +137,8 @@ export async function POST(request: Request) {
   const [storedAnswers, locks, knownVehicles, loaded, answerScopes] =
     await Promise.all([
       store.listAnswers(selectedCase.leadId),
-      store.listMethodLocks(profile.id),
-      store.listVehicles(profile.id),
+      store.listMethodLocks({ kind: "profile", profileId: profile.id }),
+      store.listVehicles({ kind: "profile", profileId: profile.id }),
       loadCaseProposals(selectedCase.leadId),
       // ⚠️ THE SCOPE READ THIS ROUTE USED TO SKIP ENTIRELY. Without it every
       // stored answer was applied as still current, so a subbie who answered

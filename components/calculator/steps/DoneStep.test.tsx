@@ -394,3 +394,64 @@ describe("DoneStep — sending the sign-in link", () => {
     expect(screen.queryByRole("button", { name: /sign-in link/i })).toBeNull();
   });
 });
+
+/**
+ * The "where is my case?" slot.
+ *
+ * A ReactNode rather than a lead id, so this file stays presentational: the fetch,
+ * the lead id and the failure handling all live in
+ * components/calculator/DoneCaseProgress.tsx.
+ */
+describe("DoneStep — the case-progress slot", () => {
+  it("renders whatever progress panel it is handed", () => {
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        progress={<p>where your case is</p>}
+      />,
+    );
+    expect(screen.getByText("where your case is")).toBeTruthy();
+  });
+
+  it("renders no progress region when handed none", () => {
+    render(<DoneStep trade={trade} onFileHelp={vi.fn()} />);
+    expect(screen.queryByTestId("done-progress")).toBeNull();
+  });
+
+  it("keeps the progress panel and the sign-in CTA independent", () => {
+    // The panel must never stand IN PLACE OF the CTA: `account_prompt_shown` counts
+    // offers that were drawn, so a panel that suppressed the button would silently
+    // change the denominator of the gate's conversion rate.
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        accountsEnabled
+        accountReady
+        onSendSignInLink={vi.fn()}
+        progress={<p>where your case is</p>}
+      />,
+    );
+    expect(screen.getByText("where your case is")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /sign-in link/i })).toBeTruthy();
+  });
+
+  it("still claims no session, with the panel present", () => {
+    // The panel says where the case is; it must not be read as having signed
+    // anybody in. NO SESSION IS MINTED AT CAPTURE — the same rule the rest of this
+    // file pins, re-checked with the new region on screen.
+    render(
+      <DoneStep
+        trade={trade}
+        onFileHelp={vi.fn()}
+        accountsEnabled
+        accountReady
+        onSendSignInLink={vi.fn()}
+        progress={<p>where your case is</p>}
+      />,
+    );
+    expect(screen.queryByText(/you.re signed in/i)).toBeNull();
+    expect(screen.queryByText(/logged in/i)).toBeNull();
+  });
+});

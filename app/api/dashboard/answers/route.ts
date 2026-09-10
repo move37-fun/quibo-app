@@ -1,22 +1,42 @@
 /**
  * POST /api/dashboard/answers — persist one live-question answer.
  *
- * Session-gated customer endpoint (Supabase auth cookie via
- * requireCustomerApiSession, which also enforces the MFA assurance level,
- * not the admin gate — this is /dashboard, not /admin). Called once per Answer
- * produced by components/dashboard/QuestionRunner.tsx: a single individual
- * question, or one call per merchant group out of the batch sweep — this route
- * has no "whole screen" shape to accept, deliberately, so it cannot become the
- * place a batch collapses back into one row.
+ * TWO OWNERSHIP PROOFS, one write path. Called once per Answer produced by
+ * components/dashboard/ExpenseFormPage.tsx or QuestionRunner.tsx: a single
+ * individual question, or one call per merchant group out of the batch sweep —
+ * this route has no "whole screen" shape to accept, deliberately, so it cannot
+ * become the place a batch collapses back into one row.
  *
- * THE ONE RULE THIS ROUTE EXISTS TO ENFORCE: `leadId` in the body is a claim,
- * never a credential. It is re-checked against `findAdoptableCases(profile.email)`
- * — the SESSION's own verified email, never anything read from this request —
- * and rejected if it falls outside that re-derived set. Skipping this re-check
- * would let any signed-in customer write an answer onto a stranger's tax case
- * merely by knowing (or guessing) their lead id; see lib/live-questions/adopt.ts's
- * module doc, which calls this exact discipline out as the only thing standing
- * between that function and case enumeration.
+ * - `{kind:"session", leadId}` — a signed-in customer (Supabase auth cookie via
+ *   requireCustomerApiSession, which also enforces the MFA assurance level; not
+ *   the admin gate — this is /dashboard, not /admin).
+ * - `{kind:"token", token}` — the holder of the case's `/upload/<token>` link,
+ *   so a subbie can answer the AI's findings without an email round-trip. Added
+ *   10 Sep 2026 for the campaign flow.
+ *
+ * ⛔ THE ONE RULE THIS ROUTE EXISTS TO ENFORCE, AND BOTH BRANCHES KEEP IT:
+ * NOTHING IN THE BODY IS A CREDENTIAL.
+ *
+ * In the session branch the claimed `leadId` is re-checked against
+ * `findAdoptableCases(profile.email)` — the SESSION's own verified email, never
+ * anything read from this request — and rejected if it falls outside that
+ * re-derived set. Skipping this re-check would let any signed-in customer write
+ * an answer onto a stranger's tax case merely by knowing (or guessing) their
+ * lead id; see lib/live-questions/adopt.ts's module doc, which calls this exact
+ * discipline out as the only thing standing between that function and case
+ * enumeration.
+ *
+ * In the token branch the lead is resolved from the token SERVER-SIDE via
+ * `findLeadForUnexpiredToken`, and the body's `leadId` is ignored entirely —
+ * `TokenAnswerOwnership` has no such field, so there is nothing for a caller to
+ * assert in the first place.
+ *
+ * ⚠️ THE TWO BRANCHES DIFFER IN EXACTLY FOUR FACTS and then converge: the lead,
+ * the tax year, which owner the per-person artefacts belong to
+ * (lib/live-questions/owner.ts), and who is attributable for the answer (NULL
+ * on the token path — nobody's identity has been proved). Validation, the
+ * visibility refusal and the method-lock enforcement below are shared, so the
+ * paths cannot drift on any of them.
  *
  * `answer` is likewise untrusted input — `isValidAnswer` below checks its shape
  * against every one of the twenty-four `QuestionKind` values before it ever
@@ -32,6 +52,7 @@ import {
   expenseCategoryById,
 } from "@/config/expense-categories";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
@@ -50,7 +71,12 @@ import {
   type ExpenseCard,
   type ExpenseForm,
 } from "@/lib/expense-form/types";
+import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import {
+  type AnswerOwnership,
+  parseAnswerOwnership,
+} from "@/lib/live-questions/answer-ownership";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import {
   isVehicleKind,
@@ -58,6 +84,8 @@ import {
   type Vehicle,
   type VehicleKind,
 } from "@/lib/live-questions/method-lock";
+import type { ArtefactOwner } from "@/lib/live-questions/owner";
+import { promoteLeadArtefacts } from "@/lib/live-questions/promote";
 import {
   getLiveQuestionStore,
   type SaveAnswerInput,
@@ -608,25 +636,40 @@ export async function POST(request: Request) {
   // while the
   // flag is true, which is exactly the posture the other sign-off gates keep.
   //
-  // A 404 for both: this route must not confirm that it exists while it is off.
-  if (!CUSTOMER_DASHBOARD_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
+  // EXPENSE_TAXONOMY_SIGNED_OFF gates BOTH ownership branches; the dashboard
+  // flag gates only the session one — see the per-branch check below for why
+  // the token branch must not ride it.
+  //
+  // A 404, not a 403: this route must not confirm that it exists while it is
+  // off.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  // Session AND assurance level. The 401 body is this route's own published
-  // contract, so the gate reports signed-out without dictating one; a caller
-  // who owes a second factor gets 403, because they ARE authenticated.
-  const gate = await requireCustomerApiSession();
-  if (gate.status === "signed-out") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  if (gate.status === "mfa-required") return gate.response;
-  const { profile } = gate;
-
-  let body: { leadId?: unknown; answer?: unknown };
+  let body: { ownership?: unknown; leadId?: unknown; answer?: unknown };
   try {
     body = await request.json();
   } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  // ⚠️ THE BODY IS NOW PARSED BEFORE THE SESSION GATE, because the body is what
+  // says WHICH gate applies. A signed-out caller sending a well-formed session
+  // request still gets the same 401 it always did; only a malformed body now
+  // reports 400 before 401, which discloses nothing either way.
+  //
+  // ⚠️ THE `?? { kind: "session", leadId }` FALLBACK IS A DEPLOY-WINDOW SHIM,
+  // not a second supported shape. Both client posters send `ownership` as of
+  // this change, but a tab holding the previous bundle across a deploy would
+  // otherwise 400 on every answer until the customer reloaded. Safe because it
+  // resolves to the SAME re-derivation the session branch has always done —
+  // it grants no path the explicit discriminant does not. Delete it once no
+  // pre-deploy bundle can still be open (a day is ample).
+  const legacyLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  const ownership: AnswerOwnership | null =
+    parseAnswerOwnership(body.ownership) ??
+    (legacyLeadId ? { kind: "session", leadId: legacyLeadId } : null);
+  if (!ownership) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
@@ -639,20 +682,110 @@ export async function POST(request: Request) {
   if (!rosterInput && !workUseDraft && !isValidAnswer(body.answer)) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
-  const claimedLeadId = typeof body.leadId === "string" ? body.leadId : "";
+  // ==========================================================================
+  //  THE OWNERSHIP BRANCH — the only place the two proofs differ.
+  // ==========================================================================
+  //
+  // Each branch must leave the same four facts behind, and NOTHING below this
+  // point may consult `ownership` again: the lead, the tax year, which owner
+  // the per-person artefacts belong to, and who (if anyone) is attributable for
+  // the answer. Everything after is identical for both callers, which is what
+  // stops the two paths drifting on validation, the visibility refusal or the
+  // method lock.
+  let leadId: string;
+  let taxYear: string | null;
+  let artefactOwner: ArtefactOwner;
+  /** NULL on the token path — nobody's identity has been proved. */
+  let answeredByProfileId: string | null;
 
-  // Re-derive from the VERIFIED session email — never from anything in this
-  // request. profile.email can itself be null (a signed-in user with no
-  // verified address on the profile row); findAdoptableCases would refuse an
-  // empty string anyway, but short-circuiting here keeps that call's contract
-  // ("email must be the caller's own verified address") visibly honoured
-  // rather than relying on the callee to reject an empty one.
-  const cases = profile.email ? await findAdoptableCases(profile.email) : [];
-  const ownedCase = cases.find((c) => c.leadId === claimedLeadId);
-  if (!ownedCase) {
-    // 404, not 403: this must not confirm or deny that `claimedLeadId` exists
-    // at all, only that it isn't reachable from this session.
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  switch (ownership.kind) {
+    case "session": {
+      // The dashboard flag gates THIS branch only. Both /dashboard pages
+      // notFound() on it and this is the only write behind them, so without it
+      // "the customer dashboard is dark" meant the screens were hidden while
+      // any signed-in user with a matching lead could still write permanent,
+      // trigger-protected rows.
+      if (!CUSTOMER_DASHBOARD_ENABLED) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // Session AND assurance level. The 401 body is this route's own published
+      // contract, so the gate reports signed-out without dictating one; a caller
+      // who owes a second factor gets 403, because they ARE authenticated.
+      const gate = await requireCustomerApiSession();
+      if (gate.status === "signed-out") {
+        return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+      }
+      if (gate.status === "mfa-required") return gate.response;
+      const { profile } = gate;
+
+      // Re-derive from the VERIFIED session email — never from anything in this
+      // request. profile.email can itself be null (a signed-in user with no
+      // verified address on the profile row); findAdoptableCases would refuse an
+      // empty string anyway, but short-circuiting here keeps that call's contract
+      // ("email must be the caller's own verified address") visibly honoured
+      // rather than relying on the callee to reject an empty one.
+      const cases = profile.email
+        ? await findAdoptableCases(profile.email)
+        : [];
+      const ownedCase = cases.find((c) => c.leadId === ownership.leadId);
+      if (!ownedCase) {
+        // 404, not 403: this must not confirm or deny that the claimed lead
+        // exists at all, only that it isn't reachable from this session.
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // A verified session has just proved it owns this case, which is the
+      // exact moment lead-scoped artefacts become promotable. Idempotent, and
+      // it runs BEFORE the roster is read below so a vehicle declared on the
+      // token surface is visible to `ownsVehicle` on this very request —
+      // otherwise the first answer after signing in would 404 against a
+      // vehicle the customer can see on screen.
+      //
+      // A failed promotion is deliberately NOT fatal: the artefacts stay
+      // lead-scoped, the next request retries, and refusing the answer would
+      // punish the customer for our write failure.
+      await promoteLeadArtefacts(ownedCase.leadId, profile.id);
+
+      leadId = ownedCase.leadId;
+      taxYear = ownedCase.taxYear;
+      artefactOwner = { kind: "profile", profileId: profile.id };
+      answeredByProfileId = profile.id;
+      break;
+    }
+    case "token": {
+      // ⛔ NO DASHBOARD FLAG HERE. This branch serves /upload/[token], which is
+      // not the dashboard and must not go dark when the dashboard does — the
+      // campaign journey ends on the token surface. EXPENSE_TAXONOMY_SIGNED_OFF
+      // above is the gate that actually protects the regulated claim, and it
+      // covers both branches.
+      //
+      // ⛔ AND NO SESSION. Deliberate: requiring one here would reintroduce the
+      // email round-trip this whole surface exists to remove.
+      const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
+        ownership.token,
+      );
+      if (!resolved) {
+        // The SAME 404 an unowned case gets. `findLeadForUnexpiredToken`
+        // already collapses unknown / expired / bogus into one null, and this
+        // keeps that property: nothing here reveals which it was.
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+
+      // ⛔ `body.leadId` IS NOT READ ON THIS PATH, and `parseAnswerOwnership`
+      // does not carry one through either. The lead comes from the token and
+      // only from the token — that is the single thing standing between this
+      // branch and writing an answer onto a stranger's tax case.
+      leadId = resolved;
+      taxYear = await getLeadStore().taxYearFor(resolved);
+      // Lead-scoped, never profile-scoped. A token proves the CASE, never the
+      // PERSON — see lib/live-questions/owner.ts.
+      artefactOwner = { kind: "lead", leadId: resolved };
+      // Nobody's identity has been proved, so nobody is attributable. Recorded
+      // as NULL rather than guessed at from the lead's (unverified) email.
+      answeredByProfileId = null;
+      break;
+    }
   }
 
   // REJECT rather than default when the lead has no tax year on file — never
@@ -669,7 +802,7 @@ export async function POST(request: Request) {
   // different condition, and conflating them would hide it. The real fix is
   // upstream: leads.tax_year should be non-null by capture; this reject just
   // makes that gap visible instead of silently wrong.
-  if (!ownedCase.taxYear) {
+  if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
       { status: 400 },
@@ -678,19 +811,19 @@ export async function POST(request: Request) {
 
   const store = getLiveQuestionStore();
 
-  // THE VEHICLES THIS PERSON ACTUALLY OWNS — re-derived from profile.id, never
-  // read from the request. Every vehicle id below is checked against this set,
-  // for the same reason `leadId` is re-checked against findAdoptableCases: an
-  // unchecked id would let a signed-in customer write a regulated method choice,
-  // or attribute their fuel, against a stranger's vehicle.
-  const ownedVehicles = await store.listVehicles(profile.id);
+  // THE VEHICLES THIS OWNER ACTUALLY OWNS — re-derived from the owner the
+  // branch above established, never read from the request. Every vehicle id
+  // below is checked against this set, for the same reason the lead is
+  // re-derived: an unchecked id would let a caller write a regulated method
+  // choice, or attribute their fuel, against a stranger's vehicle.
+  const ownedVehicles = await store.listVehicles(artefactOwner);
   const ownsVehicle = (id: string) => ownedVehicles.some((v) => v.id === id);
   const ownedVehicle = (id: string) => ownedVehicles.find((v) => v.id === id);
   // Hoisted out of the motor_method-only check below: the visibility/scope
   // rebuild further down also needs this person's locks (buildExpenseForm's
   // `locks` input), and fetching it once serves both rather than reading it
   // twice.
-  const existingLocks = await store.listMethodLocks(profile.id);
+  const existingLocks = await store.listMethodLocks(artefactOwner);
 
   let answer: Answer;
   if (rosterInput) {
@@ -719,7 +852,7 @@ export async function POST(request: Request) {
         continue;
       }
       const created = await store.createVehicle(
-        profile.id,
+        artefactOwner,
         entry.label.trim(),
         entry.kind,
       );
@@ -788,13 +921,9 @@ export async function POST(request: Request) {
   // the FIRST-chosen lock per vehicle, so re-answering with the SAME method
   // writes a harmless second row and never a silent override; a DIFFERENT method
   // was already refused above.
-  const lock = lockFromAnswer(
-    answer,
-    ownedCase.taxYear,
-    new Date().toISOString(),
-  );
+  const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
   if (lock) {
-    const lockSaved = await store.saveMethodLock(profile.id, lock);
+    const lockSaved = await store.saveMethodLock(artefactOwner, lock);
     if (!lockSaved) {
       return NextResponse.json({ error: "save_failed" }, { status: 500 });
     }
@@ -808,15 +937,15 @@ export async function POST(request: Request) {
   // outage) — a merchant-scoped answer whose card cannot be located that way
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
-  const storedAnswers = await store.listAnswers(ownedCase.leadId);
-  const proposalsResult = await loadCaseProposals(ownedCase.leadId);
+  const storedAnswers = await store.listAnswers(leadId);
+  const proposalsResult = await loadCaseProposals(leadId);
   const form = buildExpenseForm({
     proposals:
       proposalsResult.kind === "ready" ? proposalsResult.proposals : [],
     answers: [...storedAnswers, answer],
     locks: existingLocks,
     knownVehicles: ownedVehicles,
-    taxYear: ownedCase.taxYear,
+    taxYear,
   });
   const answerability = answerScope(form, answer);
   if (!answerability.ok) {
@@ -824,9 +953,12 @@ export async function POST(request: Request) {
   }
 
   const saveInput: SaveAnswerInput = {
-    leadId: ownedCase.leadId,
-    profileId: profile.id,
-    taxYear: ownedCase.taxYear,
+    leadId,
+    // NULL on the token path — see SaveAnswerInput.profileId. It is never
+    // backfilled on a later sign-in: the table is append-only and the answer
+    // really was given before any identity was proved.
+    profileId: answeredByProfileId,
+    taxYear,
     answer,
   };
   // Stamped ONLY when a card was actually found (a genuine group-scoped

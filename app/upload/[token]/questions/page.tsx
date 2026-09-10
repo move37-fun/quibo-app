@@ -1,0 +1,256 @@
+/**
+ * The review surface, reachable with the upload token alone — no sign-in.
+ *
+ * ---------------------------------------------------------------------------
+ * WHY THIS PAGE EXISTS
+ * ---------------------------------------------------------------------------
+ * This is the answer to "nothing happened". A subbie captured on the web now
+ * lands on `/upload/<token>`, uploads their statements and watches them being
+ * read — and then, until this page, the journey simply stopped. The AI's
+ * findings sat behind a magic-link email that most people never came back for.
+ *
+ * ⛔ IT ASKS EVERYTHING. Gabriel, 10 Sep 2026: *"I want everything doable with
+ * the token."* — vehicles and the mileage-vs-actuals method included, which is
+ * often the largest deduction this product produces. It is the SAME
+ * `ExpenseFormPage` and the SAME runner remainder as `/dashboard/questions`,
+ * built by the SAME `deriveReviewSurface` call, so the two screens cannot drift
+ * about what a subbie is asked.
+ *
+ * ---------------------------------------------------------------------------
+ * ⛔ THE ONE THING THAT DIFFERS: WHO OWNS THE PER-PERSON ARTEFACTS
+ * ---------------------------------------------------------------------------
+ * A token proves ownership of the LEAD; it never proves the identity of the
+ * PERSON. So vehicles and method locks written from here belong to the lead
+ * (`{kind:"lead"}` — lib/live-questions/owner.ts) and are promoted onto the
+ * profile the first time a magic-link-verified session adopts the case. The
+ * alternative — resolving a profile from the lead's (never-verified) email —
+ * would put one subbie's vehicles and a PERMANENT method lock on a stranger's
+ * profile whenever an address was mistyped at capture, and is rejected.
+ *
+ * ---------------------------------------------------------------------------
+ * WHICH FLAG GATES IT
+ * ---------------------------------------------------------------------------
+ * ⛔ `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE — never `CUSTOMER_DASHBOARD_ENABLED`.
+ * That is the dashboard's go-live flag and this is not the dashboard; riding it
+ * would take the campaign's own journey dark whenever the dashboard went dark.
+ * The taxonomy flag is the one that actually protects the regulated claim:
+ * every question here is phrased in Aaron's nine categories and every answer
+ * mints a `Confirmed` against them. `POST /api/dashboard/answers` gates its
+ * token branch exactly the same way.
+ */
+
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
+import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
+import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
+import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
+import { getLeadStore } from "@/lib/leads/store";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
+import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { getLiveQuestionStore } from "@/lib/live-questions/store";
+
+// Per-token live state — must never be cached, and never prerendered.
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Check what we found — Quibo",
+  description: "Review the work costs we found in your statements.",
+  // The URL IS the credential. No public/shared link should be indexed.
+  robots: { index: false, follow: false },
+};
+
+/** Same shell as `/dashboard/questions` — wide enough for GroupLines' rows. */
+const PAGE_SHELL =
+  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+
+/**
+ * One retry card for any read this page cannot proceed without — the categorise
+ * proposals, or the answer scopes. Mirrors the signed-in page's own notice and
+ * says the same true thing: something failed on our side, and nothing already
+ * answered has been lost.
+ */
+function LoadFailureNotice() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>We can&apos;t load your questions right now</CardTitle>
+      </CardHeader>
+      <CardContent className="text-sm text-muted-foreground">
+        <p>
+          Something went wrong on our side. Please refresh in a minute — nothing
+          you&apos;ve already answered has been lost.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default async function TokenQuestionsPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+
+  // See the module doc: the taxonomy gate, and deliberately not the dashboard's.
+  if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
+
+  // ⛔ THE LEAD COMES FROM THE TOKEN AND ONLY FROM THE TOKEN. There is no
+  // `?case=` here and there must never be one: a case id in the URL would be a
+  // caller-chosen claim with nothing between it and this subbie's spending.
+  //
+  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so this
+  // still answers for a token whose CIS half has been claimed — which is most
+  // people by the time they reach this page.
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
+  // them indistinguishable here.
+  if (!leadId) notFound();
+
+  // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
+  // the year is never shown on screen, so guessing would stamp the wrong year
+  // onto every answer and onto `expense_method_locks.first_tax_year` — the sole
+  // record of which year a mileage-vs-actuals choice was locked for. The same
+  // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
+  // question the route would then reject.
+  const taxYear = await getLeadStore().taxYearFor(leadId);
+
+  const store = getLiveQuestionStore();
+  // ⛔ THE OWNER IS THE LEAD. See the module doc.
+  const [answers, locks, knownVehicles, answerScopes] = await Promise.all([
+    store.listAnswers(leadId),
+    store.listMethodLocks({ kind: "lead", leadId }),
+    store.listVehicles({ kind: "lead", leadId }),
+    store.listAnswerScopes(leadId),
+  ]);
+
+  const loaded = await loadCaseProposals(leadId);
+
+  // ⚠️ A FAILED SCOPES READ REFUSES THE PAGE. `null` is "we could not read what
+  // these answers were about", which is NOT "they have no scope": treating it
+  // as the latter would apply every stored answer as still current and re-ask
+  // nothing that a later upload has widened. Same for an unavailable proposals
+  // read — telling a subbie "nothing to check" during an outage is a false
+  // statement about their own return.
+  const failed = answerScopes === null || loaded.kind === "unavailable";
+
+  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
+  const surface =
+    failed || !taxYear
+      ? null
+      : deriveReviewSurface({
+          proposals,
+          answers,
+          // Non-null on this branch — `failed` covers the null case above.
+          answerScopes: answerScopes as ReadonlyMap<string, string | null>,
+          locks,
+          knownVehicles,
+          taxYear,
+        });
+
+  const ownership: AnswerOwnership = { kind: "token", token };
+
+  return (
+    <main className="relative min-h-dvh overflow-hidden">
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+      <Navbar />
+
+      <section className={PAGE_SHELL}>
+        <h1 className="text-3xl font-bold sm:text-4xl">Check what we found</h1>
+
+        {/* WHICH DOCUMENTS ARE THESE? A count and a date settle in a glance
+            what would otherwise read as a failed parse.
+
+            ⛔ A COUNT AND A DATE ONLY: no filename, no storage path, no money.
+            This page is reachable by anyone holding the link. */}
+        {loaded.kind === "ready" ? (
+          <p className="text-muted-foreground text-sm">
+            From the {loaded.fileCount} statements you sent on{" "}
+            {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+            .
+          </p>
+        ) : null}
+
+        {failed ? (
+          <LoadFailureNotice />
+        ) : !taxYear || !surface ? (
+          // No tax year on the lead — see the refusal above. Nothing here is
+          // answerable, so the page says so rather than asking questions whose
+          // answers the route would refuse to store.
+          <LoadFailureNotice />
+        ) : (
+          <>
+            <MissingMerchantsNotice
+              missingMerchantKeys={
+                loaded.kind === "ready" ? loaded.missingMerchantKeys : []
+              }
+            />
+
+            {/*
+              ⛔ `batchId={null}`, DELIBERATELY. The provider's only job is
+              minting a signed URL to open the statement behind a figure, via
+              the SESSION-gated /api/dashboard/documents/file-url. This page has
+              no session, and handing a whole bank statement to anyone holding a
+              forwarded link is a materially bigger disclosure than the merchant
+              names and totals the cards already show. Null short-circuits it
+              before any fetch, so the cards render with the "open statement"
+              affordance simply absent.
+            */}
+            <StatementOpenerProvider leadId={leadId} batchId={null}>
+              <ExpenseFormPage
+                ownership={ownership}
+                form={surface.expenseForm}
+              />
+              {/* No empty card and no heading when the cards already cover
+                  everything outstanding. */}
+              {surface.runnerQuestions.length > 0 ? (
+                <LiveQuestionsFlow
+                  ownership={ownership}
+                  initialQuestions={surface.runnerQuestions}
+                />
+              ) : null}
+            </StatementOpenerProvider>
+
+            {/*
+              THE ENDING. Everything asked has been answered, so this is where
+              the token journey hands over.
+
+              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL ARE NOT HERE. Producing a
+              refund figure runs recompute and the second check, and authorising
+              it snapshots `return_authorisations` and takes a payment — none of
+              which this surface builds yet. Rather than imply otherwise, the
+              panel offers the one-tap sign-in that already exists, which is the
+              SAME panel this journey lost when the identity form left the
+              upload page. Restoring it here is deliberate: it is the only door
+              onward, and two doors would be worse than one.
+            */}
+            {surface.questions.length === 0 ? (
+              <NextStepsPanel
+                token={token}
+                accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+              />
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <Footer />
+    </main>
+  );
+}

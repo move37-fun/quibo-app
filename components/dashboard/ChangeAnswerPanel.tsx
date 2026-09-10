@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { EditableAnswer } from "@/lib/live-questions/editable-answers";
 import type { AnswerDraft } from "@/lib/live-questions/types";
@@ -47,10 +48,19 @@ import { PreviousAnswer, SingleQuestion } from "./QuestionRunner";
  * customer looking at a figure that no longer follows from their answers.
  */
 export function ChangeAnswerPanel({
-  leadId,
+  ownership,
   editable,
 }: {
-  leadId: string;
+  /**
+   * How this caller proves it may write to the case — a signed-in session
+   * carrying its claimed lead, or the case's upload token.
+   *
+   * ⚠️ THIS COMPONENT'S OWN CLAIM, exactly like the request body it becomes.
+   * The route re-derives and checks ownership before writing anything; this
+   * component is display only, and passing the wrong value here can only ever
+   * produce a 404, never a write to someone else's case.
+   */
+  ownership: AnswerOwnership;
   /**
    * What may still be changed, in the order it should be offered.
    *
@@ -77,7 +87,7 @@ export function ChangeAnswerPanel({
       const res = await fetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leadId, answer }),
+        body: JSON.stringify({ ownership, answer }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {

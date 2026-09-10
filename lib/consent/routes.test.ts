@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInternalRoute } from "./routes";
+import { isCredentialBearingRoute, isInternalRoute } from "./routes";
 
 describe("isInternalRoute", () => {
   it("matches the internal roots and their descendants", () => {
@@ -39,5 +39,59 @@ describe("isInternalRoute", () => {
   // Fails open to the banner: a missing pathname must not suppress consent.
   it("treats a falsy pathname as public", () => {
     expect(isInternalRoute("")).toBe(false);
+  });
+});
+
+/**
+ * ⛔ FINDING 15, 10 Sep 2026: THE UPLOAD TOKEN WAS BEING SENT TO META.
+ *
+ * The Meta Pixel's PageView payload carries the full document URL, and
+ * `/upload/<token>` IS the credential — a 90-day link that opens a subbie's
+ * case. It was on neither suppression list, so every subbie who granted
+ * analytics handed Meta a live credential to their own documents.
+ * `/estimate/<token>` is deliberately the SAME token, and `/connect/<token>`
+ * carries the bank-feed link token.
+ */
+describe("isCredentialBearingRoute", () => {
+  it("matches every route whose path is itself a secret", () => {
+    expect(isCredentialBearingRoute("/upload/tok_abcdef")).toBe(true);
+    expect(isCredentialBearingRoute("/estimate/tok_abcdef")).toBe(true);
+    expect(isCredentialBearingRoute("/connect/tok_abcdef")).toBe(true);
+    expect(isCredentialBearingRoute("/upload")).toBe(true);
+  });
+
+  // Same trap as isInternalRoute's, and the same direction of harm: a bare
+  // startsWith would switch analytics off on a public marketing page.
+  it("does not match paths that merely share a prefix", () => {
+    expect(isCredentialBearingRoute("/uploads-guide")).toBe(false);
+    expect(isCredentialBearingRoute("/estimates-explained")).toBe(false);
+    expect(isCredentialBearingRoute("/connections")).toBe(false);
+  });
+
+  // ⚠️ THE TWO LISTS ANSWER DIFFERENT QUESTIONS and must never be merged: the
+  // internal one suppresses the BANNER too, which is right for staff and wrong
+  // for a subbie, who is the data subject. A test on each side, so a future
+  // "tidy-up" that folds them together fails here.
+  it("does not claim the internal staff routes", () => {
+    expect(isCredentialBearingRoute("/admin")).toBe(false);
+    expect(isCredentialBearingRoute("/login")).toBe(false);
+  });
+
+  it("does not claim the public pages", () => {
+    expect(isCredentialBearingRoute("/")).toBe(false);
+    expect(isCredentialBearingRoute("/privacy")).toBe(false);
+    expect(isCredentialBearingRoute("/plumber-tax-calculator")).toBe(false);
+  });
+
+  it("is case-sensitive, like Next's own routing", () => {
+    expect(isCredentialBearingRoute("/UPLOAD/tok")).toBe(false);
+  });
+
+  // Fails open the same way its sibling does: analytics is not suppressed on a
+  // pathname we cannot read, because that would be a silent measurement gap.
+  it("treats a falsy pathname as ordinary", () => {
+    expect(isCredentialBearingRoute("")).toBe(false);
+    expect(isCredentialBearingRoute(null)).toBe(false);
+    expect(isCredentialBearingRoute(undefined)).toBe(false);
   });
 });

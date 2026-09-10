@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { StatementUploadForm } from "@/components/bank-statements/StatementUploadForm";
+import { DoneCaseProgress } from "@/components/calculator/DoneCaseProgress";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import {
   DoneStep,
@@ -23,6 +24,8 @@ import {
 } from "@/components/file-help/PrepareReturnForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { SELF_REPORTED_FILING_OPEN } from "@/config/self-reported-filing";
 import {
   annualGrossFromMonthlyNet,
   DEFAULT_TAX_REGION,
@@ -95,15 +98,20 @@ export function Calculator({
   // capture returns no id (see onCaptured) — the flow still moved past capture, and a
   // restore has to know that.
   const [captured, setCaptured] = useState(false);
-  // The 90-day upload token minted for THIS capture, held only to authenticate the
-  // sign-in-link request below.
+  // ⚠️ THE 90-DAY UPLOAD TOKEN IS NO LONGER HELD HERE AT ALL, and that is deliberate.
   //
-  // ⚠️ A CREDENTIAL, AND DELIBERATELY NOT PERSISTED. resume.ts's allow-list exists to
-  // keep exactly this class of value out of sessionStorage, so a reload loses it —
-  // accepted, not a gap: the done screen then draws no sign-in button (DoneStep needs
-  // the handler this feeds) and the subbie signs in from /login instead. It is never
-  // logged and never put in an event payload.
-  const [uploadToken, setUploadToken] = useState<string | null>(null);
+  // It used to live in state to authenticate the sign-in-link request. Because it is
+  // a credential, resume.ts's allow-list correctly refused to persist it — so a reload
+  // lost it, and with it the done screen's sign-in button, while the case-progress
+  // panel (keyed on the persisted `leadId`) carried on rendering. A healthy-looking
+  // screen with the subbie's only route back gone: finding 14.
+  //
+  // The fix was NOT to persist it. The button is keyed on `leadId` + `accountReady`,
+  // both of which already survive a reload, and app/api/upload/sign-in-link resolves
+  // the token server-side from the lead. Nothing in the calculator reads the token any
+  // more, so it is not stored — a credential that never enters client state cannot
+  // leak from it. `CaptureStep` still returns one; we simply do not keep it.
+
   // Whether provisioning actually created the auth account for this capture, as
   // reported by the capture response. REPORTED, never assumed: provisionCapturedLead
   // never throws, so a GoTrue outage saves the lead, creates no account and still
@@ -258,6 +266,9 @@ export function Calculator({
       setShowAdvanced(stored.showAdvanced);
       setCaptured(stored.captured);
       if (stored.leadId) setLeadId(stored.leadId);
+      // Absent on any session stored before the sign-in CTA was made reload-proof;
+      // false is the pre-existing behaviour for those, so they lose nothing.
+      setAccountReady(stored.accountReady ?? false);
       // So "Edit my numbers" shows what they actually typed, not empty fields.
       form.reset(stored.figures);
     }
@@ -293,8 +304,21 @@ export function Calculator({
       showAdvanced,
       captured,
       leadId: leadId ?? undefined,
+      // A boolean fact about the past, and NOT the token beside it — that stays in
+      // memory as a credential. Persisting this is what lets the sign-in CTA survive
+      // a reload; the server resolves the token from the leadId instead.
+      accountReady,
     });
-  }, [resumeSlug, submitted, taxYear, region, showAdvanced, captured, leadId]);
+  }, [
+    resumeSlug,
+    submitted,
+    taxYear,
+    region,
+    showAdvanced,
+    captured,
+    leadId,
+    accountReady,
+  ]);
 
   function onCalculate(values: InputValues) {
     // The submitted figures drive everything downstream — the derived estimate and
@@ -421,24 +445,35 @@ export function Calculator({
    * What the done screen needs in order to draw the sign-in-link CTA at all.
    *
    * ⚠️ PASSED IN, NEVER READ FROM STATE, and that is the whole point of the type.
-   * `goToDone` is called from the same handler that calls `setAccountReady` /
-   * `setUploadToken` (the capture with no lead id), where reading those state
-   * variables would see the PRE-update values and silently decide the opposite way.
+   * `goToDone` is called from the same handler that calls `setAccountReady` (the
+   * capture with no lead id), where reading that state variable would see the
+   * PRE-update value and silently decide the opposite way.
    * A required parameter forces every call site to say what it knows at that moment;
    * the upload-step call sites legitimately read state, because theirs was set in an
    * earlier render.
    */
-  type SignInOffer = { accountReady: boolean; token: string | null };
+  type SignInOffer = { accountReady: boolean; leadId: string | null };
 
   /**
    * Whether DoneStep will actually render the sign-in-link button for this offer.
    *
-   * The THREE conditions have to match DoneStep's own gate exactly — that is what
-   * keeps `account_prompt_shown` counting offers that were made. If a fourth is ever
-   * added there, it belongs here in the same commit.
+   * The conditions have to match DoneStep's own gate exactly — that is what keeps
+   * `account_prompt_shown` counting offers that were actually made. If another is
+   * ever added there, it belongs here in the same commit.
+   *
+   * ⚠️ THE THIRD CONDITION USED TO BE THE UPLOAD TOKEN, and swapping it for `leadId`
+   * is the fix for finding 14, not a tidy-up. The token is in-memory only — never
+   * persisted, because it is a credential — so a reload withdrew the button while
+   * `DoneCaseProgress`, keyed on the PERSISTED `leadId`, kept rendering: the screen
+   * looked healthy with the subbie's only route back silently gone. `leadId` and
+   * `accountReady` both survive a reload now, and the server resolves the token
+   * itself from the leadId (app/api/upload/sign-in-link/route.ts).
    */
   function signInCtaDrawn(offer: SignInOffer): boolean {
-    return (accountsEnabled ?? false) && offer.accountReady && !!offer.token;
+    // `offer.leadId`, never the state variable — same reason as `accountReady`: the
+    // capture call site runs in the handler that set it, where state still holds the
+    // PRE-update value.
+    return (accountsEnabled ?? false) && offer.accountReady && !!offer.leadId;
   }
 
   /**
@@ -488,8 +523,11 @@ export function Calculator({
    * tapped it (magic links expire in about an hour). See app/api/upload/sign-in-link,
    * which the upload page's NextStepsPanel calls the same way.
    *
-   * The token is the ONLY thing authenticating the request, so it is posted to our
-   * own route and never logged. `rate_limited` is checked BEFORE the generic `!ok`
+   * The LEAD ID is what authenticates this request (the token authenticates the
+   * tokenised page's copy of it), so it is posted to our own route and never logged.
+   * It only ever causes mail to go to the address already on that lead — no read
+   * access — and the route throttles per lead so the shared 30/hour auth-email budget
+   * cannot be burned through it. `rate_limited` is checked BEFORE the generic `!ok`
    * branch and kept as its own state: the cap clears itself within the hour, and a
    * generic failure would send someone to support over it.
    *
@@ -497,13 +535,17 @@ export function Calculator({
    * the same non-distinguishing `{ ok: true, maskedEmail: null }`, which is why the
    * confirmation renders with nothing to show rather than asserting an address.
    */
-  async function sendSignInLink(token: string) {
+  async function sendSignInLink(lead: string) {
     setSignInLinkState({ kind: "sending" });
     try {
       const res = await fetch("/api/upload/sign-in-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        // `leadId`, not `token` — the route accepts either, and the token is
+        // in-memory only so it is gone after a reload. NextStepsPanel on the
+        // tokenised page still posts `token`; both resolve to the same lead and get
+        // the same response. See finding 14.
+        body: JSON.stringify({ leadId: lead }),
       });
       const json = (await res.json()) as {
         ok: boolean;
@@ -577,36 +619,58 @@ export function Calculator({
           assetPurchases={assetPurchases}
           assetDisposals={assetDisposals}
           onBack={() => setStep("result")}
-          onCaptured={({ leadId: id, token, account }) => {
+          onCaptured={({ leadId: id, account, token }) => {
             // `captured` is what a restore reads: the flow moved past capture even
             // when no id came back.
             setCaptured(true);
             setLeadId(id || null);
-            // Both arrive only here, and neither is persisted — see the state
-            // declarations above. The token is the credential; the flag is what the
-            // done screen is allowed to promise.
-            setUploadToken(token ?? null);
+            // The capture also returns the upload token; it is deliberately NOT
+            // destructured or kept — see the note where its state used to live. The
+            // flag is what the done screen is allowed to promise, and unlike the token
+            // it IS persisted (a boolean, no credential), so the sign-in offer
+            // survives a reload.
             setAccountReady(account);
-            // Continue into the CIS statement upload (Rich's page 4), which continues
-            // to the bank-statement step; if we somehow got no lead id back, skip
-            // straight to done (neither upload can be bound).
+            // ⛔ A DOCUMENT NAVIGATION, NEVER router.push OR <Link>.
+            //
+            // `fbevents.js` has no uninstall API, so once it is resident it survives a
+            // SOFT navigation — and Meta's automatic collection would then transmit the
+            // URL of the page it was carried to. That URL IS the credential here. A
+            // document navigation discards the page and the pixel with it, which is the
+            // only reason the consent gate on /upload (finding 15) actually holds.
+            // test/no-soft-nav-into-internal-routes.test.ts guards the <Link> form of
+            // this mistake; Calculator.test.tsx guards this imperative one.
+            //
+            // The token is USED here and still never STORED: it goes straight into the
+            // navigation and never enters component state (finding 14's rule).
+            if (id && token) {
+              window.location.assign(`/upload/${token}`);
+              return;
+            }
+            // FALLBACK — a real state, not a hypothetical. `provisionCapturedLead` is
+            // best-effort and never throws, so a capture can return a lead id and no
+            // token (a GoTrue outage, a mint failure). Those subbies keep the in-flow
+            // path rather than landing on /upload/undefined having just handed over
+            // their details.
             if (id) setStep("cis");
             // The freshly received outcome, not the state set two lines above —
             // that state is not visible until the next render. Both are falsy on
             // this branch (no id ⇒ nothing was provisioned), which is exactly why
             // no prompt may be recorded here.
-            else goToDone({ accountReady: account, token: token ?? null });
+            else goToDone({ accountReady: account, leadId: id || null });
           }}
         />
       )}
 
       {step === "cis" && leadId && (
         <CisStatementUploadForm
-          leadId={leadId}
-          // Read from the cookie, not from state: this step is reachable by a RESTORE
-          // after a reload, and resume persists `leadId` but not the session id, so
-          // state would be empty on that path. Capture already minted it.
-          sessionId={getOrCreateFunctionalSessionId()}
+          ownership={{
+            kind: "session",
+            leadId,
+            // Read from the cookie, not from state: this step is reachable by a
+            // RESTORE after a reload, and resume persists `leadId` but not the session
+            // id, so state would be empty on that path. Capture already minted it.
+            sessionId: getOrCreateFunctionalSessionId(),
+          }}
           // Rich's order — CIS statements, then bank statements.
           onDone={() => setStep("upload")}
           onSkip={() => setStep("upload")}
@@ -634,14 +698,41 @@ export function Calculator({
           // block only renders with a lead.
           // Wrapped rather than passed by reference so the offer is explicit — and
           // so a future argument from StatementUploadForm can never be read as one.
-          onDone={() => goToDone({ accountReady, token: uploadToken })}
-          onSkip={() => goToDone({ accountReady, token: uploadToken })}
+          onDone={() => goToDone({ accountReady, leadId })}
+          onSkip={() => goToDone({ accountReady, leadId })}
         />
       )}
 
       {step === "done" && (
         <DoneStep
           trade={trade}
+          // ONLY WITH A LEAD TO ASK ABOUT. A capture that returned no id skips
+          // straight to this screen (see onCaptured), and there is nothing to read a
+          // stage from — so no panel at all, rather than one that says we are
+          // waiting for documents.
+          //
+          // `leadId` SURVIVES A RELOAD WHERE `uploadToken` DOES NOT: resume.ts
+          // persists the id and deliberately excludes the token as a credential.
+          // ⚠️ That asymmetry USED TO SPLIT THIS SCREEN IN TWO — the panel keyed on
+          // the id, the sign-in button on the token, so "a refresh loses the button
+          // and keeps the progress". Finding 14 closed that: both are keyed on the
+          // id now, and BOTH SURFACES BELOW ARE TOO.
+          //
+          // THE COARSE STAGE ABOVE THE PER-FILE LIST, matching /upload/[token]'s
+          // order exactly (CaseProgress, then ParseProgressList). Where is my case,
+          // then what happened to each document — summary before detail, and the
+          // same two answers in the same two places wherever a subbie lands.
+          //
+          // Each returns null independently on failure, so a lead with a stage but
+          // no batch draws one panel rather than a gap.
+          progress={
+            leadId ? (
+              <div className="space-y-4">
+                <DoneCaseProgress leadId={leadId} />
+                <ParseProgressList leadId={leadId} />
+              </div>
+            ) : undefined
+          }
           accountsEnabled={accountsEnabled ?? false}
           // What provisioning reported for this capture — false after a reload,
           // which is honest: the response is gone and no account can be named.
@@ -650,8 +741,16 @@ export function Calculator({
           // WITHHELD WITHOUT A TOKEN, which is what makes DoneStep draw no button.
           // The token authenticates the route, so a handler without one could only
           // fail — and it is never persisted, so a reload lands here.
+          // Keyed on `leadId`, NOT `uploadToken` — the fix for finding 14. Both
+          // survive a reload now (leadId via resume.ts, accountReady beside it),
+          // where the token does not, so the button no longer disappears from a
+          // refreshed done screen that still shows the case progress. Must keep
+          // matching `signInCtaDrawn` above or `account_prompt_shown` stops counting
+          // offers that were actually made.
           onSendSignInLink={
-            uploadToken ? () => void sendSignInLink(uploadToken) : undefined
+            leadId && accountReady
+              ? () => void sendSignInLink(leadId)
+              : undefined
           }
           // Fired here, not in DoneStep: that file may not call track(), and the
           // payload needs trade/town it never receives — the same reason
@@ -699,7 +798,7 @@ export function Calculator({
           // through the one function, or "every transition" stops being true.
           // State is safe to read here: it was set in an earlier render, not beside
           // this call (unlike the capture branch above).
-          onDone={() => goToDone({ accountReady, token: uploadToken })}
+          onDone={() => goToDone({ accountReady, leadId })}
           onShowBoxGuide={() => {
             // Plain internal event — mirror file_help_opened: trade/town only, NEVER a
             // monetary/tax figure (that's why it's fired here, not in the child).
@@ -710,13 +809,46 @@ export function Calculator({
             );
             setStep("box_guide");
           }}
+          // Route into the DOCUMENT journey — what the "prepare my return" CTA became
+          // when the self-reported branch closed (finding 13). No estimate precondition,
+          // because the whole point is that the figures come from statements rather than
+          // from anything already in state. Sends them to the bank-statement step, which
+          // is repeatable, so a subbie who already uploaded can land here again harmlessly.
+          //
+          // ⚠️ REQUIRES A LEAD, unlike the CTA it replaced. `{step === "upload" && leadId}`
+          // renders NOTHING without one, and file_help IS reachable with a null leadId —
+          // onCaptured sends a capture with no id straight to "done", from which this
+          // screen is one click away. Offering it there would land the subbie on a blank
+          // screen. clampStep makes the same call for the same reason: a ?step=upload
+          // token with no lead floors to "done".
+          onSendStatements={
+            SELF_REPORTED_FILING_OPEN || !leadId
+              ? undefined
+              : () => {
+                  // Bare internal event — trade/town only, NEVER a monetary/tax figure.
+                  track(
+                    "file_help_send_statements",
+                    { product: trade.id, source: trade.slug, town },
+                    { leadId: leadId ?? undefined },
+                  );
+                  setStep("upload");
+                }
+          }
           // The prepare-return CTA (leads to a choice of filing route, post or online) is
           // offered ONLY when the flow is enabled AND we hold real expenses: the generator
           // needs the subbie's actual total expenses, and Aaron's rule forbids the
           // trade-average default feeding a filing return (see config/hmrc-boxes.ts /
           // deriveSa103sValues). Undefined otherwise, so the CTA stays dark.
+          //
+          // ⛔ AND undefined for EVERYONE today: SELF_REPORTED_FILING_OPEN is false, so
+          // this whole branch is dark and `onSendStatements` above carries the offer.
+          // Do not re-open it by deleting that conjunct without reading BOTH finding 7
+          // and finding 13 — they pull in opposite directions.
           onPrepareReturn={
-            paperPostEnabled && estimate && !estimate.expensesWereDefaulted
+            SELF_REPORTED_FILING_OPEN &&
+            paperPostEnabled &&
+            estimate &&
+            !estimate.expensesWereDefaulted
               ? () => {
                   // Bare internal event — trade/town only, NEVER a monetary/tax/personal figure.
                   track(

@@ -28,7 +28,37 @@ import { CONSENT } from "@/config/consent";
  */
 export function isInternalRoute(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
-  return CONSENT.INTERNAL_ROUTE_PREFIXES.some(
+  return matchesPrefix(pathname, CONSENT.INTERNAL_ROUTE_PREFIXES);
+}
+
+/**
+ * Segment-aware prefix match, shared by both predicates so they cannot drift in
+ * MATCHING behaviour while differing — correctly — in what they suppress.
+ */
+function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
+}
+
+/**
+ * Whether `pathname` is a route whose URL carries a credential, so the Meta
+ * Pixel must not run there — its PageView payload includes the full document
+ * URL, and on these routes that URL IS the secret (finding 15).
+ *
+ * ⚠️ ANALYTICS ONLY, AND THAT ASYMMETRY IS THE WHOLE POINT. Unlike
+ * `isInternalRoute`, this must NOT suppress the consent banner: the visitor here
+ * is a subbie looking at their own documents — the data subject — and hiding
+ * their choice would trade a privacy bug for a PECR one. The split is enforced
+ * in lib/consent/context.tsx, which keeps `bannerOpen` on `isInternalRoute`
+ * alone.
+ *
+ * Same fail-open contract as its sibling for a falsy pathname: analytics stays
+ * on rather than being silently suppressed by an unreadable path.
+ */
+export function isCredentialBearingRoute(
+  pathname: string | null | undefined,
+): boolean {
+  if (!pathname) return false;
+  return matchesPrefix(pathname, CONSENT.CREDENTIAL_ROUTE_PREFIXES);
 }

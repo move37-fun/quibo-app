@@ -166,6 +166,16 @@ export interface SubmitStatementsResult {
 export interface BatchRow {
   id: string;
   leadId: string | null;
+  /**
+   * When the batch arrived, ISO-8601 — server-stamped by the database, never read
+   * from a client.
+   *
+   * Here for `resumeBatch` (lib/bank-statements/pipeline-resume.ts), which needs a
+   * reference time for "how long has nothing happened" and has none when a batch has
+   * no claim rows at all — the case where the kickoff dispatch failed outright and
+   * no hop ever ran.
+   */
+  uploadedAt: string;
   files: {
     name: string;
     type: string;
@@ -705,7 +715,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     try {
       const { data, error } = await this.client
         .from("bank_statement_uploads")
-        .select("id, lead_id, files")
+        .select("id, lead_id, uploaded_at, files")
         .eq("id", uploadId)
         .maybeSingle();
       if (error) {
@@ -717,6 +727,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       return {
         id: String(data.id),
         leadId: data.lead_id ? String(data.lead_id) : null,
+        // NOT NULL with a database default, so a row always has one; coerced rather
+        // than trusted so a malformed value cannot reach a Date comparison as
+        // `undefined` and silently make every batch look infinitely stale.
+        uploadedAt: String(data.uploaded_at),
         files: (data.files ?? []) as BatchRow["files"],
       };
     } catch (err) {

@@ -11,8 +11,13 @@
  *   * collects NO UTR, NI, name, date of birth, address, postcode or phone;
  *   * does NOT claim the upload token, so the emailed link keeps working;
  *   * stamps `statements_received_at`, never `submitted_at`.
- * There is no by-token variant on purpose: the tokenised page already has its own CIS
- * door, so a second one would add a door without adding a journey.
+ * ⚠️ THERE IS NOW A BY-TOKEN VARIANT — app/api/cis-documents/statements-by-token — and
+ * this comment used to say there was none "on purpose: the tokenised page already has
+ * its own CIS door, so a second one would add a door without adding a journey". That
+ * was true while `/upload/[token]` led with the identity-bearing form. It no longer
+ * does: identity moved to prepare-return, after payment (Gabriel, 10 Sep 2026), so the
+ * tokenised page needs a way to take CIS files WITHOUT asking who you are. The
+ * rationale expired; it was not overlooked.
  *
  * IMPORTANT: never log file contents, storage paths, or the upload token.
  */

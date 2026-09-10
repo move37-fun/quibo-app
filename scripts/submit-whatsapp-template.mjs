@@ -10,9 +10,16 @@
  * to the approved `lead_form_intake` is not possible: it is necessarily a new template
  * with a new Content SID, which is why LEAD_FORM_TEMPLATE_SID has to move with it.
  *
- * WHY THE BODY IS BYTE-IDENTICAL to the approved text-only template. That wording already
- * passed Meta once. Changing the picture and the words in the same submission would mean
- * a rejection tells us nothing about which one caused it, days before a campaign.
+ * WHY THE BODY IS NO LONGER BYTE-IDENTICAL to the approved text-only template. It was,
+ * deliberately, so that a rejection would be attributable to the picture rather than the
+ * words. That trade was re-decided on 2026-09-10: the picture and the come-back wording
+ * now ship in ONE submission, because the two cycles are strictly sequential — the second
+ * only means anything once the first comes back — and two Meta review rounds do not fit
+ * before the 14 September launch with a weekend inside it. The attribution was worth less
+ * than it looked: a rejection breaks nothing, because the text-only `lead_form_intake`
+ * stays approved and configured, so campaign 3 runs on it either way. Against that, a
+ * rejection burns the template NAME for 30 days — so two cycles meant two chances to burn
+ * one, the first of them spent on wording we intended to discard.
  *
  * ⚠️ DRY RUN BY DEFAULT. This WRITES to Twilio and submits to Meta — pass --yes to do it
  * for real. Both are external, and the submission is visible to Meta's reviewers.
@@ -44,11 +51,38 @@ const TEMPLATE_NAME = "lead_form_intake_media";
 const LANGUAGE = "en_GB";
 const CATEGORY = "UTILITY";
 
-// Byte-identical to the approved lead_form_intake body. Do not "improve" it here.
+/**
+ * The FALLBACK intake body — sent when there is no quotable figure (VAT gate, unsupported
+ * region, no refund due, unparseable pay). `intakeTemplateFor` prefers the three-variable
+ * `lead_form_intake_estimate_expectations` whenever a figure exists, so most leads never
+ * see this one; that is exactly why it drifted, and why it is now modelled on that
+ * approved variant clause for clause. Two reasons: a body close to one Meta has already
+ * passed is a safer review, and the two must not disagree about what the subbie is being
+ * asked to do. Hence Rich's 30-minute framing in place of the old "takes about two
+ * minutes", and the tax year spelled out.
+ *
+ * ⚠️ EXACTLY TWO VARIABLES, AND IT MUST NOT END ON ONE. The fallback branch supplies the
+ * name and the link and nothing else; an undefined variable is delivered to the subbie as
+ * the SAMPLE value, and Meta rejects a body whose final token is a placeholder.
+ *
+ * ⚠️ NO "check your junk folder for our email" line, unlike the estimate variant that
+ * carries one. No mail is sent at lead-form intake — `createCustomerAccount` passes
+ * `email_confirm: true`, which suppresses it — so that line promises post that never
+ * arrives, which Rich vetoed (00:40:12). Its presence in the estimate template is a live
+ * copy bug, tracked separately; do not copy it here.
+ *
+ * The 90-day clause is Rich's come-back wording (abandonment worry, 00:37:30). The STOP
+ * line brings this template into line with every other one in the intake family — the
+ * text-only `lead_form_intake` it replaces was the only one lacking it.
+ */
 const BODY =
   "Hi {{1}}, it's Quibo — thanks for asking for your CIS refund check. " +
-  "Send us your CIS statements and bank statements through your secure link " +
-  "and we'll work out what you're owed: {{2}} — takes about two minutes.";
+  "Here's your link to finish it: {{2}}. Please set aside about 30 minutes and do it " +
+  "sat down with your paperwork rather than on the go — it's not a five-minute job, " +
+  "and you'll need your CIS and bank statements for the tax year 6 April 2025 to " +
+  "5 April 2026. Your link stays live for 90 days, so whatever you send is saved and " +
+  "you can pick up where you left off. " +
+  "Reply STOP if you'd rather we didn't message you.";
 
 // Meta requires a sample for every variable, or the template is rejected unreviewed.
 const SAMPLE_VARIABLES = {

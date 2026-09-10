@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   isWithinPipelineCaps,
   MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
+  MAX_PIPELINE_RESUMES_PER_SWEEP,
   MAX_PIPELINE_STEPS_PER_BATCH,
   MAX_PIPELINE_STEPS_PER_DAY,
+  PIPELINE_LEASE_TTL_MS,
+  PIPELINE_STALL_AFTER_MS,
 } from "./auto-pipeline";
 import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
@@ -86,5 +89,35 @@ describe("pipeline caps", () => {
         stepsToday: MAX_PIPELINE_STEPS_PER_DAY,
       }),
     ).toEqual({ kind: "exceeded", cap: "batch_steps" });
+  });
+});
+
+describe("resume ceilings", () => {
+  it("waits a minute of quiet before calling a batch stalled", () => {
+    expect(PIPELINE_STALL_AFTER_MS).toBe(60_000);
+  });
+
+  it("is far shorter than the lease TTL, and that is the point", () => {
+    // The two answer DIFFERENT questions. PIPELINE_LEASE_TTL_MS is how long a
+    // running step may hold its lease; a live lease is therefore the "in flight"
+    // signal all by itself. PIPELINE_STALL_AFTER_MS only measures the gap between
+    // one step RELEASING its lease and the next CLAIMING one — milliseconds in a
+    // healthy chain. Setting this to the TTL would make a customer wait ten minutes
+    // to recover from a gap detectable in one.
+    expect(PIPELINE_STALL_AFTER_MS).toBeLessThan(PIPELINE_LEASE_TTL_MS);
+  });
+
+  it("resumes at most ten batches in one sweep", () => {
+    expect(MAX_PIPELINE_RESUMES_PER_SWEEP).toBe(10);
+  });
+
+  it("never lets one sweep threaten the daily step ceiling", () => {
+    // A sweep dispatches at most one hop per batch, so one run can add at most
+    // MAX_PIPELINE_RESUMES_PER_SWEEP claims. It must stay small against the daily
+    // ceiling, or a frequent sweep would spend the day's budget on retries and
+    // starve a genuine upload — the customer who outranks a retry.
+    expect(MAX_PIPELINE_RESUMES_PER_SWEEP).toBeLessThan(
+      MAX_PIPELINE_STEPS_PER_DAY / 10,
+    );
   });
 });
